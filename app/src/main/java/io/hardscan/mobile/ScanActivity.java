@@ -48,14 +48,13 @@ public final class ScanActivity extends ComponentActivity {
     static final String FORMAT = "format";
 
     private final ExecutorService analyzer = Executors.newSingleThreadExecutor();
-    private static final int MAX_CODES = 32;
 
     private record Code(String value, String format) {}
 
     private final Set<Code> found = new LinkedHashSet<>();
     private volatile int cameraGeneration;
     private volatile boolean choosing;
-    private final BarcodeReader decoder = BarcodeDecoder.create();
+    private final BarcodeDecoder decoder = new BarcodeDecoder();
     private PreviewView viewfinder;
     private ProcessCameraProvider provider;
     private ImageAnalysis analysis;
@@ -315,7 +314,7 @@ public final class ScanActivity extends ComponentActivity {
                 if (choosing || isFinishing() || isDestroyed() || generation != cameraGeneration) return;
                 boolean changed = false;
                 for (BarcodeReader.Result result : decoded) {
-                    if (found.size() >= MAX_CODES) break;
+                    if (found.size() >= BarcodeDecoder.MAX_CODES) break;
                     String value = result.getText();
                     if (value != null && !value.isEmpty()) {
                         changed |= found.add(new Code(value, result.getFormat().name()));

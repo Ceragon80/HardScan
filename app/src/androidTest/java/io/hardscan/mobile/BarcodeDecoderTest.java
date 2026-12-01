@@ -16,6 +16,7 @@ import com.google.zxing.common.BitMatrix;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 
+import java.nio.ByteBuffer;
 import java.util.Arrays;
 import java.util.HashSet;
 import java.util.Set;
@@ -35,7 +36,7 @@ public final class BarcodeDecoderTest {
         paint(frame, 553, 90, writer.encode("MODULE-01", BarcodeFormat.DATA_MATRIX, 55, 55), Color.BLACK);
         paint(frame, 553, 240, writer.encode("MODULE-02", BarcodeFormat.DATA_MATRIX, 55, 55), Color.BLACK);
 
-        var reader = BarcodeDecoder.create();
+        var reader = BarcodeDecoder.standardReader();
         var expected = new HashSet<>(Arrays.asList(
                 "45010000001", "LOT-000001", "LOT-01", "MODULE-01", "MODULE-02"));
         assertEquals(expected, readValues(reader, frame, 0));
@@ -45,11 +46,16 @@ public final class BarcodeDecoderTest {
     @Test
     public void readsInvertedPdf417() throws Exception {
         var symbol = new MultiFormatWriter().encode("HardScan-009", BarcodeFormat.PDF_417, 280, 100);
-        Bitmap frame = Bitmap.createBitmap(symbol.getWidth() + 40, symbol.getHeight() + 40,
-                Bitmap.Config.ARGB_8888);
-        frame.eraseColor(Color.BLACK);
-        paint(frame, 20, 20, symbol, Color.WHITE);
-        var results = BarcodeDecoder.create().read(frame, new Rect(), 0);
+        int width = symbol.getWidth() + 40;
+        int height = symbol.getHeight() + 40;
+        int stride = width + 9;
+        var luminance = ByteBuffer.allocate(stride * height);
+        for (int y = 0; y < symbol.getHeight(); y++) {
+            for (int x = 0; x < symbol.getWidth(); x++) {
+                if (symbol.get(x, y)) luminance.put((y + 20) * stride + x + 20, (byte) 255);
+            }
+        }
+        var results = new BarcodeDecoder().readInverted(luminance, stride, 1, new Rect(0, 0, width, height), 0);
         assertTrue(results.stream().anyMatch(result -> result.getFormat() == BarcodeReader.Format.PDF_417
                 && "HardScan-009".equals(result.getText())));
     }
