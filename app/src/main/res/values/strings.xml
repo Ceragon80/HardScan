@@ -1,5 +1,5 @@
 <resources>
-    <string name="scan_aim_camera">Наведите камеру на штрихкод</string>
+    <string name="scan_aim_camera">Наведите камеру на этикетку</string>
     <string name="scan_camera_unavailable">Камера недоступна. Можно ввести код вручную.</string>
     <string name="scan_permission_denied">Нет доступа к камере. Разрешите его в настройках Android или введите код вручную.</string>
 </resources>
