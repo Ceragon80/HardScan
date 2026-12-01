@@ -6,6 +6,7 @@ import static org.junit.Assert.assertTrue;
 import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.Rect;
+import android.hardware.camera2.CameraCharacteristics;
 
 import androidx.core.content.FileProvider;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
@@ -85,6 +86,20 @@ public final class BarcodeDecoderTest {
         var results = new BarcodeDecoder().readInverted(luminance, stride, 1, new Rect(0, 0, width, height), 0);
         assertTrue(results.stream().anyMatch(result -> result.getFormat() == BarcodeReader.Format.PDF_417
                 && "HardScan-009".equals(result.getText())));
+    }
+
+    @Test
+    public void macroPickerOrdersRearModulesByReportedCloseFocus() {
+        int rear = CameraCharacteristics.LENS_FACING_BACK;
+        var logical = new ScanLens("0", null, "Задняя камера", rear, 5f, true, true);
+        var near = new ScanLens("0", "2", "Модуль 2", rear, 20f, true, true);
+        var unknown = new ScanLens("0", "3", "Модуль 3", rear, 25f, false, false);
+        var front = new ScanLens("1", null, "Передняя камера",
+                CameraCharacteristics.LENS_FACING_FRONT, 22f, true, true);
+        assertEquals(Arrays.asList(near, logical, unknown),
+                ScanLens.macroOptions(Arrays.asList(logical, front, unknown, near)));
+        assertTrue(near.macroLabel().contains("см"));
+        assertEquals(unknown.label(), unknown.macroLabel());
     }
 
     private static Set<String> readValues(BarcodeReader reader, Bitmap frame, int rotation) {

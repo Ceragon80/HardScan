@@ -10,6 +10,7 @@ import android.hardware.camera2.CaptureRequest;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.provider.MediaStore;
 import android.util.Size;
 import android.view.MotionEvent;
 import android.view.Surface;
@@ -24,6 +25,7 @@ import androidx.activity.EdgeToEdge;
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.OptIn;
+import androidx.annotation.NonNull;
 import androidx.camera.camera2.interop.Camera2CameraControl;
 import androidx.camera.camera2.interop.Camera2Interop;
 import androidx.camera.camera2.interop.CaptureRequestOptions;
@@ -32,6 +34,8 @@ import androidx.camera.core.Camera;
 import androidx.camera.core.CameraState;
 import androidx.camera.core.FocusMeteringAction;
 import androidx.camera.core.ImageAnalysis;
+import androidx.camera.core.ImageCapture;
+import androidx.camera.core.ImageCaptureException;
 import androidx.camera.core.ImageProxy;
 import androidx.camera.core.Preview;
 import androidx.camera.core.resolutionselector.ResolutionSelector;
@@ -73,6 +77,11 @@ public final class ScanActivity extends ComponentActivity {
     private PreviewView viewfinder;
     private ProcessCameraProvider provider;
     private ImageAnalysis analysis;
+    private ImageCapture moduleCapture;
+    private Button moduleCaptureButton;
+    private Button fullCameraButton;
+    private boolean fullCameraOpen;
+    private boolean moduleShot;
     private Camera camera;
     private Button lensButton;
     private Button torchButton;
@@ -85,7 +94,7 @@ public final class ScanActivity extends ComponentActivity {
     private TextView focusLabel;
     private Button photoButton;
     private Button captureButton;
-    private String captureName;
+    private volatile String captureName;
     private Uri pendingPhoto;
     private boolean photoOnly;
     private boolean focusOnPreview;
@@ -93,6 +102,12 @@ public final class ScanActivity extends ComponentActivity {
     private int manualDistance;
     private final ActivityResultLauncher<String> photoPicker =
             registerForActivityResult(new ActivityResultContracts.GetContent(), this::photoSelected);
+    private final ActivityResultLauncher<Intent> fullCamera =
+            registerForActivityResult(new ActivityResultContracts.StartActivityForResult(), result -> {
+                fullCameraOpen = false;
+                resumeLiveCamera();
+                status.setText("Выберите снимок кнопкой «Из галереи»");
+            });
     private final ActivityResultLauncher<Uri> systemCamera =
             registerForActivityResult(new ActivityResultContracts.TakePicture(), this::captureFinished);
     private final ActivityResultLauncher<String> capturePermission =
@@ -168,7 +183,12 @@ public final class ScanActivity extends ComponentActivity {
         resultsButton = addButton(selection, "", this::chooseCode);
         LinearLayout capture = new LinearLayout(this);
         controls.addView(capture);
-        captureButton = addButton(capture, "Снять штатной камерой", this::requestSystemCamera);
+        captureButton = addButton(capture, "Быстрый снимок", this::requestSystemCamera);
+        fullCameraButton = addButton(capture, "Открыть камеру телефона", this::openFullCamera);
+        LinearLayout macroCapture = new LinearLayout(this);
+        controls.addView(macroCapture);
+        moduleCaptureButton = addButton(macroCapture, "Снимок выбранным модулем", this::takeModulePhoto);
+        moduleCaptureButton.setVisibility(View.GONE);
         updateResults();
         lensButton.setEnabled(false);
         closeUpButton.setEnabled(false);
@@ -230,7 +250,7 @@ public final class ScanActivity extends ComponentActivity {
                 }
                 lensButton.setEnabled(lenses.size() > 1);
                 closeUpButton.setEnabled(true);
-                if (captureName == null) bindCamera();
+                if (captureName == null && !fullCameraOpen) bindCamera();
             } catch (Exception e) {
                 status.setText(R.string.scan_camera_unavailable);
             }
@@ -238,13 +258,19 @@ public final class ScanActivity extends ComponentActivity {
     }
 
     private void chooseLens() {
-        String[] labels = new String[lenses.size()];
-        for (int i = 0; i < labels.length; i++) labels[i] = lenses.get(i).label();
-        new AlertDialog.Builder(this).setTitle("Модуль камеры")
-                .setSingleChoiceItems(labels, lenses.indexOf(lens), (dialog, index) -> {
+        List<ScanLens> options = closeUp ? ScanLens.macroOptions(lenses) : lenses;
+        if (options.isEmpty()) options = lenses;
+        List<ScanLens> selectable = options;
+        String[] labels = new String[selectable.size()];
+        for (int i = 0; i < labels.length; i++) {
+            labels[i] = closeUp ? selectable.get(i).macroLabel() : selectable.get(i).label();
+        }
+        new AlertDialog.Builder(this).setTitle(closeUp ? "Задние модули для макро" : "Модуль камеры")
+                .setSingleChoiceItems(labels, selectable.indexOf(lens), (dialog, index) -> {
                     dialog.dismiss();
-                    ScanLens selected = lenses.get(index);
+                    ScanLens selected = selectable.get(index);
                     if (!selected.equals(lens)) {
+                        clearManualFocus();
                         lens = selected;
                         manualDistance = 0;
                         bindCamera();
@@ -262,19 +288,14 @@ public final class ScanActivity extends ComponentActivity {
     }
 
     private void toggleCloseUp() {
-        if (camera == null) return;
+        if (provider == null || lens == null || captureName != null) return;
+        clearManualFocus();
         closeUp = !closeUp;
-        if (closeUp) {
-            updateMacroControls();
-            focusOnPreview = true;
-            focusWhenReady();
-        } else {
-            focusOnPreview = false;
-            clearManualFocus();
-            camera.getCameraControl().cancelFocusAndMetering();
-            updateMacroControls();
-            status.setText(R.string.scan_aim_camera);
-        }
+        manualDistance = 0;
+        List<ScanLens> candidates = ScanLens.macroOptions(lenses);
+        if (closeUp && !lens.rear() && !candidates.isEmpty()) lens = candidates.get(0);
+        bindCamera();
+        if (closeUp && candidates.size() > 1) chooseLens();
     }
 
     private boolean supportsManualFocus() {
@@ -284,6 +305,7 @@ public final class ScanActivity extends ComponentActivity {
 
     private void updateMacroControls() {
         closeUpButton.setText(closeUp ? "Макро ✓" : "Макро");
+        lensButton.setText(closeUp ? "Модуль макро" : "Камера");
         int visibility = closeUp && supportsManualFocus() ? View.VISIBLE : View.GONE;
         focusLabel.setVisibility(visibility);
         focusDistance.setVisibility(visibility);
@@ -335,11 +357,17 @@ public final class ScanActivity extends ComponentActivity {
     }
 
     private void bindCamera() {
+        bindCamera(closeUp ? 2 : 0);
+    }
+
+    private void bindCamera(int profile) {
         int generation = ++cameraGeneration;
         updateMacroControls();
         torchButton.setEnabled(false);
         if (camera != null) camera.getCameraInfo().getCameraState().removeObservers(this);
         camera = null;
+        moduleCapture = null;
+        moduleCaptureButton.setVisibility(View.GONE);
         try {
             if (analysis != null) analysis.clearAnalyzer();
             provider.unbindAll();
@@ -349,7 +377,7 @@ public final class ScanActivity extends ComponentActivity {
             ImageAnalysis.Builder analysisBuilder = new ImageAnalysis.Builder().setTargetRotation(rotation)
                     .setResolutionSelector(new ResolutionSelector.Builder()
                             .setResolutionStrategy(new ResolutionStrategy(
-                                    new Size(1280, 720),
+                                    profile == 2 ? new Size(1920, 1080) : new Size(1280, 720),
                                     ResolutionStrategy.FALLBACK_RULE_CLOSEST_LOWER_THEN_HIGHER))
                             .build())
                     .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST);
@@ -358,18 +386,41 @@ public final class ScanActivity extends ComponentActivity {
             Preview preview = previewBuilder.build();
             preview.setSurfaceProvider(viewfinder.getSurfaceProvider());
             analysis = analysisBuilder.build();
-            camera = provider.bindToLifecycle(this, lens.selector(), preview, analysis);
+            if (profile > 0) {
+                ImageCapture.Builder capture = new ImageCapture.Builder().setTargetRotation(rotation)
+                        .setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY);
+                configure(new Camera2Interop.Extender<>(capture));
+                ImageCapture still = capture.build();
+                camera = provider.bindToLifecycle(this, lens.selector(), preview, analysis, still);
+                moduleCapture = still;
+                moduleCaptureButton.setVisibility(View.VISIBLE);
+                moduleCaptureButton.setEnabled(!photoBusy && captureName == null);
+            } else {
+                camera = provider.bindToLifecycle(this, lens.selector(), preview, analysis);
+            }
             analysis.setAnalyzer(analyzer, frame -> scan(frame, generation));
             torchButton.setEnabled(camera.getCameraInfo().hasFlashUnit());
-            if (!photoBusy) status.setText(R.string.scan_aim_camera);
+            if (!photoBusy) {
+                status.setText(closeUp && profile == 0
+                        ? "Снимок этим модулем недоступен. Можно сканировать вживую"
+                        : getString(R.string.scan_aim_camera));
+            }
             focusOnPreview = closeUp;
             focusWhenReady();
             camera.getCameraInfo().getCameraState().observe(this, state -> {
                 if (state.getError() != null
-                        && state.getError().getCode() == CameraState.ERROR_STREAM_CONFIG) showCameraError();
+                        && state.getError().getCode() == CameraState.ERROR_STREAM_CONFIG) {
+                    viewfinder.post(() -> {
+                        if (generation == cameraGeneration && !isDestroyed() && !isFinishing()) {
+                            if (profile > 0) bindCamera(profile - 1);
+                            else showCameraError();
+                        }
+                    });
+                }
             });
         } catch (RuntimeException e) {
-            showCameraError();
+            if (profile > 0) bindCamera(profile - 1);
+            else showCameraError();
         }
     }
 
@@ -428,6 +479,87 @@ public final class ScanActivity extends ComponentActivity {
         }, ContextCompat.getMainExecutor(this));
     }
 
+    private void openFullCamera() {
+        if (photoBusy || captureName != null || fullCameraOpen) return;
+        try {
+            fullCameraOpen = true;
+            pauseLiveCamera();
+            launchCameraHome();
+        } catch (ActivityNotFoundException | SecurityException e) {
+            fullCameraOpen = false;
+            resumeLiveCamera();
+            status.setText("Откройте приложение «Камера» с главного экрана и выберите снимок из галереи");
+        }
+    }
+
+    private void launchCameraHome() {
+        try {
+            fullCamera.launch(new Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA));
+        } catch (ActivityNotFoundException unavailable) {
+            var packages = getPackageManager();
+            var handler = packages.resolveActivity(new Intent(MediaStore.ACTION_IMAGE_CAPTURE),
+                    PackageManager.MATCH_DEFAULT_ONLY);
+            Intent home = handler == null ? null : packages.getLaunchIntentForPackage(handler.activityInfo.packageName);
+            if (home == null) throw unavailable;
+            home.setFlags(home.getFlags() & ~Intent.FLAG_ACTIVITY_NEW_TASK);
+            fullCamera.launch(home);
+        }
+    }
+
+    private void pauseLiveCamera() {
+        if (provider == null) return;
+        ++cameraGeneration;
+        if (analysis != null) analysis.clearAnalyzer();
+        if (camera != null) camera.getCameraInfo().getCameraState().removeObservers(this);
+        camera = null;
+        moduleCapture = null;
+        moduleCaptureButton.setVisibility(View.GONE);
+        provider.unbindAll();
+    }
+
+    private File createScanCapture() throws IOException {
+        File directory = new File(getCacheDir(), "scan-captures");
+        if (!directory.isDirectory() && !directory.mkdirs()) throw new IOException("Cache unavailable");
+        File photo = File.createTempFile("label-", ".jpg", directory);
+        captureName = photo.getName();
+        captureButton.setEnabled(false);
+        fullCameraButton.setEnabled(false);
+        moduleCaptureButton.setEnabled(false);
+        photoButton.setEnabled(false);
+        lensButton.setEnabled(false);
+        closeUpButton.setEnabled(false);
+        return photo;
+    }
+
+    private void takeModulePhoto() {
+        if (moduleCapture == null || captureName != null || photoBusy) return;
+        try {
+            File photo = createScanCapture();
+            moduleShot = true;
+            status.setText("Снимаем бирку выбранным модулем…");
+            moduleCapture.takePicture(new ImageCapture.OutputFileOptions.Builder(photo).build(),
+                    ContextCompat.getMainExecutor(this), new ImageCapture.OnImageSavedCallback() {
+                        @Override public void onImageSaved(@NonNull ImageCapture.OutputFileResults result) {
+                            moduleShot = false;
+                            if (isDestroyed() || isFinishing()) photo.delete();
+                            else captureFinished(true);
+                        }
+
+                        @Override public void onError(@NonNull ImageCaptureException error) {
+                            moduleShot = false;
+                            if (isDestroyed() || isFinishing()) {
+                                photo.delete();
+                            } else {
+                                captureFinished(false);
+                                status.setText("Снимок недоступен. Попробуйте соседний модуль или камеру телефона");
+                            }
+                        }
+                    });
+        } catch (IOException e) {
+            status.setText("Не удалось подготовить файл для снимка");
+        }
+    }
+
     private void requestSystemCamera() {
         if (photoBusy || captureName != null) return;
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA)
@@ -438,29 +570,28 @@ public final class ScanActivity extends ComponentActivity {
     private void launchSystemCamera() {
         if (photoBusy || captureName != null) return;
         try {
-            File directory = new File(getCacheDir(), "scan-captures");
-            if (!directory.isDirectory() && !directory.mkdirs()) throw new IOException("Cache unavailable");
-            File photo = File.createTempFile("label-", ".jpg", directory);
-            captureName = photo.getName();
-            captureButton.setEnabled(false);
-            if (provider != null) {
-                ++cameraGeneration;
-                if (analysis != null) analysis.clearAnalyzer();
-                if (camera != null) camera.getCameraInfo().getCameraState().removeObservers(this);
-                camera = null;
-                provider.unbindAll();
-            }
+            File photo = createScanCapture();
+            pauseLiveCamera();
             systemCamera.launch(captureUri(photo));
         } catch (ActivityNotFoundException | IllegalArgumentException | SecurityException | IOException e) {
             discardCapture();
-            captureButton.setEnabled(true);
+            restorePhotoControls();
             resumeLiveCamera();
             status.setText("Не удалось открыть штатную камеру. Можно выбрать фото из галереи");
         }
     }
 
-    private void captureFinished(boolean saved) {
+    private void restorePhotoControls() {
         captureButton.setEnabled(true);
+        fullCameraButton.setEnabled(true);
+        moduleCaptureButton.setEnabled(moduleCapture != null);
+        photoButton.setEnabled(true);
+        lensButton.setEnabled(lenses.size() > 1);
+        closeUpButton.setEnabled(!lenses.isEmpty());
+    }
+
+    private void captureFinished(boolean saved) {
+        restorePhotoControls();
         if (captureName == null) return;
         File photo = captureFile(captureName);
         if (saved && photo.length() > 0) {
@@ -504,6 +635,8 @@ public final class ScanActivity extends ComponentActivity {
         ++focusRequest;
         photoButton.setEnabled(false);
         captureButton.setEnabled(false);
+        fullCameraButton.setEnabled(false);
+        moduleCaptureButton.setEnabled(false);
         resultsButton.setEnabled(false);
         status.setText("Читаем штрихкоды на фото…");
         analyzer.execute(() -> {
@@ -522,8 +655,7 @@ public final class ScanActivity extends ComponentActivity {
         boolean captured = captureName != null;
         discardCapture();
         photoBusy = false;
-        captureButton.setEnabled(true);
-        photoButton.setEnabled(true);
+        restorePhotoControls();
         if (captured) resumeLiveCamera();
         if (!failed && !results.isEmpty()) {
             found.clear();
@@ -582,11 +714,11 @@ public final class ScanActivity extends ComponentActivity {
 
     private void scan(ImageProxy frame, int generation) {
         try {
-            if (choosing || photoBusy || generation != cameraGeneration) return;
+            if (choosing || photoBusy || captureName != null || generation != cameraGeneration) return;
             List<BarcodeReader.Result> decoded = decoder.read(frame);
             if (decoded.isEmpty()) return;
             runOnUiThread(() -> {
-                if (choosing || photoBusy || isFinishing() || isDestroyed() || generation != cameraGeneration) return;
+                if (choosing || photoBusy || captureName != null || isFinishing() || isDestroyed() || generation != cameraGeneration) return;
                 if (collectResults(decoded)) updateResults();
             });
         } finally {
@@ -602,6 +734,7 @@ public final class ScanActivity extends ComponentActivity {
         restoredLens = state.getString("lens");
         pendingPhoto = state.getParcelable("pendingPhoto");
         captureName = state.getString("captureName");
+        fullCameraOpen = state.getBoolean("fullCameraOpen");
         manualDistance = state.getInt("manualDistance");
         closeUp = state.getBoolean("closeUp");
         var values = state.getStringArrayList("values");
@@ -616,7 +749,8 @@ public final class ScanActivity extends ComponentActivity {
     @Override protected void onSaveInstanceState(Bundle state) {
         state.putString("lens", lens == null ? restoredLens : lens.key());
         state.putParcelable("pendingPhoto", pendingPhoto);
-        state.putString("captureName", captureName);
+        state.putString("captureName", moduleShot ? null : captureName);
+        state.putBoolean("fullCameraOpen", fullCameraOpen);
         state.putInt("manualDistance", manualDistance);
         state.putBoolean("closeUp", closeUp);
         var values = new ArrayList<String>(found.size());

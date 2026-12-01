@@ -2,6 +2,11 @@
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-feature android:name="android.hardware.camera" android:required="false" />
     <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
+    <queries>
+        <intent>
+            <action android:name="android.media.action.IMAGE_CAPTURE" />
+        </intent>
+    </queries>
     <application android:allowBackup="false" android:dataExtractionRules="@xml/local_data"
         android:label="HardScan"
         android:icon="@drawable/ic_hardscan" android:theme="@style/HardScanTheme">

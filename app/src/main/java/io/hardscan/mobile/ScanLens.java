@@ -13,11 +13,13 @@ import androidx.camera.core.CameraInfo;
 import androidx.camera.core.CameraSelector;
 
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Locale;
 import java.util.List;
 
 @OptIn(markerClass = ExperimentalCamera2Interop.class)
 record ScanLens(String cameraId, String physicalId, String label, int facing, float nearFocus,
-                boolean manualFocus) {
+                boolean manualFocus, boolean calibrated) {
 
     static List<ScanLens> available(CameraManager manager, List<CameraInfo> cameras) {
         List<ScanLens> lenses = new ArrayList<>();
@@ -70,7 +72,31 @@ record ScanLens(String cameraId, String physicalId, String label, int facing, fl
         float limit = distance == null ? 0f : distance;
         boolean manual = limit > 0 && afOff && info.getAvailableCaptureRequestKeys()
                 .contains(CaptureRequest.LENS_FOCUS_DISTANCE);
-        return new ScanLens(id, physicalId, label, direction, limit, manual);
+        Integer calibration = info.get(CameraCharacteristics.LENS_INFO_FOCUS_DISTANCE_CALIBRATION);
+        boolean calibrated = calibration != null
+                && calibration == CameraCharacteristics.LENS_INFO_FOCUS_DISTANCE_CALIBRATION_CALIBRATED;
+        return new ScanLens(id, physicalId, label, direction, limit, manual, calibrated);
+    }
+
+    static List<ScanLens> macroOptions(List<ScanLens> cameras) {
+        List<ScanLens> rear = new ArrayList<>();
+        for (ScanLens camera : cameras) {
+            if (camera.rear()) rear.add(camera);
+        }
+        Collections.sort(rear, (left, right) -> {
+            boolean leftKnown = left.calibrated() && left.nearFocus() > 0;
+            boolean rightKnown = right.calibrated() && right.nearFocus() > 0;
+            int byCalibration = Boolean.compare(rightKnown, leftKnown);
+            return byCalibration == 0 ? Float.compare(right.nearFocus(), left.nearFocus()) : byCalibration;
+        });
+        return rear;
+    }
+
+    String macroLabel() {
+        if (calibrated && nearFocus > 0) {
+            return label + String.format(Locale.getDefault(), " · от ≈ %.1f см", 100f / nearFocus);
+        }
+        return label;
     }
 
     boolean rear() {
