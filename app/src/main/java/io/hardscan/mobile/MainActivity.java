@@ -179,6 +179,10 @@ public final class MainActivity extends ComponentActivity {
         });
         title("Площадка " + site);
         action("Сканировать бирку", true, () -> startDraft(true));
+        action("Сканировать по фото", false, () -> {
+            startDraft(false);
+            launchScanner(true);
+        });
         action("Ввести код вручную", false, () -> startDraft(false));
 
         List<Inventory.Equipment> entries = inventory.equipment(site);
@@ -247,12 +251,16 @@ public final class MainActivity extends ComponentActivity {
         String format = draft.getString("format");
         if (format != null) label(content, formatLabel(format), 13, ACCENT, 5);
         action(format == null ? "Сканировать бирку" : "Сканировать заново", false, this::launchScanner);
+        action("Сканировать по фото", false, () -> launchScanner(true));
         label(content, "Комментарий", 14, MUTED, 16);
         commentField = field("Что это за оборудование?", draft.getString("comment", ""), true);
         commentField.setMinLines(3);
 
         String photo = draft.getString("photo");
-        if (photo != null) showPhoto(photo);
+        if (photo != null) {
+            showPhoto(photo);
+            action("Прочитать коды с этого фото", false, () -> launchScanner(true, photo));
+        }
         action(photo == null ? "Сфотографировать" : "Переснять фото", false, () -> {
             rememberFields();
             hideKeyboard();
@@ -264,9 +272,19 @@ public final class MainActivity extends ComponentActivity {
     }
 
     private void launchScanner() {
+        launchScanner(false);
+    }
+
+    private void launchScanner(boolean photoOnly) {
+        launchScanner(photoOnly, null);
+    }
+
+    private void launchScanner(boolean photoOnly, String photo) {
         rememberFields();
         hideKeyboard();
-        scanner.launch(new Intent(this, ScanActivity.class));
+        Intent scan = new Intent(this, ScanActivity.class).putExtra(ScanActivity.PHOTO_ONLY, photoOnly);
+        if (photo != null) scan.setData(FileProvider.getUriForFile(this, getPackageName() + ".photos", photoFile(photo)));
+        scanner.launch(scan);
     }
 
     private void takePhoto() {

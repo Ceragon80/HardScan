@@ -2,24 +2,31 @@ package io.hardscan.mobile;
 
 import android.Manifest;
 import android.app.AlertDialog;
+import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.hardware.camera2.CameraManager;
 import android.hardware.camera2.CaptureRequest;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.util.Size;
 import android.view.MotionEvent;
 import android.view.Surface;
+import android.view.View;
 import android.widget.Button;
 import android.widget.LinearLayout;
+import android.widget.SeekBar;
 import android.widget.TextView;
 
 import androidx.activity.ComponentActivity;
 import androidx.activity.EdgeToEdge;
+import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.OptIn;
+import androidx.camera.camera2.interop.Camera2CameraControl;
 import androidx.camera.camera2.interop.Camera2Interop;
+import androidx.camera.camera2.interop.CaptureRequestOptions;
 import androidx.camera.camera2.interop.ExperimentalCamera2Interop;
 import androidx.camera.core.Camera;
 import androidx.camera.core.CameraState;
@@ -33,7 +40,11 @@ import androidx.camera.lifecycle.ProcessCameraProvider;
 import androidx.camera.view.PreviewView;
 import androidx.core.content.ContextCompat;
 
+import com.google.common.util.concurrent.ListenableFuture;
+
+import java.io.IOException;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
@@ -46,6 +57,7 @@ import zxingcpp.BarcodeReader;
 public final class ScanActivity extends ComponentActivity {
     static final String CODE = "barcode";
     static final String FORMAT = "format";
+    static final String PHOTO_ONLY = "photoOnly";
 
     private final ExecutorService analyzer = Executors.newSingleThreadExecutor();
 
@@ -54,6 +66,7 @@ public final class ScanActivity extends ComponentActivity {
     private final Set<Code> found = new LinkedHashSet<>();
     private volatile int cameraGeneration;
     private volatile boolean choosing;
+    private volatile boolean photoBusy;
     private final BarcodeDecoder decoder = new BarcodeDecoder();
     private PreviewView viewfinder;
     private ProcessCameraProvider provider;
@@ -66,7 +79,16 @@ public final class ScanActivity extends ComponentActivity {
     private TextView status;
     private List<ScanLens> lenses = new ArrayList<>();
     private ScanLens lens;
-    private String previousLens;
+    private SeekBar focusDistance;
+    private TextView focusLabel;
+    private Button photoButton;
+    private Uri pendingPhoto;
+    private boolean photoOnly;
+    private boolean focusOnPreview;
+    private int focusRequest;
+    private int manualDistance;
+    private final ActivityResultLauncher<String> photoPicker =
+            registerForActivityResult(new ActivityResultContracts.GetContent(), this::photoSelected);
     private String restoredLens;
     private boolean closeUp;
 
@@ -74,6 +96,7 @@ public final class ScanActivity extends ComponentActivity {
         super.onCreate(state);
         EdgeToEdge.enable(this);
         if (state != null) restore(state);
+        photoOnly = getIntent().getBooleanExtra(PHOTO_ONLY, false);
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         viewfinder = new PreviewView(this);
@@ -93,7 +116,7 @@ public final class ScanActivity extends ComponentActivity {
         controls.setPadding(dp(16), dp(12), dp(16), dp(8));
         controls.setBackgroundColor(0xe60e141b);
         root.addView(controls, new LinearLayout.LayoutParams(-1, -2));
-        Ui.insets(controls, false);
+        Ui.insets(controls, photoOnly);
 
         status = new TextView(this);
         status.setTextSize(16);
@@ -111,14 +134,49 @@ public final class ScanActivity extends ComponentActivity {
                 camera.getCameraControl().enableTorch(current == null || current == 0);
             }
         });
+        focusLabel = new TextView(this);
+        focusLabel.setText("Ручной фокус · вправо для более близкой бирки");
+        focusLabel.setVisibility(View.GONE);
+        controls.addView(focusLabel);
+        focusDistance = new SeekBar(this);
+        focusDistance.setContentDescription("Фокус: от автофокуса до минимальной дистанции");
+        focusDistance.setMax(100);
+        focusDistance.setVisibility(View.GONE);
+        focusDistance.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(SeekBar bar, int progress, boolean fromUser) {
+                if (fromUser) setMacroDistance(progress);
+            }
+            @Override public void onStartTrackingTouch(SeekBar bar) {}
+            @Override public void onStopTrackingTouch(SeekBar bar) {}
+        });
+        controls.addView(focusDistance);
+
         LinearLayout selection = new LinearLayout(this);
         controls.addView(selection);
+        photoButton = addButton(selection, "Сканировать по фото", this::openPhotoPicker);
         resultsButton = addButton(selection, "", this::chooseCode);
         updateResults();
         lensButton.setEnabled(false);
         closeUpButton.setEnabled(false);
         torchButton.setEnabled(false);
         setContentView(root);
+        viewfinder.getPreviewStreamState().observe(this, stream -> {
+            if (stream == PreviewView.StreamState.STREAMING) focusWhenReady();
+        });
+        if (photoOnly) {
+            viewfinder.setVisibility(View.GONE);
+            lensButton.setVisibility(View.GONE);
+            closeUpButton.setVisibility(View.GONE);
+            torchButton.setVisibility(View.GONE);
+            status.setText("Выберите снимок этикетки");
+            if (state == null) {
+                Uri attachedPhoto = getIntent().getData();
+                if (attachedPhoto == null) openPhotoPicker();
+                else photoSelected(attachedPhoto);
+            }
+        }
+        if (state != null && pendingPhoto != null) photoSelected(pendingPhoto);
+        if (photoOnly) return;
 
         var permission = registerForActivityResult(new ActivityResultContracts.RequestPermission(),
                 allowed -> {
@@ -175,7 +233,7 @@ public final class ScanActivity extends ComponentActivity {
                     ScanLens selected = lenses.get(index);
                     if (!selected.equals(lens)) {
                         lens = selected;
-                        if (closeUp) previousLens = selected.key();
+                        manualDistance = 0;
                         bindCamera();
                     }
                 })
@@ -191,29 +249,81 @@ public final class ScanActivity extends ComponentActivity {
     }
 
     private void toggleCloseUp() {
-        if (lens == null) return;
+        if (camera == null) return;
         closeUp = !closeUp;
         if (closeUp) {
-            previousLens = lens.key();
-            if (lens.rear()) {
-                for (ScanLens option : lenses) {
-                    if (option.rear() && (option.nearFocus() > lens.nearFocus()
-                            || option.nearFocus() == lens.nearFocus() && option.macroFocus() && !lens.macroFocus())) {
-                        lens = option;
-                    }
-                }
-            }
+            updateMacroControls();
+            focusOnPreview = true;
+            focusWhenReady();
         } else {
-            ScanLens previous = lensByKey(previousLens);
-            if (previous != null) lens = previous;
-            previousLens = null;
+            focusOnPreview = false;
+            clearManualFocus();
+            camera.getCameraControl().cancelFocusAndMetering();
+            updateMacroControls();
+            status.setText(R.string.scan_aim_camera);
         }
-        bindCamera();
+    }
+
+    private boolean supportsManualFocus() {
+        ScanLens parent = lens == null ? null : lensByKey(lens.cameraId());
+        return lens != null && lens.manualFocus() && parent != null && parent.manualFocus();
+    }
+
+    private void updateMacroControls() {
+        closeUpButton.setText(closeUp ? "Макро ✓" : "Макро");
+        int visibility = closeUp && supportsManualFocus() ? View.VISIBLE : View.GONE;
+        focusLabel.setVisibility(visibility);
+        focusDistance.setVisibility(visibility);
+        focusDistance.setProgress(manualDistance);
+    }
+
+    private void focusWhenReady() {
+        if (focusOnPreview && viewfinder.getPreviewStreamState().getValue() == PreviewView.StreamState.STREAMING
+                && viewfinder.getWidth() > 0 && viewfinder.getHeight() > 0) {
+            focusOnPreview = false;
+            if (manualDistance > 0 && supportsManualFocus()) setMacroDistance(manualDistance);
+            else focusAt(viewfinder.getWidth() / 2f, viewfinder.getHeight() / 2f);
+        }
+    }
+
+    private void setMacroDistance(int progress) {
+        if (camera == null || !closeUp || !supportsManualFocus()) return;
+        if (progress == 0) {
+            focusAt(viewfinder.getWidth() / 2f, viewfinder.getHeight() / 2f);
+            return;
+        }
+        manualDistance = progress;
+        var active = camera;
+        int request = ++focusRequest;
+        float diopters = lens.nearFocus() * progress / 100f;
+        var options = new CaptureRequestOptions.Builder()
+                .setCaptureRequestOption(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_OFF)
+                .setCaptureRequestOption(CaptureRequest.LENS_FOCUS_DISTANCE, diopters)
+                .build();
+        var result = Camera2CameraControl.from(active.getCameraControl()).setCaptureRequestOptions(options);
+        result.addListener(() -> {
+            if (active != camera || request != focusRequest || photoBusy || isDestroyed()) return;
+            try {
+                result.get();
+                status.setText("Ручной фокус. Двигайте ползунок до резкой бирки");
+            } catch (Exception e) {
+                clearManualFocus();
+                status.setText("Ручной фокус недоступен. Коснитесь бирки для автофокуса");
+            }
+        }, ContextCompat.getMainExecutor(this));
+    }
+
+    private ListenableFuture<Void> clearManualFocus() {
+        if (manualDistance == 0 || camera == null) return null;
+        manualDistance = 0;
+        focusDistance.setProgress(0);
+        ++focusRequest;
+        return Camera2CameraControl.from(camera.getCameraControl()).clearCaptureRequestOptions();
     }
 
     private void bindCamera() {
         int generation = ++cameraGeneration;
-        closeUpButton.setText(closeUp ? "Макро ✓" : "Макро");
+        updateMacroControls();
         torchButton.setEnabled(false);
         if (camera != null) camera.getCameraInfo().getCameraState().removeObservers(this);
         camera = null;
@@ -226,7 +336,7 @@ public final class ScanActivity extends ComponentActivity {
             ImageAnalysis.Builder analysisBuilder = new ImageAnalysis.Builder().setTargetRotation(rotation)
                     .setResolutionSelector(new ResolutionSelector.Builder()
                             .setResolutionStrategy(new ResolutionStrategy(
-                                    closeUp ? new Size(1920, 1080) : new Size(1280, 720),
+                                    new Size(1280, 720),
                                     ResolutionStrategy.FALLBACK_RULE_CLOSEST_LOWER_THEN_HIGHER))
                             .build())
                     .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST);
@@ -238,11 +348,9 @@ public final class ScanActivity extends ComponentActivity {
             camera = provider.bindToLifecycle(this, lens.selector(), preview, analysis);
             analysis.setAnalyzer(analyzer, frame -> scan(frame, generation));
             torchButton.setEnabled(camera.getCameraInfo().hasFlashUnit());
-            if (closeUp && lens.physicalId() == null && !lens.macroFocus()) {
-                var zoom = camera.getCameraInfo().getZoomState().getValue();
-                if (zoom != null) camera.getCameraControl().setZoomRatio(Math.min(1.5f, zoom.getMaxZoomRatio()));
-            }
-            status.setText(closeUp ? "Поднесите мелкую бирку и коснитесь её для фокусировки" : getString(R.string.scan_aim_camera));
+            if (!photoBusy) status.setText(R.string.scan_aim_camera);
+            focusOnPreview = closeUp;
+            focusWhenReady();
             camera.getCameraInfo().getCameraState().observe(this, state -> {
                 if (state.getError() != null
                         && state.getError().getCode() == CameraState.ERROR_STREAM_CONFIG) showCameraError();
@@ -256,9 +364,6 @@ public final class ScanActivity extends ComponentActivity {
         if (Build.VERSION.SDK_INT >= 28 && lens.physicalId() != null) {
             extender.setPhysicalCameraId(lens.physicalId());
         }
-        if (closeUp && lens.macroFocus()) {
-            extender.setCaptureRequestOption(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_MACRO);
-        }
     }
 
     private void showCameraError() {
@@ -269,15 +374,106 @@ public final class ScanActivity extends ComponentActivity {
     }
 
     private void focusAt(float x, float y) {
-        if (camera == null) return;
+        if (camera == null || photoBusy) return;
+        var cleared = clearManualFocus();
+        var active = camera;
+        int request = ++focusRequest;
+        if (cleared != null) {
+            cleared.addListener(() -> {
+                if (active == camera && request == focusRequest && !isDestroyed() && !photoBusy) {
+                    autofocus(active, request, x, y);
+                }
+            }, ContextCompat.getMainExecutor(this));
+        } else {
+            autofocus(active, request, x, y);
+        }
+    }
+
+    private void autofocus(Camera active, int request, float x, float y) {
+        if (closeUp && lens.nearFocus() == 0f) {
+            status.setText("У модуля фиксированный фокус. Меняйте расстояние до бирки");
+            return;
+        }
         var point = viewfinder.getMeteringPointFactory().createPoint(x, y);
         var action = new FocusMeteringAction.Builder(point).build();
-        var control = camera.getCameraControl();
-        control.startFocusAndMetering(action);
+        var result = active.getCameraControl().startFocusAndMetering(action);
+        if (!closeUp) return;
+        status.setText("Фокусировка на бирке…");
+        result.addListener(() -> {
+            if (active != camera || request != focusRequest || !closeUp || photoBusy || isDestroyed()) return;
+            try {
+                if (result.get().isFocusSuccessful()) {
+                    status.setText("Фокус наведён. Удерживайте бирку в кадре");
+                    return;
+                }
+            } catch (Exception ignored) {
+                // A fixed-focus lens or an interrupted autofocus request cannot lock focus.
+            }
+            status.setText(supportsManualFocus()
+                    ? "Отодвиньте телефон или настройте резкость ползунком"
+                    : "Отодвиньте телефон и коснитесь бирки снова");
+        }, ContextCompat.getMainExecutor(this));
+    }
+
+    private void openPhotoPicker() {
+        try {
+            photoPicker.launch("image/*");
+        } catch (ActivityNotFoundException e) {
+            status.setText("Не удалось открыть список фотографий");
+        }
+    }
+
+    private void photoSelected(Uri uri) {
+        if (uri == null) return;
+        pendingPhoto = uri;
+        photoBusy = true;
+        ++focusRequest;
+        photoButton.setEnabled(false);
+        resultsButton.setEnabled(false);
+        status.setText("Читаем штрихкоды на фото…");
+        analyzer.execute(() -> {
+            try {
+                var results = decoder.readPhoto(getContentResolver(), uri);
+                runOnUiThread(() -> photoFinished(results, false));
+            } catch (IOException | RuntimeException e) {
+                runOnUiThread(() -> photoFinished(Collections.emptyList(), true));
+            }
+        });
+    }
+
+    private void photoFinished(List<BarcodeReader.Result> results, boolean failed) {
+        if (isFinishing() || isDestroyed()) return;
+        pendingPhoto = null;
+        photoBusy = false;
+        photoButton.setEnabled(true);
+        if (!failed && !results.isEmpty()) {
+            found.clear();
+            collectResults(results);
+            updateResults();
+            if (!found.isEmpty()) {
+                status.setText("Выберите код, найденный на фото");
+                chooseCode();
+                return;
+            }
+        }
+        updateResults();
+        status.setText(failed ? "Не удалось открыть фотографию" : "Штрихкоды не найдены. Попробуйте снимок, где этикетка крупнее");
+    }
+
+    private boolean collectResults(List<BarcodeReader.Result> results) {
+        boolean changed = false;
+        for (BarcodeReader.Result result : results) {
+            if (found.size() >= BarcodeDecoder.MAX_CODES) break;
+            String value = result.getText();
+            if (value != null && !value.isEmpty()) changed |= found.add(new Code(value, result.getFormat().name()));
+        }
+        return changed;
     }
 
     private void chooseCode() {
-        if (found.isEmpty()) return;
+        if (found.isEmpty()) {
+            return;
+        }
         choosing = true;
         List<Code> options = new ArrayList<>(found);
         String[] descriptions = new String[options.size()];
@@ -302,25 +498,17 @@ public final class ScanActivity extends ComponentActivity {
 
     private void updateResults() {
         resultsButton.setText(getString(R.string.scan_choose_code_count, found.size()));
-        resultsButton.setEnabled(!found.isEmpty());
+        resultsButton.setEnabled(!photoBusy && !found.isEmpty());
     }
 
     private void scan(ImageProxy frame, int generation) {
         try {
-            if (choosing || generation != cameraGeneration) return;
+            if (choosing || photoBusy || generation != cameraGeneration) return;
             List<BarcodeReader.Result> decoded = decoder.read(frame);
             if (decoded.isEmpty()) return;
             runOnUiThread(() -> {
-                if (choosing || isFinishing() || isDestroyed() || generation != cameraGeneration) return;
-                boolean changed = false;
-                for (BarcodeReader.Result result : decoded) {
-                    if (found.size() >= BarcodeDecoder.MAX_CODES) break;
-                    String value = result.getText();
-                    if (value != null && !value.isEmpty()) {
-                        changed |= found.add(new Code(value, result.getFormat().name()));
-                    }
-                }
-                if (changed) updateResults();
+                if (choosing || photoBusy || isFinishing() || isDestroyed() || generation != cameraGeneration) return;
+                if (collectResults(decoded)) updateResults();
             });
         } finally {
             frame.close();
@@ -333,7 +521,8 @@ public final class ScanActivity extends ComponentActivity {
 
     private void restore(Bundle state) {
         restoredLens = state.getString("lens");
-        previousLens = state.getString("previousLens");
+        pendingPhoto = state.getParcelable("pendingPhoto");
+        manualDistance = state.getInt("manualDistance");
         closeUp = state.getBoolean("closeUp");
         var values = state.getStringArrayList("values");
         var formats = state.getStringArrayList("formats");
@@ -346,7 +535,8 @@ public final class ScanActivity extends ComponentActivity {
 
     @Override protected void onSaveInstanceState(Bundle state) {
         state.putString("lens", lens == null ? restoredLens : lens.key());
-        state.putString("previousLens", previousLens);
+        state.putParcelable("pendingPhoto", pendingPhoto);
+        state.putInt("manualDistance", manualDistance);
         state.putBoolean("closeUp", closeUp);
         var values = new ArrayList<String>(found.size());
         var formats = new ArrayList<String>(found.size());

@@ -7,7 +7,9 @@ import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.Rect;
 
+import androidx.core.content.FileProvider;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
+import androidx.test.platform.app.InstrumentationRegistry;
 
 import com.google.zxing.BarcodeFormat;
 import com.google.zxing.MultiFormatWriter;
@@ -16,6 +18,8 @@ import com.google.zxing.common.BitMatrix;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 
+import java.io.File;
+import java.io.FileOutputStream;
 import java.nio.ByteBuffer;
 import java.util.Arrays;
 import java.util.HashSet;
@@ -41,6 +45,24 @@ public final class BarcodeDecoderTest {
                 "45010000001", "LOT-000001", "LOT-01", "MODULE-01", "MODULE-02"));
         assertEquals(expected, readValues(reader, frame, 0));
         assertEquals(expected, readValues(reader, frame, 90));
+
+        var context = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        File directory = new File(context.getFilesDir(), "photos");
+        assertTrue(directory.isDirectory() || directory.mkdirs());
+        File photo = File.createTempFile("label", ".jpg", directory);
+        try {
+            try (var output = new FileOutputStream(photo)) {
+                assertTrue(frame.compress(Bitmap.CompressFormat.JPEG, 90, output));
+            }
+            Set<String> imported = new HashSet<>();
+            var uri = FileProvider.getUriForFile(context, context.getPackageName() + ".photos", photo);
+            for (var code : new BarcodeDecoder().readPhoto(context.getContentResolver(), uri)) {
+                imported.add(code.getText());
+            }
+            assertEquals(expected, imported);
+        } finally {
+            photo.delete();
+        }
     }
 
     @Test

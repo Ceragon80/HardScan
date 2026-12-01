@@ -3,6 +3,7 @@ package io.hardscan.mobile;
 import android.hardware.camera2.CameraAccessException;
 import android.hardware.camera2.CameraCharacteristics;
 import android.hardware.camera2.CameraManager;
+import android.hardware.camera2.CaptureRequest;
 import android.os.Build;
 
 import androidx.annotation.OptIn;
@@ -16,7 +17,7 @@ import java.util.List;
 
 @OptIn(markerClass = ExperimentalCamera2Interop.class)
 record ScanLens(String cameraId, String physicalId, String label, int facing, float nearFocus,
-                boolean macroFocus) {
+                boolean manualFocus) {
 
     static List<ScanLens> available(CameraManager manager, List<CameraInfo> cameras) {
         List<ScanLens> lenses = new ArrayList<>();
@@ -58,15 +59,18 @@ record ScanLens(String cameraId, String physicalId, String label, int facing, fl
         Float distance = info.get(CameraCharacteristics.LENS_INFO_MINIMUM_FOCUS_DISTANCE);
         float[] focal = info.get(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS);
         int[] modes = info.get(CameraCharacteristics.CONTROL_AF_AVAILABLE_MODES);
-        boolean macro = false;
+        boolean afOff = false;
         if (modes != null) {
             for (int mode : modes) {
-                if (mode == CameraCharacteristics.CONTROL_AF_MODE_MACRO) macro = true;
+                if (mode == CameraCharacteristics.CONTROL_AF_MODE_OFF) afOff = true;
             }
         }
         String label = side + (physicalId == null ? " · " + id : " · модуль " + physicalId);
         if (focal != null && focal.length > 0) label += " · " + focal[0] + " мм";
-        return new ScanLens(id, physicalId, label, direction, distance == null ? 0f : distance, macro);
+        float limit = distance == null ? 0f : distance;
+        boolean manual = limit > 0 && afOff && info.getAvailableCaptureRequestKeys()
+                .contains(CaptureRequest.LENS_FOCUS_DISTANCE);
+        return new ScanLens(id, physicalId, label, direction, limit, manual);
     }
 
     boolean rear() {
