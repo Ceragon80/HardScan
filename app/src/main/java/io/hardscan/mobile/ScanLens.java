@@ -1,6 +1,8 @@
 package io.hardscan.mobile;
 
+import android.hardware.camera2.CameraAccessException;
 import android.hardware.camera2.CameraCharacteristics;
+import android.hardware.camera2.CameraManager;
 import android.os.Build;
 
 import androidx.annotation.OptIn;
@@ -16,17 +18,17 @@ import java.util.List;
 record ScanLens(String cameraId, String physicalId, String label, int facing, float nearFocus,
                 boolean macroFocus) {
 
-    static List<ScanLens> available(List<CameraInfo> cameras) {
+    static List<ScanLens> available(CameraManager manager, List<CameraInfo> cameras) {
         List<ScanLens> lenses = new ArrayList<>();
         for (CameraInfo camera : cameras) {
             var info = Camera2CameraInfo.from(camera);
             String id = info.getCameraId();
-            var parent = Camera2CameraInfo.extractCameraCharacteristics(camera);
+            var parent = characteristics(manager, id);
+            if (parent == null) continue;
             lenses.add(from(id, null, parent));
             if (Build.VERSION.SDK_INT >= 28) {
-                var characteristics = info.getCameraCharacteristicsMap();
                 for (String physicalId : parent.getPhysicalCameraIds()) {
-                    var physical = characteristics.get(physicalId);
+                    var physical = characteristics(manager, physicalId);
                     if (physical != null && !physicalId.equals(id)) {
                         lenses.add(from(id, physicalId, physical));
                     }
@@ -34,6 +36,15 @@ record ScanLens(String cameraId, String physicalId, String label, int facing, fl
             }
         }
         return lenses;
+    }
+
+    private static CameraCharacteristics characteristics(CameraManager manager, String id) {
+        try {
+            return manager.getCameraCharacteristics(id);
+        } catch (CameraAccessException | IllegalArgumentException e) {
+            // Some devices do not expose the characteristics of every advertised module.
+            return null;
+        }
     }
 
     private static ScanLens from(String id, String physicalId, CameraCharacteristics info) {

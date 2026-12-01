@@ -4,6 +4,7 @@ import android.Manifest;
 import android.app.AlertDialog;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.hardware.camera2.CameraManager;
 import android.hardware.camera2.CaptureRequest;
 import android.os.Build;
 import android.os.Bundle;
@@ -145,7 +146,7 @@ public final class ScanActivity extends ComponentActivity {
             if (isFinishing() || isDestroyed()) return;
             try {
                 provider = request.get();
-                lenses = ScanLens.available(provider.getAvailableCameraInfos());
+                lenses = ScanLens.available(getSystemService(CameraManager.class), provider.getAvailableCameraInfos());
                 if (lenses.isEmpty()) throw new IllegalStateException("Нет камеры");
                 lens = lensByKey(restoredLens);
                 if (lens == null) {
@@ -301,7 +302,7 @@ public final class ScanActivity extends ComponentActivity {
     }
 
     private void updateResults() {
-        resultsButton.setText("Выбрать код (" + found.size() + ")");
+        resultsButton.setText(getString(R.string.scan_choose_code_count, found.size()));
         resultsButton.setEnabled(!found.isEmpty());
     }
 
