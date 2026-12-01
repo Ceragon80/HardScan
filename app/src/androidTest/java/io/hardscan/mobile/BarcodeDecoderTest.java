@@ -47,7 +47,12 @@ public final class BarcodeDecoderTest {
         assertEquals(expected, readValues(reader, frame, 90));
 
         var context = InstrumentationRegistry.getInstrumentation().getTargetContext();
-        File directory = new File(context.getFilesDir(), "photos");
+        assertPhotoContents(frame, expected, new File(context.getFilesDir(), "photos"));
+        assertPhotoContents(frame, expected, new File(context.getCacheDir(), "scan-captures"));
+    }
+
+    private static void assertPhotoContents(Bitmap frame, Set<String> expected, File directory) throws Exception {
+        var context = InstrumentationRegistry.getInstrumentation().getTargetContext();
         assertTrue(directory.isDirectory() || directory.mkdirs());
         File photo = File.createTempFile("label", ".jpg", directory);
         try {
