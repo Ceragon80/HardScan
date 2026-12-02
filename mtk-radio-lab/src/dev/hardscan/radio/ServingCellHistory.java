@@ -9,6 +9,11 @@ final class ServingCellHistory {
     private static final int MAX_ITEMS = 12;
     private final ArrayDeque<String> entries = new ArrayDeque<>();
     private int pendingPci = -1;
+    private int pendingEarfcn = -1;
+    private int rsrpRaw, rsrqRaw;
+    private int signalStage;
+    private Measurement measurement;
+    private final Map<Integer, Measurement> signals = new TreeMap<>();
     private int pendingIndex = -1;
     private final Map<Integer, String> carriers = new TreeMap<>();
     private int lastPci = -1;
@@ -16,6 +21,7 @@ final class ServingCellHistory {
     private long startMs = -1;
 
     boolean accept(String key, int value, long receivedMs) {
+        if (signalStage != 0 && readSignal(key, value, receivedMs)) return false;
         if (startMs < 0) startMs = receivedMs;
         switch (key) {
             case "servindex":
@@ -32,11 +38,17 @@ final class ServingCellHistory {
                 if (pendingIndex >= 0 && pendingPci >= 0 && value >= 0 && value <= 262143) {
                     int index = pendingIndex;
                     int pci = pendingPci;
-                    pendingIndex = -1;
-                    pendingPci = -1;
+                    pendingEarfcn = value;
+                    signalStage = 1;
                     boolean changed = index == 0 && lastEarfcn >= 0 &&
                         (value != lastEarfcn || pci != lastPci);
-                    if (changed) carriers.clear();
+                    if (changed) {
+                        carriers.clear();
+                        signals.clear();
+                    }
+                    Measurement previous = signals.get(index);
+                    if (previous != null && (previous.pci != pci || previous.earfcn != value))
+                        signals.remove(index);
                     double seconds = Math.max(0, receivedMs - startMs) / 1000.0;
                     String role = index == 0 ? "PCC" : "SCC " + index;
                     carriers.put(index, String.format(Locale.ROOT,
@@ -53,8 +65,62 @@ final class ServingCellHistory {
         return false;
     }
 
+    private boolean readSignal(String key, int value, long receivedMs) {
+        if (signalStage == 1 && key.equals("serv_rsrp")) {
+            rsrpRaw = value;
+            signalStage = 2;
+            return true;
+        }
+        if (signalStage == 2 && key.equals("serv_rsrq")) {
+            rsrqRaw = value;
+            signalStage = 3;
+            return true;
+        }
+        boolean complete = signalStage == 3 && key.equals("serv_rssnr");
+        if (complete) {
+            measurement = new Measurement(pendingIndex, pendingPci, pendingEarfcn,
+                rsrpRaw, rsrqRaw, value, receivedMs);
+            signals.put(pendingIndex, measurement);
+        }
+        signalStage = 0;
+        pendingIndex = -1;
+        pendingPci = -1;
+        return complete;
+    }
+
+    Measurement takeMeasurement() {
+        Measurement result = measurement;
+        measurement = null;
+        return result;
+    }
+
     String carrierSummary() {
-        return String.join("\n", carriers.values());
+        java.util.StringJoiner summary = new java.util.StringJoiner("\n");
+        for (Map.Entry<Integer, String> carrier : carriers.entrySet()) {
+            summary.add(carrier.getValue());
+            Measurement signal = signals.get(carrier.getKey());
+            if (signal != null) {
+                summary.add(String.format(Locale.ROOT, "  Коды сигнала +%.1f с · RSRP %d / RSRQ %d / SINR %d",
+                    Math.max(0, signal.receivedMs - startMs) / 1000.0,
+                    signal.rsrp, signal.rsrq, signal.sinr));
+            }
+        }
+        return summary.toString();
+    }
+
+    static final class Measurement {
+        final int index, pci, earfcn, rsrp, rsrq, sinr;
+        final long receivedMs;
+
+        Measurement(int index, int pci, int earfcn, int rsrp, int rsrq, int sinr, long receivedMs) {
+            this.index = index;
+            this.pci = pci;
+            this.earfcn = earfcn;
+            this.rsrp = rsrp;
+            this.rsrq = rsrq;
+            this.sinr = sinr;
+            this.receivedMs = receivedMs;
+        }
     }
 
     private void remember(int earfcn, int pci, long receivedMs) {

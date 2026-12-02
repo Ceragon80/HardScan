@@ -42,7 +42,7 @@ final class LiveSession {
                 try(InputStream in=p.getInputStream()){
                     DmfTrace reader=new DmfTrace(log);reader.live(in,observer::radio);
                     int exit=p.waitFor();diagnostic.join(2500);
-                    synchronized(report){report.append("exit=").append(exit).append("  bytes=").append(reader.scanned).append("  fields=").append(reader.events);}
+                    synchronized(report){report.append("exit=").append(exit).append("  bytes=").append(reader.scanned).append("  fields=").append(reader.events).append("  carrier_measurements=").append(reader.carrierMeasurements);}
                 }finally{stop();watchdog.interrupt();}
             }catch(Exception e){synchronized(report){report.append("Ошибка: ").append(e.getMessage());}}
             String result; synchronized(report){result=report.toString();}

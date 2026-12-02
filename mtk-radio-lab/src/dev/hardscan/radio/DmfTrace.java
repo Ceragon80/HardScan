@@ -9,11 +9,11 @@ import java.util.zip.*;
 final class DmfTrace {
     private static final byte[] PREFIX="[CODE DMF] ".getBytes(StandardCharsets.US_ASCII);
     private static final Pattern PARAM=Pattern.compile("(?:^|,\\s*)([a-zA-Z0-9_]+)\\s*=\\s*(-?\\d+)(?=,|$)");
-    private static final Pattern WANTED=Pattern.compile("serv_earfcn|physical_cell_id|cell_id|servindex|(?:rsrp|rsrq|rssi|sinr)(?:_rx[0-3])?|lte_dl_mcs|dl_bler0|dl_bler|ul_bler|freq_band_indicator|dl_bandwidth|ul_bandwidth|cell_measurement_bw|sdap_throughput_dl|sdap_throughput_ul|is_rrc_idle_mode|rach_reason_temp_lte|rach_result|rach_attempt_counter|mcc|mnc|tracking_area_code|dl_frequency|ul_frequency|l1_dl_tput|l1_ul_tput|ip_sdap_dl_tput|ip_sdap_ul_tput|ul_grant");
+    private static final Pattern WANTED=Pattern.compile("serv_earfcn|physical_cell_id|cell_id|servindex|serv_rsrp|serv_rsrq|serv_rssnr|(?:rsrp|rsrq|rssi|sinr)(?:_rx[0-3])?|lte_dl_mcs|dl_bler0|dl_bler|ul_bler|freq_band_indicator|dl_bandwidth|ul_bandwidth|cell_measurement_bw|sdap_throughput_dl|sdap_throughput_ul|is_rrc_idle_mode|rach_reason_temp_lte|rach_result|rach_attempt_counter|mcc|mnc|tracking_area_code|dl_frequency|ul_frequency|l1_dl_tput|l1_ul_tput|ip_sdap_dl_tput|ip_sdap_ul_tput|ul_grant");
     final Map<String,Integer> latest=new LinkedHashMap<>();
-    long events, scanned;
+    long events, scanned, carrierMeasurements;
     int parts;
-    private final ServingCellHistory history=new ServingCellHistory();
+    private ServingCellHistory history=new ServingCellHistory();
     interface Progress {void update(long bytes,long events,Map<String,Integer> latest,String changes,String carriers);}
     private Progress progress;
     private boolean live;
@@ -41,7 +41,7 @@ final class DmfTrace {
     }
     private void part(InputStream src) throws IOException {
         for(byte magic:new byte[]{'!','N','S','G'})if(src.read()!=magic)throw new IOException("Нет сигнатуры !NSG");
-        parts++;scan(src,4);
+        parts++;history=new ServingCellHistory();scan(src,4);
     }
     void live(InputStream input,Progress listener) throws IOException {
         live=true;progress=listener;scan(input,0);output.flush();
@@ -72,17 +72,31 @@ final class DmfTrace {
     }
     private void emit(byte[] bytes,int size,long offset) throws IOException {
         Matcher m=PARAM.matcher(new String(bytes,0,size,StandardCharsets.US_ASCII));
-        while(m.find()){
+        if(!m.find()){history.accept("",0,0);return;}
+        do{
             String key=m.group(1);
-            if(!WANTED.matcher(key).matches())continue;
+
             int value;
-            try{value=Integer.parseInt(m.group(2));}catch(NumberFormatException ignore){continue;}
+            try{value=Integer.parseInt(m.group(2));}catch(NumberFormatException ignore){history.accept("",0,0);continue;}
             long receivedMs=live?System.currentTimeMillis():0;
-            if(live && history.accept(key,value,receivedMs))latest.clear();
+            boolean changed=history.accept(key,value,receivedMs);
+            if(!WANTED.matcher(key).matches())continue;
+            if(live && changed)latest.clear();
             if(!live || !(key.equals("servindex") || key.equals("physical_cell_id") ||
                 key.equals("serv_earfcn")))latest.put(key,value);
             events++;
             output.write((live?"{\"timeMs\":"+receivedMs+",\"source\":\"mtk.live":"{\"source\":\"nsg.dmf") + "\",\"part\":"+parts+",\"byteOffset\":"+offset+",\"field\":\""+key+"\",\"value\":"+value+"}\n");
-        }
+            ServingCellHistory.Measurement signal=history.takeMeasurement();
+            if(signal!=null)writeMeasurement(signal,offset);
+        }while(m.find());
     }
+    private void writeMeasurement(ServingCellHistory.Measurement signal,long offset) throws IOException {
+        output.write((live?"{\"timeMs\":"+signal.receivedMs+",\"source\":\"mtk.live.carrier":
+            "{\"source\":\"nsg.dmf.carrier") + "\",\"part\":"+parts+",\"byteOffset\":"+offset+
+            ",\"servindex\":"+signal.index+",\"pci\":"+signal.pci+",\"earfcn\":"+signal.earfcn+
+            ",\"serv_rsrp\":"+signal.rsrp+",\"serv_rsrq\":"+signal.rsrq+
+            ",\"serv_rssnr\":"+signal.sinr+"}\n");
+        carrierMeasurements++;
+    }
+
 }

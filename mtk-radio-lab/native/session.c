@@ -154,29 +154,49 @@ static int idle(const char *reply){
     const char *s=strchr(reply,',');return s && (!strcasecmp(s+1,"idle")||!strcasecmp(s+1,"stopped")||!strcasecmp(s+1,"inactive"));
 }
 static int capture(int master){
-    long long end=now()+30000;unsigned char buf[16384];long long bytes=0;
+    long long end=now()+30000;
+    unsigned char buf[16384];
+    long long bytes=0;
+    const char *reason="timer";
+    int error=0, rc=0;
     while(!cancelled && now()<end){
         struct pollfd p[2]={{.fd=master,.events=POLLIN},{.fd=STDIN_FILENO,.events=POLLIN}};
         int res=poll(p,2,200);
-        if(res<0){if(errno==EINTR)continue;return -1;}
-        if(p[1].revents)break;
-        if(p[0].revents&(POLLERR|POLLHUP|POLLNVAL))break;
-        if(p[0].revents&POLLIN){
-            ssize_t n=read(master,buf,sizeof(buf));
-            if(n<=0)break;
-            bytes+=n;size_t done=0;
-            while(done<(size_t)n){
-                struct pollfd w={.fd=1,.events=POLLOUT};
-                if(poll(&w,1,500)<=0)return -1;
-                ssize_t sent=write(1,buf+done,(size_t)n-done);
-                if(sent<0 && errno==EAGAIN)continue;
-                if(sent<=0)return -1;
-                done+=(size_t)sent;
+        if(res<0){
+            if(errno==EINTR)continue;
+            reason="capture_poll_error";error=errno;rc=4;break;
+        }
+        if(p[1].revents){reason="app_stop";break;}
+        if(p[0].revents&(POLLERR|POLLHUP|POLLNVAL)){
+            reason="pty_poll_closed";error=p[0].revents;rc=4;break;
+        }
+        if(!(p[0].revents&POLLIN))continue;
+        ssize_t n=read(master,buf,sizeof(buf));
+        if(n<0 && errno==EINTR)continue;
+        if(n<=0){reason=n==0?"pty_eof":"pty_read_error";error=n<0?errno:0;rc=4;break;}
+        size_t done=0;
+        while(done<(size_t)n && !cancelled){
+            struct pollfd w={.fd=STDOUT_FILENO,.events=POLLOUT};
+            int writable=poll(&w,1,500);
+            if(writable<0 && errno==EINTR)continue;
+            if(writable<=0){
+                reason=writable==0?"output_timeout":"output_poll_error";
+                error=writable<0?errno:0;rc=4;goto finish;
             }
+            if(w.revents&(POLLERR|POLLHUP|POLLNVAL)){
+                reason="output_poll_closed";error=w.revents;rc=4;goto finish;
+            }
+            ssize_t sent=write(STDOUT_FILENO,buf+done,(size_t)n-done);
+            if(sent<0 && (errno==EAGAIN||errno==EINTR))continue;
+            if(sent<=0){reason="output_write_error";error=sent<0?errno:0;rc=4;goto finish;}
+            done+=(size_t)sent;
+            bytes+=sent;
         }
     }
-    fprintf(stderr,"capture_bytes=%lld\n",bytes);
-    return bytes?0:2;
+    if(cancelled)reason="signal_stop";
+finish:
+    fprintf(stderr,"capture_end=%s detail=%d capture_bytes=%lld\n",reason,error,bytes);
+    return rc?rc:bytes?0:2;
 }
 int main(void){
     signal(SIGPIPE,SIG_IGN);signal(SIGTERM,cancel);signal(SIGINT,cancel);
@@ -204,6 +224,8 @@ int main(void){
             status("worker_interrupted");
         }
         if(recover()){status("recovery_conflict");return 3;}
+        if(WIFSIGNALED(ws))fprintf(stderr,"worker_signal=%d\n",WTERMSIG(ws));
+        else if(WIFEXITED(ws))fprintf(stderr,"worker_exit=%d\n",WEXITSTATUS(ws));
         return WIFEXITED(ws)?WEXITSTATUS(ws):3;
     }
     int sock=connect_logger(0);if(sock<0){perror("connect_logger");return 2;}

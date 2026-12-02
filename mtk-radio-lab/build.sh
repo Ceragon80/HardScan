@@ -27,5 +27,5 @@ if [ ! -f "$ks" ]; then
  mkdir -p "$(dirname "$ks")"
  keytool -genkeypair -keystore "$ks" -storepass android -keypass android -alias androiddebugkey -dname "CN=Radio Lab Debug" -keyalg RSA -keysize 2048 -validity 3650
 fi
-"$bt/apksigner" sign --ks "$ks" --ks-pass "$password" --key-pass "$password" --out dist/MTK-Radio-Lab.apk "$out/aligned.apk"
+"$bt/apksigner" sign --ks "$ks" --ks-pass "$password" --out dist/MTK-Radio-Lab.apk "$out/aligned.apk"
 "$bt/apksigner" verify --verbose dist/MTK-Radio-Lab.apk
