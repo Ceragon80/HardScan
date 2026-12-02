@@ -95,7 +95,9 @@ final class DmfTrace {
             "{\"source\":\"nsg.dmf.carrier") + "\",\"part\":"+parts+",\"byteOffset\":"+offset+
             ",\"servindex\":"+signal.index+",\"pci\":"+signal.pci+",\"earfcn\":"+signal.earfcn+
             ",\"serv_rsrp\":"+signal.rsrp+",\"serv_rsrq\":"+signal.rsrq+
-            ",\"serv_rssnr\":"+signal.sinr+"}\n");
+            ",\"serv_rssnr\":"+signal.sinr+
+            ",\"rsrp_dbm_estimate\":"+signal.rsrpEstimateDbm()+
+            ",\"rsrp_quality\":\""+signal.rsrpQuality()+"\"}\n");
         carrierMeasurements++;
     }
 

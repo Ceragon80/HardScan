@@ -100,8 +100,8 @@ final class ServingCellHistory {
             summary.add(carrier.getValue());
             Measurement signal = signals.get(carrier.getKey());
             if (signal != null) {
-                summary.add(String.format(Locale.ROOT, "  Коды сигнала +%.1f с · RSRP %d / RSRQ %d / SINR %d",
-                    Math.max(0, signal.receivedMs - startMs) / 1000.0,
+                summary.add(String.format(Locale.ROOT, "  Сигнал +%.1f с · %s\n  Коды RSRP %d / RSRQ %d / SINR %d",
+                    Math.max(0, signal.receivedMs - startMs) / 1000.0, signal.rsrpDisplay(),
                     signal.rsrp, signal.rsrq, signal.sinr));
             }
         }
@@ -121,6 +121,26 @@ final class ServingCellHistory {
             this.sinr = sinr;
             this.receivedMs = receivedMs;
         }
+
+        private boolean hasSuspectTuple() {
+            return rsrp == 97 && rsrq == 34 && sinr == 47;
+        }
+
+        Integer rsrpEstimateDbm() {
+            return rsrp >= 1 && rsrp <= 96 ? rsrp - 140 : null;
+        }
+
+        String rsrpQuality() {
+            if (hasSuspectTuple()) return "suspect_tuple";
+            return rsrpEstimateDbm() == null ? "unmapped_code" : "estimated";
+        }
+
+        private String rsrpDisplay() {
+            if (hasSuspectTuple()) return "RSRP — (сомнительный набор кодов)";
+            Integer estimate = rsrpEstimateDbm();
+            return estimate == null ? "RSRP — (шкала кода не проверена)" : "RSRP ≈ " + estimate + " дБм";
+        }
+
     }
 
     private void remember(int earfcn, int pci, long receivedMs) {
