@@ -56,7 +56,7 @@ public final class RadioActivity extends Activity {
         liveButton.setOnClickListener(v->{
             if(liveSession!=null){liveSession.stop();liveButton.setEnabled(false);return;}
             new android.app.AlertDialog.Builder(this).setTitle("Сеанс emdlogger")
-                .setMessage("Закройте NSG и Cellular-Pro. При подтверждённом простое логгера приложение временно переключит ttyGS3 на свой PTY и восстановит исходную ссылку при завершении. Замер длится до 30 секунд.")
+                .setMessage("Закройте NSG и Cellular-Pro. При доступном штатном канале приложение временно переключит ttyGS3 на свой PTY и восстановит исходную ссылку при завершении. Замер длится до 30 секунд.")
                 .setNegativeButton("Отмена",null).setPositiveButton("Начать",(d,w)->live()).show();
         });
         state=label(page,"Готов к замеру",16);

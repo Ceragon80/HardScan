@@ -1,5 +1,6 @@
 #define _GNU_SOURCE
 #include <errno.h>
+#include <dirent.h>
 #include <fcntl.h>
 #include <poll.h>
 #include <pty.h>
@@ -58,11 +59,15 @@ static int recover(void){
     if(unlink(JOURNAL))return -1;
     status("original_link_verified");return 0;
 }
-static int own_link(const char *slave){
+static int own_link(const char *slave,const struct stat *expected){
     struct stat n,a;char old[128]={0};
+    if(lstat(NODE,&n))return -1;
+    if(expected && (n.st_dev!=expected->st_dev || n.st_ino!=expected->st_ino))return -1;
+    if(S_ISLNK(n.st_mode)){
     ssize_t bytes=readlink(NODE,old,sizeof(old)-1);
     if(bytes<10||strncmp(old,"/dev/pts/",9)||strspn(old+9,"0123456789")!=strlen(old+9)||!strcmp(old,slave))return -1;
-    if(lstat(NODE,&n)||symlink(slave,ALT)||lstat(ALT,&a))return -1;
+    }else if(!S_ISCHR(n.st_mode))return -1;
+    if(symlink(slave,ALT)||lstat(ALT,&a))return -1;
     int fd=open(WORK "/next",O_WRONLY|O_CREAT|O_TRUNC|O_NOFOLLOW|O_CLOEXEC,0600);
     if(fd<0)return -1;
     int ok=dprintf(fd,"%llu %llu\n",(unsigned long long)n.st_ino,(unsigned long long)a.st_ino)>0 && fsync(fd)==0;
@@ -85,6 +90,44 @@ static int connect_logger(int stopping){
     return fd;
 #endif
 }
+static int complete_reply(const char *command,const char *reply){
+    if(!strcmp(command,"getstatus"))return !strcmp(reply,"getstatus,1");
+    if(!strcmp(command,"deep_start,1"))return !strcmp(reply,"deep_start,1,1");
+    if(!strcmp(command,"deep_pause"))return !strcmp(reply,"deep_pause,1");
+    return 0;
+}
+#ifndef HOST_TEST
+static int stock_route_available(int socket_fd,struct stat *node){
+    if(lstat(NODE,node)||!S_ISCHR(node->st_mode))return 0;
+    struct ucred peer;
+    socklen_t size=sizeof(peer);
+    if(getsockopt(socket_fd,SOL_SOCKET,SO_PEERCRED,&peer,&size)||peer.pid<=1)return 0;
+    char proc[64],comm[32]={0};
+    snprintf(proc,sizeof(proc),"/proc/%d/comm",peer.pid);
+    FILE *file=fopen(proc,"r");
+    if(!file)return 0;
+    int named=fgets(comm,sizeof(comm),file)!=NULL && !strcmp(comm,"emdlogger\n");
+    fclose(file);
+    if(!named)return 0;
+    snprintf(proc,sizeof(proc),"/proc/%d/fd",peer.pid);
+    DIR *fds=opendir(proc);
+    if(!fds)return 0;
+    int available=1;struct dirent *entry;
+    while((entry=readdir(fds))){
+        if(entry->d_name[0]=='.')continue;
+        char target[256];
+        ssize_t n=readlinkat(dirfd(fds),entry->d_name,target,sizeof(target)-1);
+        if(n<0){if(errno==ENOENT)continue;available=0;break;}
+        target[n]=0;
+        struct stat current;
+        if(!strncmp(target,"/dev/pts/",9)||!strcmp(target,NODE)||
+           (fstatat(dirfd(fds),entry->d_name,&current,0)==0&&S_ISCHR(current.st_mode)&&current.st_rdev==node->st_rdev)){
+            available=0;break;
+        }
+    }
+    closedir(fds);return available;
+}
+#endif
 static int request(int fd,const char *command,char *reply,size_t cap){
     size_t len=strlen(command)+1;
     if(send(fd,command,len,MSG_NOSIGNAL)!=(ssize_t)len)return -1;
@@ -92,11 +135,13 @@ static int request(int fd,const char *command,char *reply,size_t cap){
     while(used+1<cap){
         int left=(int)(until-now());struct pollfd p={.fd=fd,.events=POLLIN};
         if(left<=0||poll(&p,1,left)<=0){
+            if(used && complete_reply(command,reply)){status(reply);status("reply_boundary=timeout");return 0;}
             if(used){reply[used]=0;int printable=strspn(reply,"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789, =_-");
                 if((size_t)printable==used)fprintf(stderr,"unterminated_reply=%s\n",reply);}
             return -1;
         }
         ssize_t n=recv(fd,reply+used,cap-1-used,0);
+        if(n==0&&used&&complete_reply(command,reply)){status(reply);status("reply_boundary=eof");return 0;}
         if(n<=0)return -1;
         used+=(size_t)n;reply[used]=0;
         if(memchr(reply,0,used))break;
@@ -164,7 +209,17 @@ int main(void){
     int sock=connect_logger(0);if(sock<0){perror("connect_logger");return 2;}
     char reply[256]={0};int master=-1,slave=-1,attempted=0,rc=2;char name[128];
     if(request(sock,"getstatus",reply,sizeof(reply))){status("status_unconfirmed");goto finish;}
+    struct stat stock;
+    const struct stat *expected=NULL;
+#ifdef HOST_TEST
     if(!idle(reply)){status("idle_state_unconfirmed");goto finish;}
+    (void)stock;
+#else
+    if((!idle(reply)&&strcmp(reply,"getstatus,1"))||!stock_route_available(sock,&stock)){
+        status("stock_route_unconfirmed");goto finish;
+    }
+    expected=&stock;
+#endif
     if(openpty(&master,&slave,name,NULL,NULL)){perror("openpty");goto finish;}
     struct termios raw;if(tcgetattr(slave,&raw)){perror("tcgetattr");goto finish;}
     cfmakeraw(&raw);
@@ -174,7 +229,13 @@ int main(void){
 #endif
     struct pollfd app={.fd=STDIN_FILENO,.events=POLLIN};
     if(cancelled||poll(&app,1,0)!=0){status("cancelled");goto finish;}
-    if(own_link(name)){status("route_setup_failed");goto finish;}
+#ifndef HOST_TEST
+    struct stat checked;
+    if(!stock_route_available(sock,&checked)||checked.st_ino!=stock.st_ino||checked.st_dev!=stock.st_dev){
+        status("stock_route_changed");goto finish;
+    }
+#endif
+    if(own_link(name,expected)){status("route_setup_failed");goto finish;}
     attempted=1;
     if(request(sock,"deep_start,1",reply,sizeof(reply))||strcmp(reply,"deep_start,1,1")){status("start_unconfirmed");goto finish;}
     if(fcntl(1,F_SETFL,fcntl(1,F_GETFL)|O_NONBLOCK)<0)goto finish;
