@@ -50,12 +50,9 @@ final class ServingCellHistory {
                         signals.clear();
                     }
                     Measurement previous = signals.get(index);
-                    if (previous != null && (previous.pci != pci || previous.earfcn != value))
+                    if (index == 0 && previous != null && (previous.pci != pci || previous.earfcn != value))
                         signals.remove(index);
-                    double seconds = Math.max(0, receivedMs - startMs) / 1000.0;
-                    String role = index == 0 ? "PCC" : "SCC " + index;
-                    carriers.put(index, String.format(Locale.ROOT,
-                        "%s   EARFCN %d · PCI %d   +%.1f с", role, value, pci, seconds));
+                    carriers.put(index, carrierLine(index, pci, value, receivedMs));
                     lastSeenMs.put(index, receivedMs);
                     if (index == 0) remember(value, pci, receivedMs);
                     return changed;
@@ -84,7 +81,8 @@ final class ServingCellHistory {
         if (complete) {
             measurement = new Measurement(pendingIndex, pendingPci, pendingEarfcn,
                 rsrpRaw, rsrqRaw, value, receivedMs);
-            signals.put(pendingIndex, measurement);
+            if (pendingIndex == 0 || measurement.rsrpEstimateDbm() != null)
+                signals.put(pendingIndex, measurement);
         }
         signalStage = 0;
         pendingIndex = -1;
@@ -101,10 +99,17 @@ final class ServingCellHistory {
     String carrierSummary(long nowMs) {
         java.util.StringJoiner summary = new java.util.StringJoiner("\n");
         for (Map.Entry<Integer, String> carrier : carriers.entrySet()) {
-            long ageMs = Math.max(0, nowMs - lastSeenMs.get(carrier.getKey()));
-            summary.add(carrier.getValue() + String.format(Locale.ROOT, " · возраст %.1f с%s",
-                ageMs / 1000.0, ageMs >= STALE_AFTER_MS ? " · устарело" : ""));
-            Measurement signal = signals.get(carrier.getKey());
+            int index = carrier.getKey();
+            Measurement signal = signals.get(index);
+            boolean secondarySignal = index != 0 && signal != null;
+            long receivedMs = secondarySignal ? signal.receivedMs : lastSeenMs.get(index);
+            String line = secondarySignal ?
+                carrierLine(index, signal.pci, signal.earfcn, receivedMs) : carrier.getValue();
+            long ageMs = Math.max(0, nowMs - receivedMs);
+            String ageLabel = secondarySignal ? "возраст сигнала" : "возраст записи";
+            summary.add(line + String.format(Locale.ROOT, " · %s %.1f с%s",
+                ageLabel, ageMs / 1000.0, ageMs >= STALE_AFTER_MS ? " · устарело" : ""));
+            if (index != 0 && signal == null) summary.add("  Сигнал · нет оценки RSRP");
             if (signal != null) {
                 summary.add(String.format(Locale.ROOT, "  Сигнал +%.1f с · %s\n  Коды RSRP %d / RSRQ %d / SINR %d",
                     Math.max(0, signal.receivedMs - startMs) / 1000.0, signal.rsrpDisplay(),
@@ -112,6 +117,13 @@ final class ServingCellHistory {
             }
         }
         return summary.toString();
+    }
+
+    private String carrierLine(int index, int pci, int earfcn, long receivedMs) {
+        double seconds = Math.max(0, receivedMs - startMs) / 1000.0;
+        String role = index == 0 ? "PCC" : "SCC " + index;
+        return String.format(Locale.ROOT, "%s   EARFCN %d · PCI %d   +%.1f с",
+            role, earfcn, pci, seconds);
     }
 
     static final class Measurement {
