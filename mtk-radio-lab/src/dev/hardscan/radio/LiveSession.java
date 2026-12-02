@@ -58,7 +58,7 @@ final class LiveSession {
                         observer.radio(bytes,fields,last,changes,carriers,averageMcs,lastRate[0]);
                     });
                     int exit=p.waitFor();diagnostic.join(2500);
-                    synchronized(report){report.append("exit=").append(exit).append("  bytes=").append(reader.scanned).append("  fields=").append(reader.events).append("  carrier_measurements=").append(reader.carrierMeasurements);}
+                    synchronized(report){report.append("exit=").append(exit).append("  bytes=").append(reader.scanned).append("  fields=").append(reader.events).append("  carrier_measurements=").append(reader.carrierMeasurements).append("  lte_scheduling_records=").append(reader.scheduling.exported);}
                 }finally{stop();watchdog.interrupt();}
             }catch(Exception e){synchronized(report){report.append("Ошибка: ").append(e.getMessage());}}
             String result; synchronized(report){result=report.toString();}
