@@ -15,7 +15,7 @@ final class DmfTrace {
     int parts;
     private ServingCellHistory history=new ServingCellHistory();
     private final RecentDlMcs dlMcs=new RecentDlMcs();
-    interface Progress {void update(long bytes,long events,Map<String,Integer> latest,String changes,String carriers,String averageMcs);}
+    interface Progress {void update(long bytes,long events,Map<String,Integer> latest,String changes,String carriers,String averageMcs) throws IOException;}
     private Progress progress;
     private boolean live;
     private final Writer output;
@@ -71,7 +71,7 @@ final class DmfTrace {
         }
         if(live)publish();
     }
-    private void publish() {
+    private void publish() throws IOException {
         long now=System.currentTimeMillis();
         progress.update(scanned,events,new LinkedHashMap<>(latest),history.display(),
             history.carrierSummary(now),dlMcs.display(System.nanoTime()/1000000));

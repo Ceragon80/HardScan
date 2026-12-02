@@ -1,5 +1,7 @@
 package dev.hardscan.radio;
 
+import android.net.TrafficStats;
+import android.os.SystemClock;
 import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.util.Map;
@@ -7,7 +9,7 @@ import org.json.JSONObject;
 
 final class LiveSession {
     interface Observer {
-        void radio(long bytes,long fields,Map<String,Integer> last,String changes,String carriers,String averageMcs);
+        void radio(long bytes,long fields,Map<String,Integer> last,String changes,String carriers,String averageMcs,String mobileRate);
         void done(String message);
     }
     private Process helper;
@@ -40,7 +42,21 @@ final class LiveSession {
                 });
                 diagnostic.start();
                 try(InputStream in=p.getInputStream()){
-                    DmfTrace reader=new DmfTrace(log);reader.live(in,observer::radio);
+                    DmfTrace reader=new DmfTrace(log);
+                    MobileTraffic traffic=new MobileTraffic();
+                    String[] lastRate={"—"};
+                    reader.live(in,(bytes,fields,last,changes,carriers,averageMcs)->{
+                        long elapsedMs=SystemClock.elapsedRealtime();
+                        if(traffic.due(elapsedMs)){
+                            MobileTraffic.Sample trafficSample=traffic.accept(elapsedMs,
+                                TrafficStats.getMobileRxBytes(),TrafficStats.getMobileTxBytes());
+                            if(trafficSample!=null){
+                                lastRate[0]=trafficSample.display();
+                                writeTrafficSample(log,trafficSample,elapsedMs);
+                            }
+                        }
+                        observer.radio(bytes,fields,last,changes,carriers,averageMcs,lastRate[0]);
+                    });
                     int exit=p.waitFor();diagnostic.join(2500);
                     synchronized(report){report.append("exit=").append(exit).append("  bytes=").append(reader.scanned).append("  fields=").append(reader.events).append("  carrier_measurements=").append(reader.carrierMeasurements);}
                 }finally{stop();watchdog.interrupt();}
@@ -50,4 +66,21 @@ final class LiveSession {
             log.flush();observer.done(result);
         }catch(Exception e){observer.done("Ошибка журнала: "+e.getMessage());}
     }
+    private static void writeTrafficSample(Writer log,MobileTraffic.Sample sample,long elapsedMs) throws IOException {
+        try {
+            JSONObject entry=new JSONObject()
+                .put("source","android.mobile_traffic")
+                .put("timeMs",System.currentTimeMillis())
+                .put("elapsedMs",elapsedMs)
+                .put("intervalMs",sample.intervalMs)
+                .put("rxBytes",sample.rxBytes==null?JSONObject.NULL:sample.rxBytes)
+                .put("txBytes",sample.txBytes==null?JSONObject.NULL:sample.txBytes)
+                .put("rxMbps",sample.rxBytes==null?JSONObject.NULL:sample.mbps(sample.rxBytes))
+                .put("txMbps",sample.txBytes==null?JSONObject.NULL:sample.mbps(sample.txBytes));
+            log.write(entry.toString()+"\n");
+        } catch(org.json.JSONException e) {
+            throw new IOException("Ошибка записи счётчиков трафика",e);
+        }
+    }
+
 }

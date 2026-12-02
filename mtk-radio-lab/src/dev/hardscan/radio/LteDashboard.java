@@ -5,7 +5,7 @@ import java.util.Map;
 final class LteDashboard {
     private LteDashboard() {}
 
-    static String render(Map<String,Integer> fields,String changes,String carriers,String averageMcs) {
+    static String render(Map<String,Integer> fields,String changes,String carriers,String averageMcs,String mobileRate) {
         Integer eci=fields.get("cell_id");
         StringBuilder text=new StringBuilder("Несущие LTE · последнее появление\n");
         text.append(carriers.isEmpty()?"Ожидание EARFCN и PCI":carriers).append("\n\n");
@@ -20,6 +20,7 @@ final class LteDashboard {
             text.append("   ·   eNB / Cell ").append(eci>>>8).append(" / ").append(eci&255);
         text.append("\n\n");
 
+        text.append("Мобильный трафик Android\n").append(mobileRate).append("\n\n");
         text.append("Приём LTE · DL\n");
         text.append("MCS DL · среднее за 5 с   ").append(averageMcs).append('\n');
         line(text,fields,"Последний MCS DL","lte_dl_mcs");
