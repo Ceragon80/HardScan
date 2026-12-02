@@ -5,7 +5,7 @@ import java.util.Map;
 final class LteDashboard {
     private LteDashboard() {}
 
-    static String render(Map<String,Integer> fields,String changes,String carriers) {
+    static String render(Map<String,Integer> fields,String changes,String carriers,String averageMcs) {
         Integer eci=fields.get("cell_id");
         StringBuilder text=new StringBuilder("Несущие LTE · последнее появление\n");
         text.append(carriers.isEmpty()?"Ожидание EARFCN и PCI":carriers).append("\n\n");
@@ -20,25 +20,28 @@ final class LteDashboard {
             text.append("   ·   eNB / Cell ").append(eci>>>8).append(" / ").append(eci&255);
         text.append("\n\n");
 
-        text.append("Радиоизмерения MTK · без привязки к несущей\n");
+        text.append("Приём LTE · DL\n");
+        text.append("MCS DL · среднее за 5 с   ").append(averageMcs).append('\n');
+        line(text,fields,"Последний MCS DL","lte_dl_mcs");
+        line(text,fields,"BLER DL · код","dl_bler");
+        line(text,fields,"BLER DL CW0 · код","dl_bler0");
+        line(text,fields,"IP SDAP DL · исходное","ip_sdap_dl_tput");
+        line(text,fields,"L1 DL · исходное","l1_dl_tput");
+
+        text.append("\nПередача LTE · UL\n");
+        line(text,fields,"BLER UL · код","ul_bler");
+        line(text,fields,"IP SDAP UL · исходное","ip_sdap_ul_tput");
+        line(text,fields,"L1 UL · исходное","l1_ul_tput");
+
+        text.append("\nРадиоизмерения MTK · без привязки к несущей\n");
         metric(text,fields,"RSRP","rsrp"," дБм");
         metric(text,fields,"RSRQ","rsrq"," дБ");
         metric(text,fields,"RSSI","rssi"," дБм");
         metric(text,fields,"SINR","sinr"," дБ");
 
-        text.append("\nПланирование LTE\n");
-        line(text,fields,"MCS DL","lte_dl_mcs");
-        line(text,fields,"BLER DL · код","dl_bler");
-        line(text,fields,"BLER DL CW0 · код","dl_bler0");
-        line(text,fields,"BLER UL · код","ul_bler");
-
         text.append("\nДополнительные поля MTK · исходные значения\n");
         line(text,fields,"EARFCN DL","dl_frequency");
         line(text,fields,"EARFCN UL","ul_frequency");
-        line(text,fields,"Скорость L1 DL","l1_dl_tput");
-        line(text,fields,"Скорость L1 UL","l1_ul_tput");
-        line(text,fields,"IP SDAP DL","ip_sdap_dl_tput");
-        line(text,fields,"IP SDAP UL","ip_sdap_ul_tput");
         line(text,fields,"Грант UL","ul_grant");
         line(text,fields,"Ширина измерения","cell_measurement_bw");
         line(text,fields,"SDAP DL","sdap_throughput_dl");

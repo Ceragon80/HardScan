@@ -14,7 +14,8 @@ final class DmfTrace {
     long events, scanned, carrierMeasurements;
     int parts;
     private ServingCellHistory history=new ServingCellHistory();
-    interface Progress {void update(long bytes,long events,Map<String,Integer> latest,String changes,String carriers);}
+    private final RecentDlMcs dlMcs=new RecentDlMcs();
+    interface Progress {void update(long bytes,long events,Map<String,Integer> latest,String changes,String carriers,String averageMcs);}
     private Progress progress;
     private boolean live;
     private final Writer output;
@@ -65,10 +66,15 @@ final class DmfTrace {
                 }else matched=c==PREFIX[0]?1:0;
             }
             if(live && System.nanoTime()>=nextUpdate){
-                progress.update(scanned,events,new LinkedHashMap<>(latest),history.display(),history.carrierSummary());nextUpdate=System.nanoTime()+500000000L;
+                publish();nextUpdate=System.nanoTime()+500000000L;
             }
         }
-        if(live)progress.update(scanned,events,new LinkedHashMap<>(latest),history.display(),history.carrierSummary());
+        if(live)publish();
+    }
+    private void publish() {
+        long now=System.currentTimeMillis();
+        progress.update(scanned,events,new LinkedHashMap<>(latest),history.display(),
+            history.carrierSummary(now),dlMcs.display(System.nanoTime()/1000000));
     }
     private void emit(byte[] bytes,int size,long offset) throws IOException {
         Matcher m=PARAM.matcher(new String(bytes,0,size,StandardCharsets.US_ASCII));
@@ -81,7 +87,8 @@ final class DmfTrace {
             long receivedMs=live?System.currentTimeMillis():0;
             boolean changed=history.accept(key,value,receivedMs);
             if(!WANTED.matcher(key).matches())continue;
-            if(live && changed)latest.clear();
+            if(live && changed){latest.clear();dlMcs.clear();}
+            if(live && key.equals("lte_dl_mcs"))dlMcs.add(value,System.nanoTime()/1000000);
             if(!live || !(key.equals("servindex") || key.equals("physical_cell_id") ||
                 key.equals("serv_earfcn")))latest.put(key,value);
             events++;

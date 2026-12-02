@@ -15,7 +15,9 @@ final class ServingCellHistory {
     private Measurement measurement;
     private final Map<Integer, Measurement> signals = new TreeMap<>();
     private int pendingIndex = -1;
+    private static final long STALE_AFTER_MS = 6000;
     private final Map<Integer, String> carriers = new TreeMap<>();
+    private final Map<Integer, Long> lastSeenMs = new TreeMap<>();
     private int lastPci = -1;
     private int lastEarfcn = -1;
     private long startMs = -1;
@@ -44,6 +46,7 @@ final class ServingCellHistory {
                         (value != lastEarfcn || pci != lastPci);
                     if (changed) {
                         carriers.clear();
+                        lastSeenMs.clear();
                         signals.clear();
                     }
                     Measurement previous = signals.get(index);
@@ -53,6 +56,7 @@ final class ServingCellHistory {
                     String role = index == 0 ? "PCC" : "SCC " + index;
                     carriers.put(index, String.format(Locale.ROOT,
                         "%s   EARFCN %d · PCI %d   +%.1f с", role, value, pci, seconds));
+                    lastSeenMs.put(index, receivedMs);
                     if (index == 0) remember(value, pci, receivedMs);
                     return changed;
                 }
@@ -94,10 +98,12 @@ final class ServingCellHistory {
         return result;
     }
 
-    String carrierSummary() {
+    String carrierSummary(long nowMs) {
         java.util.StringJoiner summary = new java.util.StringJoiner("\n");
         for (Map.Entry<Integer, String> carrier : carriers.entrySet()) {
-            summary.add(carrier.getValue());
+            long ageMs = Math.max(0, nowMs - lastSeenMs.get(carrier.getKey()));
+            summary.add(carrier.getValue() + String.format(Locale.ROOT, " · возраст %.1f с%s",
+                ageMs / 1000.0, ageMs >= STALE_AFTER_MS ? " · устарело" : ""));
             Measurement signal = signals.get(carrier.getKey());
             if (signal != null) {
                 summary.add(String.format(Locale.ROOT, "  Сигнал +%.1f с · %s\n  Коды RSRP %d / RSRQ %d / SINR %d",
