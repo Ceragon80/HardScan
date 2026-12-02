@@ -1,0 +1,53 @@
+package dev.hardscan.radio;
+
+import java.io.*;
+import java.nio.charset.StandardCharsets;
+import java.util.Map;
+import org.json.JSONObject;
+
+final class LiveSession {
+    interface Observer {
+        void radio(long bytes,long fields,Map<String,Integer> last);
+        void done(String message);
+    }
+    private Process helper;
+    private boolean cancelled;
+    synchronized void stop(){
+        cancelled=true;
+        if(helper!=null)try{helper.getOutputStream().close();}catch(IOException ignored){}
+    }
+    void run(String executable,File file,Observer observer){
+        StringBuilder report=new StringBuilder();
+        try(Writer log=new BufferedWriter(new OutputStreamWriter(new FileOutputStream(file),StandardCharsets.UTF_8))){
+            try{
+                if(!new File(executable).canExecute())throw new IOException("Нет ARM64-компонента");
+                if(!executable.matches("[a-zA-Z0-9_./~=+:-]+"))throw new IOException("Путь APK не распознан");
+                Process p;
+                synchronized(this){
+                    if(cancelled)throw new IOException("Замер отменён");
+                    helper=new ProcessBuilder("su","-c","exec '"+executable+"'").start();p=helper;
+                }
+                Thread watchdog=new Thread(()->{
+                    try{Thread.sleep(55000);stop();
+                        Thread.sleep(10000);if(p.isAlive())p.destroy();
+                    }catch(InterruptedException finished){Thread.currentThread().interrupt();}
+                });
+                watchdog.setDaemon(true);watchdog.start();
+                Thread diagnostic=new Thread(()->{
+                    try(BufferedReader in=new BufferedReader(new InputStreamReader(p.getErrorStream()))){
+                        String line;while((line=in.readLine())!=null)synchronized(report){if(report.length()<4096)report.append(line).append('\n');}
+                    }catch(IOException ignored){}
+                });
+                diagnostic.start();
+                try(InputStream in=p.getInputStream()){
+                    DmfTrace reader=new DmfTrace(log);reader.live(in,observer::radio);
+                    int exit=p.waitFor();diagnostic.join(2500);
+                    synchronized(report){report.append("exit=").append(exit).append("  bytes=").append(reader.scanned).append("  fields=").append(reader.events);}
+                }finally{stop();watchdog.interrupt();}
+            }catch(Exception e){synchronized(report){report.append("Ошибка: ").append(e.getMessage());}}
+            String result; synchronized(report){result=report.toString();}
+            log.write(new JSONObject().put("source","mtk.session").put("timeMs",System.currentTimeMillis()).put("result",result).toString()+"\n");
+            log.flush();observer.done(result);
+        }catch(Exception e){observer.done("Ошибка журнала: "+e.getMessage());}
+    }
+}

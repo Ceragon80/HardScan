@@ -13,6 +13,9 @@ final class DmfTrace {
     final Map<String,Integer> latest=new LinkedHashMap<>();
     long events, scanned;
     int parts;
+    interface Progress {void update(long bytes,long events,Map<String,Integer> latest);}
+    private Progress progress;
+    private boolean live;
     private final Writer output;
     DmfTrace(Writer output){this.output=output;}
 
@@ -37,8 +40,14 @@ final class DmfTrace {
     }
     private void part(InputStream src) throws IOException {
         for(byte magic:new byte[]{'!','N','S','G'})if(src.read()!=magic)throw new IOException("Нет сигнатуры !NSG");
-        parts++;
-        byte[] buf=new byte[65536],line=new byte[384];long offset=4,start=0;
+        parts++;scan(src,4);
+    }
+    void live(InputStream input,Progress listener) throws IOException {
+        live=true;progress=listener;scan(input,0);output.flush();
+    }
+    private void scan(InputStream src,long offset) throws IOException {
+        long nextUpdate=0;
+        byte[] buf=new byte[65536],line=new byte[384];long start=0;
         int matched=0,length=-1,n;
         while((n=src.read(buf))!=-1){
             if(Thread.currentThread().isInterrupted())throw new InterruptedIOException();
@@ -54,7 +63,11 @@ final class DmfTrace {
                     if(++matched==PREFIX.length){matched=0;length=0;start=offset-PREFIX.length+1;}
                 }else matched=c==PREFIX[0]?1:0;
             }
+            if(live && System.nanoTime()>=nextUpdate){
+                progress.update(scanned,events,new LinkedHashMap<>(latest));nextUpdate=System.nanoTime()+500000000L;
+            }
         }
+        if(live)progress.update(scanned,events,new LinkedHashMap<>(latest));
     }
     private void emit(byte[] bytes,int size,long offset) throws IOException {
         Matcher m=PARAM.matcher(new String(bytes,0,size,StandardCharsets.US_ASCII));
@@ -64,7 +77,7 @@ final class DmfTrace {
             int value;
             try{value=Integer.parseInt(m.group(2));}catch(NumberFormatException ignore){continue;}
             latest.put(key,value);events++;
-            output.write("{\"source\":\"nsg.dmf\",\"part\":"+parts+",\"byteOffset\":"+offset+",\"field\":\""+key+"\",\"value\":"+value+"}\n");
+            output.write((live?"{\"timeMs\":"+System.currentTimeMillis()+",\"source\":\"mtk.live":"{\"source\":\"nsg.dmf") + "\",\"part\":"+parts+",\"byteOffset\":"+offset+",\"field\":\""+key+"\",\"value\":"+value+"}\n");
         }
     }
 }

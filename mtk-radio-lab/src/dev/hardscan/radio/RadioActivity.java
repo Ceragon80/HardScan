@@ -22,7 +22,8 @@ public final class RadioActivity extends Activity {
     private ScheduledFuture<?> loop;
     private File log;
     private TextView state, cells, debug;
-    private Button toggle, export, openTrace;
+    private Button toggle, export, openTrace, liveButton;
+    private LiveSession liveSession;
     private CheckBox root;
     private int count;
     private boolean useRoot,rootAvailable;
@@ -51,6 +52,13 @@ public final class RadioActivity extends Activity {
         export=new Button(this);export.setText("Сохранить последний журнал (.jsonl)");page.addView(export);
         openTrace=new Button(this);openTrace.setText("Разобрать трассу NSG");page.addView(openTrace);
         openTrace.setOnClickListener(v->startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE),TRACE));
+        liveButton=new Button(this);liveButton.setText("Живой MTK · 30 секунд");page.addView(liveButton);
+        liveButton.setOnClickListener(v->{
+            if(liveSession!=null){liveSession.stop();liveButton.setEnabled(false);return;}
+            new android.app.AlertDialog.Builder(this).setTitle("Сеанс emdlogger")
+                .setMessage("Закройте NSG и Cellular-Pro. При подтверждённом простое логгера приложение временно переключит ttyGS3 на свой PTY и восстановит исходную ссылку при завершении. Замер длится до 30 секунд.")
+                .setNegativeButton("Отмена",null).setPositiveButton("Начать",(d,w)->live()).show();
+        });
         state=label(page,"Готов к замеру",16);
         ScrollView scroll=new ScrollView(this);page.addView(scroll);
         LinearLayout details=new LinearLayout(this);details.setOrientation(1);scroll.addView(details);
@@ -81,14 +89,14 @@ public final class RadioActivity extends Activity {
         try{if(!file.createNewFile())throw new IOException("Файл уже существует");}catch(IOException e){state.setText(e.toString());return;}
         log=file;getPreferences(0).edit().putString("last",file.getName()).apply();
         int gen=++generation; useRoot=root.isChecked();
-        openTrace.setEnabled(false);root.setEnabled(false); export.setEnabled(false);toggle.setText("Остановить");getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        liveButton.setEnabled(false);openTrace.setEnabled(false);root.setEnabled(false); export.setEnabled(false);toggle.setText("Остановить");getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         state.setText(useRoot?"Запуск · подтвердите запрос KernelSU":"Запуск…");debug.setText("");cells.setText("");
         worker.execute(()->{count=0;rootAvailable=useRoot;channels=null;});
         loop=worker.scheduleWithFixedDelay(()->sample(gen,file),0,2,TimeUnit.SECONDS);
     }
     private void stop(){
         if(loop==null)return;generation++;loop.cancel(false);loop=null;
-        toggle.setText("Начать замер");openTrace.setEnabled(true);root.setEnabled(true);export.setEnabled(true);
+        toggle.setText("Начать замер");liveButton.setEnabled(true);openTrace.setEnabled(true);root.setEnabled(true);export.setEnabled(true);
         state.setText("Замер остановлен · журнал сохранён");getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
     }
     private static Object number(int n){return n==Integer.MAX_VALUE?JSONObject.NULL:n;}
@@ -150,9 +158,32 @@ public final class RadioActivity extends Activity {
         }catch(Exception e){ui.post(()->{if(gen==generation){stop();state.setText("Ошибка записи: "+e);}});}
     }
 
-    @Override protected void onDestroy(){stop();generation++;worker.shutdownNow();super.onDestroy();}
+    @Override protected void onDestroy(){if(liveSession!=null)liveSession.stop();stop();generation++;worker.shutdown();super.onDestroy();}
+    private void live(){
+        LiveSession session=new LiveSession();liveSession=session;
+        File file=new File(getFilesDir(),"live-"+System.currentTimeMillis()+".jsonl");
+        toggle.setEnabled(false);openTrace.setEnabled(false);export.setEnabled(false);root.setEnabled(false);
+        liveButton.setText("Остановить живой MTK");state.setText("Запрос root и состояния emdlogger…");
+        cells.setText("");debug.setText("");
+        String helper=getApplicationInfo().nativeLibraryDir+"/libmtkcapture.so";
+        worker.execute(()->session.run(helper,file,new LiveSession.Observer(){
+            public void radio(long bytes,long count,Map<String,Integer> last){
+                ui.post(()->{if(isDestroyed())return;
+                    state.setText("Получено байт: "+bytes+" · значений: "+count);
+                    StringBuilder body=new StringBuilder();
+                    for(Map.Entry<String,Integer> v:last.entrySet())body.append(v.getKey()).append("   ").append(v.getValue()).append('\n');
+                    cells.setText(body);});
+            }
+            public void done(String message){
+                ui.post(()->{if(isDestroyed())return;liveSession=null;debug.setText(message);state.setText("Сеанс завершён · результат ниже");
+                    if(file.isFile()){log=file;getPreferences(0).edit().putString("last",file.getName()).apply();}
+                    liveButton.setText("Живой MTK · 30 секунд");liveButton.setEnabled(true);toggle.setEnabled(true);
+                    openTrace.setEnabled(true);root.setEnabled(true);export.setEnabled(log!=null && log.isFile());});
+            }
+        }));
+    }
     private void importTrace(android.net.Uri uri){
-        toggle.setEnabled(false);openTrace.setEnabled(false);export.setEnabled(false);
+        liveButton.setEnabled(false);toggle.setEnabled(false);openTrace.setEnabled(false);export.setEnabled(false);
         state.setText("Чтение трассы…");debug.setText("");cells.setText("");
         File target=new File(getFilesDir(),"dmf-"+System.currentTimeMillis()+".jsonl");
         worker.execute(()->{
@@ -168,7 +199,7 @@ public final class RadioActivity extends Activity {
                 ui.post(()->{if(isDestroyed())return;log=target;getPreferences(0).edit().putString("last",target.getName()).apply();
                     cells.setText(summary);state.setText("Частей: "+reader.parts+" · значений: "+reader.events);});
             }catch(Exception e){target.delete();ui.post(()->state.setText("Ошибка импорта: "+e.getMessage()));}
-            finally{ui.post(()->{toggle.setEnabled(true);openTrace.setEnabled(true);export.setEnabled(log!=null && log.isFile());});}
+            finally{ui.post(()->{liveButton.setEnabled(true);toggle.setEnabled(true);openTrace.setEnabled(true);export.setEnabled(log!=null && log.isFile());});}
         });
     }
     @Override protected void onActivityResult(int code,int result,Intent intent){

@@ -1,0 +1,194 @@
+#define _GNU_SOURCE
+#include <errno.h>
+#include <fcntl.h>
+#include <poll.h>
+#include <pty.h>
+#include <signal.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/file.h>
+#include <sys/socket.h>
+#include <sys/stat.h>
+#include <sys/syscall.h>
+#include <sys/un.h>
+#include <sys/wait.h>
+#include <termios.h>
+#include <time.h>
+#include <unistd.h>
+#ifdef HOST_TEST
+#define NODE "./ttyGS3"
+#define WORK "./radio-work"
+#define SOCK "mtk-radio-lab-host-test"
+#else
+#include <sys/system_properties.h>
+#define NODE "/dev/ttyGS3"
+#define WORK "/dev/.mtk-radio-lab"
+#define SOCK "com.mediatek.mdlogger.socket1"
+#endif
+#define ALT WORK "/swap"
+#define JOURNAL WORK "/identity"
+#define CONTROL_TIMEOUT 2000
+static volatile sig_atomic_t cancelled;
+static void cancel(int sig){(void)sig;cancelled=1;}
+static void status(const char *text){fprintf(stderr,"%s\n",text);fflush(stderr);}
+static long long now(void){struct timespec t;clock_gettime(CLOCK_MONOTONIC,&t);return (long long)t.tv_sec*1000+t.tv_nsec/1000000;}
+static int exchange(void){return syscall(SYS_renameat2,AT_FDCWD,NODE,AT_FDCWD,ALT,2);}
+static int recover(void){
+    FILE *f=fopen(JOURNAL,"r");
+    if(!f){
+        if(errno!=ENOENT)return -1;
+        struct stat orphan;
+        if(lstat(ALT,&orphan)==0){if(!S_ISLNK(orphan.st_mode))return -1;return unlink(ALT);}
+        return errno==ENOENT?0:-1;
+    }
+    unsigned long long old,newlink;
+    int ok=fscanf(f,"%llu %llu",&old,&newlink)==2;fclose(f);
+    struct stat n,a;
+    if(!ok||lstat(NODE,&n))return -1;
+    int has=lstat(ALT,&a)==0;
+    if(n.st_ino==newlink && has && a.st_ino==old){
+        if(exchange())return -1;
+        if(lstat(NODE,&n)||n.st_ino!=old||lstat(ALT,&a))return -1;
+    }
+    if(n.st_ino!=old||(has && a.st_ino!=newlink))return -1;
+    if(has && unlink(ALT))return -1;
+    if(unlink(JOURNAL))return -1;
+    status("original_link_verified");return 0;
+}
+static int own_link(const char *slave){
+    struct stat n,a;char old[128]={0};
+    ssize_t bytes=readlink(NODE,old,sizeof(old)-1);
+    if(bytes<10||strncmp(old,"/dev/pts/",9)||strspn(old+9,"0123456789")!=strlen(old+9)||!strcmp(old,slave))return -1;
+    if(lstat(NODE,&n)||symlink(slave,ALT)||lstat(ALT,&a))return -1;
+    int fd=open(WORK "/next",O_WRONLY|O_CREAT|O_TRUNC|O_NOFOLLOW|O_CLOEXEC,0600);
+    if(fd<0)return -1;
+    int ok=dprintf(fd,"%llu %llu\n",(unsigned long long)n.st_ino,(unsigned long long)a.st_ino)>0 && fsync(fd)==0;
+    close(fd);
+    if(!ok||rename(WORK "/next",JOURNAL))return -1;
+    struct stat check;
+    return lstat(NODE,&check)||check.st_ino!=n.st_ino?-1:exchange();
+}
+static int connect_logger(int stopping){
+#ifdef HOST_TEST
+    return dup(atoi(getenv(stopping?"TEST_STOP_FD":"TEST_CTRL_FD")));
+#else
+    (void)stopping;
+    int fd=socket(AF_UNIX,SOCK_STREAM|SOCK_CLOEXEC|SOCK_NONBLOCK,0);if(fd<0)return -1;
+    struct sockaddr_un addr={.sun_family=AF_UNIX};
+    memcpy(addr.sun_path+1,SOCK,sizeof(SOCK)-1);
+    if(connect(fd,(struct sockaddr*)&addr,offsetof(struct sockaddr_un,sun_path)+sizeof(SOCK))){
+        close(fd);return -1;
+    }
+    return fd;
+#endif
+}
+static int request(int fd,const char *command,char *reply,size_t cap){
+    size_t len=strlen(command)+1;
+    if(send(fd,command,len,MSG_NOSIGNAL)!=(ssize_t)len)return -1;
+    size_t used=0;long long until=now()+CONTROL_TIMEOUT;
+    while(used+1<cap){
+        int left=(int)(until-now());struct pollfd p={.fd=fd,.events=POLLIN};
+        if(left<=0||poll(&p,1,left)<=0){
+            if(used){reply[used]=0;int printable=strspn(reply,"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789, =_-");
+                if((size_t)printable==used)fprintf(stderr,"unterminated_reply=%s\n",reply);}
+            return -1;
+        }
+        ssize_t n=recv(fd,reply+used,cap-1-used,0);
+        if(n<=0)return -1;
+        used+=(size_t)n;reply[used]=0;
+        if(memchr(reply,0,used))break;
+    }
+    if(!memchr(reply,0,used)||strncmp(command,reply,len-1)||reply[len-1]!=',')return -1;
+    for(size_t i=0;reply[i];i++)if((unsigned char)reply[i]<32||(unsigned char)reply[i]>126) return -1;
+    status(reply);return 0;
+}
+static int idle(const char *reply){
+    const char *s=strchr(reply,',');return s && (!strcasecmp(s+1,"idle")||!strcasecmp(s+1,"stopped")||!strcasecmp(s+1,"inactive"));
+}
+static int capture(int master){
+    long long end=now()+30000;unsigned char buf[16384];long long bytes=0;
+    while(!cancelled && now()<end){
+        struct pollfd p[2]={{.fd=master,.events=POLLIN},{.fd=STDIN_FILENO,.events=POLLIN}};
+        int res=poll(p,2,200);
+        if(res<0){if(errno==EINTR)continue;return -1;}
+        if(p[1].revents)break;
+        if(p[0].revents&(POLLERR|POLLHUP|POLLNVAL))break;
+        if(p[0].revents&POLLIN){
+            ssize_t n=read(master,buf,sizeof(buf));
+            if(n<=0)break;
+            bytes+=n;size_t done=0;
+            while(done<(size_t)n){
+                struct pollfd w={.fd=1,.events=POLLOUT};
+                if(poll(&w,1,500)<=0)return -1;
+                ssize_t sent=write(1,buf+done,(size_t)n-done);
+                if(sent<0 && errno==EAGAIN)continue;
+                if(sent<=0)return -1;
+                done+=(size_t)sent;
+            }
+        }
+    }
+    fprintf(stderr,"capture_bytes=%lld\n",bytes);
+    return bytes?0:2;
+}
+int main(void){
+    signal(SIGPIPE,SIG_IGN);signal(SIGTERM,cancel);signal(SIGINT,cancel);
+#ifndef HOST_TEST
+    char platform[PROP_VALUE_MAX]={0};__system_property_get("ro.board.platform",platform);
+    if(geteuid()!=0||strcmp(platform,"mt6897")){status("requires_root_mt6897");return 2;}
+#endif
+    if(mkdir(WORK,0700)&&errno!=EEXIST){perror("workdir");return 2;}
+    int lock=open(WORK,O_RDONLY|O_DIRECTORY|O_NOFOLLOW|O_CLOEXEC);struct stat st;
+    if(lock<0||fstat(lock,&st)||st.st_uid!=geteuid()||(st.st_mode&077)||flock(lock,LOCK_EX|LOCK_NB)){status("session_locked_or_unavailable");return 2;}
+    if(recover()){status("recovery_conflict");return 3;}
+    // The parent keeps the same flock across fork and repairs our journal if the worker dies.
+    pid_t child=fork();
+    if(child<0){perror("fork");return 2;}
+    if(child>0){
+#ifdef HOST_TEST
+        fprintf(stderr,"worker=%d\n",(int)child);
+#endif
+        int ws;pid_t waited;
+        do{waited=waitpid(child,&ws,0);if(waited<0&&errno==EINTR&&cancelled)kill(child,SIGTERM);}while(waited<0&&errno==EINTR);
+        if(waited<0)return 3;
+        if(!WIFEXITED(ws) && access(JOURNAL,F_OK)==0){
+            int pause=connect_logger(1);char answer[256]={0};
+            if(pause>=0){if(request(pause,"deep_pause",answer,sizeof(answer)))status("pause_unconfirmed");close(pause);}
+            status("worker_interrupted");
+        }
+        if(recover()){status("recovery_conflict");return 3;}
+        return WIFEXITED(ws)?WEXITSTATUS(ws):3;
+    }
+    int sock=connect_logger(0);if(sock<0){perror("connect_logger");return 2;}
+    char reply[256]={0};int master=-1,slave=-1,attempted=0,rc=2;char name[128];
+    if(request(sock,"getstatus",reply,sizeof(reply))){status("status_unconfirmed");goto finish;}
+    if(!idle(reply)){status("idle_state_unconfirmed");goto finish;}
+    if(openpty(&master,&slave,name,NULL,NULL)){perror("openpty");goto finish;}
+    struct termios raw;if(tcgetattr(slave,&raw)){perror("tcgetattr");goto finish;}
+    cfmakeraw(&raw);
+    if(tcsetattr(slave,TCSANOW,&raw)||fchmod(slave,0660)){perror("pty_setup");goto finish;}
+#ifndef HOST_TEST
+    if(fchown(slave,2000,1007)){perror("pty_owner");goto finish;}
+#endif
+    struct pollfd app={.fd=STDIN_FILENO,.events=POLLIN};
+    if(cancelled||poll(&app,1,0)!=0){status("cancelled");goto finish;}
+    if(own_link(name)){status("route_setup_failed");goto finish;}
+    attempted=1;
+    if(request(sock,"deep_start,1",reply,sizeof(reply))||strcmp(reply,"deep_start,1,1")){status("start_unconfirmed");goto finish;}
+    if(fcntl(1,F_SETFL,fcntl(1,F_GETFL)|O_NONBLOCK)<0)goto finish;
+    status("capture_started");rc=capture(master);
+finish:
+    close(sock);
+    if(attempted){
+        // Use a fresh connection: a delayed start acknowledgement must not be read as a pause response.
+        int stop=connect_logger(1);
+        if(stop<0||request(stop,"deep_pause",reply,sizeof(reply))||strcmp(reply,"deep_pause,1")){status("pause_unconfirmed");rc=3;}
+        if(stop>=0)close(stop);
+    }
+    if(recover()){status("recovery_conflict");rc=3;}
+    if(master>=0)close(master);
+    if(slave>=0)close(slave);
+    close(lock);return rc;
+}
