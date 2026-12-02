@@ -22,7 +22,7 @@ public final class RadioActivity extends Activity {
     private ScheduledFuture<?> loop;
     private File log;
     private TextView state, cells, debug;
-    private Button toggle, export;
+    private Button toggle, export, openTrace;
     private CheckBox root;
     private int count;
     private boolean useRoot,rootAvailable;
@@ -39,7 +39,7 @@ public final class RadioActivity extends Activity {
             }
         });
     }
-    private static final int PERMS=1, SAVE=2;
+    private static final int PERMS=1, SAVE=2, TRACE=3;
 
     @Override public void onCreate(Bundle saved){
         super.onCreate(saved);
@@ -49,6 +49,8 @@ public final class RadioActivity extends Activity {
         root=new CheckBox(this);root.setText("Root · несущие и диагностика модема");root.setChecked(true);page.addView(root);
         toggle=new Button(this);toggle.setText("Начать замер");page.addView(toggle);
         export=new Button(this);export.setText("Сохранить последний журнал (.jsonl)");page.addView(export);
+        openTrace=new Button(this);openTrace.setText("Разобрать трассу NSG");page.addView(openTrace);
+        openTrace.setOnClickListener(v->startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE),TRACE));
         state=label(page,"Готов к замеру",16);
         ScrollView scroll=new ScrollView(this);page.addView(scroll);
         LinearLayout details=new LinearLayout(this);details.setOrientation(1);scroll.addView(details);
@@ -79,14 +81,14 @@ public final class RadioActivity extends Activity {
         try{if(!file.createNewFile())throw new IOException("Файл уже существует");}catch(IOException e){state.setText(e.toString());return;}
         log=file;getPreferences(0).edit().putString("last",file.getName()).apply();
         int gen=++generation; useRoot=root.isChecked();
-        root.setEnabled(false); export.setEnabled(false);toggle.setText("Остановить");getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        openTrace.setEnabled(false);root.setEnabled(false); export.setEnabled(false);toggle.setText("Остановить");getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         state.setText(useRoot?"Запуск · подтвердите запрос KernelSU":"Запуск…");debug.setText("");cells.setText("");
         worker.execute(()->{count=0;rootAvailable=useRoot;channels=null;});
         loop=worker.scheduleWithFixedDelay(()->sample(gen,file),0,2,TimeUnit.SECONDS);
     }
     private void stop(){
         if(loop==null)return;generation++;loop.cancel(false);loop=null;
-        toggle.setText("Начать замер");root.setEnabled(true);export.setEnabled(true);
+        toggle.setText("Начать замер");openTrace.setEnabled(true);root.setEnabled(true);export.setEnabled(true);
         state.setText("Замер остановлен · журнал сохранён");getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
     }
     private static Object number(int n){return n==Integer.MAX_VALUE?JSONObject.NULL:n;}
@@ -117,6 +119,10 @@ public final class RadioActivity extends Activity {
                     }else continue;
                     cell.put("registered",info.isRegistered()).put("status",number(info.getCellConnectionStatus())).put("measurementElapsedMs",info.getTimestampMillis());
                     data.put(cell);view.append(info.isRegistered()?"● ":"○ ").append(cell.getString("rat")).append("  ARFCN ").append(cell.opt("earfcn")).append("  PCI ").append(cell.opt("pci")).append("  ").append(cell.opt(cell.has("rsrpDbm")?"rsrpDbm":"ssRsrpDbm")).append(" dBm\n");
+                    if(info.isRegistered() && info instanceof CellInfoLte)
+                        view.append("RSRQ ").append(cell.opt("rsrqDb")).append(" дБ · RSSI ").append(cell.opt("rssiDbm"))
+                            .append(" дБм · TA ").append(cell.opt("ta")).append("\nECI ").append(cell.opt("eci"))
+                            .append(" · TAC ").append(cell.opt("tac")).append('\n');
                 }
             }catch(Exception e){row.put("cellError",e.toString());}
             if(rootAvailable && count%3==0){
@@ -145,9 +151,31 @@ public final class RadioActivity extends Activity {
     }
 
     @Override protected void onDestroy(){stop();generation++;worker.shutdownNow();super.onDestroy();}
+    private void importTrace(android.net.Uri uri){
+        toggle.setEnabled(false);openTrace.setEnabled(false);export.setEnabled(false);
+        state.setText("Чтение трассы…");debug.setText("");cells.setText("");
+        File target=new File(getFilesDir(),"dmf-"+System.currentTimeMillis()+".jsonl");
+        worker.execute(()->{
+            try{
+                DmfTrace reader;
+                try(InputStream input=getContentResolver().openInputStream(uri);
+                    Writer out=new BufferedWriter(new OutputStreamWriter(new FileOutputStream(target),"UTF-8"))){
+                    if(input==null)throw new IOException("Не удалось открыть файл");
+                    reader=new DmfTrace(out);reader.read(input);
+                }
+                StringBuilder summary=new StringBuilder("Последнее значение поля в порядке чтения файла\n");
+                for(Map.Entry<String,Integer> field:reader.latest.entrySet())summary.append(field.getKey()).append("   ").append(field.getValue()).append('\n');
+                ui.post(()->{if(isDestroyed())return;log=target;getPreferences(0).edit().putString("last",target.getName()).apply();
+                    cells.setText(summary);state.setText("Частей: "+reader.parts+" · значений: "+reader.events);});
+            }catch(Exception e){target.delete();ui.post(()->state.setText("Ошибка импорта: "+e.getMessage()));}
+            finally{ui.post(()->{toggle.setEnabled(true);openTrace.setEnabled(true);export.setEnabled(log!=null && log.isFile());});}
+        });
+    }
     @Override protected void onActivityResult(int code,int result,Intent intent){
         super.onActivityResult(code,result,intent);
-        if(code!=SAVE || result!=RESULT_OK || intent==null || intent.getData()==null)return;
+        if(result!=RESULT_OK || intent==null || intent.getData()==null)return;
+        if(code==TRACE){importTrace(intent.getData());return;}
+        if(code!=SAVE)return;
         File source=log;
         worker.execute(()->{try(OutputStream out=getContentResolver().openOutputStream(intent.getData(),"wt")){
             if(out==null)throw new IOException("Файл недоступен");Files.copy(source.toPath(),out);
