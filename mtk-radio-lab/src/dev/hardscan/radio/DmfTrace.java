@@ -9,11 +9,12 @@ import java.util.zip.*;
 final class DmfTrace {
     private static final byte[] PREFIX="[CODE DMF] ".getBytes(StandardCharsets.US_ASCII);
     private static final Pattern PARAM=Pattern.compile("(?:^|,\\s*)([a-zA-Z0-9_]+)\\s*=\\s*(-?\\d+)(?=,|$)");
-    private static final Pattern WANTED=Pattern.compile("serv_earfcn|physical_cell_id|cell_id|servindex|(?:rsrp|rsrq|rssi|sinr)(?:_rx[0-3])?|lte_dl_mcs|dl_bler0|dl_bler|ul_bler|freq_band_indicator|dl_bandwidth|ul_bandwidth|cell_measurement_bw|sdap_throughput_dl|sdap_throughput_ul|is_rrc_idle_mode|rach_reason_temp_lte|rach_result|rach_attempt_counter");
+    private static final Pattern WANTED=Pattern.compile("serv_earfcn|physical_cell_id|cell_id|servindex|(?:rsrp|rsrq|rssi|sinr)(?:_rx[0-3])?|lte_dl_mcs|dl_bler0|dl_bler|ul_bler|freq_band_indicator|dl_bandwidth|ul_bandwidth|cell_measurement_bw|sdap_throughput_dl|sdap_throughput_ul|is_rrc_idle_mode|rach_reason_temp_lte|rach_result|rach_attempt_counter|mcc|mnc|tracking_area_code|dl_frequency|ul_frequency|l1_dl_tput|l1_ul_tput|ip_sdap_dl_tput|ip_sdap_ul_tput|ul_grant");
     final Map<String,Integer> latest=new LinkedHashMap<>();
     long events, scanned;
     int parts;
-    interface Progress {void update(long bytes,long events,Map<String,Integer> latest);}
+    private final ServingCellHistory history=new ServingCellHistory();
+    interface Progress {void update(long bytes,long events,Map<String,Integer> latest,String changes);}
     private Progress progress;
     private boolean live;
     private final Writer output;
@@ -64,10 +65,10 @@ final class DmfTrace {
                 }else matched=c==PREFIX[0]?1:0;
             }
             if(live && System.nanoTime()>=nextUpdate){
-                progress.update(scanned,events,new LinkedHashMap<>(latest));nextUpdate=System.nanoTime()+500000000L;
+                progress.update(scanned,events,new LinkedHashMap<>(latest),history.display());nextUpdate=System.nanoTime()+500000000L;
             }
         }
-        if(live)progress.update(scanned,events,new LinkedHashMap<>(latest));
+        if(live)progress.update(scanned,events,new LinkedHashMap<>(latest),history.display());
     }
     private void emit(byte[] bytes,int size,long offset) throws IOException {
         Matcher m=PARAM.matcher(new String(bytes,0,size,StandardCharsets.US_ASCII));
@@ -87,8 +88,10 @@ final class DmfTrace {
                 }else latest.clear();
                 if(index!=null)latest.put("servindex",index);
             }
+            long receivedMs=live?System.currentTimeMillis():0;
+            if(live)history.accept(key,value,receivedMs);
             latest.put(key,value);events++;
-            output.write((live?"{\"timeMs\":"+System.currentTimeMillis()+",\"source\":\"mtk.live":"{\"source\":\"nsg.dmf") + "\",\"part\":"+parts+",\"byteOffset\":"+offset+",\"field\":\""+key+"\",\"value\":"+value+"}\n");
+            output.write((live?"{\"timeMs\":"+receivedMs+",\"source\":\"mtk.live":"{\"source\":\"nsg.dmf") + "\",\"part\":"+parts+",\"byteOffset\":"+offset+",\"field\":\""+key+"\",\"value\":"+value+"}\n");
         }
     }
 }
