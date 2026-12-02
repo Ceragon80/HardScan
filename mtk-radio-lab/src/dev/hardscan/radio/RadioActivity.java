@@ -164,15 +164,13 @@ public final class RadioActivity extends Activity {
         File file=new File(getFilesDir(),"live-"+System.currentTimeMillis()+".jsonl");
         toggle.setEnabled(false);openTrace.setEnabled(false);export.setEnabled(false);root.setEnabled(false);
         liveButton.setText("Остановить живой MTK");state.setText("Запрос root и состояния emdlogger…");
-        cells.setText("");debug.setText("");
+        cells.setText(LteDashboard.render(Collections.emptyMap()));debug.setText("");
         String helper=getApplicationInfo().nativeLibraryDir+"/libmtkcapture.so";
         worker.execute(()->session.run(helper,file,new LiveSession.Observer(){
             public void radio(long bytes,long count,Map<String,Integer> last){
                 ui.post(()->{if(isDestroyed())return;
                     state.setText("Получено байт: "+bytes+" · значений: "+count);
-                    StringBuilder body=new StringBuilder();
-                    for(Map.Entry<String,Integer> v:last.entrySet())body.append(v.getKey()).append("   ").append(v.getValue()).append('\n');
-                    cells.setText(body);});
+                    cells.setText(LteDashboard.render(last));});
             }
             public void done(String message){
                 ui.post(()->{if(isDestroyed())return;liveSession=null;debug.setText(message);state.setText("Сеанс завершён · результат ниже");

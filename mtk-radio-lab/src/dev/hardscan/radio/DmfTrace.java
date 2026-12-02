@@ -9,7 +9,7 @@ import java.util.zip.*;
 final class DmfTrace {
     private static final byte[] PREFIX="[CODE DMF] ".getBytes(StandardCharsets.US_ASCII);
     private static final Pattern PARAM=Pattern.compile("(?:^|,\\s*)([a-zA-Z0-9_]+)\\s*=\\s*(-?\\d+)(?=,|$)");
-    private static final Pattern WANTED=Pattern.compile("serv_earfcn|physical_cell_id|cell_id|servindex|(?:rsrp|rsrq|rssi|sinr)(?:_rx[0-3])?|lte_dl_mcs|dl_bler0|dl_bler|ul_bler");
+    private static final Pattern WANTED=Pattern.compile("serv_earfcn|physical_cell_id|cell_id|servindex|(?:rsrp|rsrq|rssi|sinr)(?:_rx[0-3])?|lte_dl_mcs|dl_bler0|dl_bler|ul_bler|freq_band_indicator|dl_bandwidth|ul_bandwidth|cell_measurement_bw|sdap_throughput_dl|sdap_throughput_ul|is_rrc_idle_mode|rach_reason_temp_lte|rach_result|rach_attempt_counter");
     final Map<String,Integer> latest=new LinkedHashMap<>();
     long events, scanned;
     int parts;
@@ -76,6 +76,17 @@ final class DmfTrace {
             if(!WANTED.matcher(key).matches())continue;
             int value;
             try{value=Integer.parseInt(m.group(2));}catch(NumberFormatException ignore){continue;}
+            if(live && (key.equals("serv_earfcn") || key.equals("physical_cell_id")) &&
+                latest.containsKey(key) && latest.get(key)!=value) {
+                // A cell change invalidates values last seen on the previous cell.
+                Integer index=latest.get("servindex");
+                if(key.equals("serv_earfcn")){
+                    Integer pci=latest.get("physical_cell_id");
+                    latest.clear();
+                    if(pci!=null)latest.put("physical_cell_id",pci);
+                }else latest.clear();
+                if(index!=null)latest.put("servindex",index);
+            }
             latest.put(key,value);events++;
             output.write((live?"{\"timeMs\":"+System.currentTimeMillis()+",\"source\":\"mtk.live":"{\"source\":\"nsg.dmf") + "\",\"part\":"+parts+",\"byteOffset\":"+offset+",\"field\":\""+key+"\",\"value\":"+value+"}\n");
         }

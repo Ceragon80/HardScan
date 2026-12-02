@@ -18,9 +18,14 @@ mkdir -p "$out/lib/arm64-v8a"
 (cd "$out" && zip -q app.apk lib/arm64-v8a/libmtkcapture.so)
 "$bt/zipalign" -f 4 "$out/app.apk" "$out/aligned.apk"
 ks="${DEBUG_KEYSTORE:-$HOME/.android/mtk-radio-lab-debug.jks}"
+password="pass:android"
+if [ -n "${SIGNING_PASSWORD_FILE:-}" ]; then
+ [ -f "$ks" ]
+ password="file:$SIGNING_PASSWORD_FILE"
+fi
 if [ ! -f "$ks" ]; then
  mkdir -p "$(dirname "$ks")"
  keytool -genkeypair -keystore "$ks" -storepass android -keypass android -alias androiddebugkey -dname "CN=Radio Lab Debug" -keyalg RSA -keysize 2048 -validity 3650
 fi
-"$bt/apksigner" sign --ks "$ks" --ks-pass pass:android --key-pass pass:android --out dist/MTK-Radio-Lab.apk "$out/aligned.apk"
+"$bt/apksigner" sign --ks "$ks" --ks-pass "$password" --key-pass "$password" --out dist/MTK-Radio-Lab.apk "$out/aligned.apk"
 "$bt/apksigner" verify --verbose dist/MTK-Radio-Lab.apk
