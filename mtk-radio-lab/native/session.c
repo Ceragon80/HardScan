@@ -153,10 +153,14 @@ static int request(int fd,const char *command,char *reply,size_t cap){
 static int idle(const char *reply){
     const char *s=strchr(reply,',');return s && (!strcasecmp(s+1,"idle")||!strcasecmp(s+1,"stopped")||!strcasecmp(s+1,"inactive"));
 }
+#define OUTPUT_STALL_LIMIT_MS 3000
+#define OUTPUT_STALL_LOG_MS 500
+
 static int capture(int master){
     long long end=now()+30000;
     unsigned char buf[16384];
-    long long bytes=0;
+    long long bytes=0, maxOutputWait=0, waitStarted=-1;
+    unsigned outputStalls=0;
     const char *reason="timer";
     int error=0, rc=0;
     while(!cancelled && now()<end){
@@ -175,27 +179,47 @@ static int capture(int master){
         if(n<0 && errno==EINTR)continue;
         if(n<=0){reason=n==0?"pty_eof":"pty_read_error";error=n<0?errno:0;rc=4;break;}
         size_t done=0;
+        waitStarted=now();
         while(done<(size_t)n && !cancelled){
-            struct pollfd w={.fd=STDOUT_FILENO,.events=POLLOUT};
-            int writable=poll(&w,1,500);
-            if(writable<0 && errno==EINTR)continue;
-            if(writable<=0){
-                reason=writable==0?"output_timeout":"output_poll_error";
-                error=writable<0?errno:0;rc=4;goto finish;
+            long long current=now();
+            long long deadline=waitStarted+OUTPUT_STALL_LIMIT_MS;
+            if(deadline>end+OUTPUT_STALL_LIMIT_MS)deadline=end+OUTPUT_STALL_LIMIT_MS;
+            if(current>=deadline){reason="output_timeout";rc=4;goto finish;}
+            int remaining=(int)(deadline-current);
+            struct pollfd w[2]={
+                {.fd=STDOUT_FILENO,.events=POLLOUT},
+                {.fd=STDIN_FILENO,.events=POLLIN}
+            };
+            int writable=poll(w,2,remaining<200?remaining:200);
+            if(writable<0){
+                if(errno==EINTR)continue;
+                reason="output_poll_error";error=errno;rc=4;goto finish;
             }
-            if(w.revents&(POLLERR|POLLHUP|POLLNVAL)){
-                reason="output_poll_closed";error=w.revents;rc=4;goto finish;
+            if(w[1].revents){reason="app_stop";goto finish;}
+            if(w[0].revents&(POLLERR|POLLHUP|POLLNVAL)){
+                reason="output_poll_closed";error=w[0].revents;rc=4;goto finish;
             }
+            if(!(w[0].revents&POLLOUT))continue;
             ssize_t sent=write(STDOUT_FILENO,buf+done,(size_t)n-done);
             if(sent<0 && (errno==EAGAIN||errno==EINTR))continue;
             if(sent<=0){reason="output_write_error";error=sent<0?errno:0;rc=4;goto finish;}
             done+=(size_t)sent;
             bytes+=sent;
+            long long resumed=now(), waited=resumed-waitStarted;
+            if(waited>maxOutputWait)maxOutputWait=waited;
+            if(waited>=OUTPUT_STALL_LOG_MS)outputStalls++;
+            waitStarted=done<(size_t)n?resumed:-1;
         }
     }
     if(cancelled)reason="signal_stop";
 finish:
-    fprintf(stderr,"capture_end=%s detail=%d capture_bytes=%lld\n",reason,error,bytes);
+    if(waitStarted>=0){
+        long long waited=now()-waitStarted;
+        if(waited>maxOutputWait)maxOutputWait=waited;
+        if(waited>=OUTPUT_STALL_LOG_MS)outputStalls++;
+    }
+    fprintf(stderr,"capture_end=%s detail=%d capture_bytes=%lld output_stalls=%u max_output_wait_ms=%lld\n",
+        reason,error,bytes,outputStalls,maxOutputWait);
     return rc?rc:bytes?0:2;
 }
 int main(void){
