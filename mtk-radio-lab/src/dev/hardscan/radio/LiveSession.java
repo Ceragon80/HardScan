@@ -7,7 +7,7 @@ import org.json.JSONObject;
 
 final class LiveSession {
     interface Observer {
-        void radio(long bytes,long fields,Map<String,Integer> last,String changes);
+        void radio(long bytes,long fields,Map<String,Integer> last,String changes,String carriers);
         void done(String message);
     }
     private Process helper;

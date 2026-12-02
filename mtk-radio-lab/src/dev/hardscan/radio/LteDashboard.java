@@ -5,12 +5,12 @@ import java.util.Map;
 final class LteDashboard {
     private LteDashboard() {}
 
-    static String render(Map<String,Integer> fields,String changes) {
+    static String render(Map<String,Integer> fields,String changes,String carriers) {
         Integer eci=fields.get("cell_id");
-        StringBuilder text=new StringBuilder("Обслуживающая LTE-сота\n");
-        text.append("EARFCN ").append(value(fields,"serv_earfcn",""))
-            .append("   ·   PCI ").append(value(fields,"physical_cell_id",""))
-            .append("   ·   Band ").append(value(fields,"freq_band_indicator","")).append('\n');
+        StringBuilder text=new StringBuilder("Несущие LTE · последнее появление\n");
+        text.append(carriers.isEmpty()?"Ожидание EARFCN и PCI":carriers).append("\n\n");
+        text.append("Обслуживающая LTE-сота\n");
+        line(text,fields,"Band","freq_band_indicator");
         text.append("MCC / MNC ").append(value(fields,"mcc","")).append(" / ")
             .append(value(fields,"mnc","")).append("   ·   TAC ").append(value(fields,"tracking_area_code","")).append('\n');
         text.append("Полоса DL / UL ").append(width(fields,"dl_bandwidth")).append(" / ")
@@ -18,9 +18,9 @@ final class LteDashboard {
         text.append("ECI ").append(value(fields,"cell_id",""));
         if(eci!=null && eci>=0 && eci<0x0fffffff)
             text.append("   ·   eNB / Cell ").append(eci>>>8).append(" / ").append(eci&255);
-        text.append("\nИндекс несущей ").append(value(fields,"servindex","")).append("\n\n");
+        text.append("\n\n");
 
-        text.append("Радиоизмерения MTK\n");
+        text.append("Радиоизмерения MTK · без привязки к несущей\n");
         metric(text,fields,"RSRP","rsrp"," дБм");
         metric(text,fields,"RSRQ","rsrq"," дБ");
         metric(text,fields,"RSSI","rssi"," дБм");
@@ -33,8 +33,8 @@ final class LteDashboard {
         line(text,fields,"BLER UL · код","ul_bler");
 
         text.append("\nДополнительные поля MTK · исходные значения\n");
-        line(text,fields,"Частота DL","dl_frequency");
-        line(text,fields,"Частота UL","ul_frequency");
+        line(text,fields,"EARFCN DL","dl_frequency");
+        line(text,fields,"EARFCN UL","ul_frequency");
         line(text,fields,"Скорость L1 DL","l1_dl_tput");
         line(text,fields,"Скорость L1 UL","l1_ul_tput");
         line(text,fields,"IP SDAP DL","ip_sdap_dl_tput");

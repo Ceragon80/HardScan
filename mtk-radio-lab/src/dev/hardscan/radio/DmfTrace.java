@@ -14,7 +14,7 @@ final class DmfTrace {
     long events, scanned;
     int parts;
     private final ServingCellHistory history=new ServingCellHistory();
-    interface Progress {void update(long bytes,long events,Map<String,Integer> latest,String changes);}
+    interface Progress {void update(long bytes,long events,Map<String,Integer> latest,String changes,String carriers);}
     private Progress progress;
     private boolean live;
     private final Writer output;
@@ -65,10 +65,10 @@ final class DmfTrace {
                 }else matched=c==PREFIX[0]?1:0;
             }
             if(live && System.nanoTime()>=nextUpdate){
-                progress.update(scanned,events,new LinkedHashMap<>(latest),history.display());nextUpdate=System.nanoTime()+500000000L;
+                progress.update(scanned,events,new LinkedHashMap<>(latest),history.display(),history.carrierSummary());nextUpdate=System.nanoTime()+500000000L;
             }
         }
-        if(live)progress.update(scanned,events,new LinkedHashMap<>(latest),history.display());
+        if(live)progress.update(scanned,events,new LinkedHashMap<>(latest),history.display(),history.carrierSummary());
     }
     private void emit(byte[] bytes,int size,long offset) throws IOException {
         Matcher m=PARAM.matcher(new String(bytes,0,size,StandardCharsets.US_ASCII));
@@ -77,20 +77,11 @@ final class DmfTrace {
             if(!WANTED.matcher(key).matches())continue;
             int value;
             try{value=Integer.parseInt(m.group(2));}catch(NumberFormatException ignore){continue;}
-            if(live && (key.equals("serv_earfcn") || key.equals("physical_cell_id")) &&
-                latest.containsKey(key) && latest.get(key)!=value) {
-                // A cell change invalidates values last seen on the previous cell.
-                Integer index=latest.get("servindex");
-                if(key.equals("serv_earfcn")){
-                    Integer pci=latest.get("physical_cell_id");
-                    latest.clear();
-                    if(pci!=null)latest.put("physical_cell_id",pci);
-                }else latest.clear();
-                if(index!=null)latest.put("servindex",index);
-            }
             long receivedMs=live?System.currentTimeMillis():0;
-            if(live)history.accept(key,value,receivedMs);
-            latest.put(key,value);events++;
+            if(live && history.accept(key,value,receivedMs))latest.clear();
+            if(!live || !(key.equals("servindex") || key.equals("physical_cell_id") ||
+                key.equals("serv_earfcn")))latest.put(key,value);
+            events++;
             output.write((live?"{\"timeMs\":"+receivedMs+",\"source\":\"mtk.live":"{\"source\":\"nsg.dmf") + "\",\"part\":"+parts+",\"byteOffset\":"+offset+",\"field\":\""+key+"\",\"value\":"+value+"}\n");
         }
     }
