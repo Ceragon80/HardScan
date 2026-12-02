@@ -1,0 +1,157 @@
+package dev.hardscan.radio;
+
+import android.Manifest;
+import android.app.Activity;
+import android.os.*;
+import android.content.*;
+import android.content.pm.PackageManager;
+import android.graphics.Typeface;
+import android.telephony.*;
+import android.view.*;
+import android.widget.*;
+import java.io.*;
+import java.nio.file.Files;
+import java.util.*;
+import java.util.concurrent.*;
+import org.json.*;
+
+public final class RadioActivity extends Activity {
+    private final ScheduledExecutorService worker=Executors.newSingleThreadScheduledExecutor();
+    private final Handler ui=new Handler(Looper.getMainLooper());
+    private volatile int generation;
+    private ScheduledFuture<?> loop;
+    private File log;
+    private TextView state, cells, debug;
+    private Button toggle, export;
+    private CheckBox root;
+    private int count;
+    private boolean useRoot,rootAvailable;
+    private JSONObject channels;
+    private volatile String refresh="cached";
+    private void requestUpdate(TelephonyManager manager,int gen){
+        refresh="requested";
+        manager.requestCellInfoUpdate(getMainExecutor(),new TelephonyManager.CellInfoCallback(){
+            @Override public void onCellInfo(List<CellInfo> result){
+                if(gen==generation)refresh="callback: "+result.size();
+            }
+            @Override public void onError(int code,Throwable detail){
+                if(gen==generation)refresh="error: "+code;
+            }
+        });
+    }
+    private static final int PERMS=1, SAVE=2;
+
+    @Override public void onCreate(Bundle saved){
+        super.onCreate(saved);
+        LinearLayout page=new LinearLayout(this); page.setOrientation(1);
+        int p=(int)(16*getResources().getDisplayMetrics().density);page.setPadding(p,p,p,p);
+        TextView title=label(page,"MTK Radio Lab",25);title.setTypeface(null,Typeface.BOLD);
+        root=new CheckBox(this);root.setText("Root · несущие и диагностика модема");root.setChecked(true);page.addView(root);
+        toggle=new Button(this);toggle.setText("Начать замер");page.addView(toggle);
+        export=new Button(this);export.setText("Сохранить последний журнал (.jsonl)");page.addView(export);
+        state=label(page,"Готов к замеру",16);
+        ScrollView scroll=new ScrollView(this);page.addView(scroll);
+        LinearLayout details=new LinearLayout(this);details.setOrientation(1);scroll.addView(details);
+        cells=label(details,"LTE / NR",16);debug=label(details,"",14);debug.setTextIsSelectable(true);
+        setContentView(page);
+        page.setOnApplyWindowInsetsListener((v,in)->{v.setPadding(p,p+in.getSystemWindowInsetTop(),p,p+in.getSystemWindowInsetBottom());return in;});
+        String last=getPreferences(0).getString("last",null);
+        if(last!=null) log=new File(getFilesDir(),last);
+        export.setEnabled(log!=null && log.isFile());
+        toggle.setOnClickListener(v->{if(loop!=null) stop();else permissions();});
+        export.setOnClickListener(v->{Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/octet-stream").addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE,log.getName());startActivityForResult(i,SAVE);});
+    }
+    private TextView label(LinearLayout l,String s,int size){TextView t=new TextView(this);t.setTextSize(size);t.setText(s);l.addView(t);return t;}
+    private void permissions(){
+        if(checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)!=PackageManager.PERMISSION_GRANTED ||
+           checkSelfPermission(Manifest.permission.READ_PHONE_STATE)!=PackageManager.PERMISSION_GRANTED){
+            requestPermissions(new String[]{Manifest.permission.ACCESS_COARSE_LOCATION,Manifest.permission.ACCESS_FINE_LOCATION,Manifest.permission.READ_PHONE_STATE},PERMS);
+        }else start();
+    }
+    @Override public void onRequestPermissionsResult(int code,String[] perms,int[] grants){
+        super.onRequestPermissionsResult(code,perms,grants);
+        if(code==PERMS && checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)==0 && checkSelfPermission(Manifest.permission.READ_PHONE_STATE)==0)start();
+        else state.setText("Разрешите точную геопозицию и доступ к телефону для чтения сот");
+    }
+    private void start(){
+        if(loop!=null)return;
+        File file=new File(getFilesDir(),"mtk-"+System.currentTimeMillis()+".jsonl");
+        try{if(!file.createNewFile())throw new IOException("Файл уже существует");}catch(IOException e){state.setText(e.toString());return;}
+        log=file;getPreferences(0).edit().putString("last",file.getName()).apply();
+        int gen=++generation; useRoot=root.isChecked();
+        root.setEnabled(false); export.setEnabled(false);toggle.setText("Остановить");getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        state.setText(useRoot?"Запуск · подтвердите запрос KernelSU":"Запуск…");debug.setText("");cells.setText("");
+        worker.execute(()->{count=0;rootAvailable=useRoot;channels=null;});
+        loop=worker.scheduleWithFixedDelay(()->sample(gen,file),0,2,TimeUnit.SECONDS);
+    }
+    private void stop(){
+        if(loop==null)return;generation++;loop.cancel(false);loop=null;
+        toggle.setText("Начать замер");root.setEnabled(true);export.setEnabled(true);
+        state.setText("Замер остановлен · журнал сохранён");getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+    }
+    private static Object number(int n){return n==Integer.MAX_VALUE?JSONObject.NULL:n;}
+    private void sample(int gen, File file){
+        if(gen!=generation)return;
+        try{
+            JSONObject row=new JSONObject();JSONArray data=new JSONArray();StringBuilder view=new StringBuilder();
+            row.put("schema",1).put("timeMs",System.currentTimeMillis()).put("elapsedMs",SystemClock.elapsedRealtime()).put("source","android.cellinfo").put("cells",data);
+            try{
+                TelephonyManager tm=getSystemService(TelephonyManager.class);
+                int sub=SubscriptionManager.getDefaultDataSubscriptionId();
+                row.put("requestedDataSubId",sub);
+                if(SubscriptionManager.isValidSubscriptionId(sub))tm=tm.createForSubscriptionId(sub);
+                if(count%5==0){
+                    try{ requestUpdate(tm,gen); }catch(RuntimeException e){ refresh=e.toString(); }
+                }
+                row.put("refresh",refresh);
+                List<CellInfo> list=tm.getAllCellInfo();
+                if(list!=null)for(CellInfo info:list){
+                    JSONObject cell=new JSONObject();
+                    if(info instanceof CellInfoLte){
+                        CellInfoLte l=(CellInfoLte)info;CellIdentityLte id=l.getCellIdentity();CellSignalStrengthLte s=l.getCellSignalStrength();
+                        cell.put("rat","LTE").put("earfcn",number(id.getEarfcn())).put("pci",number(id.getPci())).put("eci",number(id.getCi())).put("tac",number(id.getTac())).put("bandwidthKHz",number(id.getBandwidth())).put("bands",new JSONArray(id.getBands()));
+                        cell.put("rsrpDbm",number(s.getRsrp())).put("rsrqDb",number(s.getRsrq())).put("rssnrDb",number(s.getRssnr())).put("rssiDbm",number(s.getRssi())).put("cqi",number(s.getCqi())).put("ta",number(s.getTimingAdvance()));
+                    }else if(info instanceof CellInfoNr){
+                        CellIdentityNr id=(CellIdentityNr)((CellInfoNr)info).getCellIdentity();CellSignalStrengthNr s=(CellSignalStrengthNr)((CellInfoNr)info).getCellSignalStrength();
+                        cell.put("rat","NR").put("earfcn",number(id.getNrarfcn())).put("pci",number(id.getPci())).put("ssRsrpDbm",number(s.getSsRsrp())).put("ssRsrqDb",number(s.getSsRsrq())).put("ssSinrDb",number(s.getSsSinr()));
+                    }else continue;
+                    cell.put("registered",info.isRegistered()).put("status",number(info.getCellConnectionStatus())).put("measurementElapsedMs",info.getTimestampMillis());
+                    data.put(cell);view.append(info.isRegistered()?"● ":"○ ").append(cell.getString("rat")).append("  ARFCN ").append(cell.opt("earfcn")).append("  PCI ").append(cell.opt("pci")).append("  ").append(cell.opt(cell.has("rsrpDbm")?"rsrpDbm":"ssRsrpDbm")).append(" dBm\n");
+                }
+            }catch(Exception e){row.put("cellError",e.toString());}
+            if(rootAvailable && count%3==0){
+                try{channels=RootRadio.snapshot(count==0);channels.put("sampleTimeMs",System.currentTimeMillis());row.put("rootSample",channels);}
+                catch(Exception e){rootAvailable=false;channels=new JSONObject().put("rootError",e.toString());row.put("rootSample",channels);}
+            }
+            if(gen!=generation)return;
+            if(channels!=null && channels.has("carriers")){
+                JSONArray ca=channels.getJSONArray("carriers");
+                view.append("\nНесущие по данным модема / Android\n");
+                if(ca.length()==0)view.append("Прошивка не выдала конфигурацию\n");
+                for(int j=0;j<ca.length();j++){
+                    JSONObject c=ca.getJSONObject(j);
+                    view.append(c.optString("mConnectionStatus","?")).append(" · ")
+                        .append(c.optString("mNetworkType","?")).append(" · PCI ")
+                        .append(c.optString("mPhysicalCellId","—")).append(" · канал ")
+                        .append(c.optString("mDownlinkChannelNumber","—")).append(" · DL ")
+                        .append(c.optString("mCellBandwidthDownlinkKhz","—")).append(" кГц\n");
+                }
+            }
+            try(FileOutputStream out=new FileOutputStream(file,true)){out.write((row.toString()+"\n").getBytes("UTF-8"));}
+            int seq=++count;String body=view.length()==0?"Нет данных LTE/NR. Проверьте геолокацию и активную SIM.":view.toString();
+            String diag=(row.has("cellError")?row.optString("cellError")+"\n":"")+(channels==null?"Root отключён":channels.toString(2));
+            ui.post(()->{if(gen==generation){state.setText("Идёт замер · записей "+seq);cells.setText(body);debug.setText(diag);}});
+        }catch(Exception e){ui.post(()->{if(gen==generation){stop();state.setText("Ошибка записи: "+e);}});}
+    }
+
+    @Override protected void onDestroy(){stop();generation++;worker.shutdownNow();super.onDestroy();}
+    @Override protected void onActivityResult(int code,int result,Intent intent){
+        super.onActivityResult(code,result,intent);
+        if(code!=SAVE || result!=RESULT_OK || intent==null || intent.getData()==null)return;
+        File source=log;
+        worker.execute(()->{try(OutputStream out=getContentResolver().openOutputStream(intent.getData(),"wt")){
+            if(out==null)throw new IOException("Файл недоступен");Files.copy(source.toPath(),out);
+            ui.post(()->state.setText("Журнал экспортирован"));
+        }catch(Exception e){ui.post(()->state.setText("Ошибка экспорта: "+e));}});
+    }
+}
