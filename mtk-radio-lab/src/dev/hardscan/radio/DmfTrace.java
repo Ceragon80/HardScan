@@ -19,6 +19,18 @@ final class DmfTrace {
     private Progress progress;
     private boolean live;
     private final Writer output;
+    private String previousField="";
+    private L1Record pendingL1;
+
+    private static final class L1Record {
+        final int value;
+        final long offset, receivedMs;
+
+        L1Record(int value,long offset,long receivedMs){
+            this.value=value;this.offset=offset;this.receivedMs=receivedMs;
+        }
+    }
+
     DmfTrace(Writer output){this.output=output;}
 
     void read(InputStream input) throws IOException {
@@ -42,7 +54,7 @@ final class DmfTrace {
     }
     private void part(InputStream src) throws IOException {
         for(byte magic:new byte[]{'!','N','S','G'})if(src.read()!=magic)throw new IOException("Нет сигнатуры !NSG");
-        parts++;history=new ServingCellHistory();scan(src,4);
+        parts++;history=new ServingCellHistory();previousField="";scan(src,4);
     }
     void live(InputStream input,Progress listener) throws IOException {
         live=true;progress=listener;scan(input,0);output.flush();
@@ -59,7 +71,9 @@ final class DmfTrace {
                 int c=buf[i]&255;
                 if(length>=0){
                     if(c==0){emit(line,length,start);length=-1;}
-                    else if(c<32||c>126||length==line.length)length=-1;
+                    else if(c<32||c>126||length==line.length){
+                        length=-1;finishPendingL1("");previousField="";
+                    }
                     else line[length++]=(byte)c;
                 }else if(c==PREFIX[matched]){
                     if(++matched==PREFIX.length){matched=0;length=0;start=offset-PREFIX.length+1;}
@@ -69,6 +83,7 @@ final class DmfTrace {
                 publish();nextUpdate=System.nanoTime()+500000000L;
             }
         }
+        finishPendingL1("");
         if(live)publish();
     }
     private void publish() throws IOException {
@@ -78,14 +93,22 @@ final class DmfTrace {
     }
     private void emit(byte[] bytes,int size,long offset) throws IOException {
         Matcher m=PARAM.matcher(new String(bytes,0,size,StandardCharsets.US_ASCII));
-        if(!m.find()){history.accept("",0,0);return;}
+        if(!m.find()){history.accept("",0,0);finishPendingL1("");previousField="";return;}
         do{
             String key=m.group(1);
 
             int value;
-            try{value=Integer.parseInt(m.group(2));}catch(NumberFormatException ignore){history.accept("",0,0);continue;}
+            try{value=Integer.parseInt(m.group(2));}catch(NumberFormatException ignore){history.accept("",0,0);finishPendingL1("");previousField="";continue;}
             long receivedMs=live?System.currentTimeMillis():0;
             boolean changed=history.accept(key,value,receivedMs);
+            finishPendingL1(key);
+            if(key.equals("l1_dl_tput")){
+                L1Record sample=new L1Record(value,offset,receivedMs);
+                if(previousField.equals("dl_bler0"))writeL1(sample,"bler_report");
+                else if(previousField.equals("ip_sdap_ul_tput"))pendingL1=sample;
+                else writeL1(sample,"unclassified");
+            }
+            previousField=key;
             if(!WANTED.matcher(key).matches())continue;
             if(live && changed){latest.clear();dlMcs.clear();}
             if(live && key.equals("lte_dl_mcs"))dlMcs.add(value,System.nanoTime()/1000000);
@@ -97,6 +120,19 @@ final class DmfTrace {
             if(signal!=null)writeMeasurement(signal,offset);
         }while(m.find());
     }
+    private void finishPendingL1(String nextField) throws IOException {
+        if(pendingL1==null)return;
+        writeL1(pendingL1,nextField.equals("l1_ul_tput")?"ip_sdap_summary":"unclassified");
+        pendingL1=null;
+    }
+
+    private void writeL1(L1Record sample,String context) throws IOException {
+        latest.put("l1_dl_"+context,sample.value);
+        output.write((live?"{\"timeMs\":"+sample.receivedMs+",\"source\":\"mtk.live.l1_dl":
+            "{\"source\":\"nsg.dmf.l1_dl")+"\",\"part\":"+parts+",\"byteOffset\":"+sample.offset+
+            ",\"context\":\""+context+"\",\"rawValue\":"+sample.value+"}\n");
+    }
+
     private void writeMeasurement(ServingCellHistory.Measurement signal,long offset) throws IOException {
         output.write((live?"{\"timeMs\":"+signal.receivedMs+",\"source\":\"mtk.live.carrier":
             "{\"source\":\"nsg.dmf.carrier") + "\",\"part\":"+parts+",\"byteOffset\":"+offset+

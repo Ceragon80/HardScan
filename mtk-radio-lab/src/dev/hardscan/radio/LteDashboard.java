@@ -20,18 +20,22 @@ final class LteDashboard {
             text.append("   ·   eNB / Cell ").append(eci>>>8).append(" / ").append(eci&255);
         text.append("\n\n");
 
-        text.append("Мобильный трафик Android\n").append(mobileRate).append("\n\n");
+        text.append("Скорость мобильного трафика\n")
+            .append("Android   ").append(mobileRate).append('\n')
+            .append("IP SDAP ≈   DL ").append(ipMbps(fields,"ip_sdap_dl_tput"))
+            .append("   ·   UL ").append(ipMbps(fields,"ip_sdap_ul_tput")).append("\n\n");
         text.append("Приём LTE · DL\n");
         text.append("MCS DL · среднее за 5 с   ").append(averageMcs).append('\n');
         line(text,fields,"Последний MCS DL","lte_dl_mcs");
         line(text,fields,"BLER DL · код","dl_bler");
         line(text,fields,"BLER DL CW0 · код","dl_bler0");
-        line(text,fields,"IP SDAP DL · исходное","ip_sdap_dl_tput");
-        line(text,fields,"L1 DL · исходное","l1_dl_tput");
+        line(text,fields,"L1 DL · сводка IP SDAP · исходное","l1_dl_ip_sdap_summary");
+        line(text,fields,"L1 DL · запись BLER · исходное","l1_dl_bler_report");
+        if(fields.containsKey("l1_dl_unclassified"))
+            line(text,fields,"L1 DL · без контекста · исходное","l1_dl_unclassified");
 
         text.append("\nПередача LTE · UL\n");
         line(text,fields,"BLER UL · код","ul_bler");
-        line(text,fields,"IP SDAP UL · исходное","ip_sdap_ul_tput");
         line(text,fields,"L1 UL · исходное","l1_ul_tput");
 
         text.append("\nРадиоизмерения MTK · без привязки к несущей\n");
@@ -69,6 +73,12 @@ final class LteDashboard {
 
     private static void line(StringBuilder text,Map<String,Integer> fields,String label,String key) {
         text.append(label).append("   ").append(value(fields,key,"")).append('\n');
+    }
+
+    private static String ipMbps(Map<String,Integer> fields,String key) {
+        Integer raw=fields.get(key);
+        return raw==null || raw<0 ? "—" :
+            String.format(java.util.Locale.ROOT,"%.3f Мбит/с",raw/1_000_000.0);
     }
 
     private static String width(Map<String,Integer> fields,String key) {
