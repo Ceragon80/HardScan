@@ -5,6 +5,7 @@ import android.app.Activity;
 import android.os.*;
 import android.content.*;
 import android.content.pm.PackageManager;
+import android.graphics.Color;
 import android.graphics.Typeface;
 import android.telephony.*;
 import android.view.*;
@@ -24,7 +25,12 @@ public final class RadioActivity extends Activity {
     private TextView state, cells, debug;
     private Button toggle, export, openTrace, liveButton;
     private LiveSession liveSession;
-    private SpeedTestDialog speedTest;
+    private FrameLayout screens;
+    private LinearLayout radioPage;
+    private SpeedTestPage speedTest;
+    private Button speedTestButton;
+    private boolean speedTestVisible;
+    private Runnable unregisterSpeedTestBack;
     private CheckBox root;
     private int count;
     private boolean useRoot,rootAvailable;
@@ -46,6 +52,9 @@ public final class RadioActivity extends Activity {
     @Override public void onCreate(Bundle saved){
         super.onCreate(saved);
         LinearLayout page=new LinearLayout(this); page.setOrientation(1);
+        radioPage=page;
+        radioPage.setBackgroundColor(Color.WHITE);
+        radioPage.setClickable(true);
         int p=(int)(16*getResources().getDisplayMetrics().density);page.setPadding(p,p,p,p);
         TextView title=label(page,"MTK Radio Lab",25);title.setTypeface(null,Typeface.BOLD);
         root=new CheckBox(this);root.setText("Root · несущие и диагностика модема");root.setChecked(true);page.addView(root);
@@ -60,20 +69,18 @@ public final class RadioActivity extends Activity {
                 .setMessage("Закройте NSG и Cellular-Pro. При доступном штатном канале приложение временно переключит ttyGS3 на свой PTY и восстановит исходную ссылку при завершении. Замер длится до 30 секунд.")
                 .setNegativeButton("Отмена",null).setPositiveButton("Начать",(d,w)->live()).show();
         });
-        Button speedTestButton=new Button(this);
+        speedTestButton=new Button(this);
         speedTestButton.setText("Тест скорости · Яндекс");
-        speedTestButton.setOnClickListener(v->{
-            if(speedTest!=null && speedTest.isShowing())return;
-            speedTest=new SpeedTestDialog(this);
-            speedTest.show();
-        });
+        speedTestButton.setOnClickListener(v->showSpeedTest());
         page.addView(speedTestButton);
         state=label(page,"Готов к замеру",16);
         ScrollView scroll=new ScrollView(this);page.addView(scroll);
         LinearLayout details=new LinearLayout(this);details.setOrientation(1);scroll.addView(details);
         cells=label(details,"LTE / NR",16);debug=label(details,"",14);debug.setTextIsSelectable(true);
-        setContentView(page);
-        page.setOnApplyWindowInsetsListener((v,in)->{v.setPadding(p,p+in.getSystemWindowInsetTop(),p,p+in.getSystemWindowInsetBottom());return in;});
+        screens=new FrameLayout(this);
+        screens.addView(radioPage,new FrameLayout.LayoutParams(-1,-1));
+        setContentView(screens);
+        screens.setOnApplyWindowInsetsListener((v,in)->{v.setPadding(p,p+in.getSystemWindowInsetTop(),p,p+in.getSystemWindowInsetBottom());return in;});
         String last=getPreferences(0).getString("last",null);
         if(last!=null) log=new File(getFilesDir(),last);
         export.setEnabled(log!=null && log.isFile());
@@ -167,8 +174,56 @@ public final class RadioActivity extends Activity {
         }catch(Exception e){ui.post(()->{if(gen==generation){stop();state.setText("Ошибка записи: "+e);}});}
     }
 
+    private void showSpeedTest(){
+        if(speedTestVisible)return;
+        if(speedTest==null){
+            speedTest=new SpeedTestPage(this,this::showRadioPage);
+            screens.addView(speedTest,new FrameLayout.LayoutParams(-1,-1));
+        }
+        speedTestVisible=true;
+        showScreen(speedTest,radioPage);
+        if(Build.VERSION.SDK_INT>=33)registerSpeedTestBack();
+    }
+
+    private void showRadioPage(){
+        if(!speedTestVisible)return;
+        speedTestVisible=false;
+        showScreen(radioPage,speedTest);
+        speedTestButton.setText("Вернуться к тесту · Яндекс");
+        clearSpeedTestBack();
+    }
+
+    private static void showScreen(ViewGroup foreground,ViewGroup background){
+        // Keep both views attached and visible so switching screens preserves the portal session.
+        foreground.bringToFront();
+        foreground.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
+        foreground.setDescendantFocusability(ViewGroup.FOCUS_BEFORE_DESCENDANTS);
+        background.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        background.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
+    }
+
+    @android.annotation.TargetApi(33)
+    private void registerSpeedTestBack(){
+        android.window.OnBackInvokedDispatcher dispatcher=getOnBackInvokedDispatcher();
+        android.window.OnBackInvokedCallback callback=this::showRadioPage;
+        dispatcher.registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT,callback);
+        unregisterSpeedTestBack=()->dispatcher.unregisterOnBackInvokedCallback(callback);
+    }
+
+    private void clearSpeedTestBack(){
+        if(unregisterSpeedTestBack==null)return;
+        unregisterSpeedTestBack.run();
+        unregisterSpeedTestBack=null;
+    }
+
+    @Override public void onBackPressed(){
+        if(speedTestVisible)showRadioPage();
+        else super.onBackPressed();
+    }
+
     @Override protected void onDestroy(){
-        if(speedTest!=null)speedTest.dismiss();
+        clearSpeedTestBack();
+        if(speedTest!=null)speedTest.releaseWebView();
         if(liveSession!=null)liveSession.requestStop("activity_destroyed");
         stop();generation++;worker.shutdown();super.onDestroy();
     }

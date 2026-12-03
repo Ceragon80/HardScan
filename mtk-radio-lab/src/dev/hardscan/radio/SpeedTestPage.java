@@ -1,11 +1,10 @@
 package dev.hardscan.radio;
 
 import android.app.Activity;
-import android.app.Dialog;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
+import android.graphics.Color;
 import android.net.Uri;
-import android.os.Bundle;
 import android.view.View;
 import android.webkit.RenderProcessGoneDetail;
 import android.webkit.WebResourceError;
@@ -19,7 +18,7 @@ import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
-final class SpeedTestDialog extends Dialog {
+final class SpeedTestPage extends LinearLayout {
     static final String URL = "https://yandex.ru/internet/";
 
     private FrameLayout page;
@@ -27,27 +26,18 @@ final class SpeedTestDialog extends Dialog {
     private TextView status;
     private boolean loadFailed;
 
-    SpeedTestDialog(Activity activity) {
-        super(activity, android.R.style.Theme_Material_Light_NoActionBar);
-    }
-
-    @Override protected void onCreate(Bundle saved) {
-        super.onCreate(saved);
-        LinearLayout content = new LinearLayout(getContext());
-        content.setOrientation(LinearLayout.VERTICAL);
-        content.setOnApplyWindowInsetsListener((view, insets) -> {
-            view.setPadding(insets.getSystemWindowInsetLeft(), insets.getSystemWindowInsetTop(),
-                insets.getSystemWindowInsetRight(), insets.getSystemWindowInsetBottom());
-            return insets;
-        });
-        setContentView(content);
+    SpeedTestPage(Activity activity, Runnable returnToRadio) {
+        super(activity);
+        setOrientation(LinearLayout.VERTICAL);
+        setBackgroundColor(Color.WHITE);
+        setClickable(true);
 
         LinearLayout navigation = new LinearLayout(getContext());
-        content.addView(navigation);
+        addView(navigation);
 
         Button back = new Button(getContext());
         back.setText("К измерениям MTK");
-        back.setOnClickListener(view -> dismiss());
+        back.setOnClickListener(view -> returnToRadio.run());
         navigation.addView(back, new LinearLayout.LayoutParams(0, -2, 1));
 
         Button openInBrowser = new Button(getContext());
@@ -55,7 +45,7 @@ final class SpeedTestDialog extends Dialog {
         openInBrowser.setOnClickListener(view -> {
             try {
                 getContext().startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(URL)));
-                dismiss();
+                returnToRadio.run();
             } catch (ActivityNotFoundException e) {
                 status.setText("На телефоне нет доступного браузера.");
                 status.setVisibility(View.VISIBLE);
@@ -65,11 +55,10 @@ final class SpeedTestDialog extends Dialog {
 
         status = new TextView(getContext());
         status.setText("Загрузка Яндекс Интернетометра…");
-        content.addView(status);
+        addView(status);
 
         page = new FrameLayout(getContext());
-        content.addView(page, new LinearLayout.LayoutParams(-1, 0, 1));
-        setOnDismissListener(dialog -> releaseWebView());
+        addView(page, new LinearLayout.LayoutParams(-1, 0, 1));
         loadPortal();
     }
 
@@ -131,7 +120,7 @@ final class SpeedTestDialog extends Dialog {
         status.setVisibility(View.VISIBLE);
     }
 
-    private void releaseWebView() {
+    void releaseWebView() {
         WebView view = web;
         if (view == null) return;
         web = null;
