@@ -16,8 +16,10 @@ final class LteCellConfiguration {
     private static final class Pending {
         final int band, earfcn, dlCode, ulCode;
         final long offset, timeMs;
-        boolean dlVerified;
+        boolean dlVerified, supplementClosed;
         Integer ulEarfcn;
+        NetworkIdentity network;
+        private int networkStage, tac, eci, mcc;
 
         Pending(int band, int earfcn, int dlCode, int ulCode, long offset, long timeMs) {
             this.band = band;
@@ -27,12 +29,64 @@ final class LteCellConfiguration {
             this.offset = offset;
             this.timeMs = timeMs;
         }
+
+        void acceptSupplement(String key, int value) {
+            if (supplementClosed) return;
+            switch (key) {
+                case "freq_band_indicator":
+                    supplementClosed = true;
+                    break;
+                case "tracking_area_code":
+                    if (network == null) {
+                        tac = value;
+                        networkStage = value >= 0 && value <= 65535 ? 1 : 0;
+                    }
+                    break;
+                case "dl_frequency":
+                    dlVerified = value == earfcn;
+                    networkStage = dlVerified && networkStage == 1 ? 2 : 0;
+                    break;
+                case "ul_frequency":
+                    if (dlVerified && value >= 0) ulEarfcn = value;
+                    break;
+                case "cell_id":
+                    eci = value;
+                    networkStage = networkStage == 2 && value >= 0 && value <= 0x0fffffff ? 3 : 0;
+                    break;
+                case "mcc":
+                    mcc = value;
+                    networkStage = networkStage == 3 && value > 0 && value <= 999 ? 4 : 0;
+                    break;
+                case "mnc":
+                    if (networkStage == 4 && value >= 0 && value <= 999)
+                        network = new NetworkIdentity(mcc, value, tac, eci);
+                    networkStage = 0;
+                    break;
+            }
+        }
+    }
+
+    static final class NetworkIdentity {
+        final int mcc, mnc, tac, eci;
+
+        NetworkIdentity(int mcc, int mnc, int tac, int eci) {
+            this.mcc = mcc;
+            this.mnc = mnc;
+            this.tac = tac;
+            this.eci = eci;
+        }
+
+        String json() {
+            return "{\"mcc\":" + mcc + ",\"mnc\":" + mnc +
+                ",\"tac\":" + tac + ",\"eci\":" + eci + "}";
+        }
     }
 
     static final class Sample {
         final ServingCellHistory.Identity primary;
         final int band, dlCode, ulCode;
         final Integer ulEarfcn;
+        final NetworkIdentity network;
 
         Sample(ServingCellHistory.Identity primary, Pending config) {
             this.primary = primary;
@@ -40,6 +94,7 @@ final class LteCellConfiguration {
             dlCode = config.dlCode;
             ulCode = config.ulCode;
             ulEarfcn = config.ulEarfcn;
+            network = config.network;
         }
     }
 
@@ -51,6 +106,8 @@ final class LteCellConfiguration {
 
     void accept(String key, int value, long offset, long timeMs) {
         if (stage != 0 && offset - startOffset > CONFIG_RECORD_BYTES) stage = 0;
+        if (pending != null && offset - pending.offset <= CONFIG_RECORD_BYTES)
+            pending.acceptSupplement(key,value);
         switch (key) {
             case "freq_band_indicator":
                 band = value;
@@ -71,14 +128,6 @@ final class LteCellConfiguration {
                 if (stage == 3) pending = new Pending(band, earfcn, dlCode, value, offset, timeMs);
                 stage = 0;
                 break;
-            case "dl_frequency":
-                if (pending != null && offset - pending.offset <= CONFIG_RECORD_BYTES)
-                    pending.dlVerified = value == pending.earfcn;
-                break;
-            case "ul_frequency":
-                if (pending != null && pending.dlVerified && offset - pending.offset <= CONFIG_RECORD_BYTES &&
-                    value >= 0) pending.ulEarfcn = value;
-                break;
         }
     }
 
@@ -96,7 +145,8 @@ final class LteCellConfiguration {
             ",\"part\":" + part + ",\"byteOffset\":" + pending.offset + ",\"primaryByteOffset\":" + offset +
             ",\"band\":" + latest.band + ",\"earfcn\":" + primary.earfcn + ",\"pci\":" + primary.pci +
             ",\"dlBandwidthCode\":" + latest.dlCode + ",\"ulBandwidthCode\":" + latest.ulCode +
-            ",\"ulEarfcn\":" + latest.ulEarfcn + "}\n");
+            ",\"ulEarfcn\":" + latest.ulEarfcn + ",\"networkIdentity\":" +
+            (latest.network == null ? "null" : latest.network.json()) + "}\n");
         pending = null;
     }
 
