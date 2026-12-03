@@ -40,7 +40,8 @@ final class LteDashboard {
         text.append("Скорость L1 UL · MTK ≈   ")
             .append(estimatedMbps(fields,"l1_ul_ip_sdap_summary")).append('\n');
         line(text,fields,"BLER UL · код MTK","ul_bler");
-        text.append("Мощность PUSCH   —\n");
+        line(text,fields,"Мощность LTE · средний код MTK","lte_window_power_code");
+        line(text,fields,"Потери LTE · средний код MTK","lte_window_path_loss_code");
 
         text.append("\nРадиоизмерения MTK · без привязки к несущей\n");
         metric(text,fields,"RSRP","rsrp"," дБм");

@@ -14,7 +14,8 @@ final class DmfTrace {
     long events, scanned, carrierMeasurements;
     int parts, incompleteGzipParts;
     private static final long UL_FRESHNESS_NS=5_000_000_000L;
-    private long ulRateSeen, ulBlerSeen;
+    private static final long POWER_WINDOW_FRESHNESS_NS=10_000_000_000L;
+    private long ulRateSeen, ulBlerSeen, powerWindowSeen;
     private ServingCellHistory history=new ServingCellHistory();
     private final RecentDlMcs dlMcs=new RecentDlMcs();
     interface Progress {void update(long bytes,long events,Map<String,Integer> latest,String changes,String carriers,String averageMcs) throws IOException;}
@@ -110,6 +111,10 @@ final class DmfTrace {
         Map<String,Integer> snapshot=new LinkedHashMap<>(latest);
         if(monotonicNow-ulRateSeen>UL_FRESHNESS_NS)snapshot.remove("l1_ul_ip_sdap_summary");
         if(monotonicNow-ulBlerSeen>UL_FRESHNESS_NS)snapshot.remove("ul_bler");
+        if(monotonicNow-powerWindowSeen>POWER_WINDOW_FRESHNESS_NS){
+            snapshot.remove("lte_window_power_code");
+            snapshot.remove("lte_window_path_loss_code");
+        }
         progress.update(scanned,events,snapshot,history.display(),
             history.carrierSummary(now),dlMcs.display(monotonicNow/1000000));
     }
@@ -141,6 +146,8 @@ final class DmfTrace {
                 else if(previousField.equals("ip_sdap_ul_tput"))pendingL1=sample;
                 else writeL1(sample,"unclassified");
             }
+            if(key.equals("power") && previousField.equals("path_loss"))
+                writePowerWindow(previousValue,value,offset,receivedMs);
             boolean pairedCqi=key.equals("cqi_codeword_0") && previousField.equals("rank_indicator");
             int rankCode=previousValue;
             previousField=key;
@@ -170,6 +177,15 @@ final class DmfTrace {
         output.write((live?"{\"timeMs\":"+sample.receivedMs+",\"source\":\"mtk.live.l1_dl":
             "{\"source\":\"nsg.dmf.l1_dl")+"\",\"part\":"+parts+",\"byteOffset\":"+sample.offset+
             ",\"context\":\""+context+"\",\"rawValue\":"+sample.value+"}\n");
+    }
+
+    private void writePowerWindow(int pathLoss,int power,long offset,long receivedMs) throws IOException {
+        latest.put("lte_window_path_loss_code",pathLoss);
+        latest.put("lte_window_power_code",power);
+        powerWindowSeen=System.nanoTime();
+        output.write((live?"{\"timeMs\":"+receivedMs+",\"source\":\"mtk.live.lte_power_window":
+            "{\"source\":\"nsg.dmf.lte_power_window")+"\",\"part\":"+parts+",\"byteOffset\":"+offset+
+            ",\"pathLossCode\":"+pathLoss+",\"powerCode\":"+power+"}\n");
     }
 
     private void writeMeasurement(ServingCellHistory.Measurement signal,long offset) throws IOException {
