@@ -39,8 +39,13 @@ final class ServingCellHistory {
     }
 
     Identity primaryIdentity(long nowMs) {
-        Long seen = lastSeenMs.get(0);
-        return seen != null && nowMs - seen < STALE_AFTER_MS ? primary : null;
+        return carrierIdentity(0, nowMs);
+    }
+
+    Identity carrierIdentity(int index, long nowMs) {
+        Long seen = lastSeenMs.get(index);
+        return seen != null && nowMs - seen < STALE_AFTER_MS
+            ? (index == 0 ? primary : secondary.get(index)) : null;
     }
 
     Map<Integer, Identity> secondaryIdentities(long nowMs) {
