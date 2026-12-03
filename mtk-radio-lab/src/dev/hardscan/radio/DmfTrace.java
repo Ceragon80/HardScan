@@ -63,6 +63,7 @@ final class DmfTrace {
     }
     private void scan(InputStream src,long offset) throws IOException {
         long nextUpdate=0;
+        ShortEnvelopeProbe probe=new ShortEnvelopeProbe();
         byte[] buf=new byte[65536],line=new byte[384];long start=0;
         int matched=0,length=-1,n;
         while((n=src.read(buf))!=-1){
@@ -71,6 +72,7 @@ final class DmfTrace {
             if(scanned>1024L*1024*1024)throw new IOException("Лимит распаковки 1 ГиБ");
             for(int i=0;i<n;i++,offset++){
                 int c=buf[i]&255;
+                probe.accept(c);
                 if(length>=0){
                     if(c==0){emit(line,length,start);length=-1;}
                     else if(c<32||c>126||length==line.length){
@@ -87,6 +89,7 @@ final class DmfTrace {
         }
         finishPendingL1("");
         scheduling.boundary();
+        probe.writeSummary(output,live,parts);
         if(live)publish();
     }
     private void publish() throws IOException {
