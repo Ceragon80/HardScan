@@ -176,8 +176,9 @@ public final class RadioActivity extends Activity {
 
     private void showSpeedTest(){
         if(speedTestVisible)return;
+        markSpeedTest(SpeedTestEvents.Event.PORTAL_SHOWN);
         if(speedTest==null){
-            speedTest=new SpeedTestPage(this,this::showRadioPage);
+            speedTest=new SpeedTestPage(this,this::showRadioPage,this::markSpeedTest);
             screens.addView(speedTest,new FrameLayout.LayoutParams(-1,-1));
         }
         speedTestVisible=true;
@@ -187,10 +188,15 @@ public final class RadioActivity extends Activity {
 
     private void showRadioPage(){
         if(!speedTestVisible)return;
+        markSpeedTest(SpeedTestEvents.Event.RADIO_SHOWN);
         speedTestVisible=false;
         showScreen(radioPage,speedTest);
         speedTestButton.setText("Вернуться к тесту · Яндекс");
         clearSpeedTestBack();
+    }
+
+    private void markSpeedTest(SpeedTestEvents.Event event){
+        if(liveSession!=null)liveSession.markSpeedTest(event);
     }
 
     private static void showScreen(ViewGroup foreground,ViewGroup background){

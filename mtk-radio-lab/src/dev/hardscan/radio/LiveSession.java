@@ -16,6 +16,11 @@ final class LiveSession {
     private String stopRequestedBy;
     private long stopRequestedAtMs;
     private boolean finished;
+    private final SpeedTestEvents speedTestEvents=new SpeedTestEvents();
+
+    void markSpeedTest(SpeedTestEvents.Event event){
+        speedTestEvents.add(event,System.currentTimeMillis(),SystemClock.elapsedRealtime());
+    }
 
     synchronized void requestStop(String reason){
         if(finished || stopRequestedBy!=null)return;
@@ -55,6 +60,7 @@ final class LiveSession {
                     MobileTraffic traffic=new MobileTraffic();
                     String[] lastRate={"—"};
                     reader.live(in,(bytes,fields,last,changes,carriers,averageMcs)->{
+                        speedTestEvents.writeTo(log);
                         long elapsedMs=SystemClock.elapsedRealtime();
                         if(traffic.due(elapsedMs)){
                             MobileTraffic.Sample trafficSample=traffic.accept(elapsedMs,
@@ -81,6 +87,8 @@ final class LiveSession {
                 if(stopRequestedBy!=null)summary.put("stopRequestedBy",stopRequestedBy)
                     .put("stopRequestedAtMs",stopRequestedAtMs);
             }
+            speedTestEvents.close();
+            speedTestEvents.writeTo(log);
             log.write(summary.toString()+"\n");
             log.flush();observer.done(result);
         }catch(Exception e){observer.done("Ошибка журнала: "+e.getMessage());}

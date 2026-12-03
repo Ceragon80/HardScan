@@ -3,6 +3,7 @@ package dev.hardscan.radio;
 import android.app.Activity;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
+import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.net.Uri;
 import android.view.View;
@@ -17,6 +18,7 @@ import android.widget.Button;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import java.util.function.Consumer;
 
 final class SpeedTestPage extends LinearLayout {
     static final String URL = "https://yandex.ru/internet/";
@@ -25,9 +27,11 @@ final class SpeedTestPage extends LinearLayout {
     private WebView web;
     private TextView status;
     private boolean loadFailed;
+    private final Consumer<SpeedTestEvents.Event> onEvent;
 
-    SpeedTestPage(Activity activity, Runnable returnToRadio) {
+    SpeedTestPage(Activity activity, Runnable returnToRadio, Consumer<SpeedTestEvents.Event> onEvent) {
         super(activity);
+        this.onEvent = onEvent;
         setOrientation(LinearLayout.VERTICAL);
         setBackgroundColor(Color.WHITE);
         setClickable(true);
@@ -45,6 +49,7 @@ final class SpeedTestPage extends LinearLayout {
         openInBrowser.setOnClickListener(view -> {
             try {
                 getContext().startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(URL)));
+                onEvent.accept(SpeedTestEvents.Event.BROWSER_OPENED);
                 returnToRadio.run();
             } catch (ActivityNotFoundException e) {
                 status.setText("На телефоне нет доступного браузера.");
@@ -78,9 +83,18 @@ final class SpeedTestPage extends LinearLayout {
                         (request.isForMainFrame() && !isPortal(url));
                 }
 
+                @Override public void onPageStarted(WebView view, String url, Bitmap favicon) {
+                    if (view == web && isPortal(Uri.parse(url))) {
+                        loadFailed = false;
+                        onEvent.accept(SpeedTestEvents.Event.PORTAL_LOADING);
+                    }
+                }
+
                 @Override public void onPageFinished(WebView view, String url) {
-                    if (view == web && !loadFailed)
+                    if (view == web && !loadFailed && isPortal(Uri.parse(url))) {
                         status.setVisibility(View.GONE);
+                        onEvent.accept(SpeedTestEvents.Event.PORTAL_LOADED);
+                    }
                 }
 
                 @Override public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
@@ -115,6 +129,7 @@ final class SpeedTestPage extends LinearLayout {
     }
 
     private void showLoadError() {
+        if (!loadFailed) onEvent.accept(SpeedTestEvents.Event.PORTAL_LOAD_FAILED);
         loadFailed = true;
         status.setText("Не удалось открыть Яндекс Интернетометр в приложении.");
         status.setVisibility(View.VISIBLE);
