@@ -13,6 +13,7 @@ final class DmfTrace {
     private static final Pattern WANTED=Pattern.compile("serv_earfcn|physical_cell_id|cell_id|servindex|serv_rsrp|serv_rsrq|serv_rssnr|(?:rsrp|rsrq|rssi|sinr)(?:_rx[0-3])?|lte_dl_mcs|dl_bler0|dl_bler|ul_bler|freq_band_indicator|dl_bandwidth|ul_bandwidth|cell_measurement_bw|sdap_throughput_dl|sdap_throughput_ul|is_rrc_idle_mode|rach_reason_temp_lte|rach_result|rach_attempt_counter|mcc|mnc|tracking_area_code|dl_frequency|ul_frequency|l1_dl_tput|l1_ul_tput|ip_sdap_dl_tput|ip_sdap_ul_tput|ul_grant|rank_indicator|cqi_codeword_0|pwr_lte|path_loss|power|lte_pathloss|lte_power|"+INDEXED_LTE_KEY);
     final Map<String,Integer> latest=new LinkedHashMap<>();
     long events, scanned, carrierMeasurements;
+    long bandwidthCandidates;
     int parts, incompleteGzipParts;
     private static final long UL_FRESHNESS_NS=5_000_000_000L;
     private static final long POWER_WINDOW_FRESHNESS_NS=10_000_000_000L;
@@ -32,6 +33,9 @@ final class DmfTrace {
     private String previousField="";
     private L1Record pendingL1;
     private int previousValue;
+    private long previousOffset;
+    private long measurementWidthOffset=-1;
+    private int measurementWidthCode;
     private final PowerSamples powerSamples=new PowerSamples();
     private final PowerSamples pathLossSamples=new PowerSamples();
 
@@ -101,6 +105,7 @@ final class DmfTrace {
         uplink.reset();
         cellConfiguration.reset();
         periodicIdentity.reset();
+        measurementWidthOffset=-1;
         scan(src,4,gzip);
     }
     void live(InputStream input,Progress listener) throws IOException {
@@ -191,6 +196,7 @@ final class DmfTrace {
             cellConfiguration.accept(key,value,offset,receivedMs);
             if(changed){
                 resetPowerSamples();
+                measurementWidthOffset=-1;
                 uplink.reset();
                 lastUlReport=null;
                 if(live){latest.clear();dlMcs.clear();}
@@ -233,10 +239,17 @@ final class DmfTrace {
             }
             if(key.equals("power") && previousField.equals("path_loss"))
                 writePowerWindow(previousValue,value,offset,receivedMs);
+            if(key.equals("cell_measurement_bw")){
+                measurementWidthOffset=offset;
+                measurementWidthCode=value;
+            }else if(key.equals("bw_lte")){
+                writeBandwidthCandidate(value,offset,receivedMs);
+            }
             boolean pairedCqi=key.equals("cqi_codeword_0") && previousField.equals("rank_indicator");
             int rankCode=previousValue;
             previousField=key;
             previousValue=value;
+            previousOffset=offset;
             if(!WANTED.matcher(key).matches())continue;
             // Keep identity assembly on the same bounded stream of fields as the JSONL export.
             periodicIdentity.accept(key,value,offset,receivedMs);
@@ -282,6 +295,21 @@ final class DmfTrace {
     private void resetPowerSamples(){
         powerSamples.reset();
         pathLossSamples.reset();
+    }
+
+    private void writeBandwidthCandidate(int code,long offset,long receivedMs) throws IOException {
+        boolean hasBand=previousField.equals("lte_dl_frequency_band") && offset-previousOffset<=256;
+        boolean hasMeasurement=measurementWidthOffset>=0 && offset-measurementWidthOffset<=4096;
+        ServingCellHistory.Identity primary=history.primaryIdentity(receivedMs);
+        output.write((live?"{\"source\":\"mtk.live.lte_bandwidth_candidate\",\"timeMs\":"+receivedMs:
+            "{\"source\":\"nsg.dmf.lte_bandwidth_candidate\"")+
+            ",\"part\":"+parts+",\"byteOffset\":"+offset+",\"bwLteCode\":"+code+
+            ",\"reportBandCode\":"+(hasBand?Integer.toString(previousValue):"null")+
+            ",\"nearbyMeasurementBandwidthCode\":"+(hasMeasurement?Integer.toString(measurementWidthCode):"null")+
+            ",\"nearbyMeasurementByteOffset\":"+(hasMeasurement?Long.toString(measurementWidthOffset):"null")+
+            ",\"observedPrimaryEarfcn\":"+(primary==null?"null":Integer.toString(primary.earfcn))+
+            ",\"observedPrimaryPci\":"+(primary==null?"null":Integer.toString(primary.pci))+"}\n");
+        bandwidthCandidates++;
     }
 
     private void writeMeasurement(ServingCellHistory.Measurement signal,long offset) throws IOException {

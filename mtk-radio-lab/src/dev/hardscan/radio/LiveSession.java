@@ -89,7 +89,7 @@ final class LiveSession {
                             sample==null?null:sample.bandwidthKHz,cellConfig,servingIdentity,fallback);
                     });
                     int exit=p.waitFor();diagnostic.join(2500);
-                    synchronized(report){report.append("exit=").append(exit).append("  bytes=").append(reader.scanned).append("  fields=").append(reader.events).append("  carrier_measurements=").append(reader.carrierMeasurements).append("  lte_scheduling_records=").append(reader.scheduling.exported);}
+                    synchronized(report){report.append("exit=").append(exit).append("  bytes=").append(reader.scanned).append("  fields=").append(reader.events).append("  carrier_measurements=").append(reader.carrierMeasurements).append("  lte_scheduling_records=").append(reader.scheduling.exported).append("  lte_bandwidth_candidates=").append(reader.bandwidthCandidates);}
                 }finally{
                     synchronized(this){finished=true;closeHelperInput();}
                     watchdog.interrupt();
