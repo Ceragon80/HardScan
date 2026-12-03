@@ -54,7 +54,7 @@ public final class RadioActivity extends Activity {
         openTrace.setOnClickListener(v->startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE),TRACE));
         liveButton=new Button(this);liveButton.setText("Живой MTK · 30 секунд");page.addView(liveButton);
         liveButton.setOnClickListener(v->{
-            if(liveSession!=null){liveSession.stop();liveButton.setEnabled(false);return;}
+            if(liveSession!=null){liveSession.requestStop("user");liveButton.setEnabled(false);return;}
             new android.app.AlertDialog.Builder(this).setTitle("Сеанс emdlogger")
                 .setMessage("Закройте NSG и Cellular-Pro. При доступном штатном канале приложение временно переключит ttyGS3 на свой PTY и восстановит исходную ссылку при завершении. Замер длится до 30 секунд.")
                 .setNegativeButton("Отмена",null).setPositiveButton("Начать",(d,w)->live()).show();
@@ -158,10 +158,13 @@ public final class RadioActivity extends Activity {
         }catch(Exception e){ui.post(()->{if(gen==generation){stop();state.setText("Ошибка записи: "+e);}});}
     }
 
-    @Override protected void onDestroy(){if(liveSession!=null)liveSession.stop();stop();generation++;worker.shutdown();super.onDestroy();}
+    @Override protected void onDestroy(){if(liveSession!=null)liveSession.requestStop("activity_destroyed");stop();generation++;worker.shutdown();super.onDestroy();}
     private void live(){
-        LiveSession session=new LiveSession();liveSession=session;
         File file=new File(getFilesDir(),"live-"+System.currentTimeMillis()+".jsonl");
+        try{if(!file.createNewFile())throw new IOException("Файл уже существует");}
+        catch(IOException e){state.setText("Ошибка журнала: "+e.getMessage());return;}
+        log=file;getPreferences(0).edit().putString("last",file.getName()).apply();
+        LiveSession session=new LiveSession();liveSession=session;
         toggle.setEnabled(false);openTrace.setEnabled(false);export.setEnabled(false);root.setEnabled(false);
         liveButton.setText("Остановить живой MTK");state.setText("Запрос root и состояния emdlogger…");
         cells.setText(LteDashboard.render(Collections.emptyMap(),"","","—","—"));debug.setText("");
@@ -174,7 +177,6 @@ public final class RadioActivity extends Activity {
             }
             public void done(String message){
                 ui.post(()->{if(isDestroyed())return;liveSession=null;debug.setText(message);state.setText("Сеанс завершён · результат ниже");
-                    if(file.isFile()){log=file;getPreferences(0).edit().putString("last",file.getName()).apply();}
                     liveButton.setText("Живой MTK · 30 секунд");liveButton.setEnabled(true);toggle.setEnabled(true);
                     openTrace.setEnabled(true);root.setEnabled(true);export.setEnabled(log!=null && log.isFile());});
             }

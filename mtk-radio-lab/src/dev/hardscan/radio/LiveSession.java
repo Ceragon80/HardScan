@@ -13,9 +13,18 @@ final class LiveSession {
         void done(String message);
     }
     private Process helper;
-    private boolean cancelled;
-    synchronized void stop(){
-        cancelled=true;
+    private String stopRequestedBy;
+    private long stopRequestedAtMs;
+    private boolean finished;
+
+    synchronized void requestStop(String reason){
+        if(finished || stopRequestedBy!=null)return;
+        stopRequestedBy=reason;
+        stopRequestedAtMs=System.currentTimeMillis();
+        closeHelperInput();
+    }
+
+    private void closeHelperInput(){
         if(helper!=null)try{helper.getOutputStream().close();}catch(IOException ignored){}
     }
     void run(String executable,File file,Observer observer){
@@ -26,11 +35,11 @@ final class LiveSession {
                 if(!executable.matches("[a-zA-Z0-9_./~=+:-]+"))throw new IOException("Путь APK не распознан");
                 Process p;
                 synchronized(this){
-                    if(cancelled)throw new IOException("Замер отменён");
+                    if(stopRequestedBy!=null)throw new IOException("Замер отменён");
                     helper=new ProcessBuilder("su","-c","exec '"+executable+"'").start();p=helper;
                 }
                 Thread watchdog=new Thread(()->{
-                    try{Thread.sleep(55000);stop();
+                    try{Thread.sleep(55000);requestStop("watchdog");
                         Thread.sleep(10000);if(p.isAlive())p.destroy();
                     }catch(InterruptedException finished){Thread.currentThread().interrupt();}
                 });
@@ -59,10 +68,20 @@ final class LiveSession {
                     });
                     int exit=p.waitFor();diagnostic.join(2500);
                     synchronized(report){report.append("exit=").append(exit).append("  bytes=").append(reader.scanned).append("  fields=").append(reader.events).append("  carrier_measurements=").append(reader.carrierMeasurements).append("  lte_scheduling_records=").append(reader.scheduling.exported);}
-                }finally{stop();watchdog.interrupt();}
+                }finally{
+                    synchronized(this){finished=true;closeHelperInput();}
+                    watchdog.interrupt();
+                }
             }catch(Exception e){synchronized(report){report.append("Ошибка: ").append(e.getMessage());}}
             String result; synchronized(report){result=report.toString();}
-            log.write(new JSONObject().put("source","mtk.session").put("timeMs",System.currentTimeMillis()).put("result",result).toString()+"\n");
+            JSONObject summary=new JSONObject().put("source","mtk.session")
+                .put("timeMs",System.currentTimeMillis()).put("result",result);
+            synchronized(this){
+                finished=true;
+                if(stopRequestedBy!=null)summary.put("stopRequestedBy",stopRequestedBy)
+                    .put("stopRequestedAtMs",stopRequestedAtMs);
+            }
+            log.write(summary.toString()+"\n");
             log.flush();observer.done(result);
         }catch(Exception e){observer.done("Ошибка журнала: "+e.getMessage());}
     }

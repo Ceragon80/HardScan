@@ -28,6 +28,32 @@ final class DmfTrace {
     private String previousField="";
     private L1Record pendingL1;
     private int previousValue;
+    private final PowerSamples powerSamples=new PowerSamples();
+    private final PowerSamples pathLossSamples=new PowerSamples();
+
+    private static final class PowerSamples {
+        long count, sum;
+        int min, max;
+        Integer reportedTotal;
+
+        void add(int value){
+            if(count++==0){min=value;max=value;}
+            else{min=Math.min(min,value);max=Math.max(max,value);}
+            sum+=value;
+        }
+
+        boolean matches(int reportedMean){
+            return count>0 && reportedTotal!=null && sum==reportedTotal && sum/count==reportedMean;
+        }
+
+        String json(){
+            return "{\"count\":"+count+
+                (count==0?"":",\"minCode\":"+min+",\"maxCode\":"+max+",\"sumCode\":"+sum)+
+                ",\"reportedTotalCode\":"+reportedTotal+"}";
+        }
+
+        void reset(){count=0;sum=0;reportedTotal=null;}
+    }
 
     private static final class L1Record {
         final int value;
@@ -62,7 +88,9 @@ final class DmfTrace {
     private void part(InputStream input,boolean gzip) throws IOException {
         InputStream src=gzip?new GZIPInputStream(input):input;
         for(byte magic:new byte[]{'!','N','S','G'})if(src.read()!=magic)throw new IOException("Нет сигнатуры !NSG");
-        parts++;history=new ServingCellHistory();previousField="";scan(src,4,gzip);
+        parts++;history=new ServingCellHistory();previousField="";
+        resetPowerSamples();
+        scan(src,4,gzip);
     }
     void live(InputStream input,Progress listener) throws IOException {
         live=true;progress=listener;scan(input,0,false);output.flush();
@@ -133,7 +161,10 @@ final class DmfTrace {
             long receivedMs=live?System.currentTimeMillis():0;
             scheduling.accept(key,value,offset,receivedMs,parts,live);
             boolean changed=history.accept(key,value,receivedMs);
-            if(live && changed){latest.clear();dlMcs.clear();}
+            if(changed){
+                resetPowerSamples();
+                if(live){latest.clear();dlMcs.clear();}
+            }
             boolean pairedUlRate=pendingL1!=null && key.equals("l1_ul_tput");
             finishPendingL1(key);
             if(pairedUlRate){
@@ -144,8 +175,22 @@ final class DmfTrace {
                     ",\"context\":\"ip_sdap_summary\",\"rawValue\":"+value+"}\n");
             }
             if(key.equals("ul_bler"))ulBlerSeen=System.nanoTime();
-            if(key.equals("lte_power[0]"))indexedPowerSeen=System.nanoTime();
-            if(key.equals("lte_pathloss[0]"))indexedPathLossSeen=System.nanoTime();
+            switch(key){
+                case "lte_power[0]":
+                    indexedPowerSeen=System.nanoTime();
+                    powerSamples.add(value);
+                    break;
+                case "lte_pathloss[0]":
+                    indexedPathLossSeen=System.nanoTime();
+                    pathLossSamples.add(value);
+                    break;
+                case "lte_power":
+                    powerSamples.reportedTotal=value;
+                    break;
+                case "lte_pathloss":
+                    pathLossSamples.reportedTotal=value;
+                    break;
+            }
             if(key.equals("l1_dl_tput")){
                 L1Record sample=new L1Record(value,offset,receivedMs);
                 if(previousField.equals("dl_bler0"))writeL1(sample,"bler_report");
@@ -191,7 +236,16 @@ final class DmfTrace {
         powerWindowSeen=System.nanoTime();
         output.write((live?"{\"timeMs\":"+receivedMs+",\"source\":\"mtk.live.lte_power_window":
             "{\"source\":\"nsg.dmf.lte_power_window")+"\",\"part\":"+parts+",\"byteOffset\":"+offset+
-            ",\"pathLossCode\":"+pathLoss+",\"powerCode\":"+power+"}\n");
+            ",\"pathLossCode\":"+pathLoss+",\"powerCode\":"+power+
+            ",\"powerSamples\":"+powerSamples.json()+",\"pathLossSamples\":"+pathLossSamples.json()+
+            ",\"sampleMeansMatch\":"+(powerSamples.count==pathLossSamples.count &&
+                powerSamples.matches(power) && pathLossSamples.matches(pathLoss))+"}\n");
+        resetPowerSamples();
+    }
+
+    private void resetPowerSamples(){
+        powerSamples.reset();
+        pathLossSamples.reset();
     }
 
     private void writeMeasurement(ServingCellHistory.Measurement signal,long offset) throws IOException {
