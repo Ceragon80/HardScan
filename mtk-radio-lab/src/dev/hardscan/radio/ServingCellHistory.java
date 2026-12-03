@@ -21,6 +21,21 @@ final class ServingCellHistory {
     private int lastPci = -1;
     private int lastEarfcn = -1;
     private long startMs = -1;
+    private Identity primary;
+
+    static final class Identity {
+        final int earfcn, pci;
+
+        Identity(int earfcn, int pci) {
+            this.earfcn = earfcn;
+            this.pci = pci;
+        }
+    }
+
+    Identity primaryIdentity(long nowMs) {
+        Long seen = lastSeenMs.get(0);
+        return seen != null && nowMs - seen < STALE_AFTER_MS ? primary : null;
+    }
 
     boolean accept(String key, int value, long receivedMs) {
         if (signalStage != 0 && readSignal(key, value, receivedMs)) return false;
@@ -165,6 +180,7 @@ final class ServingCellHistory {
         if (earfcn == lastEarfcn && pci == lastPci) return;
         lastEarfcn = earfcn;
         lastPci = pci;
+        primary = new Identity(earfcn, pci);
         if (entries.size() >= MAX_ITEMS) entries.removeFirst();
         double seconds = Math.max(0, receivedMs - startMs) / 1000.0;
         entries.addLast(String.format(Locale.ROOT, "+%.1f с   EARFCN %d · PCI %d", seconds, earfcn, pci));

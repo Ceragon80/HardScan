@@ -5,7 +5,7 @@ import java.util.Map;
 final class LteDashboard {
     private LteDashboard() {}
 
-    static String render(Map<String,Integer> fields,String changes,String carriers,String averageMcs,String mobileRate,LteUplinkReport.Sample ulReport) {
+    static String render(Map<String,Integer> fields,String changes,String carriers,String averageMcs,String mobileRate,LteUplinkReport.Sample ulReport,Integer androidBandwidthKHz) {
         Integer eci=fields.get("cell_id");
         StringBuilder text=new StringBuilder("Несущие LTE · последнее появление\n");
         text.append(carriers.isEmpty()?"Ожидание EARFCN и PCI":carriers).append("\n\n");
@@ -15,6 +15,9 @@ final class LteDashboard {
             .append(value(fields,"mnc","")).append("   ·   TAC ").append(value(fields,"tracking_area_code","")).append('\n');
         text.append("Полоса DL / UL ").append(width(fields,"dl_bandwidth")).append(" / ")
             .append(width(fields,"ul_bandwidth")).append('\n');
+        text.append("Полоса LTE · Android ").append(androidBandwidthKHz==null?"—":
+            java.math.BigDecimal.valueOf(androidBandwidthKHz,3).stripTrailingZeros().toPlainString()+" МГц")
+            .append('\n');
         text.append("ECI ").append(value(fields,"cell_id",""));
         if(eci!=null && eci>=0 && eci<0x0fffffff)
             text.append("   ·   eNB / Cell ").append(eci>>>8).append(" / ").append(eci&255);

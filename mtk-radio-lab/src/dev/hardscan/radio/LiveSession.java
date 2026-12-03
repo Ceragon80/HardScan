@@ -1,5 +1,6 @@
 package dev.hardscan.radio;
 
+import android.content.Context;
 import android.net.TrafficStats;
 import android.os.SystemClock;
 import java.io.*;
@@ -9,7 +10,7 @@ import org.json.JSONObject;
 
 final class LiveSession {
     interface Observer {
-        void radio(long bytes,long fields,Map<String,Integer> last,String changes,String carriers,String averageMcs,String mobileRate,LteUplinkReport.Sample ulReport);
+        void radio(long bytes,long fields,Map<String,Integer> last,String changes,String carriers,String averageMcs,String mobileRate,LteUplinkReport.Sample ulReport,Integer androidBandwidthKHz);
         void done(String message);
     }
     private Process helper;
@@ -32,7 +33,7 @@ final class LiveSession {
     private void closeHelperInput(){
         if(helper!=null)try{helper.getOutputStream().close();}catch(IOException ignored){}
     }
-    void run(String executable,File file,Observer observer){
+    void run(Context context,String executable,File file,Observer observer){
         StringBuilder report=new StringBuilder();
         try(Writer log=new BufferedWriter(new OutputStreamWriter(new FileOutputStream(file),StandardCharsets.UTF_8))){
             try{
@@ -59,7 +60,9 @@ final class LiveSession {
                     DmfTrace reader=new DmfTrace(log);
                     MobileTraffic traffic=new MobileTraffic();
                     String[] lastRate={"—"};
-                    reader.live(in,(bytes,fields,last,changes,carriers,averageMcs,ulReport)->{
+                    AndroidLteBandwidth bandwidth=new AndroidLteBandwidth(context);
+                    AndroidLteBandwidth.Sample[] loggedBandwidth={null};
+                    reader.live(in,(bytes,fields,last,changes,carriers,averageMcs,ulReport,primary)->{
                         speedTestEvents.writeTo(log);
                         long elapsedMs=SystemClock.elapsedRealtime();
                         if(traffic.due(elapsedMs)){
@@ -70,7 +73,13 @@ final class LiveSession {
                                 writeTrafficSample(log,trafficSample,elapsedMs);
                             }
                         }
-                        observer.radio(bytes,fields,last,changes,carriers,averageMcs,lastRate[0],ulReport);
+                        AndroidLteBandwidth.Sample sample=bandwidth.get(primary,SystemClock.elapsedRealtime());
+                        if(sample!=null && sample!=loggedBandwidth[0]){
+                            writeBandwidth(log,sample);
+                            loggedBandwidth[0]=sample;
+                        }
+                        observer.radio(bytes,fields,last,changes,carriers,averageMcs,lastRate[0],ulReport,
+                            sample==null?null:sample.bandwidthKHz);
                     });
                     int exit=p.waitFor();diagnostic.join(2500);
                     synchronized(report){report.append("exit=").append(exit).append("  bytes=").append(reader.scanned).append("  fields=").append(reader.events).append("  carrier_measurements=").append(reader.carrierMeasurements).append("  lte_scheduling_records=").append(reader.scheduling.exported);}
@@ -93,6 +102,12 @@ final class LiveSession {
             log.flush();observer.done(result);
         }catch(Exception e){observer.done("Ошибка журнала: "+e.getMessage());}
     }
+    private static void writeBandwidth(Writer log,AndroidLteBandwidth.Sample sample) throws IOException {
+        log.write("{\"source\":\"android.live.lte_bandwidth\",\"timeMs\":"+System.currentTimeMillis()+
+            ",\"measurementElapsedMs\":"+sample.measurementElapsedMs+",\"earfcn\":"+sample.earfcn+
+            ",\"pci\":"+sample.pci+",\"bandwidthKHz\":"+sample.bandwidthKHz+"}\n");
+    }
+
     private static void writeTrafficSample(Writer log,MobileTraffic.Sample sample,long elapsedMs) throws IOException {
         try {
             JSONObject entry=new JSONObject()
