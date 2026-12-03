@@ -195,7 +195,9 @@ public final class RadioActivity extends Activity {
                 StringBuilder summary=new StringBuilder("Последнее значение поля в порядке чтения файла\n");
                 for(Map.Entry<String,Integer> field:reader.latest.entrySet())summary.append(field.getKey()).append("   ").append(field.getValue()).append('\n');
                 ui.post(()->{if(isDestroyed())return;log=target;getPreferences(0).edit().putString("last",target.getName()).apply();
-                    cells.setText(summary);state.setText("Частей: "+reader.parts+" · значений: "+reader.events);});
+                    cells.setText(summary);state.setText("Частей: "+reader.parts+" · значений: "+reader.events);
+                    if(reader.incompleteGzipParts>0)debug.setText("Незавершённых частей GZIP: "+
+                        reader.incompleteGzipParts+". Сохранены доступные данные.");});
             }catch(Exception e){target.delete();ui.post(()->state.setText("Ошибка импорта: "+e.getMessage()));}
             finally{ui.post(()->{liveButton.setEnabled(true);toggle.setEnabled(true);openTrace.setEnabled(true);export.setEnabled(log!=null && log.isFile());});}
         });

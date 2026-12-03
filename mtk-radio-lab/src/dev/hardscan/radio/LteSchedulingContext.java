@@ -18,7 +18,7 @@ final class LteSchedulingContext {
     void accept(String key, int value, long offset, long timeMs, int part, boolean live) throws IOException {
         boolean anchor = key.equals("mcs") || key.equals("lte_dl_mcs") ||
             key.equals("dl_mcs") || key.equals("ul_grant") ||
-            key.equals("pwr_lte") || key.startsWith("cqi_codeword_");
+            key.equals("pwr_lte") || key.equals("power") || key.startsWith("cqi_codeword_");
         Record record = new Record(key, value, offset, timeMs, part, live, anchor);
         if (anchor) {
             for (Record prior : pending) prior.selected = true;

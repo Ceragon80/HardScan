@@ -22,8 +22,8 @@ final class LteDashboard {
 
         text.append("Скорость мобильного трафика\n")
             .append("Android   ").append(mobileRate).append('\n')
-            .append("IP SDAP ≈   DL ").append(ipMbps(fields,"ip_sdap_dl_tput"))
-            .append("   ·   UL ").append(ipMbps(fields,"ip_sdap_ul_tput")).append("\n\n");
+            .append("IP SDAP ≈   DL ").append(estimatedMbps(fields,"ip_sdap_dl_tput"))
+            .append("   ·   UL ").append(estimatedMbps(fields,"ip_sdap_ul_tput")).append("\n\n");
         text.append("Приём LTE · DL\n");
         text.append("MCS DL · среднее за 5 с   ").append(averageMcs).append('\n');
         line(text,fields,"Последний MCS DL","lte_dl_mcs");
@@ -37,9 +37,10 @@ final class LteDashboard {
             line(text,fields,"L1 DL · без контекста · исходное","l1_dl_unclassified");
 
         text.append("\nПередача LTE · UL\n");
-        line(text,fields,"BLER UL · код","ul_bler");
-        line(text,fields,"Мощность LTE · код модема","pwr_lte");
-        line(text,fields,"L1 UL · исходное","l1_ul_tput");
+        text.append("Скорость L1 UL · MTK ≈   ")
+            .append(estimatedMbps(fields,"l1_ul_ip_sdap_summary")).append('\n');
+        line(text,fields,"BLER UL · код MTK","ul_bler");
+        text.append("Мощность PUSCH   —\n");
 
         text.append("\nРадиоизмерения MTK · без привязки к несущей\n");
         metric(text,fields,"RSRP","rsrp"," дБм");
@@ -78,7 +79,7 @@ final class LteDashboard {
         text.append(label).append("   ").append(value(fields,key,"")).append('\n');
     }
 
-    private static String ipMbps(Map<String,Integer> fields,String key) {
+    private static String estimatedMbps(Map<String,Integer> fields,String key) {
         Integer raw=fields.get(key);
         return raw==null || raw<0 ? "—" :
             String.format(java.util.Locale.ROOT,"%.3f Мбит/с",raw/1_000_000.0);
