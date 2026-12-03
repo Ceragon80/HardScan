@@ -62,7 +62,7 @@ final class LiveSession {
                     String[] lastRate={"—"};
                     AndroidLteBandwidth bandwidth=new AndroidLteBandwidth(context);
                     AndroidLteBandwidth.Sample[] loggedBandwidth={null};
-                    reader.live(in,(bytes,fields,last,changes,carriers,averageMcs,ulReport,primary,cellConfig,servingIdentity,secondary)->{
+                    reader.live(in,SystemClock::elapsedRealtime,(bytes,fields,last,changes,carriers,averageMcs,ulReport,primary,cellConfig,servingIdentity,secondary)->{
                         speedTestEvents.writeTo(log);
                         long elapsedMs=SystemClock.elapsedRealtime();
                         if(traffic.due(elapsedMs)){
@@ -89,7 +89,7 @@ final class LiveSession {
                             sample==null?null:sample.bandwidthKHz,cellConfig,servingIdentity,fallback);
                     });
                     int exit=p.waitFor();diagnostic.join(2500);
-                    synchronized(report){report.append("exit=").append(exit).append("  bytes=").append(reader.scanned).append("  fields=").append(reader.events).append("  carrier_measurements=").append(reader.carrierMeasurements).append("  lte_scheduling_records=").append(reader.scheduling.exported).append("  lte_bandwidth_candidates=").append(reader.bandwidthCandidates).append("  lte_dl_mcs_context=").append(reader.carrierMcs.exported);}
+                    synchronized(report){report.append("exit=").append(exit).append("  bytes=").append(reader.scanned).append("  fields=").append(reader.events).append("  carrier_measurements=").append(reader.carrierMeasurements).append("  lte_scheduling_records=").append(reader.scheduling.exported).append("  lte_bandwidth_candidates=").append(reader.bandwidthCandidates).append("  lte_dl_mcs_context=").append(reader.carrierMcs.exported).append("  lte_dl_mcs_window=").append(reader.dlMcsWindow.exported);}
                 }finally{
                     synchronized(this){finished=true;closeHelperInput();}
                     watchdog.interrupt();

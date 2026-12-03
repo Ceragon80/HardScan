@@ -3,6 +3,7 @@ package dev.hardscan.radio;
 import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
+import java.util.function.LongSupplier;
 import java.util.regex.*;
 import java.util.zip.*;
 
@@ -24,10 +25,12 @@ final class DmfTrace {
     private final RecentDlMcs dlMcs=new RecentDlMcs();
     interface Progress {void update(long bytes,long events,Map<String,Integer> latest,String changes,String carriers,String averageMcs,LteUplinkReport.Sample ulReport,ServingCellHistory.Identity primary,LteCellConfiguration.Sample cellConfig,PeriodicLteIdentity.Sample servingIdentity,Map<Integer,ServingCellHistory.Identity> secondary) throws IOException;}
     private Progress progress;
+    private LongSupplier elapsedClock;
     private boolean live;
     private final Writer output;
     final LteSchedulingContext scheduling;
     final LteCarrierMcsContext carrierMcs;
+    final LteDlMcsWindow dlMcsWindow;
     private final LteUplinkReport uplink;
     private final LteCellConfiguration cellConfiguration=new LteCellConfiguration();
     private final PeriodicLteIdentity periodicIdentity=new PeriodicLteIdentity();
@@ -77,6 +80,7 @@ final class DmfTrace {
         this.output=output;
         this.scheduling=new LteSchedulingContext(output);
         this.carrierMcs=new LteCarrierMcsContext(output);
+        this.dlMcsWindow=new LteDlMcsWindow(output);
         this.uplink=new LteUplinkReport(output);
     }
 
@@ -110,8 +114,8 @@ final class DmfTrace {
         measurementWidthOffset=-1;
         scan(src,4,gzip);
     }
-    void live(InputStream input,Progress listener) throws IOException {
-        live=true;progress=listener;scan(input,0,false);output.flush();
+    void live(InputStream input,LongSupplier elapsedClock,Progress listener) throws IOException {
+        live=true;this.elapsedClock=elapsedClock;progress=listener;scan(input,0,false);output.flush();
     }
     private void scan(InputStream src,long offset,boolean recoverGzip) throws IOException {
         long eventsAtStart=events;
@@ -137,7 +141,7 @@ final class DmfTrace {
                 if(length>=0){
                     if(c==0){emit(line,length,start);length=-1;}
                     else if(c<32||c>126||length==line.length){
-                        length=-1;finishPendingL1("");previousField="";scheduling.boundary();carrierMcs.boundary();uplink.reset();
+                        length=-1;finishPendingL1("");previousField="";scheduling.boundary();carrierMcs.boundary();dlMcsWindow.reset();uplink.reset();
                     }
                     else line[length++]=(byte)c;
                 }else if(c==PREFIX[matched]){
@@ -150,7 +154,7 @@ final class DmfTrace {
             }
         }
         finishPendingL1("");
-        scheduling.boundary();carrierMcs.boundary();
+        scheduling.boundary();carrierMcs.boundary();dlMcsWindow.reset();
         if(live)probe.writeLiveInterval(output);
         probe.writeSummary(output,live,parts);
         if(live)publish();
@@ -181,12 +185,12 @@ final class DmfTrace {
     }
     private void emit(byte[] bytes,int size,long offset) throws IOException {
         Matcher m=PARAM.matcher(new String(bytes,0,size,StandardCharsets.US_ASCII));
-        if(!m.find()){history.accept("",0,0);finishPendingL1("");previousField="";scheduling.boundary();carrierMcs.boundary();uplink.reset();return;}
+        if(!m.find()){history.accept("",0,0);finishPendingL1("");previousField="";scheduling.boundary();carrierMcs.boundary();dlMcsWindow.reset();uplink.reset();return;}
         do{
             String key=m.group(1);
 
             int value;
-            try{value=Integer.parseInt(m.group(2));}catch(NumberFormatException ignore){history.accept("",0,0);finishPendingL1("");previousField="";scheduling.boundary();carrierMcs.boundary();uplink.reset();continue;}
+            try{value=Integer.parseInt(m.group(2));}catch(NumberFormatException ignore){history.accept("",0,0);finishPendingL1("");previousField="";scheduling.boundary();carrierMcs.boundary();dlMcsWindow.reset();uplink.reset();continue;}
             long receivedMs=live?System.currentTimeMillis():0;
             scheduling.accept(key,value,offset,receivedMs,parts,live);
             long observations=history.primaryObservations();
@@ -197,7 +201,9 @@ final class DmfTrace {
                 periodicIdentity.observePrimary(primary,offset,receivedMs,parts,live,output);
             }
             cellConfiguration.accept(key,value,offset,receivedMs);
-            carrierMcs.accept(key,value,offset,receivedMs,parts,live,history);
+            long receivedElapsedMs=live && key.equals("lte_dl_mcs")?elapsedClock.getAsLong():0;
+            carrierMcs.accept(key,value,offset,receivedMs,receivedElapsedMs,parts,live,history);
+            dlMcsWindow.accept(key,value,offset,receivedMs,receivedElapsedMs,parts,live);
             if(changed){
                 resetPowerSamples();
                 measurementWidthOffset=-1;

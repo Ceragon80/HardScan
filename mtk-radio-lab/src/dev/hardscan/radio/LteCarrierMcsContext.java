@@ -28,7 +28,7 @@ final class LteCarrierMcsContext {
     private final Writer output;
     private final List<Marker> markers = new ArrayList<>();
     private Next next = Next.IDLE;
-    private long firstOffset, receivedMs;
+    private long firstOffset, receivedMs, receivedElapsedMs;
     private int mcs, endTime, rnti, part;
     private boolean live;
     long exported;
@@ -37,7 +37,7 @@ final class LteCarrierMcsContext {
         this.output = output;
     }
 
-    void accept(String key, int value, long offset, long timeMs, int part, boolean live,
+    void accept(String key, int value, long offset, long timeMs, long elapsedMs, int part, boolean live,
                 ServingCellHistory history) throws IOException {
         if (next != Next.IDLE && offset - firstOffset <= (markers.isEmpty() ? FIRST_MARKER_BYTES : GROUP_BYTES)) {
             if (next == Next.END_TIME && key.equals("end_time_decoding")) {
@@ -62,6 +62,7 @@ final class LteCarrierMcsContext {
             mcs = value;
             firstOffset = offset;
             receivedMs = timeMs;
+            receivedElapsedMs = elapsedMs;
             this.part = part;
             this.live = live;
             next = Next.END_TIME;
@@ -72,7 +73,7 @@ final class LteCarrierMcsContext {
         next = Next.IDLE;
         if (markers.isEmpty()) return;
         StringBuilder row = new StringBuilder(live
-            ? "{\"source\":\"mtk.live.lte_dl_mcs_context\",\"timeMs\":" + receivedMs
+            ? "{\"source\":\"mtk.live.lte_dl_mcs_context\",\"timeMs\":" + receivedMs + ",\"receivedElapsedMs\":" + receivedElapsedMs
             : "{\"source\":\"nsg.dmf.lte_dl_mcs_context\"");
         row.append(",\"part\":").append(part).append(",\"byteOffset\":").append(firstOffset)
             .append(",\"lteDlMcsRaw\":").append(mcs).append(",\"endTimeDecodingRaw\":").append(endTime)
