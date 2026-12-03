@@ -9,7 +9,7 @@ import org.json.JSONObject;
 
 final class LiveSession {
     interface Observer {
-        void radio(long bytes,long fields,Map<String,Integer> last,String changes,String carriers,String averageMcs,String mobileRate);
+        void radio(long bytes,long fields,Map<String,Integer> last,String changes,String carriers,String averageMcs,String mobileRate,LteUplinkReport.Sample ulReport);
         void done(String message);
     }
     private Process helper;
@@ -59,7 +59,7 @@ final class LiveSession {
                     DmfTrace reader=new DmfTrace(log);
                     MobileTraffic traffic=new MobileTraffic();
                     String[] lastRate={"—"};
-                    reader.live(in,(bytes,fields,last,changes,carriers,averageMcs)->{
+                    reader.live(in,(bytes,fields,last,changes,carriers,averageMcs,ulReport)->{
                         speedTestEvents.writeTo(log);
                         long elapsedMs=SystemClock.elapsedRealtime();
                         if(traffic.due(elapsedMs)){
@@ -70,7 +70,7 @@ final class LiveSession {
                                 writeTrafficSample(log,trafficSample,elapsedMs);
                             }
                         }
-                        observer.radio(bytes,fields,last,changes,carriers,averageMcs,lastRate[0]);
+                        observer.radio(bytes,fields,last,changes,carriers,averageMcs,lastRate[0],ulReport);
                     });
                     int exit=p.waitFor();diagnostic.join(2500);
                     synchronized(report){report.append("exit=").append(exit).append("  bytes=").append(reader.scanned).append("  fields=").append(reader.events).append("  carrier_measurements=").append(reader.carrierMeasurements).append("  lte_scheduling_records=").append(reader.scheduling.exported);}

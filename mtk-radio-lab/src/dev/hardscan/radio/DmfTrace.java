@@ -16,11 +16,12 @@ final class DmfTrace {
     int parts, incompleteGzipParts;
     private static final long UL_FRESHNESS_NS=5_000_000_000L;
     private static final long POWER_WINDOW_FRESHNESS_NS=10_000_000_000L;
-    private long ulRateSeen, ulBlerSeen, powerWindowSeen;
+    private long ulRateSeen, ulBlerSeen, ulGrantSeen, ulIpRateSeen, ulReportSeen, powerWindowSeen;
+    private LteUplinkReport.Sample lastUlReport;
     private long indexedPowerSeen, indexedPathLossSeen;
     private ServingCellHistory history=new ServingCellHistory();
     private final RecentDlMcs dlMcs=new RecentDlMcs();
-    interface Progress {void update(long bytes,long events,Map<String,Integer> latest,String changes,String carriers,String averageMcs) throws IOException;}
+    interface Progress {void update(long bytes,long events,Map<String,Integer> latest,String changes,String carriers,String averageMcs,LteUplinkReport.Sample ulReport) throws IOException;}
     private Progress progress;
     private boolean live;
     private final Writer output;
@@ -147,6 +148,8 @@ final class DmfTrace {
         Map<String,Integer> snapshot=new LinkedHashMap<>(latest);
         if(monotonicNow-ulRateSeen>UL_FRESHNESS_NS)snapshot.remove("l1_ul_ip_sdap_summary");
         if(monotonicNow-ulBlerSeen>UL_FRESHNESS_NS)snapshot.remove("ul_bler");
+        if(monotonicNow-ulGrantSeen>UL_FRESHNESS_NS)snapshot.remove("ul_grant");
+        if(monotonicNow-ulIpRateSeen>UL_FRESHNESS_NS)snapshot.remove("ip_sdap_ul_tput");
         if(monotonicNow-powerWindowSeen>POWER_WINDOW_FRESHNESS_NS){
             snapshot.remove("lte_window_power_code");
             snapshot.remove("lte_window_path_loss_code");
@@ -154,7 +157,8 @@ final class DmfTrace {
         if(monotonicNow-indexedPowerSeen>POWER_WINDOW_FRESHNESS_NS)snapshot.remove("lte_power[0]");
         if(monotonicNow-indexedPathLossSeen>POWER_WINDOW_FRESHNESS_NS)snapshot.remove("lte_pathloss[0]");
         progress.update(scanned,events,snapshot,history.display(),
-            history.carrierSummary(now),dlMcs.display(monotonicNow/1000000));
+            history.carrierSummary(now),dlMcs.display(monotonicNow/1000000),
+            monotonicNow-ulReportSeen<=UL_FRESHNESS_NS?lastUlReport:null);
     }
     private void emit(byte[] bytes,int size,long offset) throws IOException {
         Matcher m=PARAM.matcher(new String(bytes,0,size,StandardCharsets.US_ASCII));
@@ -166,12 +170,15 @@ final class DmfTrace {
             try{value=Integer.parseInt(m.group(2));}catch(NumberFormatException ignore){history.accept("",0,0);finishPendingL1("");previousField="";scheduling.boundary();uplink.reset();continue;}
             long receivedMs=live?System.currentTimeMillis():0;
             scheduling.accept(key,value,offset,receivedMs,parts,live);
-            uplink.accept(key,value,offset,receivedMs,parts,live);
             boolean changed=history.accept(key,value,receivedMs);
             if(changed){
                 resetPowerSamples();
+                uplink.reset();
+                lastUlReport=null;
                 if(live){latest.clear();dlMcs.clear();}
             }
+            LteUplinkReport.Sample report=uplink.accept(key,value,offset,receivedMs,parts,live);
+            if(live && report!=null){lastUlReport=report;ulReportSeen=System.nanoTime();}
             boolean pairedUlRate=pendingL1!=null && key.equals("l1_ul_tput");
             finishPendingL1(key);
             if(pairedUlRate){
@@ -182,6 +189,8 @@ final class DmfTrace {
                     ",\"context\":\"ip_sdap_summary\",\"rawValue\":"+value+"}\n");
             }
             if(key.equals("ul_bler"))ulBlerSeen=System.nanoTime();
+            if(key.equals("ul_grant"))ulGrantSeen=System.nanoTime();
+            if(key.equals("ip_sdap_ul_tput"))ulIpRateSeen=System.nanoTime();
             switch(key){
                 case "lte_power[0]":
                     indexedPowerSeen=System.nanoTime();

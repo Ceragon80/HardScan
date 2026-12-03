@@ -18,6 +18,17 @@ final class LteUplinkReport {
     private int position;
     private long firstOffset;
 
+    static final class Sample {
+        final int blerCode, grantRaw, ipSdapRaw, l1Raw;
+
+        Sample(int blerCode, int grantRaw, int ipSdapRaw, int l1Raw) {
+            this.blerCode = blerCode;
+            this.grantRaw = grantRaw;
+            this.ipSdapRaw = ipSdapRaw;
+            this.l1Raw = l1Raw;
+        }
+    }
+
     LteUplinkReport(Writer output) {
         this.output = output;
     }
@@ -26,7 +37,7 @@ final class LteUplinkReport {
         position = 0;
     }
 
-    void accept(String key, int value, long offset, long timeMs, int part, boolean live)
+    Sample accept(String key, int value, long offset, long timeMs, int part, boolean live)
         throws IOException {
         if (!key.equals(FIELDS[position])) reset();
         if (key.equals(FIELDS[position])) {
@@ -37,7 +48,9 @@ final class LteUplinkReport {
                     ",\"firstByteOffset\":" + firstOffset +
                     ",\"ulBlerCode\":" + values[0] + ",\"ulGrantRaw\":" + values[2] +
                     ",\"ipSdapUlRaw\":" + values[6] + ",\"l1UlRaw\":" + values[8] + "}\n");
+                Sample sample = new Sample(values[0], values[2], values[6], values[8]);
                 reset();
+                return sample;
             }
         }
         // Send explicitly named candidates to the journal for validation before assigning units.
@@ -45,6 +58,7 @@ final class LteUplinkReport {
             output.write(record(live, timeMs, part, offset, "lte_ul_candidate") +
                 ",\"field\":\"" + key + "\",\"rawValue\":" + value + "}\n");
         }
+        return null;
     }
 
     private static String record(boolean live, long timeMs, int part, long offset, String type) {

@@ -5,7 +5,7 @@ import java.util.Map;
 final class LteDashboard {
     private LteDashboard() {}
 
-    static String render(Map<String,Integer> fields,String changes,String carriers,String averageMcs,String mobileRate) {
+    static String render(Map<String,Integer> fields,String changes,String carriers,String averageMcs,String mobileRate,LteUplinkReport.Sample ulReport) {
         Integer eci=fields.get("cell_id");
         StringBuilder text=new StringBuilder("Несущие LTE · последнее появление\n");
         text.append(carriers.isEmpty()?"Ожидание EARFCN и PCI":carriers).append("\n\n");
@@ -22,8 +22,7 @@ final class LteDashboard {
 
         text.append("Скорость мобильного трафика\n")
             .append("Android   ").append(mobileRate).append('\n')
-            .append("IP SDAP ≈   DL ").append(estimatedMbps(fields,"ip_sdap_dl_tput"))
-            .append("   ·   UL ").append(estimatedMbps(fields,"ip_sdap_ul_tput")).append("\n\n");
+            .append("IP SDAP ≈   DL ").append(estimatedMbps(fields.get("ip_sdap_dl_tput"))).append("\n\n");
         text.append("Приём LTE · DL\n");
         text.append("MCS DL · среднее за 5 с   ").append(averageMcs).append('\n');
         line(text,fields,"Последний MCS DL","lte_dl_mcs");
@@ -36,10 +35,17 @@ final class LteDashboard {
         if(fields.containsKey("l1_dl_unclassified"))
             line(text,fields,"L1 DL · без контекста · исходное","l1_dl_unclassified");
 
-        text.append("\nПередача LTE · UL\n");
-        text.append("Скорость L1 UL · MTK ≈   ")
-            .append(estimatedMbps(fields,"l1_ul_ip_sdap_summary")).append('\n');
-        line(text,fields,"BLER UL · код MTK","ul_bler");
+        text.append("\nПередача LTE · UL");
+        if(ulReport!=null)text.append(" · одна сводка MTK");
+        text.append('\n');
+        Integer l1=ulReport==null?fields.get("l1_ul_ip_sdap_summary"):Integer.valueOf(ulReport.l1Raw);
+        Integer ip=ulReport==null?fields.get("ip_sdap_ul_tput"):Integer.valueOf(ulReport.ipSdapRaw);
+        Integer bler=ulReport==null?fields.get("ul_bler"):Integer.valueOf(ulReport.blerCode);
+        Integer grant=ulReport==null?fields.get("ul_grant"):Integer.valueOf(ulReport.grantRaw);
+        text.append("Скорость L1 UL · MTK ≈   ").append(estimatedMbps(l1)).append('\n');
+        text.append("IP SDAP UL · MTK ≈   ").append(estimatedMbps(ip)).append('\n');
+        text.append("BLER UL · код MTK   ").append(value(bler,"")).append('\n');
+        text.append("Грант UL · код MTK   ").append(value(grant,"")).append('\n');
         line(text,fields,"Мощность LTE · средний код MTK","lte_window_power_code");
         line(text,fields,"Потери LTE · средний код MTK","lte_window_path_loss_code");
         line(text,fields,"Мощность LTE · отсчёт [0]","lte_power[0]");
@@ -54,7 +60,6 @@ final class LteDashboard {
         text.append("\nДополнительные поля MTK · исходные значения\n");
         line(text,fields,"EARFCN DL","dl_frequency");
         line(text,fields,"EARFCN UL","ul_frequency");
-        line(text,fields,"Грант UL","ul_grant");
         line(text,fields,"Ширина измерения","cell_measurement_bw");
         line(text,fields,"SDAP DL","sdap_throughput_dl");
         line(text,fields,"SDAP UL","sdap_throughput_ul");
@@ -82,8 +87,7 @@ final class LteDashboard {
         text.append(label).append("   ").append(value(fields,key,"")).append('\n');
     }
 
-    private static String estimatedMbps(Map<String,Integer> fields,String key) {
-        Integer raw=fields.get(key);
+    private static String estimatedMbps(Integer raw) {
         return raw==null || raw<0 ? "—" :
             String.format(java.util.Locale.ROOT,"%.3f Мбит/с",raw/1_000_000.0);
     }
@@ -96,7 +100,10 @@ final class LteDashboard {
     }
 
     private static String value(Map<String,Integer> fields,String key,String unit) {
-        Integer number=fields.get(key);
+        return value(fields.get(key),unit);
+    }
+
+    private static String value(Integer number,String unit) {
         return number==null?"—":number+unit;
     }
 }
