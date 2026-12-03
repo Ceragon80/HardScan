@@ -45,13 +45,9 @@ final class PeriodicLteIdentity {
     private Sample latest;
 
     void reset() {
-        resetParser();
-        latest = null;
-    }
-
-    void resetParser() {
         stage = 0;
         pending = null;
+        latest = null;
     }
 
     void accept(String key, int value, long offset, long timeMs) {
@@ -71,18 +67,16 @@ final class PeriodicLteIdentity {
     void observePrimary(ServingCellHistory.Identity primary, long offset, long timeMs,
                         int part, boolean live, Writer output) throws IOException {
         if (pending == null || primary == null) return;
-        if (offset - pending.offset > MAX_MATCH_BYTES || timeMs - pending.timeMs > MAX_MATCH_MS) {
-            pending = null;
-            return;
-        }
-        if (pending.earfcn != primary.earfcn || pending.pci != primary.pci) return;
-        latest = new Sample(primary, pending.network, pending.band);
+        Pending report = pending;
+        pending = null;
+        if (offset - report.offset > MAX_MATCH_BYTES || timeMs - report.timeMs > MAX_MATCH_MS ||
+            report.earfcn != primary.earfcn || report.pci != primary.pci) return;
+        latest = new Sample(primary, report.network, report.band);
         output.write((live ? "{\"source\":\"mtk.live.lte_serving_identity\",\"timeMs\":" + timeMs :
             "{\"source\":\"nsg.dmf.lte_serving_identity\"") +
-            ",\"part\":" + part + ",\"byteOffset\":" + pending.offset + ",\"primaryByteOffset\":" + offset +
+            ",\"part\":" + part + ",\"byteOffset\":" + report.offset + ",\"primaryByteOffset\":" + offset +
             ",\"band\":" + latest.band + ",\"earfcn\":" + primary.earfcn + ",\"pci\":" + primary.pci +
             ",\"networkIdentity\":" + latest.network.json() + "}\n");
-        pending = null;
     }
 
     Sample forPrimary(ServingCellHistory.Identity primary) {

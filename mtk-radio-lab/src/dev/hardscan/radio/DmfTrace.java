@@ -130,7 +130,7 @@ final class DmfTrace {
                 if(length>=0){
                     if(c==0){emit(line,length,start);length=-1;}
                     else if(c<32||c>126||length==line.length){
-                        length=-1;finishPendingL1("");previousField="";scheduling.boundary();uplink.reset();periodicIdentity.resetParser();
+                        length=-1;finishPendingL1("");previousField="";scheduling.boundary();uplink.reset();
                     }
                     else line[length++]=(byte)c;
                 }else if(c==PREFIX[matched]){
@@ -173,12 +173,12 @@ final class DmfTrace {
     }
     private void emit(byte[] bytes,int size,long offset) throws IOException {
         Matcher m=PARAM.matcher(new String(bytes,0,size,StandardCharsets.US_ASCII));
-        if(!m.find()){history.accept("",0,0);finishPendingL1("");previousField="";scheduling.boundary();uplink.reset();periodicIdentity.resetParser();return;}
+        if(!m.find()){history.accept("",0,0);finishPendingL1("");previousField="";scheduling.boundary();uplink.reset();return;}
         do{
             String key=m.group(1);
 
             int value;
-            try{value=Integer.parseInt(m.group(2));}catch(NumberFormatException ignore){history.accept("",0,0);finishPendingL1("");previousField="";scheduling.boundary();uplink.reset();periodicIdentity.resetParser();continue;}
+            try{value=Integer.parseInt(m.group(2));}catch(NumberFormatException ignore){history.accept("",0,0);finishPendingL1("");previousField="";scheduling.boundary();uplink.reset();continue;}
             long receivedMs=live?System.currentTimeMillis():0;
             scheduling.accept(key,value,offset,receivedMs,parts,live);
             long observations=history.primaryObservations();
@@ -189,7 +189,6 @@ final class DmfTrace {
                 periodicIdentity.observePrimary(primary,offset,receivedMs,parts,live,output);
             }
             cellConfiguration.accept(key,value,offset,receivedMs);
-            periodicIdentity.accept(key,value,offset,receivedMs);
             if(changed){
                 resetPowerSamples();
                 uplink.reset();
@@ -239,6 +238,8 @@ final class DmfTrace {
             previousField=key;
             previousValue=value;
             if(!WANTED.matcher(key).matches())continue;
+            // Keep identity assembly on the same bounded stream of fields as the JSONL export.
+            periodicIdentity.accept(key,value,offset,receivedMs);
             if(live && key.equals("lte_dl_mcs"))dlMcs.add(value,System.nanoTime()/1000000);
             if(!live || !(key.equals("servindex") || key.equals("physical_cell_id") ||
                 key.equals("serv_earfcn") || key.equals("rank_indicator") || key.equals("cqi_codeword_0")))latest.put(key,value);
