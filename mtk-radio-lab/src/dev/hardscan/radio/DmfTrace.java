@@ -9,7 +9,7 @@ import java.util.zip.*;
 final class DmfTrace {
     private static final byte[] PREFIX="[CODE DMF] ".getBytes(StandardCharsets.US_ASCII);
     private static final Pattern PARAM=Pattern.compile("(?:^|,\\s*)([a-zA-Z0-9_]+)\\s*=\\s*(-?\\d+)(?=,|$)");
-    private static final Pattern WANTED=Pattern.compile("serv_earfcn|physical_cell_id|cell_id|servindex|serv_rsrp|serv_rsrq|serv_rssnr|(?:rsrp|rsrq|rssi|sinr)(?:_rx[0-3])?|lte_dl_mcs|dl_bler0|dl_bler|ul_bler|freq_band_indicator|dl_bandwidth|ul_bandwidth|cell_measurement_bw|sdap_throughput_dl|sdap_throughput_ul|is_rrc_idle_mode|rach_reason_temp_lte|rach_result|rach_attempt_counter|mcc|mnc|tracking_area_code|dl_frequency|ul_frequency|l1_dl_tput|l1_ul_tput|ip_sdap_dl_tput|ip_sdap_ul_tput|ul_grant");
+    private static final Pattern WANTED=Pattern.compile("serv_earfcn|physical_cell_id|cell_id|servindex|serv_rsrp|serv_rsrq|serv_rssnr|(?:rsrp|rsrq|rssi|sinr)(?:_rx[0-3])?|lte_dl_mcs|dl_bler0|dl_bler|ul_bler|freq_band_indicator|dl_bandwidth|ul_bandwidth|cell_measurement_bw|sdap_throughput_dl|sdap_throughput_ul|is_rrc_idle_mode|rach_reason_temp_lte|rach_result|rach_attempt_counter|mcc|mnc|tracking_area_code|dl_frequency|ul_frequency|l1_dl_tput|l1_ul_tput|ip_sdap_dl_tput|ip_sdap_ul_tput|ul_grant|rank_indicator|cqi_codeword_0|pwr_lte");
     final Map<String,Integer> latest=new LinkedHashMap<>();
     long events, scanned, carrierMeasurements;
     int parts;
@@ -22,6 +22,7 @@ final class DmfTrace {
     final LteSchedulingContext scheduling;
     private String previousField="";
     private L1Record pendingL1;
+    private int previousValue;
 
     private static final class L1Record {
         final int value;
@@ -111,12 +112,19 @@ final class DmfTrace {
                 else if(previousField.equals("ip_sdap_ul_tput"))pendingL1=sample;
                 else writeL1(sample,"unclassified");
             }
+            boolean pairedCqi=key.equals("cqi_codeword_0") && previousField.equals("rank_indicator");
+            int rankCode=previousValue;
             previousField=key;
+            previousValue=value;
             if(!WANTED.matcher(key).matches())continue;
             if(live && changed){latest.clear();dlMcs.clear();}
             if(live && key.equals("lte_dl_mcs"))dlMcs.add(value,System.nanoTime()/1000000);
             if(!live || !(key.equals("servindex") || key.equals("physical_cell_id") ||
-                key.equals("serv_earfcn")))latest.put(key,value);
+                key.equals("serv_earfcn") || key.equals("rank_indicator") || key.equals("cqi_codeword_0")))latest.put(key,value);
+            if(live && pairedCqi){
+                latest.put("rank_indicator",rankCode);
+                latest.put("cqi_codeword_0",value);
+            }
             events++;
             output.write((live?"{\"timeMs\":"+receivedMs+",\"source\":\"mtk.live":"{\"source\":\"nsg.dmf") + "\",\"part\":"+parts+",\"byteOffset\":"+offset+",\"field\":\""+key+"\",\"value\":"+value+"}\n");
             ServingCellHistory.Measurement signal=history.takeMeasurement();

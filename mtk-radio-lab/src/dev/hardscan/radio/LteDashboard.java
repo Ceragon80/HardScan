@@ -27,6 +27,8 @@ final class LteDashboard {
         text.append("Приём LTE · DL\n");
         text.append("MCS DL · среднее за 5 с   ").append(averageMcs).append('\n');
         line(text,fields,"Последний MCS DL","lte_dl_mcs");
+        line(text,fields,"CQI · CW0","cqi_codeword_0");
+        line(text,fields,"RI · код модема","rank_indicator");
         line(text,fields,"BLER DL · код","dl_bler");
         line(text,fields,"BLER DL CW0 · код","dl_bler0");
         line(text,fields,"L1 DL · сводка IP SDAP · исходное","l1_dl_ip_sdap_summary");
@@ -36,6 +38,7 @@ final class LteDashboard {
 
         text.append("\nПередача LTE · UL\n");
         line(text,fields,"BLER UL · код","ul_bler");
+        line(text,fields,"Мощность LTE · код модема","pwr_lte");
         line(text,fields,"L1 UL · исходное","l1_ul_tput");
 
         text.append("\nРадиоизмерения MTK · без привязки к несущей\n");
