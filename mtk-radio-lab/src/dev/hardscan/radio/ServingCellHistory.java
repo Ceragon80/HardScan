@@ -18,6 +18,7 @@ final class ServingCellHistory {
     private static final long STALE_AFTER_MS = 6000;
     private final Map<Integer, String> carriers = new TreeMap<>();
     private final Map<Integer, Long> lastSeenMs = new TreeMap<>();
+    private final Map<Integer, Identity> secondary = new TreeMap<>();
     private int lastPci = -1;
     private int lastEarfcn = -1;
     private long startMs = -1;
@@ -40,6 +41,15 @@ final class ServingCellHistory {
     Identity primaryIdentity(long nowMs) {
         Long seen = lastSeenMs.get(0);
         return seen != null && nowMs - seen < STALE_AFTER_MS ? primary : null;
+    }
+
+    Map<Integer, Identity> secondaryIdentities(long nowMs) {
+        Map<Integer, Identity> fresh = new TreeMap<>();
+        for (Map.Entry<Integer, Identity> entry : secondary.entrySet()) {
+            if (nowMs - lastSeenMs.get(entry.getKey()) < STALE_AFTER_MS)
+                fresh.put(entry.getKey(), entry.getValue());
+        }
+        return fresh;
     }
 
     boolean accept(String key, int value, long receivedMs) {
@@ -68,11 +78,18 @@ final class ServingCellHistory {
                         carriers.clear();
                         lastSeenMs.clear();
                         signals.clear();
+                        secondary.clear();
                     }
                     Measurement previous = signals.get(index);
                     if (index == 0 && previous != null && (previous.pci != pci || previous.earfcn != value))
                         signals.remove(index);
                     carriers.put(index, carrierLine(index, pci, value, receivedMs));
+                    if (index != 0) {
+                        Identity saved = secondary.get(index);
+                        if (saved == null || saved.earfcn != value || saved.pci != pci ||
+                            receivedMs - lastSeenMs.get(index) >= STALE_AFTER_MS)
+                            secondary.put(index, new Identity(value, pci));
+                    }
                     lastSeenMs.put(index, receivedMs);
                     if (index == 0) {
                         primaryObservations++;

@@ -62,7 +62,7 @@ final class LiveSession {
                     String[] lastRate={"—"};
                     AndroidLteBandwidth bandwidth=new AndroidLteBandwidth(context);
                     AndroidLteBandwidth.Sample[] loggedBandwidth={null};
-                    reader.live(in,(bytes,fields,last,changes,carriers,averageMcs,ulReport,primary,cellConfig,servingIdentity)->{
+                    reader.live(in,(bytes,fields,last,changes,carriers,averageMcs,ulReport,primary,cellConfig,servingIdentity,secondary)->{
                         speedTestEvents.writeTo(log);
                         long elapsedMs=SystemClock.elapsedRealtime();
                         if(traffic.due(elapsedMs)){
@@ -80,12 +80,12 @@ final class LiveSession {
                         }
                         RegistryLteBandwidth.Sample fallback;
                         try {
-                            fallback=registry.update(primary,cellConfig==null,log);
+                            fallback=registry.update(primary,cellConfig==null,secondary,log);
                         } catch(InterruptedException stopped) {
                             Thread.currentThread().interrupt();
                             throw new InterruptedIOException();
                         }
-                        observer.radio(bytes,fields,last,changes,carriers,averageMcs,lastRate[0],ulReport,
+                        observer.radio(bytes,fields,last,changes,carriers+registry.secondarySummary(secondary),averageMcs,lastRate[0],ulReport,
                             sample==null?null:sample.bandwidthKHz,cellConfig,servingIdentity,fallback);
                     });
                     int exit=p.waitFor();diagnostic.join(2500);

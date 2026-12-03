@@ -22,7 +22,7 @@ final class DmfTrace {
     private long indexedPowerSeen, indexedPathLossSeen;
     private ServingCellHistory history=new ServingCellHistory();
     private final RecentDlMcs dlMcs=new RecentDlMcs();
-    interface Progress {void update(long bytes,long events,Map<String,Integer> latest,String changes,String carriers,String averageMcs,LteUplinkReport.Sample ulReport,ServingCellHistory.Identity primary,LteCellConfiguration.Sample cellConfig,PeriodicLteIdentity.Sample servingIdentity) throws IOException;}
+    interface Progress {void update(long bytes,long events,Map<String,Integer> latest,String changes,String carriers,String averageMcs,LteUplinkReport.Sample ulReport,ServingCellHistory.Identity primary,LteCellConfiguration.Sample cellConfig,PeriodicLteIdentity.Sample servingIdentity,Map<Integer,ServingCellHistory.Identity> secondary) throws IOException;}
     private Progress progress;
     private boolean live;
     private final Writer output;
@@ -174,7 +174,8 @@ final class DmfTrace {
             config=null;
         progress.update(scanned,events,snapshot,history.display(),
             history.carrierSummary(now),dlMcs.display(monotonicNow/1000000),
-            monotonicNow-ulReportSeen<=UL_FRESHNESS_NS?lastUlReport:null,primary,config,identity);
+            monotonicNow-ulReportSeen<=UL_FRESHNESS_NS?lastUlReport:null,primary,config,identity,
+            history.secondaryIdentities(now));
     }
     private void emit(byte[] bytes,int size,long offset) throws IOException {
         Matcher m=PARAM.matcher(new String(bytes,0,size,StandardCharsets.US_ASCII));
