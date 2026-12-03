@@ -4,15 +4,22 @@ import java.io.IOException;
 import java.io.Writer;
 import java.util.Arrays;
 
-/** Counts one observed short NSG envelope format and occurrences of the candidate code. */
+/** Counts verified short NSG envelopes and byte signatures from diagnostic captures. */
 final class ShortEnvelopeProbe {
     private static final int RING_MASK = 511;
     private static final long NO_CANDIDATE = -1;
+    private static final int[] CANDIDATE_04AD_HEADER = {
+        0, 0xf8, 0xf8, 0xad, 4, 0xc3, 2, 0x3b, 2, 0x4c, 0xb1, 0x14
+    };
+    private static final int CANDIDATE_04AD_NSG_PAYLOAD_BYTES = 47;
     private final byte[] window = new byte[RING_MASK + 1];
     private final long[] pending = new long[RING_MASK + 1];
     private long position;
     private long shortEnvelopes, lePairs, bePairs, leAtCandidateOffset, beAtCandidateOffset;
     private long leElsewhereInPayload, beElsewhereInPayload;
+    private long candidate04adHeaders, candidate04adShortFrames;
+    private long lastIntervalPosition, lastIntervalHeaders;
+    private long intervalStartNs = System.nanoTime();
 
     ShortEnvelopeProbe() {
         Arrays.fill(pending, NO_CANDIDATE);
@@ -27,6 +34,8 @@ final class ShortEnvelopeProbe {
             int previous = get(end - 1);
             if (previous == 0x14 && value == 0x70) lePairs++;
             if (previous == 0x70 && value == 0x14) bePairs++;
+            if (previous == 0xb1 && value == 0x14 && end >= CANDIDATE_04AD_HEADER.length - 1 &&
+                matchesCandidateHeader(end - CANDIDATE_04AD_HEADER.length + 1)) candidate04adHeaders++;
         }
 
         long start = pending[slot];
@@ -55,8 +64,17 @@ final class ShortEnvelopeProbe {
         return window[(int) offset & RING_MASK] & 255;
     }
 
+    private boolean matchesCandidateHeader(long start) {
+        for (int i = 0; i < CANDIDATE_04AD_HEADER.length; i++) {
+            if (get(start + i) != CANDIDATE_04AD_HEADER[i]) return false;
+        }
+        return true;
+    }
+
     private void countEnvelope(long start, long nextStart) {
         shortEnvelopes++;
+        if (nextStart - start - 14 == CANDIDATE_04AD_NSG_PAYLOAD_BYTES &&
+            matchesCandidateHeader(start + 14)) candidate04adShortFrames++;
         int previous = get(start + 14);
         for (long offset = start + 15; offset < nextStart; offset++) {
             int value = get(offset);
@@ -73,11 +91,25 @@ final class ShortEnvelopeProbe {
         }
     }
 
+    void writeLiveInterval(Writer output) throws IOException {
+        if (lastIntervalPosition == position) return;
+        long nowNs = System.nanoTime();
+        output.write("{\"source\":\"mtk.live.ul_frame_probe\",\"timeMs\":" + System.currentTimeMillis() +
+            ",\"intervalMs\":" + (nowNs - intervalStartNs) / 1000000 +
+            ",\"byteOffsetStart\":" + lastIntervalPosition + ",\"byteOffsetEnd\":" + position +
+            ",\"candidate_04ad_headers\":" + (candidate04adHeaders - lastIntervalHeaders) + "}\n");
+        lastIntervalPosition = position;
+        lastIntervalHeaders = candidate04adHeaders;
+        intervalStartNs = nowNs;
+    }
+
     void writeSummary(Writer output, boolean live, int part) throws IOException {
         output.write((live ? "{\"source\":\"mtk.live.frame_probe\",\"timeMs\":" + System.currentTimeMillis()
             : "{\"source\":\"nsg.frame_probe\"") +
             ",\"part\":" + part + ",\"bytes\":" + position +
             ",\"short_envelopes\":" + shortEnvelopes +
+            ",\"candidate_04ad_headers\":" + candidate04adHeaders +
+            ",\"candidate_04ad_short_frames\":" + candidate04adShortFrames +
             ",\"le7014_byte_pairs\":" + lePairs + ",\"be7014_byte_pairs\":" + bePairs +
             ",\"le7014_at_payload_offset_3\":" + leAtCandidateOffset +
             ",\"be7014_at_payload_offset_3\":" + beAtCandidateOffset +

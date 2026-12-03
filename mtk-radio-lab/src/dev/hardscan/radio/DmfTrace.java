@@ -134,11 +134,13 @@ final class DmfTrace {
                 }else matched=c==PREFIX[0]?1:0;
             }
             if(live && System.nanoTime()>=nextUpdate){
+                probe.writeLiveInterval(output);
                 publish();nextUpdate=System.nanoTime()+500000000L;
             }
         }
         finishPendingL1("");
         scheduling.boundary();
+        if(live)probe.writeLiveInterval(output);
         probe.writeSummary(output,live,parts);
         if(live)publish();
     }
