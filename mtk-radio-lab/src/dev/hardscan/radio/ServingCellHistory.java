@@ -22,6 +22,11 @@ final class ServingCellHistory {
     private int lastEarfcn = -1;
     private long startMs = -1;
     private Identity primary;
+    private long primaryObservations;
+
+    long primaryObservations() {
+        return primaryObservations;
+    }
 
     static final class Identity {
         final int earfcn, pci;
@@ -69,7 +74,10 @@ final class ServingCellHistory {
                         signals.remove(index);
                     carriers.put(index, carrierLine(index, pci, value, receivedMs));
                     lastSeenMs.put(index, receivedMs);
-                    if (index == 0) remember(value, pci, receivedMs);
+                    if (index == 0) {
+                        primaryObservations++;
+                        remember(value, pci, receivedMs);
+                    }
                     return changed;
                 }
                 break;

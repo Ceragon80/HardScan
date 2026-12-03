@@ -21,12 +21,13 @@ final class DmfTrace {
     private long indexedPowerSeen, indexedPathLossSeen;
     private ServingCellHistory history=new ServingCellHistory();
     private final RecentDlMcs dlMcs=new RecentDlMcs();
-    interface Progress {void update(long bytes,long events,Map<String,Integer> latest,String changes,String carriers,String averageMcs,LteUplinkReport.Sample ulReport,ServingCellHistory.Identity primary) throws IOException;}
+    interface Progress {void update(long bytes,long events,Map<String,Integer> latest,String changes,String carriers,String averageMcs,LteUplinkReport.Sample ulReport,ServingCellHistory.Identity primary,LteCellConfiguration.Sample cellConfig) throws IOException;}
     private Progress progress;
     private boolean live;
     private final Writer output;
     final LteSchedulingContext scheduling;
     private final LteUplinkReport uplink;
+    private final LteCellConfiguration cellConfiguration=new LteCellConfiguration();
     private String previousField="";
     private L1Record pendingL1;
     private int previousValue;
@@ -97,6 +98,7 @@ final class DmfTrace {
         parts++;history=new ServingCellHistory();previousField="";
         resetPowerSamples();
         uplink.reset();
+        cellConfiguration.reset();
         scan(src,4,gzip);
     }
     void live(InputStream input,Progress listener) throws IOException {
@@ -158,9 +160,11 @@ final class DmfTrace {
         }
         if(monotonicNow-indexedPowerSeen>POWER_WINDOW_FRESHNESS_NS)snapshot.remove("lte_power[0]");
         if(monotonicNow-indexedPathLossSeen>POWER_WINDOW_FRESHNESS_NS)snapshot.remove("lte_pathloss[0]");
+        ServingCellHistory.Identity primary=history.primaryIdentity(now);
         progress.update(scanned,events,snapshot,history.display(),
             history.carrierSummary(now),dlMcs.display(monotonicNow/1000000),
-            monotonicNow-ulReportSeen<=UL_FRESHNESS_NS?lastUlReport:null,history.primaryIdentity(now));
+            monotonicNow-ulReportSeen<=UL_FRESHNESS_NS?lastUlReport:null,primary,
+            cellConfiguration.forPrimary(primary));
     }
     private void emit(byte[] bytes,int size,long offset) throws IOException {
         Matcher m=PARAM.matcher(new String(bytes,0,size,StandardCharsets.US_ASCII));
@@ -172,7 +176,11 @@ final class DmfTrace {
             try{value=Integer.parseInt(m.group(2));}catch(NumberFormatException ignore){history.accept("",0,0);finishPendingL1("");previousField="";scheduling.boundary();uplink.reset();continue;}
             long receivedMs=live?System.currentTimeMillis():0;
             scheduling.accept(key,value,offset,receivedMs,parts,live);
+            long observations=history.primaryObservations();
             boolean changed=history.accept(key,value,receivedMs);
+            if(history.primaryObservations()!=observations)
+                cellConfiguration.observePrimary(history.primaryIdentity(receivedMs),offset,receivedMs,parts,live,output);
+            cellConfiguration.accept(key,value,offset,receivedMs);
             if(changed){
                 resetPowerSamples();
                 uplink.reset();

@@ -5,7 +5,7 @@ import java.util.Map;
 final class LteDashboard {
     private LteDashboard() {}
 
-    static String render(Map<String,Integer> fields,String changes,String carriers,String averageMcs,String mobileRate,LteUplinkReport.Sample ulReport,Integer androidBandwidthKHz) {
+    static String render(Map<String,Integer> fields,String changes,String carriers,String averageMcs,String mobileRate,LteUplinkReport.Sample ulReport,Integer androidBandwidthKHz,LteCellConfiguration.Sample cellConfig) {
         Integer eci=fields.get("cell_id");
         StringBuilder text=new StringBuilder("Несущие LTE · последнее появление\n");
         text.append(carriers.isEmpty()?"Ожидание EARFCN и PCI":carriers).append("\n\n");
@@ -13,8 +13,12 @@ final class LteDashboard {
         line(text,fields,"Band","freq_band_indicator");
         text.append("MCC / MNC ").append(value(fields,"mcc","")).append(" / ")
             .append(value(fields,"mnc","")).append("   ·   TAC ").append(value(fields,"tracking_area_code","")).append('\n');
-        text.append("Полоса DL / UL ").append(width(fields,"dl_bandwidth")).append(" / ")
-            .append(width(fields,"ul_bandwidth")).append('\n');
+        text.append("Полоса DL / UL · MTK ").append(width(cellConfig==null?null:cellConfig.dlCode))
+            .append(" / ").append(width(cellConfig==null?null:cellConfig.ulCode)).append('\n');
+        if(cellConfig!=null && cellConfig.ulEarfcn!=null){
+            text.append("EARFCN DL / UL ").append(cellConfig.primary.earfcn)
+                .append(" / ").append(cellConfig.ulEarfcn).append('\n');
+        }
         text.append("Полоса LTE · Android ").append(androidBandwidthKHz==null?"—":
             java.math.BigDecimal.valueOf(androidBandwidthKHz,3).stripTrailingZeros().toPlainString()+" МГц")
             .append('\n');
@@ -95,8 +99,7 @@ final class LteDashboard {
             String.format(java.util.Locale.ROOT,"%.3f Мбит/с",raw/1_000_000.0);
     }
 
-    private static String width(Map<String,Integer> fields,String key) {
-        Integer code=fields.get(key);
+    private static String width(Integer code) {
         if(code==null)return "—";
         if(code==100 || code==150 || code==200)return code/10+" МГц";
         return "код "+code;
