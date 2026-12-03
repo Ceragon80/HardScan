@@ -25,6 +25,7 @@ final class DmfTrace {
     private boolean live;
     private final Writer output;
     final LteSchedulingContext scheduling;
+    private final LteUplinkReport uplink;
     private String previousField="";
     private L1Record pendingL1;
     private int previousValue;
@@ -64,7 +65,11 @@ final class DmfTrace {
         }
     }
 
-    DmfTrace(Writer output){this.output=output;this.scheduling=new LteSchedulingContext(output);}
+    DmfTrace(Writer output){
+        this.output=output;
+        this.scheduling=new LteSchedulingContext(output);
+        this.uplink=new LteUplinkReport(output);
+    }
 
     void read(InputStream input) throws IOException {
         BufferedInputStream src=new BufferedInputStream(input);
@@ -90,6 +95,7 @@ final class DmfTrace {
         for(byte magic:new byte[]{'!','N','S','G'})if(src.read()!=magic)throw new IOException("Нет сигнатуры !NSG");
         parts++;history=new ServingCellHistory();previousField="";
         resetPowerSamples();
+        uplink.reset();
         scan(src,4,gzip);
     }
     void live(InputStream input,Progress listener) throws IOException {
@@ -119,7 +125,7 @@ final class DmfTrace {
                 if(length>=0){
                     if(c==0){emit(line,length,start);length=-1;}
                     else if(c<32||c>126||length==line.length){
-                        length=-1;finishPendingL1("");previousField="";scheduling.boundary();
+                        length=-1;finishPendingL1("");previousField="";scheduling.boundary();uplink.reset();
                     }
                     else line[length++]=(byte)c;
                 }else if(c==PREFIX[matched]){
@@ -152,14 +158,15 @@ final class DmfTrace {
     }
     private void emit(byte[] bytes,int size,long offset) throws IOException {
         Matcher m=PARAM.matcher(new String(bytes,0,size,StandardCharsets.US_ASCII));
-        if(!m.find()){history.accept("",0,0);finishPendingL1("");previousField="";scheduling.boundary();return;}
+        if(!m.find()){history.accept("",0,0);finishPendingL1("");previousField="";scheduling.boundary();uplink.reset();return;}
         do{
             String key=m.group(1);
 
             int value;
-            try{value=Integer.parseInt(m.group(2));}catch(NumberFormatException ignore){history.accept("",0,0);finishPendingL1("");previousField="";scheduling.boundary();continue;}
+            try{value=Integer.parseInt(m.group(2));}catch(NumberFormatException ignore){history.accept("",0,0);finishPendingL1("");previousField="";scheduling.boundary();uplink.reset();continue;}
             long receivedMs=live?System.currentTimeMillis():0;
             scheduling.accept(key,value,offset,receivedMs,parts,live);
+            uplink.accept(key,value,offset,receivedMs,parts,live);
             boolean changed=history.accept(key,value,receivedMs);
             if(changed){
                 resetPowerSamples();
