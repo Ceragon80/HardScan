@@ -21,13 +21,14 @@ final class DmfTrace {
     private long indexedPowerSeen, indexedPathLossSeen;
     private ServingCellHistory history=new ServingCellHistory();
     private final RecentDlMcs dlMcs=new RecentDlMcs();
-    interface Progress {void update(long bytes,long events,Map<String,Integer> latest,String changes,String carriers,String averageMcs,LteUplinkReport.Sample ulReport,ServingCellHistory.Identity primary,LteCellConfiguration.Sample cellConfig) throws IOException;}
+    interface Progress {void update(long bytes,long events,Map<String,Integer> latest,String changes,String carriers,String averageMcs,LteUplinkReport.Sample ulReport,ServingCellHistory.Identity primary,LteCellConfiguration.Sample cellConfig,PeriodicLteIdentity.Sample servingIdentity) throws IOException;}
     private Progress progress;
     private boolean live;
     private final Writer output;
     final LteSchedulingContext scheduling;
     private final LteUplinkReport uplink;
     private final LteCellConfiguration cellConfiguration=new LteCellConfiguration();
+    private final PeriodicLteIdentity periodicIdentity=new PeriodicLteIdentity();
     private String previousField="";
     private L1Record pendingL1;
     private int previousValue;
@@ -99,6 +100,7 @@ final class DmfTrace {
         resetPowerSamples();
         uplink.reset();
         cellConfiguration.reset();
+        periodicIdentity.reset();
         scan(src,4,gzip);
     }
     void live(InputStream input,Progress listener) throws IOException {
@@ -128,7 +130,7 @@ final class DmfTrace {
                 if(length>=0){
                     if(c==0){emit(line,length,start);length=-1;}
                     else if(c<32||c>126||length==line.length){
-                        length=-1;finishPendingL1("");previousField="";scheduling.boundary();uplink.reset();
+                        length=-1;finishPendingL1("");previousField="";scheduling.boundary();uplink.reset();periodicIdentity.resetParser();
                     }
                     else line[length++]=(byte)c;
                 }else if(c==PREFIX[matched]){
@@ -161,26 +163,33 @@ final class DmfTrace {
         if(monotonicNow-indexedPowerSeen>POWER_WINDOW_FRESHNESS_NS)snapshot.remove("lte_power[0]");
         if(monotonicNow-indexedPathLossSeen>POWER_WINDOW_FRESHNESS_NS)snapshot.remove("lte_pathloss[0]");
         ServingCellHistory.Identity primary=history.primaryIdentity(now);
+        PeriodicLteIdentity.Sample identity=periodicIdentity.forPrimary(primary);
+        LteCellConfiguration.Sample config=cellConfiguration.forPrimary(primary);
+        if(config!=null && config.network!=null && identity!=null && !config.network.sameCell(identity.network))
+            config=null;
         progress.update(scanned,events,snapshot,history.display(),
             history.carrierSummary(now),dlMcs.display(monotonicNow/1000000),
-            monotonicNow-ulReportSeen<=UL_FRESHNESS_NS?lastUlReport:null,primary,
-            cellConfiguration.forPrimary(primary));
+            monotonicNow-ulReportSeen<=UL_FRESHNESS_NS?lastUlReport:null,primary,config,identity);
     }
     private void emit(byte[] bytes,int size,long offset) throws IOException {
         Matcher m=PARAM.matcher(new String(bytes,0,size,StandardCharsets.US_ASCII));
-        if(!m.find()){history.accept("",0,0);finishPendingL1("");previousField="";scheduling.boundary();uplink.reset();return;}
+        if(!m.find()){history.accept("",0,0);finishPendingL1("");previousField="";scheduling.boundary();uplink.reset();periodicIdentity.resetParser();return;}
         do{
             String key=m.group(1);
 
             int value;
-            try{value=Integer.parseInt(m.group(2));}catch(NumberFormatException ignore){history.accept("",0,0);finishPendingL1("");previousField="";scheduling.boundary();uplink.reset();continue;}
+            try{value=Integer.parseInt(m.group(2));}catch(NumberFormatException ignore){history.accept("",0,0);finishPendingL1("");previousField="";scheduling.boundary();uplink.reset();periodicIdentity.resetParser();continue;}
             long receivedMs=live?System.currentTimeMillis():0;
             scheduling.accept(key,value,offset,receivedMs,parts,live);
             long observations=history.primaryObservations();
             boolean changed=history.accept(key,value,receivedMs);
-            if(history.primaryObservations()!=observations)
-                cellConfiguration.observePrimary(history.primaryIdentity(receivedMs),offset,receivedMs,parts,live,output);
+            if(history.primaryObservations()!=observations){
+                ServingCellHistory.Identity primary=history.primaryIdentity(receivedMs);
+                cellConfiguration.observePrimary(primary,offset,receivedMs,parts,live,output);
+                periodicIdentity.observePrimary(primary,offset,receivedMs,parts,live,output);
+            }
             cellConfiguration.accept(key,value,offset,receivedMs);
+            periodicIdentity.accept(key,value,offset,receivedMs);
             if(changed){
                 resetPowerSamples();
                 uplink.reset();

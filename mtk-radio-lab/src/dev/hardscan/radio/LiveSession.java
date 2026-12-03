@@ -10,7 +10,7 @@ import org.json.JSONObject;
 
 final class LiveSession {
     interface Observer {
-        void radio(long bytes,long fields,Map<String,Integer> last,String changes,String carriers,String averageMcs,String mobileRate,LteUplinkReport.Sample ulReport,Integer androidBandwidthKHz,LteCellConfiguration.Sample cellConfig);
+        void radio(long bytes,long fields,Map<String,Integer> last,String changes,String carriers,String averageMcs,String mobileRate,LteUplinkReport.Sample ulReport,Integer androidBandwidthKHz,LteCellConfiguration.Sample cellConfig,PeriodicLteIdentity.Sample servingIdentity);
         void done(String message);
     }
     private Process helper;
@@ -62,7 +62,7 @@ final class LiveSession {
                     String[] lastRate={"—"};
                     AndroidLteBandwidth bandwidth=new AndroidLteBandwidth(context);
                     AndroidLteBandwidth.Sample[] loggedBandwidth={null};
-                    reader.live(in,(bytes,fields,last,changes,carriers,averageMcs,ulReport,primary,cellConfig)->{
+                    reader.live(in,(bytes,fields,last,changes,carriers,averageMcs,ulReport,primary,cellConfig,servingIdentity)->{
                         speedTestEvents.writeTo(log);
                         long elapsedMs=SystemClock.elapsedRealtime();
                         if(traffic.due(elapsedMs)){
@@ -79,7 +79,7 @@ final class LiveSession {
                             loggedBandwidth[0]=sample;
                         }
                         observer.radio(bytes,fields,last,changes,carriers,averageMcs,lastRate[0],ulReport,
-                            sample==null?null:sample.bandwidthKHz,cellConfig);
+                            sample==null?null:sample.bandwidthKHz,cellConfig,servingIdentity);
                     });
                     int exit=p.waitFor();diagnostic.join(2500);
                     synchronized(report){report.append("exit=").append(exit).append("  bytes=").append(reader.scanned).append("  fields=").append(reader.events).append("  carrier_measurements=").append(reader.carrierMeasurements).append("  lte_scheduling_records=").append(reader.scheduling.exported);}

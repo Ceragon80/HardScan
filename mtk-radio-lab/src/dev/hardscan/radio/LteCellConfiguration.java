@@ -76,6 +76,10 @@ final class LteCellConfiguration {
             this.eci = eci;
         }
 
+        boolean sameCell(NetworkIdentity other) {
+            return mcc == other.mcc && mnc == other.mnc && eci == other.eci;
+        }
+
         String json() {
             return "{\"mcc\":" + mcc + ",\"mnc\":" + mnc +
                 ",\"tac\":" + tac + ",\"eci\":" + eci + "}";

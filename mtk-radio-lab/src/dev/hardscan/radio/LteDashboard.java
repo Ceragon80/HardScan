@@ -5,8 +5,9 @@ import java.util.Map;
 final class LteDashboard {
     private LteDashboard() {}
 
-    static String render(Map<String,Integer> fields,String changes,String carriers,String averageMcs,String mobileRate,LteUplinkReport.Sample ulReport,Integer androidBandwidthKHz,LteCellConfiguration.Sample cellConfig) {
-        LteCellConfiguration.NetworkIdentity network=cellConfig==null?null:cellConfig.network;
+    static String render(Map<String,Integer> fields,String changes,String carriers,String averageMcs,String mobileRate,LteUplinkReport.Sample ulReport,Integer androidBandwidthKHz,LteCellConfiguration.Sample cellConfig,PeriodicLteIdentity.Sample servingIdentity) {
+        LteCellConfiguration.NetworkIdentity network=servingIdentity!=null?servingIdentity.network:
+            cellConfig==null?null:cellConfig.network;
         Integer eci=network==null?fields.get("cell_id"):Integer.valueOf(network.eci);
         Integer mcc=network==null?fields.get("mcc"):Integer.valueOf(network.mcc);
         Integer mnc=network==null?fields.get("mnc"):Integer.valueOf(network.mnc);
@@ -14,7 +15,8 @@ final class LteDashboard {
         StringBuilder text=new StringBuilder("Несущие LTE · последнее появление\n");
         text.append(carriers.isEmpty()?"Ожидание EARFCN и PCI":carriers).append("\n\n");
         text.append("Обслуживающая LTE-сота\n");
-        Integer band=cellConfig==null?fields.get("freq_band_indicator"):Integer.valueOf(cellConfig.band);
+        Integer band=servingIdentity!=null?Integer.valueOf(servingIdentity.band):
+            cellConfig==null?fields.get("freq_band_indicator"):Integer.valueOf(cellConfig.band);
         text.append("Band   ").append(value(band,"")).append('\n');
         text.append("MCC / MNC ").append(value(mcc,"")).append(" / ")
             .append(value(mnc,"")).append("   ·   TAC ").append(value(tac,"")).append('\n');
