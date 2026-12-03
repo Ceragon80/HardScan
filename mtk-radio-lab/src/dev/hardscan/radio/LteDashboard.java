@@ -42,6 +42,8 @@ final class LteDashboard {
         line(text,fields,"BLER UL · код MTK","ul_bler");
         line(text,fields,"Мощность LTE · средний код MTK","lte_window_power_code");
         line(text,fields,"Потери LTE · средний код MTK","lte_window_path_loss_code");
+        line(text,fields,"Мощность LTE · отсчёт [0]","lte_power[0]");
+        line(text,fields,"Потери LTE · отсчёт [0]","lte_pathloss[0]");
 
         text.append("\nРадиоизмерения MTK · без привязки к несущей\n");
         metric(text,fields,"RSRP","rsrp"," дБм");

@@ -8,14 +8,16 @@ import java.util.zip.*;
 
 final class DmfTrace {
     private static final byte[] PREFIX="[CODE DMF] ".getBytes(StandardCharsets.US_ASCII);
-    private static final Pattern PARAM=Pattern.compile("(?:^|,\\s*)([a-zA-Z0-9_]+)\\s*=\\s*(-?\\d+)(?=,|$)");
-    private static final Pattern WANTED=Pattern.compile("serv_earfcn|physical_cell_id|cell_id|servindex|serv_rsrp|serv_rsrq|serv_rssnr|(?:rsrp|rsrq|rssi|sinr)(?:_rx[0-3])?|lte_dl_mcs|dl_bler0|dl_bler|ul_bler|freq_band_indicator|dl_bandwidth|ul_bandwidth|cell_measurement_bw|sdap_throughput_dl|sdap_throughput_ul|is_rrc_idle_mode|rach_reason_temp_lte|rach_result|rach_attempt_counter|mcc|mnc|tracking_area_code|dl_frequency|ul_frequency|l1_dl_tput|l1_ul_tput|ip_sdap_dl_tput|ip_sdap_ul_tput|ul_grant|rank_indicator|cqi_codeword_0|pwr_lte|path_loss|power|lte_pathloss|lte_power");
+    private static final String INDEXED_LTE_KEY="lte_(?:power|pathloss)\\[0\\]";
+    private static final Pattern PARAM=Pattern.compile("(?:^|,\\s*)("+INDEXED_LTE_KEY+"|[a-zA-Z0-9_]+)\\s*=\\s*(-?\\d+)(?=,|$)");
+    private static final Pattern WANTED=Pattern.compile("serv_earfcn|physical_cell_id|cell_id|servindex|serv_rsrp|serv_rsrq|serv_rssnr|(?:rsrp|rsrq|rssi|sinr)(?:_rx[0-3])?|lte_dl_mcs|dl_bler0|dl_bler|ul_bler|freq_band_indicator|dl_bandwidth|ul_bandwidth|cell_measurement_bw|sdap_throughput_dl|sdap_throughput_ul|is_rrc_idle_mode|rach_reason_temp_lte|rach_result|rach_attempt_counter|mcc|mnc|tracking_area_code|dl_frequency|ul_frequency|l1_dl_tput|l1_ul_tput|ip_sdap_dl_tput|ip_sdap_ul_tput|ul_grant|rank_indicator|cqi_codeword_0|pwr_lte|path_loss|power|lte_pathloss|lte_power|"+INDEXED_LTE_KEY);
     final Map<String,Integer> latest=new LinkedHashMap<>();
     long events, scanned, carrierMeasurements;
     int parts, incompleteGzipParts;
     private static final long UL_FRESHNESS_NS=5_000_000_000L;
     private static final long POWER_WINDOW_FRESHNESS_NS=10_000_000_000L;
     private long ulRateSeen, ulBlerSeen, powerWindowSeen;
+    private long indexedPowerSeen, indexedPathLossSeen;
     private ServingCellHistory history=new ServingCellHistory();
     private final RecentDlMcs dlMcs=new RecentDlMcs();
     interface Progress {void update(long bytes,long events,Map<String,Integer> latest,String changes,String carriers,String averageMcs) throws IOException;}
@@ -115,6 +117,8 @@ final class DmfTrace {
             snapshot.remove("lte_window_power_code");
             snapshot.remove("lte_window_path_loss_code");
         }
+        if(monotonicNow-indexedPowerSeen>POWER_WINDOW_FRESHNESS_NS)snapshot.remove("lte_power[0]");
+        if(monotonicNow-indexedPathLossSeen>POWER_WINDOW_FRESHNESS_NS)snapshot.remove("lte_pathloss[0]");
         progress.update(scanned,events,snapshot,history.display(),
             history.carrierSummary(now),dlMcs.display(monotonicNow/1000000));
     }
@@ -140,6 +144,8 @@ final class DmfTrace {
                     ",\"context\":\"ip_sdap_summary\",\"rawValue\":"+value+"}\n");
             }
             if(key.equals("ul_bler"))ulBlerSeen=System.nanoTime();
+            if(key.equals("lte_power[0]"))indexedPowerSeen=System.nanoTime();
+            if(key.equals("lte_pathloss[0]"))indexedPathLossSeen=System.nanoTime();
             if(key.equals("l1_dl_tput")){
                 L1Record sample=new L1Record(value,offset,receivedMs);
                 if(previousField.equals("dl_bler0"))writeL1(sample,"bler_report");
