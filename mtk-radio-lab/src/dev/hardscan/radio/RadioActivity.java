@@ -241,13 +241,13 @@ public final class RadioActivity extends Activity {
         LiveSession session=new LiveSession();liveSession=session;
         toggle.setEnabled(false);openTrace.setEnabled(false);export.setEnabled(false);root.setEnabled(false);
         liveButton.setText("Остановить живой MTK");state.setText("Запрос root и состояния emdlogger…");
-        cells.setText(LteDashboard.render(Collections.emptyMap(),"","","—","—",null,null,null,null));debug.setText("");
+        cells.setText(LteDashboard.render(Collections.emptyMap(),"","","—","—",null,null,null,null,null));debug.setText("");
         String helper=getApplicationInfo().nativeLibraryDir+"/libmtkcapture.so";
         worker.execute(()->session.run(getApplicationContext(),helper,file,new LiveSession.Observer(){
-            public void radio(long bytes,long count,Map<String,Integer> last,String changes,String carriers,String averageMcs,String mobileRate,LteUplinkReport.Sample ulReport,Integer androidBandwidthKHz,LteCellConfiguration.Sample cellConfig,PeriodicLteIdentity.Sample servingIdentity){
+            public void radio(long bytes,long count,Map<String,Integer> last,String changes,String carriers,String averageMcs,String mobileRate,LteUplinkReport.Sample ulReport,Integer androidBandwidthKHz,LteCellConfiguration.Sample cellConfig,PeriodicLteIdentity.Sample servingIdentity,RegistryLteBandwidth.Sample registryBandwidth){
                 ui.post(()->{if(isDestroyed())return;
                     state.setText("Получено байт: "+bytes+" · значений: "+count);
-                    cells.setText(LteDashboard.render(last,changes,carriers,averageMcs,mobileRate,ulReport,androidBandwidthKHz,cellConfig,servingIdentity));});
+                    cells.setText(LteDashboard.render(last,changes,carriers,averageMcs,mobileRate,ulReport,androidBandwidthKHz,cellConfig,servingIdentity,registryBandwidth));});
             }
             public void done(String message){
                 ui.post(()->{if(isDestroyed())return;liveSession=null;debug.setText(message);state.setText("Сеанс завершён · результат ниже");

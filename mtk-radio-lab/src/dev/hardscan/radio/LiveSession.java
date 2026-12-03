@@ -10,7 +10,7 @@ import org.json.JSONObject;
 
 final class LiveSession {
     interface Observer {
-        void radio(long bytes,long fields,Map<String,Integer> last,String changes,String carriers,String averageMcs,String mobileRate,LteUplinkReport.Sample ulReport,Integer androidBandwidthKHz,LteCellConfiguration.Sample cellConfig,PeriodicLteIdentity.Sample servingIdentity);
+        void radio(long bytes,long fields,Map<String,Integer> last,String changes,String carriers,String averageMcs,String mobileRate,LteUplinkReport.Sample ulReport,Integer androidBandwidthKHz,LteCellConfiguration.Sample cellConfig,PeriodicLteIdentity.Sample servingIdentity,RegistryLteBandwidth.Sample registryBandwidth);
         void done(String message);
     }
     private Process helper;
@@ -56,7 +56,7 @@ final class LiveSession {
                     }catch(IOException ignored){}
                 });
                 diagnostic.start();
-                try(InputStream in=p.getInputStream()){
+                try(InputStream in=p.getInputStream(); RegistryLteBandwidth registry=new RegistryLteBandwidth()){
                     DmfTrace reader=new DmfTrace(log);
                     MobileTraffic traffic=new MobileTraffic();
                     String[] lastRate={"—"};
@@ -78,8 +78,15 @@ final class LiveSession {
                             writeBandwidth(log,sample);
                             loggedBandwidth[0]=sample;
                         }
+                        RegistryLteBandwidth.Sample fallback;
+                        try {
+                            fallback=registry.update(primary,cellConfig==null,log);
+                        } catch(InterruptedException stopped) {
+                            Thread.currentThread().interrupt();
+                            throw new InterruptedIOException();
+                        }
                         observer.radio(bytes,fields,last,changes,carriers,averageMcs,lastRate[0],ulReport,
-                            sample==null?null:sample.bandwidthKHz,cellConfig,servingIdentity);
+                            sample==null?null:sample.bandwidthKHz,cellConfig,servingIdentity,fallback);
                     });
                     int exit=p.waitFor();diagnostic.join(2500);
                     synchronized(report){report.append("exit=").append(exit).append("  bytes=").append(reader.scanned).append("  fields=").append(reader.events).append("  carrier_measurements=").append(reader.carrierMeasurements).append("  lte_scheduling_records=").append(reader.scheduling.exported);}

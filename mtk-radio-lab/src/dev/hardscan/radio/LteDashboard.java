@@ -5,7 +5,7 @@ import java.util.Map;
 final class LteDashboard {
     private LteDashboard() {}
 
-    static String render(Map<String,Integer> fields,String changes,String carriers,String averageMcs,String mobileRate,LteUplinkReport.Sample ulReport,Integer androidBandwidthKHz,LteCellConfiguration.Sample cellConfig,PeriodicLteIdentity.Sample servingIdentity) {
+    static String render(Map<String,Integer> fields,String changes,String carriers,String averageMcs,String mobileRate,LteUplinkReport.Sample ulReport,Integer androidBandwidthKHz,LteCellConfiguration.Sample cellConfig,PeriodicLteIdentity.Sample servingIdentity,RegistryLteBandwidth.Sample registryBandwidth) {
         LteCellConfiguration.NetworkIdentity network=servingIdentity!=null?servingIdentity.network:
             cellConfig==null?null:cellConfig.network;
         Integer eci=network==null?fields.get("cell_id"):Integer.valueOf(network.eci);
@@ -20,15 +20,21 @@ final class LteDashboard {
         text.append("Band   ").append(value(band,"")).append('\n');
         text.append("MCC / MNC ").append(value(mcc,"")).append(" / ")
             .append(value(mnc,"")).append("   ·   TAC ").append(value(tac,"")).append('\n');
-        text.append("Полоса DL / UL · MTK ").append(width(cellConfig==null?null:cellConfig.dlCode))
-            .append(" / ").append(width(cellConfig==null?null:cellConfig.ulCode)).append('\n');
+        if(cellConfig!=null || registryBandwidth==null){
+            text.append("Полоса DL / UL · MTK ").append(width(cellConfig==null?null:cellConfig.dlCode))
+                .append(" / ").append(width(cellConfig==null?null:cellConfig.ulCode)).append('\n');
+        }else{
+            text.append("Полоса DL / UL · Android (основная несущая) ")
+                .append(widthKHz(registryBandwidth.downlinkKHz)).append(" / ")
+                .append(widthKHz(registryBandwidth.uplinkKHz)).append('\n');
+        }
         if(cellConfig!=null && cellConfig.ulEarfcn!=null){
             text.append("EARFCN DL / UL ").append(cellConfig.primary.earfcn)
                 .append(" / ").append(cellConfig.ulEarfcn).append('\n');
         }
-        text.append("Полоса LTE · Android ").append(androidBandwidthKHz==null?"—":
-            java.math.BigDecimal.valueOf(androidBandwidthKHz,3).stripTrailingZeros().toPlainString()+" МГц")
-            .append('\n');
+        if(androidBandwidthKHz!=null || registryBandwidth==null)
+            text.append("Полоса LTE · Android CellInfo ").append(widthKHz(androidBandwidthKHz==null?0:androidBandwidthKHz))
+                .append('\n');
         text.append("ECI ").append(value(eci,""));
         if(eci!=null && eci>=0 && eci<0x0fffffff)
             text.append("   ·   eNB / Cell ").append(eci>>>8).append(" / ").append(eci&255);
@@ -110,6 +116,10 @@ final class LteDashboard {
         if(code==null)return "—";
         if(code==100 || code==150 || code==200)return code/10+" МГц";
         return "код "+code;
+    }
+
+    private static String widthKHz(int khz) {
+        return khz==0?"—":java.math.BigDecimal.valueOf(khz,3).stripTrailingZeros().toPlainString()+" МГц";
     }
 
     private static String value(Map<String,Integer> fields,String key,String unit) {
