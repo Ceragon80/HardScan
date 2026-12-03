@@ -24,6 +24,7 @@ public final class RadioActivity extends Activity {
     private TextView state, cells, debug;
     private Button toggle, export, openTrace, liveButton;
     private LiveSession liveSession;
+    private SpeedTestDialog speedTest;
     private CheckBox root;
     private int count;
     private boolean useRoot,rootAvailable;
@@ -59,6 +60,14 @@ public final class RadioActivity extends Activity {
                 .setMessage("Закройте NSG и Cellular-Pro. При доступном штатном канале приложение временно переключит ttyGS3 на свой PTY и восстановит исходную ссылку при завершении. Замер длится до 30 секунд.")
                 .setNegativeButton("Отмена",null).setPositiveButton("Начать",(d,w)->live()).show();
         });
+        Button speedTestButton=new Button(this);
+        speedTestButton.setText("Тест скорости · Яндекс");
+        speedTestButton.setOnClickListener(v->{
+            if(speedTest!=null && speedTest.isShowing())return;
+            speedTest=new SpeedTestDialog(this);
+            speedTest.show();
+        });
+        page.addView(speedTestButton);
         state=label(page,"Готов к замеру",16);
         ScrollView scroll=new ScrollView(this);page.addView(scroll);
         LinearLayout details=new LinearLayout(this);details.setOrientation(1);scroll.addView(details);
@@ -158,7 +167,11 @@ public final class RadioActivity extends Activity {
         }catch(Exception e){ui.post(()->{if(gen==generation){stop();state.setText("Ошибка записи: "+e);}});}
     }
 
-    @Override protected void onDestroy(){if(liveSession!=null)liveSession.requestStop("activity_destroyed");stop();generation++;worker.shutdown();super.onDestroy();}
+    @Override protected void onDestroy(){
+        if(speedTest!=null)speedTest.dismiss();
+        if(liveSession!=null)liveSession.requestStop("activity_destroyed");
+        stop();generation++;worker.shutdown();super.onDestroy();
+    }
     private void live(){
         File file=new File(getFilesDir(),"live-"+System.currentTimeMillis()+".jsonl");
         try{if(!file.createNewFile())throw new IOException("Файл уже существует");}
