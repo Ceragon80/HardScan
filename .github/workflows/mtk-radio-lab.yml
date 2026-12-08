@@ -20,7 +20,24 @@ jobs:
       # trying to install the removed 'tools' package, so call sdkmanager directly.
       - run: |
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0" "ndk;27.3.13750724" > /dev/null
-      - run: ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.3.13750724" bash mtk-radio-lab/build.sh
+      - name: Build and sign
+        env:
+          RADIO_LAB_KEYSTORE: ${{ secrets.RADIO_LAB_KEYSTORE }}
+          RADIO_LAB_KEYSTORE_PASSWORD: ${{ secrets.RADIO_LAB_KEYSTORE_PASSWORD }}
+        run: |
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.3.13750724"
+          if [ -n "$RADIO_LAB_KEYSTORE" ]; then
+            keys="$RUNNER_TEMP/radio-lab"
+            mkdir -p "$keys"
+            printf '%s' "$RADIO_LAB_KEYSTORE" | base64 -d > "$keys/release.jks"
+            printf '%s' "${RADIO_LAB_KEYSTORE_PASSWORD:-android}" > "$keys/password"
+            export DEBUG_KEYSTORE="$keys/release.jks" SIGNING_PASSWORD_FILE="$keys/password"
+          else
+            echo "::warning::RADIO_LAB_KEYSTORE is not set: the APK is signed with a throwaway key and will not update an installed copy"
+          fi
+          bash mtk-radio-lab/build.sh
+          keytool -printcert -jarfile mtk-radio-lab/dist/MTK-Radio-Lab.apk | grep -E "Owner|SHA256:" || true
+          rm -rf "$RUNNER_TEMP/radio-lab"
       - uses: actions/upload-artifact@v4
         with:
           name: MTK-Radio-Lab
