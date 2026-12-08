@@ -23,7 +23,7 @@ public final class RadioActivity extends Activity {
     private ScheduledFuture<?> loop;
     private File log;
     private TextView state, cells, debug;
-    private Button toggle, export, openTrace, liveButton;
+    private Button toggle, export, exportRaw, openTrace, liveButton;
     private LiveSession liveSession;
     private FrameLayout screens;
     private LinearLayout radioPage;
@@ -47,7 +47,7 @@ public final class RadioActivity extends Activity {
             }
         });
     }
-    private static final int PERMS=1, SAVE=2, TRACE=3;
+    private static final int PERMS=1, SAVE=2, TRACE=3, SAVE_RAW=4;
 
     @Override public void onCreate(Bundle saved){
         super.onCreate(saved);
@@ -60,6 +60,8 @@ public final class RadioActivity extends Activity {
         root=new CheckBox(this);root.setText("Root · несущие и диагностика модема");root.setChecked(true);page.addView(root);
         toggle=new Button(this);toggle.setText("Начать замер");page.addView(toggle);
         export=new Button(this);export.setText("Сохранить последний журнал (.jsonl)");page.addView(export);
+        exportRaw=new Button(this);exportRaw.setText("Сохранить сырой поток модема (.bin.gz)");page.addView(exportRaw);
+        exportRaw.setOnClickListener(v->{File raw=rawFile();if(raw==null)return;Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/octet-stream").addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE,raw.getName());startActivityForResult(i,SAVE_RAW);});
         openTrace=new Button(this);openTrace.setText("Разобрать трассу NSG");page.addView(openTrace);
         openTrace.setOnClickListener(v->startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE),TRACE));
         liveButton=new Button(this);liveButton.setText("Живой MTK · 30 секунд");page.addView(liveButton);
@@ -84,8 +86,13 @@ public final class RadioActivity extends Activity {
         String last=getPreferences(0).getString("last",null);
         if(last!=null) log=new File(getFilesDir(),last);
         export.setEnabled(log!=null && log.isFile());
+        exportRaw.setEnabled(rawFile()!=null);
         toggle.setOnClickListener(v->{if(loop!=null) stop();else permissions();});
         export.setOnClickListener(v->{Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/octet-stream").addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE,log.getName());startActivityForResult(i,SAVE);});
+    }
+    private File rawFile(){
+        if(log==null||!log.getName().startsWith("live-"))return null;
+        File raw=RawTee.forLog(log);return raw.isFile()?raw:null;
     }
     private TextView label(LinearLayout l,String s,int size){TextView t=new TextView(this);t.setTextSize(size);t.setText(s);l.addView(t);return t;}
     private void permissions(){
@@ -239,7 +246,7 @@ public final class RadioActivity extends Activity {
         catch(IOException e){state.setText("Ошибка журнала: "+e.getMessage());return;}
         log=file;getPreferences(0).edit().putString("last",file.getName()).apply();
         LiveSession session=new LiveSession();liveSession=session;
-        toggle.setEnabled(false);openTrace.setEnabled(false);export.setEnabled(false);root.setEnabled(false);
+        toggle.setEnabled(false);openTrace.setEnabled(false);export.setEnabled(false);exportRaw.setEnabled(false);root.setEnabled(false);
         liveButton.setText("Остановить живой MTK");state.setText("Запрос root и состояния emdlogger…");
         cells.setText(LteDashboard.render(Collections.emptyMap(),"","","—","","—",null,null,null,null,null,"",""));debug.setText("");
         String helper=getApplicationInfo().nativeLibraryDir+"/libmtkcapture.so";
@@ -252,7 +259,7 @@ public final class RadioActivity extends Activity {
             public void done(String message){
                 ui.post(()->{if(isDestroyed())return;liveSession=null;debug.setText(message);state.setText(message.contains("stock_route_reason=")?"Захват MTK не запустился · причина в журнале":"Сеанс завершён · результат ниже");
                     liveButton.setText("Живой MTK · 30 секунд");liveButton.setEnabled(true);toggle.setEnabled(true);
-                    openTrace.setEnabled(true);root.setEnabled(true);export.setEnabled(log!=null && log.isFile());});
+                    openTrace.setEnabled(true);root.setEnabled(true);export.setEnabled(log!=null && log.isFile());exportRaw.setEnabled(rawFile()!=null);});
             }
         }));
     }
@@ -282,8 +289,9 @@ public final class RadioActivity extends Activity {
         super.onActivityResult(code,result,intent);
         if(result!=RESULT_OK || intent==null || intent.getData()==null)return;
         if(code==TRACE){importTrace(intent.getData());return;}
-        if(code!=SAVE)return;
-        File source=log;
+        if(code!=SAVE && code!=SAVE_RAW)return;
+        File source=code==SAVE_RAW?rawFile():log;
+        if(source==null)return;
         worker.execute(()->{try(OutputStream out=getContentResolver().openOutputStream(intent.getData(),"wt")){
             if(out==null)throw new IOException("Файл недоступен");Files.copy(source.toPath(),out);
             ui.post(()->state.setText("Журнал экспортирован"));

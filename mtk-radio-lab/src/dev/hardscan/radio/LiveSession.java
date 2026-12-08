@@ -58,7 +58,9 @@ final class LiveSession {
                     }catch(IOException ignored){}
                 });
                 diagnostic.start();
-                try(InputStream in=p.getInputStream(); RegistryLteBandwidth registry=new RegistryLteBandwidth()){
+                for(File old:file.getParentFile().listFiles())if(old.getName().startsWith("raw-"))old.delete();
+                RawTee raw=new RawTee(p.getInputStream(),RawTee.forLog(file));
+                try(InputStream in=raw; RegistryLteBandwidth registry=new RegistryLteBandwidth()){
                     DmfTrace reader=new DmfTrace(log,"2311DRK48G".equalsIgnoreCase(Build.MODEL));
                     MobileTraffic traffic=new MobileTraffic();
                     String[] lastRate={"—"};
@@ -94,7 +96,8 @@ final class LiveSession {
                         }
                     });
                     int exit=p.waitFor();diagnostic.join(2500);
-                    synchronized(report){report.append("exit=").append(exit).append("  bytes=").append(reader.scanned).append("  fields=").append(reader.events).append("  carrier_measurements=").append(reader.carrierMeasurements).append("  lte_scheduling_records=").append(reader.scheduling.exported).append("  lte_bandwidth_candidates=").append(reader.bandwidthCandidates).append("  lte_dl_mcs_context=").append(reader.carrierMcs.exported).append("  lte_dl_mcs_window=").append(reader.dlMcsWindow.exported).append("  data_ps=").append(reader.dataPs).append("  ps_headers=").append(reader.psHeaders).append("  foreign_ps_fields=").append(reader.foreignPsFields);}
+                    synchronized(report){report.append("exit=").append(exit).append("  bytes=").append(reader.scanned).append("  fields=").append(reader.events).append("  carrier_measurements=").append(reader.carrierMeasurements).append("  lte_scheduling_records=").append(reader.scheduling.exported).append("  lte_bandwidth_candidates=").append(reader.bandwidthCandidates).append("  lte_dl_mcs_context=").append(reader.carrierMcs.exported).append("  lte_dl_mcs_window=").append(reader.dlMcsWindow.exported).append("  data_ps=").append(reader.dataPs).append("  ps_headers=").append(reader.psHeaders).append("  foreign_ps_fields=").append(reader.foreignPsFields).append("  raw_bytes=").append(raw.copied);}
+                    raw.finish();
                 }finally{
                     synchronized(this){finished=true;closeHelperInput();}
                     watchdog.interrupt();
