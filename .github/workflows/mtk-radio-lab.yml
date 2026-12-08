@@ -1,7 +1,7 @@
 name: MTK Radio Lab APK
 on:
   push:
-    branches: [mtk-radio-lab]
+    branches: [mtk-radio-lab, 'ccr-*']
     paths: ['mtk-radio-lab/**', '.github/workflows/mtk-radio-lab.yml']
   workflow_dispatch:
 permissions:
@@ -15,8 +15,11 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-      - uses: android-actions/setup-android@v3
-      - run: sdkmanager "platforms;android-35" "build-tools;35.0.0" "ndk;27.3.13750724"
+      - run: python3 mtk-radio-lab/tests/session_test.py
+      # The runner image already ships the Android SDK; setup-android@v3 fails
+      # trying to install the removed 'tools' package, so call sdkmanager directly.
+      - run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-35" "build-tools;35.0.0" "ndk;27.3.13750724" > /dev/null
       - run: ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.3.13750724" bash mtk-radio-lab/build.sh
       - uses: actions/upload-artifact@v4
         with:
