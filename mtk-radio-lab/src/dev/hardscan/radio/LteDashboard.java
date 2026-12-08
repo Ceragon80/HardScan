@@ -12,7 +12,7 @@ final class LteDashboard {
         Integer mcc=network==null?fields.get("mcc"):Integer.valueOf(network.mcc);
         Integer mnc=network==null?fields.get("mnc"):Integer.valueOf(network.mnc);
         Integer tac=network==null?fields.get("tracking_area_code"):Integer.valueOf(network.tac);
-        StringBuilder text=new StringBuilder(dataCell).append("Несущие LTE · общий поток MTK\n");
+        StringBuilder text=new StringBuilder(dataCell).append("Несущие LTE · поток MTK\n");
         text.append(carriers.isEmpty()?"Ожидание EARFCN и PCI":carriers).append("\n\n");
         text.append("Сота из текущего контекста MTK\n");
         Integer band=servingIdentity!=null?Integer.valueOf(servingIdentity.band):
@@ -89,7 +89,7 @@ final class LteDashboard {
         line(text,fields,"RACH · результат","rach_result");
         line(text,fields,"RACH · попытки","rach_attempt_counter");
         text.append("\nИстория соты SIM для данных · Android\n").append(dataCellHistory.isEmpty()?"Ожидание LTE-соты":dataCellHistory).append('\n');
-        text.append("\nНаблюдения LTE · общий поток MTK (servindex=0)\n");
+        text.append("\nНаблюдения LTE · поток MTK (servindex=0)\n");
         text.append(changes.isEmpty()?"Ожидание EARFCN и PCI":changes);
         return text.toString();
     }

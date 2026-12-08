@@ -39,6 +39,20 @@ final class DmfTrace {
    private final RecentDlMcs dlMcs;
    final LteDlMcsWindow dlMcsWindow;
    private LongSupplier elapsedClock;
+   // Protocol stack of the data SIM (MTK ps_id); -1 keeps the whole stream, as in NSG import.
+   volatile int dataPs = -1;
+   private int currentPs = -1;
+   private long psOffset;
+   // Field logs tied cells to the preceding ps_id record within 2 KiB; farther records stay unassigned.
+   private static final long PS_WINDOW_BYTES = 2048L;
+   // Serving-cell identity and level fields: these follow the ps_id record, while MCS and CRC
+   // reports of the data SIM were also seen after the other stack's ps_id record.
+   private static final Pattern CELL_FIELDS = Pattern.compile(
+      "servindex|serv_earfcn|physical_cell_id|serv_rsrp|serv_rsrq|serv_rssnr|cell_id|mcc|mnc|tracking_area_code"
+         + "|freq_band_indicator|dl_frequency|ul_frequency|dl_bandwidth|ul_bandwidth|cell_measurement_bw"
+         + "|is_rrc_idle_mode|(?:rsrp|rsrq|rssi|sinr)(?:_rx[0-3])?");
+   long psHeaders;
+   long foreignPsFields;
    long events;
    private ServingCellHistory history;
    int incompleteGzipParts;
@@ -141,6 +155,26 @@ final class DmfTrace {
                      var11 = 0L;
                   }
 
+                  if (var21.equals("ps_id")) {
+                     this.currentPs = var7;
+                     this.psOffset = var3;
+                     this.psHeaders++;
+                  } else if (this.currentPs >= 0 && var3 - this.psOffset > PS_WINDOW_BYTES) {
+                     this.currentPs = -1;
+                  }
+                  int dataPs = this.dataPs;
+                  if (dataPs >= 0 && this.currentPs >= 0 && this.currentPs != dataPs
+                     && CELL_FIELDS.matcher(var21).matches()) {
+                     // A cell record of the other SIM's protocol stack: journal it, keep data-SIM cell state intact.
+                     this.foreignPsFields++;
+                     if (WANTED.matcher(var21).matches()) {
+                        this.events++;
+                        this.output.write("{\"timeMs\":" + var11 + ",\"source\":\"mtk.live\",\"part\":" + this.parts +
+                           ",\"byteOffset\":" + var3 + ",\"field\":\"" + var21 + "\",\"value\":" + var7 +
+                           ",\"ps\":" + this.currentPs + ",\"foreignPs\":true}\n");
+                     }
+                     continue;
+                  }
                   this.scheduling.accept(var21, var7, var3, var11, this.parts, this.live);
                   long var13 = this.history.primaryObservations();
                   var17 = this.history.accept(var21, var7, var11);
@@ -376,7 +410,8 @@ final class DmfTrace {
 
                      StringBuilder var44 = var47.append(var43).append("\",\"part\":").append(this.parts).append(",\"byteOffset\":");
                      var9 = var3;
-                     var46.write(var44.append(var3).append(",\"field\":\"").append(var21).append("\",\"value\":").append(var7).append("}\n").toString());
+                     var46.write(var44.append(var3).append(",\"field\":\"").append(var21).append("\",\"value\":").append(var7)
+                        .append(this.live && this.currentPs >= 0 ? ",\"ps\":" + this.currentPs : "").append("}\n").toString());
                      ServingCellHistory.Measurement var45 = this.history.takeMeasurement();
                      if (var45 != null) {
                         this.writeMeasurement(var45, var3);

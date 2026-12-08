@@ -4,6 +4,7 @@ import android.content.Context;
 import android.net.TrafficStats;
 import android.os.Build;
 import android.os.SystemClock;
+import android.telephony.SubscriptionManager;
 import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.util.Map;
@@ -64,8 +65,10 @@ final class LiveSession {
                     AndroidLteBandwidth bandwidth=new AndroidLteBandwidth(context);
                     AndroidDataCell dataCell=new AndroidDataCell(context);
                     AndroidLteBandwidth.Sample[] loggedBandwidth={null};
+                    selectDataPs(reader,log);
                     reader.live(in,SystemClock::elapsedRealtime,(bytes,fields,last,changes,carriers,averageMcs,carrierMcs,ulReport,primary,cellConfig,servingIdentity,secondary)->{
                         speedTestEvents.writeTo(log);
+                        selectDataPs(reader,log);
                         long elapsedMs=SystemClock.elapsedRealtime();
                         if(traffic.due(elapsedMs)){
                             MobileTraffic.Sample trafficSample=traffic.accept(elapsedMs,
@@ -84,14 +87,14 @@ final class LiveSession {
                             observer.radio(bytes,fields,last,changes,carriers+registry.secondarySummary(secondary),averageMcs,carrierMcs,lastRate[0],ulReport,
                                 sample==null?null:sample.bandwidthKHz,cellConfig,servingIdentity,
                                 registry.update(primary,cellConfig==null,secondary,log),
-                                dataCell.update(elapsedMs,log),dataCell.historySummary());
+                                psSummary(reader)+dataCell.update(elapsedMs,log),dataCell.historySummary());
                         } catch(InterruptedException stopped) {
                             Thread.currentThread().interrupt();
                             throw new InterruptedIOException();
                         }
                     });
                     int exit=p.waitFor();diagnostic.join(2500);
-                    synchronized(report){report.append("exit=").append(exit).append("  bytes=").append(reader.scanned).append("  fields=").append(reader.events).append("  carrier_measurements=").append(reader.carrierMeasurements).append("  lte_scheduling_records=").append(reader.scheduling.exported).append("  lte_bandwidth_candidates=").append(reader.bandwidthCandidates).append("  lte_dl_mcs_context=").append(reader.carrierMcs.exported).append("  lte_dl_mcs_window=").append(reader.dlMcsWindow.exported);}
+                    synchronized(report){report.append("exit=").append(exit).append("  bytes=").append(reader.scanned).append("  fields=").append(reader.events).append("  carrier_measurements=").append(reader.carrierMeasurements).append("  lte_scheduling_records=").append(reader.scheduling.exported).append("  lte_bandwidth_candidates=").append(reader.bandwidthCandidates).append("  lte_dl_mcs_context=").append(reader.carrierMcs.exported).append("  lte_dl_mcs_window=").append(reader.dlMcsWindow.exported).append("  data_ps=").append(reader.dataPs).append("  ps_headers=").append(reader.psHeaders).append("  foreign_ps_fields=").append(reader.foreignPsFields);}
                 }finally{
                     synchronized(this){finished=true;closeHelperInput();}
                     watchdog.interrupt();
@@ -111,6 +114,22 @@ final class LiveSession {
             log.flush();observer.done(result);
         }catch(Exception e){observer.done("Ошибка журнала: "+e.getMessage());}
     }
+    // MTK numbers protocol stacks by SIM slot (ps_id 1 matched slot 1 in field logs): follow the data SIM.
+    private static void selectDataPs(DmfTrace reader,Writer log) throws IOException {
+        int slot=SubscriptionManager.getSlotIndex(SubscriptionManager.getDefaultDataSubscriptionId());
+        int ps=slot>=0?slot:-1;
+        if(ps==reader.dataPs)return;
+        reader.dataPs=ps;
+        log.write("{\"source\":\"mtk.live.ps_filter\",\"timeMs\":"+System.currentTimeMillis()+
+            ",\"elapsedMs\":"+SystemClock.elapsedRealtime()+",\"dataSlot\":"+slot+",\"dataPs\":"+ps+"}\n");
+    }
+
+    private static String psSummary(DmfTrace reader){
+        int ps=reader.dataPs;
+        return ps<0?"Поток MTK · SIM данных не определена, показаны обе SIM\n\n":
+            "Поток MTK · только PS "+ps+" (SIM данных) · полей другой SIM: "+reader.foreignPsFields+"\n\n";
+    }
+
     private static void writeBandwidth(Writer log,AndroidLteBandwidth.Sample sample) throws IOException {
         log.write("{\"source\":\"android.live.lte_bandwidth\",\"timeMs\":"+System.currentTimeMillis()+
             ",\"measurementElapsedMs\":"+sample.measurementElapsedMs+",\"earfcn\":"+sample.earfcn+

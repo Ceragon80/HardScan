@@ -1,10 +1,10 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="dev.hardscan.radio.live" android:versionCode="54" android:versionName="0.54">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="dev.hardscan.radio.lab2" android:versionCode="55" android:versionName="0.55">
  <uses-sdk android:minSdkVersion="30" android:targetSdkVersion="35"/>
  <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
  <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
  <uses-permission android:name="android.permission.READ_PHONE_STATE"/>
  <uses-permission android:name="android.permission.INTERNET"/>
- <application android:extractNativeLibs="true" android:allowBackup="false" android:label="MTK Radio Lab" android:theme="@android:style/Theme.Material.Light.NoActionBar">
+ <application android:extractNativeLibs="true" android:allowBackup="false" android:label="Radio Lab 2" android:theme="@android:style/Theme.Material.Light.NoActionBar">
  <activity android:name="dev.hardscan.radio.RadioActivity" android:exported="true" android:configChanges="orientation|screenSize|keyboardHidden"><intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter></activity>
  </application>
 </manifest>
