@@ -42,6 +42,7 @@ final class DmfTrace {
    // Protocol stack of the data SIM (MTK ps_id); -1 keeps the whole stream, as in NSG import.
    volatile int dataPs = -1;
    private int currentPs = -1;
+   final FieldCatalog catalog = new FieldCatalog();
    private long psOffset;
    // Field logs tied cells to the preceding ps_id record within 2 KiB; farther records stay unassigned.
    private static final long PS_WINDOW_BYTES = 2048L;
@@ -111,11 +112,14 @@ final class DmfTrace {
       long var9 = var3;
       if (var2 != 0) {
          if (var1[0] == 91) {
-            this.emitBlerCounters(new String(var1, 0, var2, StandardCharsets.US_ASCII), var3);
+            String counterText = new String(var1, 0, var2, StandardCharsets.US_ASCII);
+            this.emitBlerCounters(counterText, var3);
+            this.catalog.accept(counterText, var3, this.psAt(var3));
          } else {
             Pattern var19 = PARAM;
             int var6 = 1;
-            Matcher var25 = var19.matcher(new String(var1, 1, var2 - 1, StandardCharsets.US_ASCII));
+            String recordText = new String(var1, 1, var2 - 1, StandardCharsets.US_ASCII);
+            Matcher var25 = var19.matcher(recordText);
             boolean var17 = var25.find();
             String var36 = "";
             byte var26 = (byte)var6;
@@ -419,6 +423,7 @@ final class DmfTrace {
                   }
                } while (var25.find());
             }
+            this.catalog.accept(recordText, var3, this.psAt(var3));
          }
       }
    }
@@ -837,7 +842,12 @@ final class DmfTrace {
       this.elapsedClock = var2;
       this.progress = var3;
       this.scan(var1, 0L, false);
+      this.catalog.write(this.output, true);
       this.output.flush();
+   }
+
+   private int psAt(long offset) {
+      return this.currentPs >= 0 && offset - this.psOffset <= PS_WINDOW_BYTES ? this.currentPs : -1;
    }
 
    void read(InputStream var1) throws IOException {
@@ -877,6 +887,7 @@ final class DmfTrace {
          this.part(var8, var5);
       }
 
+      this.catalog.write(this.output, false);
       if (this.events == 0L && this.blerCounterReports == 0L) {
          throw new IOException("Поддерживаемые поля [CODE DMF] не найдены");
       } else {
