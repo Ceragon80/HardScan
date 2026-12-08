@@ -10,6 +10,11 @@ String references: bit31 clear -> (byte_offset << 14) | bucket into column famil
   mddb_tool.py MDDB.EDB info
   mddb_tool.py MDDB.EDB l1 > l1_traces.jsonl     # L1 trace id -> name, format, argument layout
   mddb_tool.py MDDB.EDB ps > ps_traces.jsonl     # protocol stack traces with visible text
+  mddb_tool.py MDDB.EDB filters                  # logger filter presets: ICD records/events enabled
+
+Filter presets ("file" family, 40025 bytes) are control blocks for modem stream 0xa0. ICD is set by
+commands 0x12 ... 07 00 03 00 <kind 0 events / 1 records> 00 <first group> <x> <last group> + bitmap,
+256 bits per group: bit n of group g enables ICD code (g << 8) | n.
 """
 import json, lzma, struct, sys
 
@@ -141,6 +146,51 @@ class Mddb:
                 yield dict(key=key.hex(), a=a, b=b, name=n, fmt=f)
 
 
+def _blocks(b):
+    o, out = 0, []
+    while o + 16 <= len(b):
+        if b[o:o + 4] != b'\xac\xca\xef\x10':
+            o += 1
+            continue
+        n = struct.unpack_from('<I', b, o + 4)[0]
+        out.append(b[o + 16:o + 16 + n])
+        o += 16 + n
+    return out
+
+
+def icd_codes(db):
+    """ICD code -> record name from every ICD JSON document of the database."""
+    codes = {}
+    for k, v in db.cf.get('file', []):
+        b = v[8:]
+        if b[:30].find(b'ICD_Database_Info') >= 0:
+            j = json.loads(b[:b.rfind(b'}') + 1])
+            for name, r in j.items():
+                if isinstance(r, dict) and 'info' in r:
+                    codes[int(r['info']['Code'], 16)] = name
+    return codes
+
+
+def filters(db):
+    codes = icd_codes(db)
+    for k, v in db.cf.get('file', []):
+        b = v[8:]
+        if b[:4] != b'\xcd\xabT$' or len(b) < 1000:
+            continue
+        enabled = []
+        for blk in _blocks(b):
+            c = blk[8:]
+            if len(c) < 20 or c[0] != 0x12 or c[6:8] != b'\x07\x00':
+                continue
+            lo, hi, bm = c[16], c[18], c[19:]
+            for g in range(hi - lo + 1):
+                for bit in range(256):
+                    i = g * 32 + bit // 8
+                    if i < len(bm) and bm[i] >> (bit % 8) & 1:
+                        enabled.append(((lo + g) << 8) | bit)
+        yield k.hex(), enabled, codes
+
+
 def main():
     if len(sys.argv) < 3:
         print(__doc__); return
@@ -149,6 +199,10 @@ def main():
         for k, v in sorted(db.cf.items()):
             print(k, len(v))
         print('strings', sum(len([s for s in b.split(b'\0') if s]) for b in db.pool.values()))
+    elif cmd == 'filters':
+        for key, enabled, codes in filters(db):
+            names = [codes[c] for c in enabled if c in codes]
+            print(key, 'icd_enabled', len(names), ' '.join(names[:12]) + (' ...' if len(names) > 12 else ''))
     elif cmd in ('l1', 'ps'):
         for r in getattr(db, cmd)():
             print(json.dumps(r, ensure_ascii=False))
