@@ -40,6 +40,7 @@ final class L1CellScan {
     long blocks, records, cellRecords, rejected;
     final LteL1Stream dsp = new LteL1Stream();
     final MipcScan mipc = new MipcScan();
+    final NeighborScan meas = new NeighborScan();
     private final Map<Long, Cell> cells = new HashMap<>();
 
     static final class Cell {
@@ -121,7 +122,10 @@ final class L1CellScan {
             recState = 0;
             records++;
             if (recLength == 16 + 19 && (rec[5] & 255) == 1 && (rec[6] & 255) == 0xf8 && u32(8) == CELL_TRACE) cell(nowMs, sink);
-            else if ((rec[5] & 255) == 0 && recLength <= rec.length) mipc.record(rec, recLength, nowMs);
+            else if ((rec[5] & 255) == 0 && recLength <= rec.length) {
+                mipc.record(rec, recLength, nowMs);
+                meas.record(rec, recLength, nowMs);
+            }
         }
     }
 

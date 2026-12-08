@@ -96,7 +96,7 @@ final class LiveSession {
                         }
                     });
                     int exit=p.waitFor();diagnostic.join(2500);
-                    synchronized(report){report.append("exit=").append(exit).append("  bytes=").append(reader.scanned).append("  fields=").append(reader.events).append("  carrier_measurements=").append(reader.carrierMeasurements).append("  lte_scheduling_records=").append(reader.scheduling.exported).append("  lte_bandwidth_candidates=").append(reader.bandwidthCandidates).append("  lte_dl_mcs_context=").append(reader.carrierMcs.exported).append("  lte_dl_mcs_window=").append(reader.dlMcsWindow.exported).append("  data_ps=").append(reader.dataPs).append("  ps_headers=").append(reader.psHeaders).append("  foreign_ps_fields=").append(reader.foreignPsFields).append("  raw_bytes=").append(raw.copied).append("  l1_blocks=").append(reader.cells.blocks).append("  l1_records=").append(reader.cells.records).append("  l1_cells=").append(reader.cells.cellRecords).append("  l1_rejected=").append(reader.cells.rejected).append("  dsp_records=").append(reader.cells.dsp.records).append("  dsp_decoded=").append(reader.cells.dsp.decoded).append("  mipc_messages=").append(reader.cells.mipc.messages).append("  mipc_decoded=").append(reader.cells.mipc.decoded);}
+                    synchronized(report){report.append("exit=").append(exit).append("  bytes=").append(reader.scanned).append("  fields=").append(reader.events).append("  carrier_measurements=").append(reader.carrierMeasurements).append("  lte_scheduling_records=").append(reader.scheduling.exported).append("  lte_bandwidth_candidates=").append(reader.bandwidthCandidates).append("  lte_dl_mcs_context=").append(reader.carrierMcs.exported).append("  lte_dl_mcs_window=").append(reader.dlMcsWindow.exported).append("  data_ps=").append(reader.dataPs).append("  ps_headers=").append(reader.psHeaders).append("  foreign_ps_fields=").append(reader.foreignPsFields).append("  raw_bytes=").append(raw.copied).append("  l1_blocks=").append(reader.cells.blocks).append("  l1_records=").append(reader.cells.records).append("  l1_cells=").append(reader.cells.cellRecords).append("  l1_rejected=").append(reader.cells.rejected).append("  dsp_records=").append(reader.cells.dsp.records).append("  dsp_decoded=").append(reader.cells.dsp.decoded).append("  mipc_messages=").append(reader.cells.mipc.messages).append("  mipc_decoded=").append(reader.cells.mipc.decoded).append("  meas_messages=").append(reader.cells.meas.messages).append("  meas_cells=").append(reader.cells.meas.cellsDecoded);}
                     raw.finish();
                 }finally{
                     synchronized(this){finished=true;closeHelperInput();}
@@ -119,7 +119,7 @@ final class LiveSession {
     }
     private static String cellTable(DmfTrace reader,PeriodicLteIdentity.Sample serving,long nowMs){
         ServingCellHistory.Identity id=serving==null?null:serving.primary;
-        return reader.cells.summary(nowMs,id==null?-1:id.earfcn,id==null?-1:id.pci)+reader.cells.dsp.summary(nowMs,reader.dataPs)+reader.cells.mipc.summary(nowMs,reader.dataPs);
+        return reader.cells.summary(nowMs,id==null?-1:id.earfcn,id==null?-1:id.pci)+reader.cells.dsp.summary(nowMs,reader.dataPs)+reader.cells.meas.summary(nowMs,reader.dataPs)+reader.cells.mipc.summary(nowMs,reader.dataPs);
     }
     // MTK numbers protocol stacks by SIM slot (ps_id 1 matched slot 1 in field logs): follow the data SIM.
     private static void selectDataPs(DmfTrace reader,Writer log) throws IOException {
