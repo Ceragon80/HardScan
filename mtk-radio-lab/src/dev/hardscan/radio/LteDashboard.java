@@ -99,6 +99,11 @@ final class LteDashboard {
         text.append("RPLMN ").append(value(fields,"rplmn_mcc","")).append(" / ").append(value(fields,"rplmn_mnc",""))
             .append("   ·   HPLMN ").append(value(fields,"hplmn_mcc","")).append(" / ").append(value(fields,"hplmn_mnc","")).append('\n');
         line(text,fields,"Роуминг · статус","roaming_status");
+        line(text,fields,"EMM · состояние (код)","emm_state");
+        text.append("EMM · тип / подсостояние   ").append(value(fields,"emm_state_type","")).append(" / ").append(value(fields,"emm_substate_type","")).append('\n');
+        text.append("NAS · attach / успешно   ").append(value(fields,"lte_attach_total_counter","")).append(" / ").append(value(fields,"lte_attach_success","")).append('\n');
+        text.append("NAS · аутентификация / успешно   ").append(value(fields,"lte_authentication_total_counter","")).append(" / ").append(value(fields,"lte_authentication_success","")).append('\n');
+        text.append("NAS · TAU / успешно   ").append(value(fields,"lte_tau_total_counter","")).append(" / ").append(value(fields,"lte_tau_success","")).append('\n');
         line(text,fields,"Потери сети · LTE","lte_oos_counter");
         line(text,fields,"Потери сети · NR","nr_oos_counter");
 

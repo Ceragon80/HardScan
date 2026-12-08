@@ -89,14 +89,14 @@ final class LiveSession {
                             observer.radio(bytes,fields,last,changes,carriers+registry.secondarySummary(secondary),averageMcs,carrierMcs,lastRate[0],ulReport,
                                 sample==null?null:sample.bandwidthKHz,cellConfig,servingIdentity,
                                 registry.update(primary,cellConfig==null,secondary,log),
-                                psSummary(reader)+dataCell.update(elapsedMs,log),dataCell.historySummary());
+                                psSummary(reader)+dataCell.update(elapsedMs,log)+cellTable(reader,servingIdentity,elapsedMs),dataCell.historySummary());
                         } catch(InterruptedException stopped) {
                             Thread.currentThread().interrupt();
                             throw new InterruptedIOException();
                         }
                     });
                     int exit=p.waitFor();diagnostic.join(2500);
-                    synchronized(report){report.append("exit=").append(exit).append("  bytes=").append(reader.scanned).append("  fields=").append(reader.events).append("  carrier_measurements=").append(reader.carrierMeasurements).append("  lte_scheduling_records=").append(reader.scheduling.exported).append("  lte_bandwidth_candidates=").append(reader.bandwidthCandidates).append("  lte_dl_mcs_context=").append(reader.carrierMcs.exported).append("  lte_dl_mcs_window=").append(reader.dlMcsWindow.exported).append("  data_ps=").append(reader.dataPs).append("  ps_headers=").append(reader.psHeaders).append("  foreign_ps_fields=").append(reader.foreignPsFields).append("  raw_bytes=").append(raw.copied);}
+                    synchronized(report){report.append("exit=").append(exit).append("  bytes=").append(reader.scanned).append("  fields=").append(reader.events).append("  carrier_measurements=").append(reader.carrierMeasurements).append("  lte_scheduling_records=").append(reader.scheduling.exported).append("  lte_bandwidth_candidates=").append(reader.bandwidthCandidates).append("  lte_dl_mcs_context=").append(reader.carrierMcs.exported).append("  lte_dl_mcs_window=").append(reader.dlMcsWindow.exported).append("  data_ps=").append(reader.dataPs).append("  ps_headers=").append(reader.psHeaders).append("  foreign_ps_fields=").append(reader.foreignPsFields).append("  raw_bytes=").append(raw.copied).append("  l1_blocks=").append(reader.cells.blocks).append("  l1_records=").append(reader.cells.records).append("  l1_cells=").append(reader.cells.cellRecords).append("  l1_rejected=").append(reader.cells.rejected);}
                     raw.finish();
                 }finally{
                     synchronized(this){finished=true;closeHelperInput();}
@@ -116,6 +116,10 @@ final class LiveSession {
             log.write(summary.toString()+"\n");
             log.flush();observer.done(result);
         }catch(Exception e){observer.done("Ошибка журнала: "+e.getMessage());}
+    }
+    private static String cellTable(DmfTrace reader,PeriodicLteIdentity.Sample serving,long nowMs){
+        ServingCellHistory.Identity id=serving==null?null:serving.primary;
+        return reader.cells.summary(nowMs,id==null?-1:id.earfcn,id==null?-1:id.pci);
     }
     // MTK numbers protocol stacks by SIM slot (ps_id 1 matched slot 1 in field logs): follow the data SIM.
     private static void selectDataPs(DmfTrace reader,Writer log) throws IOException {

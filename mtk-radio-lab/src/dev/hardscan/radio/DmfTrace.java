@@ -28,7 +28,7 @@ final class DmfTrace {
    private static final long UL_FRESHNESS_NS = 5000000000L;
    private static final Pattern WANTED = Pattern.compile(
       "serv_earfcn|physical_cell_id|cell_id|servindex|serv_rsrp|serv_rsrq|serv_rssnr|(?:rsrp|rsrq|rssi|sinr)(?:_rx[0-3])?|lte_dl_mcs|dl_bler0|dl_bler|ul_bler|freq_band_indicator|dl_bandwidth|ul_bandwidth|cell_measurement_bw|sdap_throughput_dl|sdap_throughput_ul|is_rrc_idle_mode|rach_reason_temp_lte|rach_result|rach_attempt_counter|mcc|mnc|tracking_area_code|dl_frequency|ul_frequency|l1_dl_tput|l1_ul_tput|ip_sdap_dl_tput|ip_sdap_ul_tput|ul_grant|rank_indicator|cqi_codeword_0|pwr_lte|path_loss|power|lte_pathloss|lte_power|lte_(?:power|pathloss)\\[0\\]"
-         + "|temp_rrc_state|camped_status|cause|freq|qci|eps_bearer_id|num_of_intra_cell|temp_rsrp_gap|earfcn|pci|tx_antenna|ant_mask_[01]|priority_cell|n1_capability_status|n1_disable_reason|s1_capability_status|s1_disable_reason|rplmn_mcc|rplmn_mnc|hplmn_mcc|hplmn_mnc|roaming_status|rach_result_last|rach_counter_last|rx_complete_nack_cnt_reest|rx_seg_nack_cnt_reest|miss_sdu_from_ll_reest|uplink_data_volume_bytes|total_ul_grant_lte|lte_oos_counter|nr_oos_counter|ratio_tfdd_440"
+         + "|temp_rrc_state|camped_status|cause|freq|qci|eps_bearer_id|num_of_intra_cell|temp_rsrp_gap|earfcn|pci|tx_antenna|ant_mask_[01]|priority_cell|n1_capability_status|n1_disable_reason|s1_capability_status|s1_disable_reason|rplmn_mcc|rplmn_mnc|hplmn_mcc|hplmn_mnc|roaming_status|rach_result_last|rach_counter_last|rx_complete_nack_cnt_reest|rx_seg_nack_cnt_reest|miss_sdu_from_ll_reest|uplink_data_volume_bytes|total_ul_grant_lte|lte_oos_counter|nr_oos_counter|ratio_tfdd_440|emm_state|emm_state_type|emm_substate_type|lte_attach_total_counter|lte_attach_success|lte_authentication_total_counter|lte_authentication_success|lte_tau_total_counter|lte_tau_success"
    );
    long bandwidthCandidates;
    long blerCounterReports;
@@ -44,6 +44,14 @@ final class DmfTrace {
    volatile int dataPs = -1;
    private int currentPs = -1;
    final FieldCatalog catalog = new FieldCatalog();
+   final L1CellScan cells = new L1CellScan();
+   private long cellClockMs;
+   private long cellOffset;
+   private final L1CellScan.Sink cellSink = this::writeCell;
+
+   private void writeCell(L1CellScan.Cell cell) throws IOException {
+      L1CellScan.write(output, cell, live ? "mtk.live.l1_cell" : "nsg.l1_cell", live ? cellClockMs : -1L, cellOffset);
+   }
    private long psOffset;
    // Field logs tied cells to the preceding ps_id record within 2 KiB; farther records stay unassigned.
    private static final long PS_WINDOW_BYTES = 2048L;
@@ -53,7 +61,7 @@ final class DmfTrace {
       "servindex|serv_earfcn|physical_cell_id|serv_rsrp|serv_rsrq|serv_rssnr|cell_id|mcc|mnc|tracking_area_code"
          + "|freq_band_indicator|dl_frequency|ul_frequency|dl_bandwidth|ul_bandwidth|cell_measurement_bw"
          + "|is_rrc_idle_mode|(?:rsrp|rsrq|rssi|sinr)(?:_rx[0-3])?"
-         + "|temp_rrc_state|camped_status|cause|freq|qci|eps_bearer_id|num_of_intra_cell|temp_rsrp_gap|earfcn|pci|tx_antenna|ant_mask_[01]|priority_cell|n1_capability_status|n1_disable_reason|s1_capability_status|s1_disable_reason|rplmn_mcc|rplmn_mnc|hplmn_mcc|hplmn_mnc|roaming_status|rach_result_last|rach_counter_last|rx_complete_nack_cnt_reest|rx_seg_nack_cnt_reest|miss_sdu_from_ll_reest|uplink_data_volume_bytes|total_ul_grant_lte|lte_oos_counter|nr_oos_counter|ratio_tfdd_440");
+         + "|temp_rrc_state|camped_status|cause|freq|qci|eps_bearer_id|num_of_intra_cell|temp_rsrp_gap|earfcn|pci|tx_antenna|ant_mask_[01]|priority_cell|n1_capability_status|n1_disable_reason|s1_capability_status|s1_disable_reason|rplmn_mcc|rplmn_mnc|hplmn_mcc|hplmn_mnc|roaming_status|rach_result_last|rach_counter_last|rx_complete_nack_cnt_reest|rx_seg_nack_cnt_reest|miss_sdu_from_ll_reest|uplink_data_volume_bytes|total_ul_grant_lte|lte_oos_counter|nr_oos_counter|ratio_tfdd_440|emm_state|emm_state_type|emm_substate_type|lte_attach_total_counter|lte_attach_success|lte_authentication_total_counter|lte_authentication_success|lte_tau_total_counter|lte_tau_success");
    long psHeaders;
    long foreignPsFields;
    long events;
@@ -512,11 +520,20 @@ final class DmfTrace {
          var5 = new GZIPInputStream(var1);
       }
 
-      for (int var3 = 0; var3 < 4; var3++) {
-         byte var4 = new byte[]{33, 78, 83, 71}[var3];
-         if (var5.read() != var4) {
-            throw new IOException("Нет сигнатуры !NSG");
-         }
+      byte[] signature = new byte[4];
+      int got = 0;
+      while (got < 4) {
+         int r = var5.read(signature, got, 4 - got);
+         if (r < 0) break;
+         got += r;
+      }
+      boolean rawMtk = got == 4 && (signature[0] & 255) == 0xac && (signature[1] & 255) == 0xca
+         && (signature[2] & 255) == 0xef && (signature[3] & 255) == 0x10;
+      if (rawMtk) {
+         // Radio Lab raw-*.bin.gz: the modem stream as captured, block marker included.
+         var5 = new java.io.SequenceInputStream(new java.io.ByteArrayInputStream(signature), var5);
+      } else if (got != 4 || signature[0] != 33 || signature[1] != 78 || signature[2] != 83 || signature[3] != 71) {
+         throw new IOException("Нет сигнатуры !NSG");
       }
 
       this.parts++;
@@ -527,7 +544,7 @@ final class DmfTrace {
       this.cellConfiguration.reset();
       this.periodicIdentity.reset();
       this.measurementWidthOffset = -1L;
-      this.scan((InputStream)var5, 4L, var2);
+      this.scan((InputStream)var5, rawMtk ? 0L : 4L, var2);
    }
 
    private void publish(LtePdschProbe var1) throws IOException {
@@ -616,8 +633,11 @@ final class DmfTrace {
          if (Thread.currentThread().isInterrupted()) throw new InterruptedIOException();
          scanned += n;
          if (scanned > 1024L * 1024 * 1024) throw new IOException("Лимит распаковки 1 ГиБ");
+         cellClockMs = live && elapsedClock != null ? elapsedClock.getAsLong() : offset;
          for (int i = 0; i < n; i++, offset++) {
             int c = buf[i] & 255;
+            cellOffset = offset;
+            cells.accept(c, cellClockMs, cellSink);
             probe.accept(c);
             pdsch.acceptByte(c, offset);
             if (length >= 0) {
