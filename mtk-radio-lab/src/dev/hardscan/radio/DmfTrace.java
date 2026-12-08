@@ -28,6 +28,7 @@ final class DmfTrace {
    private static final long UL_FRESHNESS_NS = 5000000000L;
    private static final Pattern WANTED = Pattern.compile(
       "serv_earfcn|physical_cell_id|cell_id|servindex|serv_rsrp|serv_rsrq|serv_rssnr|(?:rsrp|rsrq|rssi|sinr)(?:_rx[0-3])?|lte_dl_mcs|dl_bler0|dl_bler|ul_bler|freq_band_indicator|dl_bandwidth|ul_bandwidth|cell_measurement_bw|sdap_throughput_dl|sdap_throughput_ul|is_rrc_idle_mode|rach_reason_temp_lte|rach_result|rach_attempt_counter|mcc|mnc|tracking_area_code|dl_frequency|ul_frequency|l1_dl_tput|l1_ul_tput|ip_sdap_dl_tput|ip_sdap_ul_tput|ul_grant|rank_indicator|cqi_codeword_0|pwr_lte|path_loss|power|lte_pathloss|lte_power|lte_(?:power|pathloss)\\[0\\]"
+         + "|temp_rrc_state|camped_status|cause|freq|qci|eps_bearer_id|num_of_intra_cell|temp_rsrp_gap|earfcn|pci|tx_antenna|ant_mask_[01]|priority_cell|n1_capability_status|n1_disable_reason|s1_capability_status|s1_disable_reason|rplmn_mcc|rplmn_mnc|hplmn_mcc|hplmn_mnc|roaming_status|rach_result_last|rach_counter_last|rx_complete_nack_cnt_reest|rx_seg_nack_cnt_reest|miss_sdu_from_ll_reest|uplink_data_volume_bytes|total_ul_grant_lte|lte_oos_counter|nr_oos_counter|ratio_tfdd_440"
    );
    long bandwidthCandidates;
    long blerCounterReports;
@@ -51,7 +52,8 @@ final class DmfTrace {
    private static final Pattern CELL_FIELDS = Pattern.compile(
       "servindex|serv_earfcn|physical_cell_id|serv_rsrp|serv_rsrq|serv_rssnr|cell_id|mcc|mnc|tracking_area_code"
          + "|freq_band_indicator|dl_frequency|ul_frequency|dl_bandwidth|ul_bandwidth|cell_measurement_bw"
-         + "|is_rrc_idle_mode|(?:rsrp|rsrq|rssi|sinr)(?:_rx[0-3])?");
+         + "|is_rrc_idle_mode|(?:rsrp|rsrq|rssi|sinr)(?:_rx[0-3])?"
+         + "|temp_rrc_state|camped_status|cause|freq|qci|eps_bearer_id|num_of_intra_cell|temp_rsrp_gap|earfcn|pci|tx_antenna|ant_mask_[01]|priority_cell|n1_capability_status|n1_disable_reason|s1_capability_status|s1_disable_reason|rplmn_mcc|rplmn_mnc|hplmn_mcc|hplmn_mnc|roaming_status|rach_result_last|rach_counter_last|rx_complete_nack_cnt_reest|rx_seg_nack_cnt_reest|miss_sdu_from_ll_reest|uplink_data_volume_bytes|total_ul_grant_lte|lte_oos_counter|nr_oos_counter|ratio_tfdd_440");
    long psHeaders;
    long foreignPsFields;
    long events;

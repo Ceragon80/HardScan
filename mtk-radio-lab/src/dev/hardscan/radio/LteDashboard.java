@@ -88,6 +88,43 @@ final class LteDashboard {
         line(text,fields,"RACH · причина","rach_reason_temp_lte");
         line(text,fields,"RACH · результат","rach_result");
         line(text,fields,"RACH · попытки","rach_attempt_counter");
+        line(text,fields,"RACH · результат / попытки (последний)","rach_result_last");
+        line(text,fields,"RACH · счётчик (последний)","rach_counter_last");
+
+        text.append("\nRRC и регистрация · SIM данных\n");
+        line(text,fields,"RRC · состояние (код)","temp_rrc_state");
+        line(text,fields,"Кемпинг · статус","camped_status");
+        line(text,fields,"Кемпинг · причина (код)","cause");
+        line(text,fields,"Кемпинг · частота","freq");
+        text.append("RPLMN ").append(value(fields,"rplmn_mcc","")).append(" / ").append(value(fields,"rplmn_mnc",""))
+            .append("   ·   HPLMN ").append(value(fields,"hplmn_mcc","")).append(" / ").append(value(fields,"hplmn_mnc","")).append('\n');
+        line(text,fields,"Роуминг · статус","roaming_status");
+        line(text,fields,"Потери сети · LTE","lte_oos_counter");
+        line(text,fields,"Потери сети · NR","nr_oos_counter");
+
+        text.append("\nСоседние соты · MTK\n");
+        line(text,fields,"Внутричастотных соседей","num_of_intra_cell");
+        line(text,fields,"Разница RSRP (temp_rsrp_gap)","temp_rsrp_gap");
+        text.append("Измерение EARFCN / PCI   ").append(value(fields,"earfcn","")).append(" / ").append(value(fields,"pci","")).append('\n');
+
+        text.append("\nАнтенны\n");
+        line(text,fields,"TX антенна","tx_antenna");
+        text.append("Маска RX 0 / 1   ").append(value(fields,"ant_mask_0","")).append(" / ").append(value(fields,"ant_mask_1","")).append('\n');
+        line(text,fields,"Приоритет соты","priority_cell");
+
+        text.append("\nBearer и RLC\n");
+        line(text,fields,"QCI","qci");
+        line(text,fields,"EPS bearer","eps_bearer_id");
+        line(text,fields,"Объём UL, байт","uplink_data_volume_bytes");
+        line(text,fields,"Сумма грантов UL","total_ul_grant_lte");
+        line(text,fields,"RLC NACK при переустановке","rx_complete_nack_cnt_reest");
+        line(text,fields,"RLC NACK сегментов","rx_seg_nack_cnt_reest");
+        line(text,fields,"Потеряно SDU","miss_sdu_from_ll_reest");
+
+        text.append("\n5G · возможности\n");
+        text.append("N1 (SA) · статус / причина   ").append(value(fields,"n1_capability_status","")).append(" / ").append(value(fields,"n1_disable_reason","")).append('\n');
+        text.append("S1 (LTE) · статус / причина   ").append(value(fields,"s1_capability_status","")).append(" / ").append(value(fields,"s1_disable_reason","")).append('\n');
+        line(text,fields,"TDD/FDD доля (ratio_tfdd_440)","ratio_tfdd_440");
         text.append("\nИстория соты SIM для данных · Android\n").append(dataCellHistory.isEmpty()?"Ожидание LTE-соты":dataCellHistory).append('\n');
         text.append("\nНаблюдения LTE · поток MTK (servindex=0)\n");
         text.append(changes.isEmpty()?"Ожидание EARFCN и PCI":changes);
