@@ -38,6 +38,7 @@ final class L1CellScan {
     private final byte[] rec = new byte[64];
 
     long blocks, records, cellRecords, rejected;
+    final LteL1Stream dsp = new LteL1Stream();
     private final Map<Long, Cell> cells = new HashMap<>();
 
     static final class Cell {
@@ -73,6 +74,7 @@ final class L1CellScan {
         if (blockLeft > 0) {
             blockLeft--;
             if (stream == 0) record(c, nowMs, sink);
+            else if (stream == 0x96) dsp.accept(c, nowMs);
             return;
         }
         if (c == MAGIC[magic]) {

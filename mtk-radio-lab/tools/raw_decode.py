@@ -8,7 +8,11 @@ Stream: blocks  ACCA EF10 | u32 length | u8 0x10 | u8 stream | u16 seq | u32 tim
                type 3 DMF text, type 5 time, type 0 internal message, type 2/7 other
   stream 0x9a, 0xa9, 0x96  L1 / DSP streams (not decoded yet)
 
-  raw_decode.py MDDB.EDB raw.bin.gz [filter-regex]   -> decoded trace lines
+  stream 0x96   L1 (DSP) traces: u8 sequence/type, u8 flags(2)|length(6), payload; 0x07 pads.
+               payload = u16 id of MDDB "l1module" + arguments at the table offsets.
+
+  raw_decode.py MDDB.EDB raw.bin.gz [filter-regex]        -> protocol stack trace lines
+  raw_decode.py MDDB.EDB raw.bin.gz --l1 [filter-regex]   -> L1 (DSP) trace lines
 """
 import gzip, re, struct, sys
 import os
@@ -81,14 +85,64 @@ class Traces:
         return re.sub('%', lambda m: next(it, '?'), fm)
 
 
+class L1Traces:
+    SIZE = {1: 1, 2: 2, 4: 4, 8: 8, 5: 4, 6: 2, 7: 1}
+
+    def __init__(self, db):
+        self.t = {r['id']: r for r in db.l1() if r['fmt']}
+
+    def decode(self, p):
+        if len(p) < 2:
+            return None
+        r = self.t.get(struct.unpack_from('<H', p)[0])
+        if not r or r['len'] != len(p) - 2:
+            return None
+        a, vals = p[2:], []
+        for x in r['args']:
+            n = self.SIZE.get(x['kind'])
+            if n is None or x['off'] + n > len(a):
+                vals.append('?')
+                continue
+            v = int.from_bytes(a[x['off']:x['off'] + n], 'little')
+            bits = n * 8
+            if 'bits' in x:
+                lo, hi = x['bits']
+                v, bits = (v >> lo) & ((1 << (hi - lo + 1)) - 1), hi - lo + 1
+            if x['disp'] == 0 and v >> (bits - 1):
+                v -= 1 << bits
+            vals.append(hex(v) if x['disp'] == 2 else str(v))
+        it = iter(vals)
+        return re.sub('%', lambda m: next(it, '?'), r['fmt'])
+
+
+def l1_records(s):
+    o = 0
+    while o + 2 <= len(s):
+        if s[o] == 7:
+            o += 1
+            continue
+        n = s[o + 1] & 0x3f
+        yield s[o + 2:o + 2 + n]
+        o += 2 + n
+
+
 def main():
     if len(sys.argv) < 3:
         print(__doc__)
         return
     db = mddb_tool.Mddb(sys.argv[1])
-    tr = Traces(db)
-    flt = re.compile(sys.argv[3]) if len(sys.argv) > 3 else None
+    l1 = len(sys.argv) > 3 and sys.argv[3] == '--l1'
+    rest = sys.argv[4:] if l1 else sys.argv[3:]
+    flt = re.compile(rest[0]) if rest else None
     data = gzip.open(sys.argv[2]).read() if sys.argv[2].endswith('.gz') else open(sys.argv[2], 'rb').read()
+    if l1:
+        lt = L1Traces(db)
+        for p in l1_records(streams(data).get(0x96, b'')):
+            line = lt.decode(p)
+            if line and (not flt or flt.search(line)):
+                print(line)
+        return
+    tr = Traces(db)
     for r in records(streams(data).get(0, b'')):
         if r[5] == 1:
             line = tr.decode(r)

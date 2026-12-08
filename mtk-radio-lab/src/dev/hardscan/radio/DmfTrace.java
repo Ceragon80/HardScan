@@ -634,6 +634,7 @@ final class DmfTrace {
          scanned += n;
          if (scanned > 1024L * 1024 * 1024) throw new IOException("Лимит распаковки 1 ГиБ");
          cellClockMs = live && elapsedClock != null ? elapsedClock.getAsLong() : offset;
+         cells.dsp.maybeWrite(output, live ? "mtk.live.l1_lte" : "nsg.l1_lte", cellClockMs, live ? 1000L : 4000000L, live);
          for (int i = 0; i < n; i++, offset++) {
             int c = buf[i] & 255;
             cellOffset = offset;
