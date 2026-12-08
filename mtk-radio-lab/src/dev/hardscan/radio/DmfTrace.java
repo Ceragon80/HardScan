@@ -629,6 +629,7 @@ final class DmfTrace {
                ",\"byteOffset\":" + offset + ",\"reason\":\"incomplete_gzip\"}\n");
             break;
          }
+         cells.mipc.flush(output, live ? "mtk.live" : "nsg");
          if (n == -1) break;
          if (Thread.currentThread().isInterrupted()) throw new InterruptedIOException();
          scanned += n;

@@ -1,4 +1,4 @@
-# MTK Radio Lab 0.60 · Radio Lab 2
+# MTK Radio Lab 0.61 · Radio Lab 2
 Тестовый регистратор LTE/NR для Android 11+. Устанавливаемый пакет — dev.hardscan.radio.live. На POCO X6 Pro функциональность требует проверки. Интернет-разрешения нет.
 
 ## Замер на телефоне
@@ -462,6 +462,23 @@ u16 0, u16 PCI, s16 RSRP rx0/rx1 (дБм), RSSI rx0/rx1, RSRQ rx0/rx1 (дБ).
 (`0x7001 EL1_Serving_Cell_Measurement`, `0x700A EL1_DCI_Information`,
 `0x9001 NL1_Serving_Cell_Measurement`, RRC OTA и др.). В текущем потоке их нет:
 вероятно, фильтр логгера их не включает.
+
+### 0.61 · MIPC: сигнал и несущие из канала модем → Android
+
+Разбор MIPC-сообщений, которые модем пишет в поток `0x00` (см. «Внутренние сообщения»):
+
+* `MIPC_NW_SIGNAL_IND` / `MIPC_NW_GET_SIGNAL_CNF` по каждой SIM. `LTE_SIGNAL_V1`: RSRP, RSRQ,
+  RSSNR (0,1 дБ), CQI, TA. Сырой отчёт: RSSI, RSRQ, RSRP и SINR в ¼ дБ, RAT (4096 = LTE).
+* `MIPC_NW_PHYSICAL_CHANNEL_CONFIGS_IND/CNF`: несущие SIM. Элемент V1 (37 байт):
+  `u32 RAT | u8 статус (1 PCell, 2 SCell) | u32 полоса DL, кГц | u32 полоса UL | u32 канал DL |
+  u32 канал UL | u32 | u32 PCI | u32 диапазон | u32`. Проверено по L1: SIM1 — B8 3623/467,
+  3 МГц; SIM2 — B20 6338/447, 10 МГц; при RAT 0 — UMTS B1, UARFCN 10687/9737, PSC 306.
+  Обычному приложению Android эти данные недоступны: нужен READ_PRECISE_PHONE_STATE.
+* Экран: блок «MIPC · модем → Android». Журнал: `mtk.live.mipc_signal`, `mtk.live.mipc_pcc`
+  (при импорте `nsg.*`). Сводка сеанса: `mipc_messages`, `mipc_decoded`.
+
+Сколько MIPC попадает в лог, зависит от фильтра: в замерах с селектором PLS_PS_ONLY — 33 и
+8 сообщений, с полным файлом фильтра (PLS + блоки ICD) — 559.
 
 ### ICD: где включается
 
