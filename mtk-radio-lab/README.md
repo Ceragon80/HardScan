@@ -1,4 +1,4 @@
-# MTK Radio Lab 0.39
+# MTK Radio Lab 0.54
 Тестовый регистратор LTE/NR для Android 11+. Устанавливаемый пакет — dev.hardscan.radio.live. На POCO X6 Pro функциональность требует проверки. Интернет-разрешения нет.
 
 ## Замер на телефоне
@@ -287,3 +287,33 @@ MTK для указанного индекса и служат контекст�
 `lte_dl_mcs`, `servindex`, `carrier_index` или `end_time_decoding` закрывают
 группу. Значения не интерпретируются как BLER конкретной
 несущей до сверки.
+
+### 0.40–0.54 · Восстановление исходников
+
+Исходники версий 0.40–0.54 не попали в репозиторий. Они восстановлены из подписанного
+APK 0.54 (`dist/MTK-Radio-Lab.apk`, versionCode 54). Классы без изменений
+(по байт-коду совпадают с 0.39) оставлены как в 0.39. Изменения в `LiveSession`,
+`RadioActivity`, `LteDashboard`, `LteDlMcsWindow`, `LteUplinkReport`,
+`LteSchedulingContext`, `ServingCellHistory` и `native/session.c` перенесены
+вручную. `DmfTrace`, `LteCarrierMcsContext` и новые классы `AndroidDataCell`,
+`DataCellHistory`, `LteCarrierMcsDisplay`, `LteCrcInterval`, `LtePdschProbe`
+получены декомпиляцией: имена локальных переменных в них не авторские.
+Разбор NSG (обычный, GZIP, обрезанный GZIP, ZIP) и живой поток проверены на
+побайтное совпадение JSONL с оригинальным байт-кодом 0.54.
+
+Что появилось в 0.40–0.54:
+- `lte_crc_interval`: интервал между отчётами `fail_cnt` с подсчётом
+  `crc_result` 0/1. `crc_result = 0` — ошибка CRC; прирост `fail_cnt`
+  равен числу нулей (`status: matched`).
+- `lte_bler_counter`: строки модема `[PS n] bler_mean_test / fail_count_test /
+  total_count_test` с проверкой формулы `calculatedPercentFloor`.
+- `lte_pdsch_candidate` / `lte_pdsch_probe`: кандидаты двоичных отчётов PDSCH
+  рядом с текстовыми BLER и L1 DL.
+- `lte_dl_mcs_window` также сообщает, совпало ли среднее с `lte_dl_mcs`;
+  на экране — MCS DL по индексам несущих.
+- `lte_ul_report` дополнительно содержит DL BLER, DL MCS, IP SDAP DL и L1 DL
+  из той же последовательности.
+- `android.live.data_sim` и история соты SIM для данных из Android. Поток MTK
+  на экране помечен как общий: он содержит записи обеих SIM.
+- Помощник сообщает `stock_route_reason=… errno=…`, если штатный маршрут
+  ttyGS3 не подтверждён. Экран показывает «Захват MTK не запустился».

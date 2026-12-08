@@ -97,32 +97,41 @@ static int complete_reply(const char *command,const char *reply){
     return 0;
 }
 #ifndef HOST_TEST
+static int route_reason(const char *reason,int error){
+    fprintf(stderr,"stock_route_reason=%s errno=%d\n",reason,error);fflush(stderr);return 0;
+}
 static int stock_route_available(int socket_fd,struct stat *node){
-    if(lstat(NODE,node)||!S_ISCHR(node->st_mode))return 0;
+    if(lstat(NODE,node))return route_reason("tty_node_stat",errno);
+    if(!S_ISCHR(node->st_mode))
+        return route_reason(S_ISLNK(node->st_mode)?"tty_node_symlink":"tty_node_not_character",0);
     struct ucred peer;
     socklen_t size=sizeof(peer);
-    if(getsockopt(socket_fd,SOL_SOCKET,SO_PEERCRED,&peer,&size)||peer.pid<=1)return 0;
+    if(getsockopt(socket_fd,SOL_SOCKET,SO_PEERCRED,&peer,&size))return route_reason("logger_socket_peer",errno);
+    if(peer.pid<=1)return route_reason("logger_peer_pid",0);
     char proc[64],comm[32]={0};
     snprintf(proc,sizeof(proc),"/proc/%d/comm",peer.pid);
     FILE *file=fopen(proc,"r");
-    if(!file)return 0;
-    int named=fgets(comm,sizeof(comm),file)!=NULL && !strcmp(comm,"emdlogger\n");
+    if(!file)return route_reason("logger_comm_open",errno);
+    int got=fgets(comm,sizeof(comm),file)!=NULL;
+    int error=ferror(file)?errno:0;
     fclose(file);
-    if(!named)return 0;
+    if(!got)return route_reason("logger_comm_read",error);
+    if(strcmp(comm,"emdlogger\n"))return route_reason("logger_process_mismatch",0);
     snprintf(proc,sizeof(proc),"/proc/%d/fd",peer.pid);
     DIR *fds=opendir(proc);
-    if(!fds)return 0;
+    if(!fds)return route_reason("logger_fd_open",errno);
     int available=1;struct dirent *entry;
     while((entry=readdir(fds))){
         if(entry->d_name[0]=='.')continue;
         char target[256];
         ssize_t n=readlinkat(dirfd(fds),entry->d_name,target,sizeof(target)-1);
-        if(n<0){if(errno==ENOENT)continue;available=0;break;}
+        if(n<0){if(errno==ENOENT)continue;available=route_reason("logger_fd_readlink",errno);break;}
         target[n]=0;
         struct stat current;
-        if(!strncmp(target,"/dev/pts/",9)||!strcmp(target,NODE)||
+        if(!strncmp(target,"/dev/pts/",9)){available=route_reason("logger_holds_pty",0);break;}
+        if(!strcmp(target,NODE)||
            (fstatat(dirfd(fds),entry->d_name,&current,0)==0&&S_ISCHR(current.st_mode)&&current.st_rdev==node->st_rdev)){
-            available=0;break;
+            available=route_reason("logger_holds_tty",0);break;
         }
     }
     closedir(fds);return available;
@@ -261,6 +270,7 @@ int main(void){
     if(!idle(reply)){status("idle_state_unconfirmed");goto finish;}
     (void)stock;
 #else
+    if(!idle(reply)&&strcmp(reply,"getstatus,1"))route_reason("unexpected_logger_status",0);
     if((!idle(reply)&&strcmp(reply,"getstatus,1"))||!stock_route_available(sock,&stock)){
         status("stock_route_unconfirmed");goto finish;
     }

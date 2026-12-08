@@ -16,7 +16,7 @@ final class LteDlMcsWindow {
         this.output = output;
     }
 
-    void accept(String key, int value, long offset, long timeMs, long elapsedMs, int part, boolean live)
+    boolean accept(String key, int value, long offset, long timeMs, long elapsedMs, int part, boolean live)
             throws IOException {
         switch (key) {
             case "mcs":
@@ -29,13 +29,15 @@ final class LteDlMcsWindow {
                 acceptTotal(value, offset);
                 break;
             case "lte_dl_mcs":
-                if (count > 0 && sample < 0 && offset - firstOffset <= MAX_WINDOW_BYTES)
-                    write(value, offset, timeMs, elapsedMs, part, live);
+                boolean complete = count > 0 && sample < 0 && offset - firstOffset <= MAX_WINDOW_BYTES;
+                boolean matches = complete && sum / count == value;
+                if (complete) write(value, offset, timeMs, elapsedMs, part, live);
                 reset();
-                break;
+                return matches;
             default:
                 reset();
         }
+        return false;
     }
 
     private void acceptTotal(int total, long offset) {

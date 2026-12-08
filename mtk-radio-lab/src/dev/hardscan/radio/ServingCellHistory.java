@@ -94,6 +94,9 @@ final class ServingCellHistory {
                         if (saved == null || saved.earfcn != value || saved.pci != pci ||
                             receivedMs - lastSeenMs.get(index) >= STALE_AFTER_MS)
                             secondary.put(index, new Identity(value, pci));
+                    } else if (!changed && primary != null &&
+                        receivedMs - lastSeenMs.get(index) >= STALE_AFTER_MS) {
+                        primary = new Identity(value, pci);
                     }
                     lastSeenMs.put(index, receivedMs);
                     if (index == 0) {

@@ -1,336 +1,933 @@
 package dev.hardscan.radio;
 
-import java.io.*;
+import java.io.BufferedInputStream;
+import java.io.EOFException;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.InterruptedIOException;
+import java.io.Writer;
 import java.nio.charset.StandardCharsets;
-import java.util.*;
+import java.util.LinkedHashMap;
+import java.util.Locale;
+import java.util.Map;
 import java.util.function.LongSupplier;
-import java.util.regex.*;
-import java.util.zip.*;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import java.util.zip.GZIPInputStream;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
 
 final class DmfTrace {
-    private static final byte[] PREFIX="[CODE DMF] ".getBytes(StandardCharsets.US_ASCII);
-    private static final String INDEXED_LTE_KEY="lte_(?:power|pathloss)\\[0\\]";
-    private static final Pattern PARAM=Pattern.compile("(?:^|,\\s*)("+INDEXED_LTE_KEY+"|[a-zA-Z0-9_]+)\\s*=\\s*(-?\\d+)(?=,|$)");
-    private static final Pattern WANTED=Pattern.compile("serv_earfcn|physical_cell_id|cell_id|servindex|serv_rsrp|serv_rsrq|serv_rssnr|(?:rsrp|rsrq|rssi|sinr)(?:_rx[0-3])?|lte_dl_mcs|dl_bler0|dl_bler|ul_bler|freq_band_indicator|dl_bandwidth|ul_bandwidth|cell_measurement_bw|sdap_throughput_dl|sdap_throughput_ul|is_rrc_idle_mode|rach_reason_temp_lte|rach_result|rach_attempt_counter|mcc|mnc|tracking_area_code|dl_frequency|ul_frequency|l1_dl_tput|l1_ul_tput|ip_sdap_dl_tput|ip_sdap_ul_tput|ul_grant|rank_indicator|cqi_codeword_0|pwr_lte|path_loss|power|lte_pathloss|lte_power|"+INDEXED_LTE_KEY);
-    final Map<String,Integer> latest=new LinkedHashMap<>();
-    long events, scanned, carrierMeasurements;
-    long bandwidthCandidates;
-    int parts, incompleteGzipParts;
-    private static final long UL_FRESHNESS_NS=5_000_000_000L;
-    private static final long POWER_WINDOW_FRESHNESS_NS=10_000_000_000L;
-    private long ulRateSeen, ulBlerSeen, ulGrantSeen, ulIpRateSeen, ulReportSeen, powerWindowSeen;
-    private LteUplinkReport.Sample lastUlReport;
-    private long indexedPowerSeen, indexedPathLossSeen;
-    private ServingCellHistory history=new ServingCellHistory();
-    private final RecentDlMcs dlMcs=new RecentDlMcs();
-    interface Progress {void update(long bytes,long events,Map<String,Integer> latest,String changes,String carriers,String averageMcs,LteUplinkReport.Sample ulReport,ServingCellHistory.Identity primary,LteCellConfiguration.Sample cellConfig,PeriodicLteIdentity.Sample servingIdentity,Map<Integer,ServingCellHistory.Identity> secondary) throws IOException;}
-    private Progress progress;
-    private LongSupplier elapsedClock;
-    private boolean live;
-    private final Writer output;
-    final LteSchedulingContext scheduling;
-    final LteCarrierMcsContext carrierMcs;
-    final LteDlMcsWindow dlMcsWindow;
-    private final LteUplinkReport uplink;
-    private final LteCellConfiguration cellConfiguration=new LteCellConfiguration();
-    private final PeriodicLteIdentity periodicIdentity=new PeriodicLteIdentity();
-    private String previousField="";
-    private L1Record pendingL1;
-    private int previousValue;
-    private long previousOffset;
-    private long measurementWidthOffset=-1;
-    private int measurementWidthCode;
-    private final PowerSamples powerSamples=new PowerSamples();
-    private final PowerSamples pathLossSamples=new PowerSamples();
+   private static final Pattern BLER_COUNTERS = Pattern.compile(
+      "\\[PS (\\d{1,3})\\] bler_mean_test\\s*=\\s*(\\d+),\\s*fail_count_test\\s*=\\s*(\\d+),\\s*total_count_test\\s*=\\s*(\\d+)"
+   );
+   private static final String INDEXED_LTE_KEY = "lte_(?:power|pathloss)\\[0\\]";
+   private static final Pattern PARAM = Pattern.compile("(?:^|,\\s*)(lte_(?:power|pathloss)\\[0\\]|[a-zA-Z0-9_]+)\\s*=\\s*(-?\\d+)(?=,|$)");
+   private static final long POWER_WINDOW_FRESHNESS_NS = 10000000000L;
+   private static final byte[] PREFIX = "[CODE DMF]".getBytes(StandardCharsets.US_ASCII);
+   private static final long UL_FRESHNESS_NS = 5000000000L;
+   private static final Pattern WANTED = Pattern.compile(
+      "serv_earfcn|physical_cell_id|cell_id|servindex|serv_rsrp|serv_rsrq|serv_rssnr|(?:rsrp|rsrq|rssi|sinr)(?:_rx[0-3])?|lte_dl_mcs|dl_bler0|dl_bler|ul_bler|freq_band_indicator|dl_bandwidth|ul_bandwidth|cell_measurement_bw|sdap_throughput_dl|sdap_throughput_ul|is_rrc_idle_mode|rach_reason_temp_lte|rach_result|rach_attempt_counter|mcc|mnc|tracking_area_code|dl_frequency|ul_frequency|l1_dl_tput|l1_ul_tput|ip_sdap_dl_tput|ip_sdap_ul_tput|ul_grant|rank_indicator|cqi_codeword_0|pwr_lte|path_loss|power|lte_pathloss|lte_power|lte_(?:power|pathloss)\\[0\\]"
+   );
+   long bandwidthCandidates;
+   long blerCounterReports;
+   final LteCarrierMcsContext carrierMcs;
+   private final LteCarrierMcsDisplay carrierMcsDisplay;
+   long carrierMeasurements;
+   private final LteCellConfiguration cellConfiguration;
+   private final LteCrcInterval crcInterval;
+   private final RecentDlMcs dlMcs;
+   final LteDlMcsWindow dlMcsWindow;
+   private LongSupplier elapsedClock;
+   long events;
+   private ServingCellHistory history;
+   int incompleteGzipParts;
+   private long indexedPathLossSeen;
+   private long indexedPowerSeen;
+   private LteUplinkReport.Sample lastUlReport;
+   final Map<String, Integer> latest = new LinkedHashMap<>();
+   private boolean live;
+   private int measurementWidthCode;
+   private long measurementWidthOffset;
+   private final Writer output;
+   int parts;
+   private final DmfTrace.PowerSamples pathLossSamples;
+   private DmfTrace.L1Record pendingL1;
+   private final PeriodicLteIdentity periodicIdentity;
+   private final DmfTrace.PowerSamples powerSamples;
+   private long powerWindowSeen;
+   private String previousField;
+   private long previousOffset;
+   private int previousValue;
+   private DmfTrace.Progress progress;
+   long scanned;
+   final LteSchedulingContext scheduling;
+   private final boolean showPdschSimLabels;
+   private long ulBlerSeen;
+   private long ulGrantSeen;
+   private long ulIpRateSeen;
+   private long ulRateSeen;
+   private long ulReportSeen;
+   private final LteUplinkReport uplink;
 
-    private static final class PowerSamples {
-        long count, sum;
-        int min, max;
-        Integer reportedTotal;
+   DmfTrace(Writer var1) {
+      this(var1, false);
+   }
 
-        void add(int value){
-            if(count++==0){min=value;max=value;}
-            else{min=Math.min(min,value);max=Math.max(max,value);}
-            sum+=value;
-        }
+   DmfTrace(Writer var1, boolean var2) {
+      this.history = new ServingCellHistory();
+      this.dlMcs = new RecentDlMcs();
+      this.carrierMcsDisplay = new LteCarrierMcsDisplay();
+      this.cellConfiguration = new LteCellConfiguration();
+      this.periodicIdentity = new PeriodicLteIdentity();
+      this.previousField = "";
+      this.measurementWidthOffset = -1L;
+      this.powerSamples = new DmfTrace.PowerSamples();
+      this.pathLossSamples = new DmfTrace.PowerSamples();
+      this.output = var1;
+      this.showPdschSimLabels = var2;
+      this.scheduling = new LteSchedulingContext(var1);
+      this.carrierMcs = new LteCarrierMcsContext(var1);
+      this.dlMcsWindow = new LteDlMcsWindow(var1);
+      this.crcInterval = new LteCrcInterval(var1);
+      this.uplink = new LteUplinkReport(var1);
+   }
 
-        boolean matches(int reportedMean){
-            return count>0 && reportedTotal!=null && sum==reportedTotal && sum/count==reportedMean;
-        }
+   private void emit(byte[] var1, int var2, long var3, LtePdschProbe var5) throws IOException {
+      long var9 = var3;
+      if (var2 != 0) {
+         if (var1[0] == 91) {
+            this.emitBlerCounters(new String(var1, 0, var2, StandardCharsets.US_ASCII), var3);
+         } else {
+            Pattern var19 = PARAM;
+            int var6 = 1;
+            Matcher var25 = var19.matcher(new String(var1, 1, var2 - 1, StandardCharsets.US_ASCII));
+            boolean var17 = var25.find();
+            String var36 = "";
+            byte var26 = (byte)var6;
+            if (!var17) {
+               this.history.accept("", 0, 0L);
+               this.finishPendingL1("");
+               this.previousField = "";
+               this.scheduling.boundary();
+               this.carrierMcs.boundary();
+               this.carrierMcsDisplay.interruptPrefix();
+               this.dlMcsWindow.reset();
+               this.uplink.reset();
+            } else {
+               do {
+                  String var21 = var25.group(var26);
 
-        String json(){
-            return "{\"count\":"+count+
-                (count==0?"":",\"minCode\":"+min+",\"maxCode\":"+max+",\"sumCode\":"+sum)+
-                ",\"reportedTotalCode\":"+reportedTotal+"}";
-        }
+                  int var7;
+                  try {
+                     var7 = Integer.parseInt(var25.group(2));
+                  } catch (NumberFormatException var24) {
+                     ServingCellHistory var20 = this.history;
+                     var20.accept(var36, 0, 0L);
+                     this.finishPendingL1(var36);
+                     this.previousField = var36;
+                     this.scheduling.boundary();
+                     this.carrierMcs.boundary();
+                     this.carrierMcsDisplay.interruptPrefix();
+                     this.dlMcsWindow.reset();
+                     this.uplink.reset();
+                     continue;
+                  }
 
-        void reset(){count=0;sum=0;reportedTotal=null;}
-    }
+                  long var11;
+                  if (this.live) {
+                     var11 = System.currentTimeMillis();
+                  } else {
+                     var11 = 0L;
+                  }
 
-    private static final class L1Record {
-        final int value;
-        final long offset, receivedMs;
+                  this.scheduling.accept(var21, var7, var3, var11, this.parts, this.live);
+                  long var13 = this.history.primaryObservations();
+                  var17 = this.history.accept(var21, var7, var11);
+                  if (this.history.primaryObservations() != var13) {
+                     ServingCellHistory.Identity var37 = this.history.primaryIdentity(var11);
+                     this.cellConfiguration.observePrimary(var37, var3, var11, this.parts, this.live, this.output);
+                     this.periodicIdentity.observePrimary(var37, var3, var11, this.parts, this.live, this.output);
+                  }
 
-        L1Record(int value,long offset,long receivedMs){
-            this.value=value;this.offset=offset;this.receivedMs=receivedMs;
-        }
-    }
+                  LteCellConfiguration var38 = this.cellConfiguration;
+                  var38.accept(var21, var7, var3, var11);
+                  if (!var21.equals("lte_dl_mcs") && !var21.equals("l1_ul_tput") && !var21.equals("fail_cnt")) {
+                     var6 = (byte)0;
+                  } else {
+                     var6 = var26;
+                  }
 
-    DmfTrace(Writer output){
-        this.output=output;
-        this.scheduling=new LteSchedulingContext(output);
-        this.carrierMcs=new LteCarrierMcsContext(output);
-        this.dlMcsWindow=new LteDlMcsWindow(output);
-        this.uplink=new LteUplinkReport(output);
-    }
+                  if (this.live && var6 != 0) {
+                     var13 = this.elapsedClock.getAsLong();
+                  } else {
+                     var13 = 0L;
+                  }
 
-    void read(InputStream input) throws IOException {
-        BufferedInputStream src=new BufferedInputStream(input);
-        src.mark(4);
-        int first=src.read(),second=src.read();src.reset();
-        if(first=='P' && second=='K'){
-            ZipInputStream zip=new ZipInputStream(src);ZipEntry entry;
-            int entries=0;
-            while((entry=zip.getNextEntry())!=null){
-                if(++entries>32)throw new IOException("Слишком много частей в архиве");
-                String name=entry.getName().toLowerCase(Locale.ROOT);
-                if(!entry.isDirectory() && (name.endsWith(".log")||name.endsWith(".log.gz")))
-                    part(zip,name.endsWith(".gz"));
-                else throw new IOException("В архиве ожидаются только файлы .log или .log.gz");
-                zip.closeEntry();
+                  if (var21.equals("crc_result")) {
+                     if (this.previousField.equals("j") && this.previousOffset == var9) {
+                        var6 = this.previousValue;
+                     } else {
+                        var6 = -1;
+                     }
+
+                     this.crcInterval.observeCrc(var7, var6);
+                  } else if (var21.equals("carrier_index")) {
+                     this.crcInterval.observeCarrier(var7);
+                  } else if (var21.equals("fail_cnt")) {
+                     if (this.live) {
+                        this.carrierMcsDisplay.finish(this.crcInterval.singleCarrierIndex(), this.history, var11);
+                     }
+
+                     this.crcInterval.observeCounter(var7, var3, var11, var13, this.parts, this.live);
+                  }
+
+                  boolean var18 = this.dlMcsWindow.accept(var21, var7, var3, var11, var13, this.parts, this.live);
+                  if (this.live) {
+                     this.carrierMcsDisplay.accept(var21, var7, var3, var11, var13, var18, this.history);
+                  }
+
+                  this.carrierMcs.accept(var21, var7, var3, var11, var13, this.parts, this.live, this.history);
+                  if (var17) {
+                     this.resetPowerSamples();
+                     this.measurementWidthOffset = -1L;
+                     this.uplink.reset();
+                     this.lastUlReport = null;
+                     if (this.live) {
+                        this.latest.clear();
+                        this.dlMcs.clear();
+                     }
+                  }
+
+                  LteUplinkReport.Sample var39 = this.uplink.accept(var21, var7, var3, var11, var13, this.parts, this.live);
+                  if (this.live && var39 != null) {
+                     this.lastUlReport = var39;
+                     this.ulReportSeen = System.nanoTime();
+                  }
+
+                  byte var29;
+                  if (this.pendingL1 != null && var21.equals("l1_ul_tput")) {
+                     var29 = var26;
+                  } else {
+                     var29 = 0;
+                  }
+
+                  this.finishPendingL1(var21);
+                  if (var29 != 0) {
+                     this.latest.put("l1_ul_ip_sdap_summary", var7);
+                     this.ulRateSeen = System.nanoTime();
+                     Writer var22 = this.output;
+                     StringBuilder var23 = new StringBuilder();
+                     String var40;
+                     if (this.live) {
+                        var40 = "{\"timeMs\":" + var11 + ",\"source\":\"mtk.live.l1_ul";
+                     } else {
+                        var40 = "{\"source\":\"nsg.dmf.l1_ul";
+                     }
+
+                     var22.write(
+                        var23.append(var40)
+                           .append("\",\"part\":")
+                           .append(this.parts)
+                           .append(",\"byteOffset\":")
+                           .append(var3)
+                           .append(",\"context\":\"ip_sdap_summary\",\"rawValue\":")
+                           .append(var7)
+                           .append("}\n")
+                           .toString()
+                     );
+                  }
+
+                  if (var21.equals("ul_bler")) {
+                     this.ulBlerSeen = System.nanoTime();
+                  }
+
+                  if (var21.equals("ul_grant")) {
+                     this.ulGrantSeen = System.nanoTime();
+                  }
+
+                  if (var21.equals("ip_sdap_ul_tput")) {
+                     this.ulIpRateSeen = System.nanoTime();
+                  }
+
+                  label207: {
+                     switch (var21.hashCode()) {
+                        case 641168931:
+                           if (var21.equals("lte_power")) {
+                              var29 = (byte)2;
+                              break label207;
+                           }
+                           break;
+                        case 1344147141:
+                           if (var21.equals("lte_power[0]")) {
+                              var29 = (byte)0;
+                              break label207;
+                           }
+                           break;
+                        case 1629607070:
+                           if (var21.equals("lte_pathloss[0]")) {
+                              var29 = var26;
+                              break label207;
+                           }
+                           break;
+                        case 1720723178:
+                           if (var21.equals("lte_pathloss")) {
+                              var29 = (byte)3;
+                              break label207;
+                           }
+                     }
+
+                     var29 = (byte)-1;
+                  }
+
+                  switch (var29) {
+                     case 0:
+                        this.indexedPowerSeen = System.nanoTime();
+                        this.powerSamples.add(var7);
+                        break;
+                     case 1:
+                        this.indexedPathLossSeen = System.nanoTime();
+                        this.pathLossSamples.add(var7);
+                        break;
+                     case 2:
+                        this.powerSamples.reportedTotal = var7;
+                        break;
+                     case 3:
+                        this.pathLossSamples.reportedTotal = var7;
+                  }
+
+                  if (var21.equals("dl_bler0")) {
+                     var5.clearPending();
+                  }
+
+                  if (var21.equals("l1_dl_tput")) {
+                     DmfTrace.L1Record var41 = new DmfTrace.L1Record(var7, var3, var11);
+                     if (this.previousField.equals("dl_bler0")) {
+                        this.writeL1(var41, "bler_report");
+                        int previousBler = this.previousValue;
+                        long var15 = this.previousOffset;
+                        if (this.live) {
+                           var9 = this.elapsedClock.getAsLong();
+                        } else {
+                           var9 = 0L;
+                        }
+
+                        ServingCellHistory var42 = this.history;
+                        var5.observeText(previousBler, var7, var15, var3, var11, var9, var42);
+                     } else if (this.previousField.equals("ip_sdap_ul_tput")) {
+                        this.pendingL1 = var41;
+                     } else {
+                        this.writeL1(var41, "unclassified");
+                     }
+                  }
+
+                  var9 = var3;
+                  if (var21.equals("power") && this.previousField.equals("path_loss")) {
+                     this.writePowerWindow(this.previousValue, var7, var3, var11);
+                  }
+
+                  if (var21.equals("cell_measurement_bw")) {
+                     this.measurementWidthOffset = var3;
+                     this.measurementWidthCode = var7;
+                  } else if (var21.equals("bw_lte")) {
+                     this.writeBandwidthCandidate(var7, var3, var11);
+                  }
+
+                  byte var32;
+                  if (var21.equals("cqi_codeword_0") && this.previousField.equals("rank_indicator")) {
+                     var32 = var26;
+                  } else {
+                     var32 = 0;
+                  }
+
+                  int var8 = this.previousValue;
+                  this.previousField = var21;
+                  this.previousValue = var7;
+                  this.previousOffset = var3;
+                  if (WANTED.matcher(var21).matches()) {
+                     this.periodicIdentity.accept(var21, var7, var3, var11);
+                     if (this.live && var21.equals("lte_dl_mcs")) {
+                        this.dlMcs.add(var7, System.nanoTime() / 1000000L);
+                     }
+
+                     if (!this.live
+                        || !var21.equals("servindex")
+                           && !var21.equals("physical_cell_id")
+                           && !var21.equals("serv_earfcn")
+                           && !var21.equals("rank_indicator")
+                           && !var21.equals("cqi_codeword_0")) {
+                        this.latest.put(var21, var7);
+                     }
+
+                     if (this.live && var32 != 0) {
+                        this.latest.put("rank_indicator", var8);
+                        this.latest.put("cqi_codeword_0", var7);
+                     }
+
+                     this.events++;
+                     Writer var46 = this.output;
+                     StringBuilder var47 = new StringBuilder();
+                     String var43;
+                     if (this.live) {
+                        var43 = "{\"timeMs\":" + var11 + ",\"source\":\"mtk.live";
+                     } else {
+                        var43 = "{\"source\":\"nsg.dmf";
+                     }
+
+                     StringBuilder var44 = var47.append(var43).append("\",\"part\":").append(this.parts).append(",\"byteOffset\":");
+                     var9 = var3;
+                     var46.write(var44.append(var3).append(",\"field\":\"").append(var21).append("\",\"value\":").append(var7).append("}\n").toString());
+                     ServingCellHistory.Measurement var45 = this.history.takeMeasurement();
+                     if (var45 != null) {
+                        this.writeMeasurement(var45, var3);
+                     }
+                  }
+               } while (var25.find());
             }
-        }else part(src,first==31 && second==139);
-        if(events==0)throw new IOException("Поддерживаемые поля [CODE DMF] не найдены");
-        output.flush();
-    }
-    private void part(InputStream input,boolean gzip) throws IOException {
-        InputStream src=gzip?new GZIPInputStream(input):input;
-        for(byte magic:new byte[]{'!','N','S','G'})if(src.read()!=magic)throw new IOException("Нет сигнатуры !NSG");
-        parts++;history=new ServingCellHistory();previousField="";
-        resetPowerSamples();
-        uplink.reset();
-        cellConfiguration.reset();
-        periodicIdentity.reset();
-        measurementWidthOffset=-1;
-        scan(src,4,gzip);
-    }
-    void live(InputStream input,LongSupplier elapsedClock,Progress listener) throws IOException {
-        live=true;this.elapsedClock=elapsedClock;progress=listener;scan(input,0,false);output.flush();
-    }
-    private void scan(InputStream src,long offset,boolean recoverGzip) throws IOException {
-        long eventsAtStart=events;
-        long nextUpdate=0;
-        ShortEnvelopeProbe probe=new ShortEnvelopeProbe();
-        byte[] buf=new byte[65536],line=new byte[384];long start=0;
-        int matched=0,length=-1,n;
-        while(true){
-            try{n=src.read(buf);}catch(EOFException truncated){
-                if(!recoverGzip || events==eventsAtStart)throw truncated;
-                incompleteGzipParts++;
-                output.write("{\"source\":\"nsg.import_warning\",\"part\":"+parts+
-                    ",\"byteOffset\":"+offset+",\"reason\":\"incomplete_gzip\"}\n");
-                break;
-            }
-            if(n==-1)break;
-            if(Thread.currentThread().isInterrupted())throw new InterruptedIOException();
-            scanned+=n;
-            if(scanned>1024L*1024*1024)throw new IOException("Лимит распаковки 1 ГиБ");
-            for(int i=0;i<n;i++,offset++){
-                int c=buf[i]&255;
-                probe.accept(c);
-                if(length>=0){
-                    if(c==0){emit(line,length,start);length=-1;}
-                    else if(c<32||c>126||length==line.length){
-                        length=-1;finishPendingL1("");previousField="";scheduling.boundary();carrierMcs.boundary();dlMcsWindow.reset();uplink.reset();
-                    }
-                    else line[length++]=(byte)c;
-                }else if(c==PREFIX[matched]){
-                    if(++matched==PREFIX.length){matched=0;length=0;start=offset-PREFIX.length+1;}
-                }else matched=c==PREFIX[0]?1:0;
-            }
-            if(live && System.nanoTime()>=nextUpdate){
-                probe.writeLiveInterval(output);
-                publish();nextUpdate=System.nanoTime()+500000000L;
-            }
-        }
-        finishPendingL1("");
-        scheduling.boundary();carrierMcs.boundary();dlMcsWindow.reset();
-        if(live)probe.writeLiveInterval(output);
-        probe.writeSummary(output,live,parts);
-        if(live)publish();
-    }
-    private void publish() throws IOException {
-        long now=System.currentTimeMillis();
-        long monotonicNow=System.nanoTime();
-        Map<String,Integer> snapshot=new LinkedHashMap<>(latest);
-        if(monotonicNow-ulRateSeen>UL_FRESHNESS_NS)snapshot.remove("l1_ul_ip_sdap_summary");
-        if(monotonicNow-ulBlerSeen>UL_FRESHNESS_NS)snapshot.remove("ul_bler");
-        if(monotonicNow-ulGrantSeen>UL_FRESHNESS_NS)snapshot.remove("ul_grant");
-        if(monotonicNow-ulIpRateSeen>UL_FRESHNESS_NS)snapshot.remove("ip_sdap_ul_tput");
-        if(monotonicNow-powerWindowSeen>POWER_WINDOW_FRESHNESS_NS){
-            snapshot.remove("lte_window_power_code");
-            snapshot.remove("lte_window_path_loss_code");
-        }
-        if(monotonicNow-indexedPowerSeen>POWER_WINDOW_FRESHNESS_NS)snapshot.remove("lte_power[0]");
-        if(monotonicNow-indexedPathLossSeen>POWER_WINDOW_FRESHNESS_NS)snapshot.remove("lte_pathloss[0]");
-        ServingCellHistory.Identity primary=history.primaryIdentity(now);
-        PeriodicLteIdentity.Sample identity=periodicIdentity.forPrimary(primary);
-        LteCellConfiguration.Sample config=cellConfiguration.forPrimary(primary);
-        if(config!=null && config.network!=null && identity!=null && !config.network.sameCell(identity.network))
-            config=null;
-        progress.update(scanned,events,snapshot,history.display(),
-            history.carrierSummary(now),dlMcs.display(monotonicNow/1000000),
-            monotonicNow-ulReportSeen<=UL_FRESHNESS_NS?lastUlReport:null,primary,config,identity,
-            history.secondaryIdentities(now));
-    }
-    private void emit(byte[] bytes,int size,long offset) throws IOException {
-        Matcher m=PARAM.matcher(new String(bytes,0,size,StandardCharsets.US_ASCII));
-        if(!m.find()){history.accept("",0,0);finishPendingL1("");previousField="";scheduling.boundary();carrierMcs.boundary();dlMcsWindow.reset();uplink.reset();return;}
-        do{
-            String key=m.group(1);
+         }
+      }
+   }
 
-            int value;
-            try{value=Integer.parseInt(m.group(2));}catch(NumberFormatException ignore){history.accept("",0,0);finishPendingL1("");previousField="";scheduling.boundary();carrierMcs.boundary();dlMcsWindow.reset();uplink.reset();continue;}
-            long receivedMs=live?System.currentTimeMillis():0;
-            scheduling.accept(key,value,offset,receivedMs,parts,live);
-            long observations=history.primaryObservations();
-            boolean changed=history.accept(key,value,receivedMs);
-            if(history.primaryObservations()!=observations){
-                ServingCellHistory.Identity primary=history.primaryIdentity(receivedMs);
-                cellConfiguration.observePrimary(primary,offset,receivedMs,parts,live,output);
-                periodicIdentity.observePrimary(primary,offset,receivedMs,parts,live,output);
-            }
-            cellConfiguration.accept(key,value,offset,receivedMs);
-            long receivedElapsedMs=live && key.equals("lte_dl_mcs")?elapsedClock.getAsLong():0;
-            carrierMcs.accept(key,value,offset,receivedMs,receivedElapsedMs,parts,live,history);
-            dlMcsWindow.accept(key,value,offset,receivedMs,receivedElapsedMs,parts,live);
-            if(changed){
-                resetPowerSamples();
-                measurementWidthOffset=-1;
-                uplink.reset();
-                lastUlReport=null;
-                if(live){latest.clear();dlMcs.clear();}
-            }
-            LteUplinkReport.Sample report=uplink.accept(key,value,offset,receivedMs,parts,live);
-            if(live && report!=null){lastUlReport=report;ulReportSeen=System.nanoTime();}
-            boolean pairedUlRate=pendingL1!=null && key.equals("l1_ul_tput");
-            finishPendingL1(key);
-            if(pairedUlRate){
-                latest.put("l1_ul_ip_sdap_summary",value);
-                ulRateSeen=System.nanoTime();
-                output.write((live?"{\"timeMs\":"+receivedMs+",\"source\":\"mtk.live.l1_ul":
-                    "{\"source\":\"nsg.dmf.l1_ul")+"\",\"part\":"+parts+",\"byteOffset\":"+offset+
-                    ",\"context\":\"ip_sdap_summary\",\"rawValue\":"+value+"}\n");
-            }
-            if(key.equals("ul_bler"))ulBlerSeen=System.nanoTime();
-            if(key.equals("ul_grant"))ulGrantSeen=System.nanoTime();
-            if(key.equals("ip_sdap_ul_tput"))ulIpRateSeen=System.nanoTime();
-            switch(key){
-                case "lte_power[0]":
-                    indexedPowerSeen=System.nanoTime();
-                    powerSamples.add(value);
-                    break;
-                case "lte_pathloss[0]":
-                    indexedPathLossSeen=System.nanoTime();
-                    pathLossSamples.add(value);
-                    break;
-                case "lte_power":
-                    powerSamples.reportedTotal=value;
-                    break;
-                case "lte_pathloss":
-                    pathLossSamples.reportedTotal=value;
-                    break;
-            }
-            if(key.equals("l1_dl_tput")){
-                L1Record sample=new L1Record(value,offset,receivedMs);
-                if(previousField.equals("dl_bler0"))writeL1(sample,"bler_report");
-                else if(previousField.equals("ip_sdap_ul_tput"))pendingL1=sample;
-                else writeL1(sample,"unclassified");
-            }
-            if(key.equals("power") && previousField.equals("path_loss"))
-                writePowerWindow(previousValue,value,offset,receivedMs);
-            if(key.equals("cell_measurement_bw")){
-                measurementWidthOffset=offset;
-                measurementWidthCode=value;
-            }else if(key.equals("bw_lte")){
-                writeBandwidthCandidate(value,offset,receivedMs);
-            }
-            boolean pairedCqi=key.equals("cqi_codeword_0") && previousField.equals("rank_indicator");
-            int rankCode=previousValue;
-            previousField=key;
-            previousValue=value;
-            previousOffset=offset;
-            if(!WANTED.matcher(key).matches())continue;
-            // Keep identity assembly on the same bounded stream of fields as the JSONL export.
-            periodicIdentity.accept(key,value,offset,receivedMs);
-            if(live && key.equals("lte_dl_mcs"))dlMcs.add(value,System.nanoTime()/1000000);
-            if(!live || !(key.equals("servindex") || key.equals("physical_cell_id") ||
-                key.equals("serv_earfcn") || key.equals("rank_indicator") || key.equals("cqi_codeword_0")))latest.put(key,value);
-            if(live && pairedCqi){
-                latest.put("rank_indicator",rankCode);
-                latest.put("cqi_codeword_0",value);
-            }
-            events++;
-            output.write((live?"{\"timeMs\":"+receivedMs+",\"source\":\"mtk.live":"{\"source\":\"nsg.dmf") + "\",\"part\":"+parts+",\"byteOffset\":"+offset+",\"field\":\""+key+"\",\"value\":"+value+"}\n");
-            ServingCellHistory.Measurement signal=history.takeMeasurement();
-            if(signal!=null)writeMeasurement(signal,offset);
-        }while(m.find());
-    }
-    private void finishPendingL1(String nextField) throws IOException {
-        if(pendingL1==null)return;
-        writeL1(pendingL1,nextField.equals("l1_ul_tput")?"ip_sdap_summary":"unclassified");
-        pendingL1=null;
-    }
+   private void emitBlerCounters(String var1, long var2) throws IOException {
+      Matcher var13 = BLER_COUNTERS.matcher(var1);
+      if (var13.matches()) {
+         boolean var8 = true;
 
-    private void writeL1(L1Record sample,String context) throws IOException {
-        latest.put("l1_dl_"+context,sample.value);
-        output.write((live?"{\"timeMs\":"+sample.receivedMs+",\"source\":\"mtk.live.l1_dl":
-            "{\"source\":\"nsg.dmf.l1_dl")+"\",\"part\":"+parts+",\"byteOffset\":"+sample.offset+
-            ",\"context\":\""+context+"\",\"rawValue\":"+sample.value+"}\n");
-    }
+         int var4;
+         int var5;
+         int var6;
+         int var7;
+         try {
+            var5 = Integer.parseInt(var13.group(1));
+            var7 = Integer.parseInt(var13.group(2));
+            var6 = Integer.parseInt(var13.group(3));
+            var4 = Integer.parseInt(var13.group(4));
+         } catch (NumberFormatException var12) {
+            return;
+         }
 
-    private void writePowerWindow(int pathLoss,int power,long offset,long receivedMs) throws IOException {
-        latest.put("lte_window_path_loss_code",pathLoss);
-        latest.put("lte_window_power_code",power);
-        powerWindowSeen=System.nanoTime();
-        output.write((live?"{\"timeMs\":"+receivedMs+",\"source\":\"mtk.live.lte_power_window":
-            "{\"source\":\"nsg.dmf.lte_power_window")+"\",\"part\":"+parts+",\"byteOffset\":"+offset+
-            ",\"pathLossCode\":"+pathLoss+",\"powerCode\":"+power+
-            ",\"powerSamples\":"+powerSamples.json()+",\"pathLossSamples\":"+pathLossSamples.json()+
-            ",\"sampleMeansMatch\":"+(powerSamples.count==pathLossSamples.count &&
-                powerSamples.matches(power) && pathLossSamples.matches(pathLoss))+"}\n");
-        resetPowerSamples();
-    }
+         Long var14;
+         if (var4 > 0) {
+            var14 = var6 * 100L / var4;
+         } else {
+            var14 = null;
+         }
 
-    private void resetPowerSamples(){
-        powerSamples.reset();
-        pathLossSamples.reset();
-    }
+         Writer var10 = this.output;
+         StringBuilder var11 = new StringBuilder();
+         String var9;
+         if (this.live) {
+            var9 = "{\"source\":\"mtk.live.lte_bler_counter\",\"timeMs\":"
+               + System.currentTimeMillis()
+               + ",\"receivedElapsedMs\":"
+               + this.elapsedClock.getAsLong();
+         } else {
+            var9 = "{\"source\":\"nsg.dmf.lte_bler_counter\"";
+         }
 
-    private void writeBandwidthCandidate(int code,long offset,long receivedMs) throws IOException {
-        boolean hasBand=previousField.equals("lte_dl_frequency_band") && offset-previousOffset<=256;
-        boolean hasMeasurement=measurementWidthOffset>=0 && offset-measurementWidthOffset<=4096;
-        ServingCellHistory.Identity primary=history.primaryIdentity(receivedMs);
-        output.write((live?"{\"source\":\"mtk.live.lte_bandwidth_candidate\",\"timeMs\":"+receivedMs:
-            "{\"source\":\"nsg.dmf.lte_bandwidth_candidate\"")+
-            ",\"part\":"+parts+",\"byteOffset\":"+offset+",\"bwLteCode\":"+code+
-            ",\"reportBandCode\":"+(hasBand?Integer.toString(previousValue):"null")+
-            ",\"nearbyMeasurementBandwidthCode\":"+(hasMeasurement?Integer.toString(measurementWidthCode):"null")+
-            ",\"nearbyMeasurementByteOffset\":"+(hasMeasurement?Long.toString(measurementWidthOffset):"null")+
-            ",\"observedPrimaryEarfcn\":"+(primary==null?"null":Integer.toString(primary.earfcn))+
-            ",\"observedPrimaryPci\":"+(primary==null?"null":Integer.toString(primary.pci))+"}\n");
-        bandwidthCandidates++;
-    }
+         StringBuilder var15 = var11.append(var9)
+            .append(",\"part\":")
+            .append(this.parts)
+            .append(",\"byteOffset\":")
+            .append(var2)
+            .append(",\"psRaw\":")
+            .append(var5)
+            .append(",\"blerMeanRaw\":")
+            .append(var7)
+            .append(",\"failedCount\":")
+            .append(var6)
+            .append(",\"totalCount\":")
+            .append(var4)
+            .append(",\"calculatedPercentFloor\":")
+            .append(var14)
+            .append(",\"formulaMatches\":");
+         if (var14 == null || var6 > var4 || var14 != var7) {
+            var8 = false;
+         }
 
-    private void writeMeasurement(ServingCellHistory.Measurement signal,long offset) throws IOException {
-        output.write((live?"{\"timeMs\":"+signal.receivedMs+",\"source\":\"mtk.live.carrier":
-            "{\"source\":\"nsg.dmf.carrier") + "\",\"part\":"+parts+",\"byteOffset\":"+offset+
-            ",\"servindex\":"+signal.index+",\"pci\":"+signal.pci+",\"earfcn\":"+signal.earfcn+
-            ",\"serv_rsrp\":"+signal.rsrp+",\"serv_rsrq\":"+signal.rsrq+
-            ",\"serv_rssnr\":"+signal.sinr+
-            ",\"rsrp_dbm_estimate\":"+signal.rsrpEstimateDbm()+
-            ",\"rsrp_quality\":\""+signal.rsrpQuality()+"\"}\n");
-        carrierMeasurements++;
-    }
+         var10.write(var15.append(var8).append("}\n").toString());
+         this.blerCounterReports++;
+      }
+   }
 
+   private void finishPendingL1(String var1) throws IOException {
+      if (this.pendingL1 != null) {
+         DmfTrace.L1Record var2 = this.pendingL1;
+         if (var1.equals("l1_ul_tput")) {
+            var1 = "ip_sdap_summary";
+         } else {
+            var1 = "unclassified";
+         }
+
+         this.writeL1(var2, var1);
+         this.pendingL1 = null;
+      }
+   }
+
+   private void part(InputStream var1, boolean var2) throws IOException {
+      InputStream var5 = var1;
+      if (var2) {
+         var5 = new GZIPInputStream(var1);
+      }
+
+      for (int var3 = 0; var3 < 4; var3++) {
+         byte var4 = new byte[]{33, 78, 83, 71}[var3];
+         if (var5.read() != var4) {
+            throw new IOException("Нет сигнатуры !NSG");
+         }
+      }
+
+      this.parts++;
+      this.history = new ServingCellHistory();
+      this.previousField = "";
+      this.resetPowerSamples();
+      this.uplink.reset();
+      this.cellConfiguration.reset();
+      this.periodicIdentity.reset();
+      this.measurementWidthOffset = -1L;
+      this.scan((InputStream)var5, 4L, var2);
+   }
+
+   private void publish(LtePdschProbe var1) throws IOException {
+      long var4 = System.currentTimeMillis();
+      long var8 = System.nanoTime();
+      LinkedHashMap var13 = new LinkedHashMap<>(this.latest);
+      if (var8 - this.ulRateSeen > 5000000000L) {
+         var13.remove("l1_ul_ip_sdap_summary");
+      }
+
+      if (var8 - this.ulBlerSeen > 5000000000L) {
+         var13.remove("ul_bler");
+      }
+
+      if (var8 - this.ulGrantSeen > 5000000000L) {
+         var13.remove("ul_grant");
+      }
+
+      if (var8 - this.ulIpRateSeen > 5000000000L) {
+         var13.remove("ip_sdap_ul_tput");
+      }
+
+      if (var8 - this.powerWindowSeen > 10000000000L) {
+         var13.remove("lte_window_power_code");
+         var13.remove("lte_window_path_loss_code");
+      }
+
+      if (var8 - this.indexedPowerSeen > 10000000000L) {
+         var13.remove("lte_power[0]");
+      }
+
+      if (var8 - this.indexedPathLossSeen > 10000000000L) {
+         var13.remove("lte_pathloss[0]");
+      }
+
+      ServingCellHistory.Identity var14 = this.history.primaryIdentity(var4);
+      PeriodicLteIdentity.Sample var15 = this.periodicIdentity.forPrimary(var14);
+      LteCellConfiguration.Sample var12 = this.cellConfiguration.forPrimary(var14);
+      if (var12 != null && var12.network != null && var15 != null && !var12.network.sameCell(var15.network)) {
+         var12 = null;
+      }
+
+      long var2 = this.elapsedClock.getAsLong();
+      DmfTrace.Progress var18 = this.progress;
+      long var10 = this.scanned;
+      long var6 = this.events;
+      String var17 = this.history.display();
+      String var16 = this.history.carrierSummary(var4) + this.carrierMcsDisplay.display(this.history, var4, var2);
+      String var19 = this.dlMcs.display(var8 / 1000000L);
+      String var20 = var1.display(this.history, var4, var2, this.showPdschSimLabels);
+      LteUplinkReport.Sample var21;
+      if (var8 - this.ulReportSeen <= 5000000000L) {
+         var21 = this.lastUlReport;
+      } else {
+         var21 = null;
+      }
+
+      var18.update(var10, var6, var13, var17, var16, var19, var20, var21, var14, var12, var15, this.history.secondaryIdentities(var4));
+   }
+
+   private void resetPowerSamples() {
+      this.powerSamples.reset();
+      this.pathLossSamples.reset();
+   }
+
+   private void scan(InputStream src, long offset, boolean recoverGzip) throws IOException {
+      crcInterval.reset();
+      long eventsAtStart = events, blerAtStart = blerCounterReports;
+      long nextUpdate = 0;
+      ShortEnvelopeProbe probe = new ShortEnvelopeProbe();
+      LtePdschProbe pdsch = new LtePdschProbe(output, parts, live);
+      byte[] buf = new byte[65536], line = new byte[385];
+      long start = 0;
+      int matched = 0, length = -1, n;
+      while (true) {
+         try {
+            n = src.read(buf);
+         } catch (EOFException truncated) {
+            if (!recoverGzip || events + blerCounterReports == eventsAtStart + blerAtStart) throw truncated;
+            incompleteGzipParts++;
+            output.write("{\"source\":\"nsg.import_warning\",\"part\":" + parts +
+               ",\"byteOffset\":" + offset + ",\"reason\":\"incomplete_gzip\"}\n");
+            break;
+         }
+         if (n == -1) break;
+         if (Thread.currentThread().isInterrupted()) throw new InterruptedIOException();
+         scanned += n;
+         if (scanned > 1024L * 1024 * 1024) throw new IOException("Лимит распаковки 1 ГиБ");
+         for (int i = 0; i < n; i++, offset++) {
+            int c = buf[i] & 255;
+            probe.accept(c);
+            pdsch.acceptByte(c, offset);
+            if (length >= 0) {
+               if (c == 0) {
+                  emit(line, length, start, pdsch);
+                  length = -1;
+               } else if (length == 0 && c != ' ' && c != '[') {
+                  length = -1;
+               } else if (c >= 32 && c <= 126 && length != line.length) {
+                  line[length++] = (byte) c;
+               } else {
+                  if (line[0] == ' ') {
+                     finishPendingL1("");
+                     previousField = "";
+                     scheduling.boundary();
+                     carrierMcs.boundary();
+                     carrierMcsDisplay.interruptPrefix();
+                     dlMcsWindow.reset();
+                     uplink.reset();
+                  }
+                  length = -1;
+               }
+            } else if (c == PREFIX[matched]) {
+               if (++matched == PREFIX.length) {
+                  matched = 0;
+                  length = 0;
+                  start = offset - PREFIX.length + 1;
+               }
+            } else {
+               matched = c == PREFIX[0] ? 1 : 0;
+            }
+         }
+         if (live && System.nanoTime() >= nextUpdate) {
+            probe.writeLiveInterval(output);
+            publish(pdsch);
+            nextUpdate = System.nanoTime() + 500000000L;
+         }
+      }
+      finishPendingL1("");
+      scheduling.boundary();
+      carrierMcs.boundary();
+      dlMcsWindow.reset();
+      if (live) probe.writeLiveInterval(output);
+      probe.writeSummary(output, live, parts);
+      pdsch.writeSummary();
+      if (live) publish(pdsch);
+   }
+
+   private void writeBandwidthCandidate(int var1, long var2, long var4) throws IOException {
+      boolean var8 = this.previousField.equals("lte_dl_frequency_band");
+      boolean var7 = true;
+      boolean var6;
+      if (var8 && var2 - this.previousOffset <= 256L) {
+         var6 = true;
+      } else {
+         var6 = false;
+      }
+
+      if (this.measurementWidthOffset < 0L || var2 - this.measurementWidthOffset > 4096L) {
+         var7 = false;
+      }
+
+      ServingCellHistory.Identity var12 = this.history.primaryIdentity(var4);
+      Writer var11 = this.output;
+      StringBuilder var10 = new StringBuilder();
+      String var9;
+      if (this.live) {
+         var9 = "{\"source\":\"mtk.live.lte_bandwidth_candidate\",\"timeMs\":" + var4;
+      } else {
+         var9 = "{\"source\":\"nsg.dmf.lte_bandwidth_candidate\"";
+      }
+
+      StringBuilder var13 = var10.append(var9)
+         .append(",\"part\":")
+         .append(this.parts)
+         .append(",\"byteOffset\":")
+         .append(var2)
+         .append(",\"bwLteCode\":")
+         .append(var1)
+         .append(",\"reportBandCode\":");
+      String var19 = "null";
+      if (var6) {
+         var9 = Integer.toString(this.previousValue);
+      } else {
+         var9 = "null";
+      }
+
+      var13 = var13.append(var9).append(",\"nearbyMeasurementBandwidthCode\":");
+      if (var7) {
+         var9 = Integer.toString(this.measurementWidthCode);
+      } else {
+         var9 = "null";
+      }
+
+      var13 = var13.append(var9).append(",\"nearbyMeasurementByteOffset\":");
+      if (var7) {
+         var9 = Long.toString(this.measurementWidthOffset);
+      } else {
+         var9 = "null";
+      }
+
+      var13 = var13.append(var9).append(",\"observedPrimaryEarfcn\":");
+      if (var12 == null) {
+         var9 = "null";
+      } else {
+         var9 = Integer.toString(var12.earfcn);
+      }
+
+      var13 = var13.append(var9).append(",\"observedPrimaryPci\":");
+      if (var12 == null) {
+         var9 = var19;
+      } else {
+         var9 = Integer.toString(var12.pci);
+      }
+
+      var11.write(var13.append(var9).append("}\n").toString());
+      this.bandwidthCandidates++;
+   }
+
+   private void writeL1(DmfTrace.L1Record var1, String var2) throws IOException {
+      this.latest.put("l1_dl_" + var2, var1.value);
+      Writer var5 = this.output;
+      StringBuilder var4 = new StringBuilder();
+      String var3;
+      if (this.live) {
+         var3 = "{\"timeMs\":" + var1.receivedMs + ",\"source\":\"mtk.live.l1_dl";
+      } else {
+         var3 = "{\"source\":\"nsg.dmf.l1_dl";
+      }
+
+      var5.write(
+         var4.append(var3)
+            .append("\",\"part\":")
+            .append(this.parts)
+            .append(",\"byteOffset\":")
+            .append(var1.offset)
+            .append(",\"context\":\"")
+            .append(var2)
+            .append("\",\"rawValue\":")
+            .append(var1.value)
+            .append("}\n")
+            .toString()
+      );
+   }
+
+   private void writeMeasurement(ServingCellHistory.Measurement var1, long var2) throws IOException {
+      Writer var5 = this.output;
+      StringBuilder var6 = new StringBuilder();
+      String var4;
+      if (this.live) {
+         var4 = "{\"timeMs\":" + var1.receivedMs + ",\"source\":\"mtk.live.carrier";
+      } else {
+         var4 = "{\"source\":\"nsg.dmf.carrier";
+      }
+
+      var5.write(
+         var6.append(var4)
+            .append("\",\"part\":")
+            .append(this.parts)
+            .append(",\"byteOffset\":")
+            .append(var2)
+            .append(",\"servindex\":")
+            .append(var1.index)
+            .append(",\"pci\":")
+            .append(var1.pci)
+            .append(",\"earfcn\":")
+            .append(var1.earfcn)
+            .append(",\"serv_rsrp\":")
+            .append(var1.rsrp)
+            .append(",\"serv_rsrq\":")
+            .append(var1.rsrq)
+            .append(",\"serv_rssnr\":")
+            .append(var1.sinr)
+            .append(",\"rsrp_dbm_estimate\":")
+            .append(var1.rsrpEstimateDbm())
+            .append(",\"rsrp_quality\":\"")
+            .append(var1.rsrpQuality())
+            .append("\"}\n")
+            .toString()
+      );
+      this.carrierMeasurements++;
+   }
+
+   private void writePowerWindow(int var1, int var2, long var3, long var5) throws IOException {
+      this.latest.put("lte_window_path_loss_code", var1);
+      this.latest.put("lte_window_power_code", var2);
+      this.powerWindowSeen = System.nanoTime();
+      Writer var9 = this.output;
+      StringBuilder var10 = new StringBuilder();
+      String var8;
+      if (this.live) {
+         var8 = "{\"timeMs\":" + var5 + ",\"source\":\"mtk.live.lte_power_window";
+      } else {
+         var8 = "{\"source\":\"nsg.dmf.lte_power_window";
+      }
+
+      StringBuilder var11 = var10.append(var8)
+         .append("\",\"part\":")
+         .append(this.parts)
+         .append(",\"byteOffset\":")
+         .append(var3)
+         .append(",\"pathLossCode\":")
+         .append(var1)
+         .append(",\"powerCode\":")
+         .append(var2)
+         .append(",\"powerSamples\":")
+         .append(this.powerSamples.json())
+         .append(",\"pathLossSamples\":")
+         .append(this.pathLossSamples.json())
+         .append(",\"sampleMeansMatch\":");
+      boolean var7;
+      if (this.powerSamples.count == this.pathLossSamples.count && this.powerSamples.matches(var2) && this.pathLossSamples.matches(var1)) {
+         var7 = true;
+      } else {
+         var7 = false;
+      }
+
+      var9.write(var11.append(var7).append("}\n").toString());
+      this.resetPowerSamples();
+   }
+
+   void live(InputStream var1, LongSupplier var2, DmfTrace.Progress var3) throws IOException {
+      this.live = true;
+      this.elapsedClock = var2;
+      this.progress = var3;
+      this.scan(var1, 0L, false);
+      this.output.flush();
+   }
+
+   void read(InputStream var1) throws IOException {
+      BufferedInputStream var8 = new BufferedInputStream(var1);
+      var8.mark(4);
+      int var3 = var8.read();
+      int var4 = var8.read();
+      var8.reset();
+      boolean var5 = true;
+      int var2 = 0;
+      if (var3 == 80 && var4 == 75) {
+         ZipInputStream var9 = new ZipInputStream(var8);
+
+         while (true) {
+            ZipEntry var6 = var9.getNextEntry();
+            if (var6 == null) {
+               break;
+            }
+
+            if (++var2 > 32) {
+               throw new IOException("Слишком много частей в архиве");
+            }
+
+            String var7 = var6.getName().toLowerCase(Locale.ROOT);
+            if (var6.isDirectory() || !var7.endsWith(".log") && !var7.endsWith(".log.gz")) {
+               throw new IOException("В архиве ожидаются только файлы .log или .log.gz");
+            }
+
+            this.part(var9, var7.endsWith(".gz"));
+            var9.closeEntry();
+         }
+      } else {
+         if (var3 != 31 || var4 != 139) {
+            var5 = false;
+         }
+
+         this.part(var8, var5);
+      }
+
+      if (this.events == 0L && this.blerCounterReports == 0L) {
+         throw new IOException("Поддерживаемые поля [CODE DMF] не найдены");
+      } else {
+         this.output.flush();
+      }
+   }
+
+   private static final class L1Record {
+      final long offset;
+      final long receivedMs;
+      final int value;
+
+      L1Record(int var1, long var2, long var4) {
+         this.value = var1;
+         this.offset = var2;
+         this.receivedMs = var4;
+      }
+   }
+
+   private static final class PowerSamples {
+      long count;
+      int max;
+      int min;
+      Integer reportedTotal;
+      long sum;
+
+      private PowerSamples() {
+      }
+
+      void add(int var1) {
+         long var2 = this.count++;
+         if (var2 == 0L) {
+            this.min = var1;
+            this.max = var1;
+         } else {
+            this.min = Math.min(this.min, var1);
+            this.max = Math.max(this.max, var1);
+         }
+
+         this.sum += var1;
+      }
+
+      String json() {
+         StringBuilder var2 = new StringBuilder().append("{\"count\":").append(this.count);
+         String var1;
+         if (this.count == 0L) {
+            var1 = "";
+         } else {
+            var1 = ",\"minCode\":" + this.min + ",\"maxCode\":" + this.max + ",\"sumCode\":" + this.sum;
+         }
+
+         return var2.append(var1).append(",\"reportedTotalCode\":").append(this.reportedTotal).append("}").toString();
+      }
+
+      boolean matches(int var1) {
+         boolean var2;
+         if (this.count > 0L && this.reportedTotal != null && this.sum == this.reportedTotal.intValue() && this.sum / this.count == var1) {
+            var2 = true;
+         } else {
+            var2 = false;
+         }
+
+         return var2;
+      }
+
+      void reset() {
+         this.count = 0L;
+         this.sum = 0L;
+         this.reportedTotal = null;
+      }
+   }
+
+   interface Progress {
+      void update(
+         long var1,
+         long var3,
+         Map<String, Integer> var5,
+         String var6,
+         String var7,
+         String var8,
+         String var9,
+         LteUplinkReport.Sample var10,
+         ServingCellHistory.Identity var11,
+         LteCellConfiguration.Sample var12,
+         PeriodicLteIdentity.Sample var13,
+         Map<Integer, ServingCellHistory.Identity> var14
+      ) throws IOException;
+   }
 }

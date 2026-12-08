@@ -2,6 +2,7 @@ package dev.hardscan.radio;
 
 import android.content.Context;
 import android.net.TrafficStats;
+import android.os.Build;
 import android.os.SystemClock;
 import java.io.*;
 import java.nio.charset.StandardCharsets;
@@ -10,7 +11,7 @@ import org.json.JSONObject;
 
 final class LiveSession {
     interface Observer {
-        void radio(long bytes,long fields,Map<String,Integer> last,String changes,String carriers,String averageMcs,String mobileRate,LteUplinkReport.Sample ulReport,Integer androidBandwidthKHz,LteCellConfiguration.Sample cellConfig,PeriodicLteIdentity.Sample servingIdentity,RegistryLteBandwidth.Sample registryBandwidth);
+        void radio(long bytes,long fields,Map<String,Integer> last,String changes,String carriers,String averageMcs,String carrierMcs,String mobileRate,LteUplinkReport.Sample ulReport,Integer androidBandwidthKHz,LteCellConfiguration.Sample cellConfig,PeriodicLteIdentity.Sample servingIdentity,RegistryLteBandwidth.Sample registryBandwidth,String dataCell,String dataCellHistory);
         void done(String message);
     }
     private Process helper;
@@ -57,12 +58,13 @@ final class LiveSession {
                 });
                 diagnostic.start();
                 try(InputStream in=p.getInputStream(); RegistryLteBandwidth registry=new RegistryLteBandwidth()){
-                    DmfTrace reader=new DmfTrace(log);
+                    DmfTrace reader=new DmfTrace(log,"2311DRK48G".equalsIgnoreCase(Build.MODEL));
                     MobileTraffic traffic=new MobileTraffic();
                     String[] lastRate={"—"};
                     AndroidLteBandwidth bandwidth=new AndroidLteBandwidth(context);
+                    AndroidDataCell dataCell=new AndroidDataCell(context);
                     AndroidLteBandwidth.Sample[] loggedBandwidth={null};
-                    reader.live(in,SystemClock::elapsedRealtime,(bytes,fields,last,changes,carriers,averageMcs,ulReport,primary,cellConfig,servingIdentity,secondary)->{
+                    reader.live(in,SystemClock::elapsedRealtime,(bytes,fields,last,changes,carriers,averageMcs,carrierMcs,ulReport,primary,cellConfig,servingIdentity,secondary)->{
                         speedTestEvents.writeTo(log);
                         long elapsedMs=SystemClock.elapsedRealtime();
                         if(traffic.due(elapsedMs)){
@@ -78,15 +80,15 @@ final class LiveSession {
                             writeBandwidth(log,sample);
                             loggedBandwidth[0]=sample;
                         }
-                        RegistryLteBandwidth.Sample fallback;
                         try {
-                            fallback=registry.update(primary,cellConfig==null,secondary,log);
+                            observer.radio(bytes,fields,last,changes,carriers+registry.secondarySummary(secondary),averageMcs,carrierMcs,lastRate[0],ulReport,
+                                sample==null?null:sample.bandwidthKHz,cellConfig,servingIdentity,
+                                registry.update(primary,cellConfig==null,secondary,log),
+                                dataCell.update(elapsedMs,log),dataCell.historySummary());
                         } catch(InterruptedException stopped) {
                             Thread.currentThread().interrupt();
                             throw new InterruptedIOException();
                         }
-                        observer.radio(bytes,fields,last,changes,carriers+registry.secondarySummary(secondary),averageMcs,lastRate[0],ulReport,
-                            sample==null?null:sample.bandwidthKHz,cellConfig,servingIdentity,fallback);
                     });
                     int exit=p.waitFor();diagnostic.join(2500);
                     synchronized(report){report.append("exit=").append(exit).append("  bytes=").append(reader.scanned).append("  fields=").append(reader.events).append("  carrier_measurements=").append(reader.carrierMeasurements).append("  lte_scheduling_records=").append(reader.scheduling.exported).append("  lte_bandwidth_candidates=").append(reader.bandwidthCandidates).append("  lte_dl_mcs_context=").append(reader.carrierMcs.exported).append("  lte_dl_mcs_window=").append(reader.dlMcsWindow.exported);}

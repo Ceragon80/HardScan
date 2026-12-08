@@ -5,16 +5,16 @@ import java.util.Map;
 final class LteDashboard {
     private LteDashboard() {}
 
-    static String render(Map<String,Integer> fields,String changes,String carriers,String averageMcs,String mobileRate,LteUplinkReport.Sample ulReport,Integer androidBandwidthKHz,LteCellConfiguration.Sample cellConfig,PeriodicLteIdentity.Sample servingIdentity,RegistryLteBandwidth.Sample registryBandwidth) {
+    static String render(Map<String,Integer> fields,String changes,String carriers,String averageMcs,String carrierMcs,String mobileRate,LteUplinkReport.Sample ulReport,Integer androidBandwidthKHz,LteCellConfiguration.Sample cellConfig,PeriodicLteIdentity.Sample servingIdentity,RegistryLteBandwidth.Sample registryBandwidth,String dataCell,String dataCellHistory) {
         LteCellConfiguration.NetworkIdentity network=servingIdentity!=null?servingIdentity.network:
             cellConfig==null?null:cellConfig.network;
         Integer eci=network==null?fields.get("cell_id"):Integer.valueOf(network.eci);
         Integer mcc=network==null?fields.get("mcc"):Integer.valueOf(network.mcc);
         Integer mnc=network==null?fields.get("mnc"):Integer.valueOf(network.mnc);
         Integer tac=network==null?fields.get("tracking_area_code"):Integer.valueOf(network.tac);
-        StringBuilder text=new StringBuilder("Несущие LTE · последнее появление\n");
+        StringBuilder text=new StringBuilder(dataCell).append("Несущие LTE · общий поток MTK\n");
         text.append(carriers.isEmpty()?"Ожидание EARFCN и PCI":carriers).append("\n\n");
-        text.append("Обслуживающая LTE-сота\n");
+        text.append("Сота из текущего контекста MTK\n");
         Integer band=servingIdentity!=null?Integer.valueOf(servingIdentity.band):
             cellConfig==null?fields.get("freq_band_indicator"):Integer.valueOf(cellConfig.band);
         text.append("Band   ").append(value(band,"")).append('\n');
@@ -52,6 +52,7 @@ final class LteDashboard {
         line(text,fields,"BLER DL CW0 · код","dl_bler0");
         line(text,fields,"L1 DL · сводка IP SDAP · исходное","l1_dl_ip_sdap_summary");
         line(text,fields,"L1 DL · запись BLER · исходное","l1_dl_bler_report");
+        text.append(carrierMcs);
         if(fields.containsKey("l1_dl_unclassified"))
             line(text,fields,"L1 DL · без контекста · исходное","l1_dl_unclassified");
 
@@ -87,7 +88,8 @@ final class LteDashboard {
         line(text,fields,"RACH · причина","rach_reason_temp_lte");
         line(text,fields,"RACH · результат","rach_result");
         line(text,fields,"RACH · попытки","rach_attempt_counter");
-        text.append("\nИстория обслуживающей LTE-соты\n");
+        text.append("\nИстория соты SIM для данных · Android\n").append(dataCellHistory.isEmpty()?"Ожидание LTE-соты":dataCellHistory).append('\n');
+        text.append("\nНаблюдения LTE · общий поток MTK (servindex=0)\n");
         text.append(changes.isEmpty()?"Ожидание EARFCN и PCI":changes);
         return text.toString();
     }
