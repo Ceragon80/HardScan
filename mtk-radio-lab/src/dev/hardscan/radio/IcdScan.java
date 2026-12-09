@@ -140,6 +140,7 @@ final class IcdScan {
         rrcTick[slot] = tick;
         rrcMs[slot] = nowMs;
     }
+    private final String[] harqPer = new String[2];
     private final long[] rrcMs = new long[2], reselections = new long[2], idleCell = {-1, -1};
 
     private final int[] phMin = {99, 99}, phMax = {-99, -99}, phLast = new int[2], phN = new int[2];
@@ -503,13 +504,18 @@ final class IcdScan {
         StringBuilder row = new StringBuilder("{\"source\":\"%SRC%.lte_ul_harq\",\"sim\":").append(slot + 1)
             .append(",\"icd\":\"0x5c229\",\"periodMs\":").append(period).append(",\"blocks\":[");
         long tb = 0, nack = 0;
+        StringBuilder per = new StringBuilder();
         for (int k = 0; k < blocks; k++) {
             int o = b + 12 + 132 * k;
             long t = u32(r, o + 8), ack = u32(r, o + 12), bytes = u32(r, o + 16), acked = u32(r, o + 24), nk = u32(r, o + 28), dtx = u32(r, o + 36);
+            int id = r[o] & 255;
+            String rb = id == 0x21 ? "SRB1" : id == 0x22 ? "SRB2" : "DRB" + id;
+            if (t > 0) per.append(per.length() == 0 ? "" : ", ").append(rb).append(' ').append(t).append(" TB ")
+                .append(bytes).append(" Б").append(nk > 0 ? " NACK " + nk : "");
             tb += t;
             nack += nk;
             if (k > 0) row.append(',');
-            row.append("{\"id\":").append(r[o] & 255).append(",\"tb\":").append(t).append(",\"ack\":").append(ack)
+            row.append("{\"id\":").append(id).append(",\"rb\":\"").append(rb).append("\",\"tb\":").append(t).append(",\"ack\":").append(ack)
                 .append(",\"nack\":").append(nk).append(",\"dtx\":").append(dtx).append(",\"bytes\":").append(bytes)
                 .append(",\"ackedBytes\":").append(acked).append('}');
         }
@@ -517,6 +523,7 @@ final class IcdScan {
         if (tb > 0) row.append(",\"nackPct\":").append(String.format(Locale.ROOT, "%.1f", 100.0 * nack / tb));
         harqTb[slot] = (int) Math.min(Integer.MAX_VALUE, tb * 1000 / period);
         harqNack[slot] = (int) nack;
+        harqPer[slot] = per.toString();
         if (schedN[slot] > 0) {
             row.append(",\"grants\":").append(schedTb[slot]).append(",\"grantBytes\":").append(schedGrant[slot])
                 .append(",\"sentBytes\":").append(schedSent[slot]).append(",\"bufferMaxBytes\":").append(schedBufMax[slot]);
@@ -645,6 +652,8 @@ final class IcdScan {
             if (harqMs[slot] != 0 && nowMs - harqMs[slot] <= FRESH_MS && harqTb[slot] > 0)
                 t.append(String.format(Locale.ROOT, "  UL HARQ %d TB/с  NACK %.1f %%  буфер до %d КБ\n", harqTb[slot],
                     100.0 * harqNack[slot] / harqTb[slot], bufShown[slot] / 1024));
+            if (harqMs[slot] != 0 && nowMs - harqMs[slot] <= FRESH_MS && harqPer[slot] != null && !harqPer[slot].isEmpty())
+                t.append("    по каналам: ").append(harqPer[slot]).append('\n');
             if (reportMs[slot] != 0 && nowMs - reportMs[slot] <= FRESH_MS) {
                 int intra = 0, inter = 0;
                 java.util.Set<Integer> freqs = new java.util.TreeSet<>();
