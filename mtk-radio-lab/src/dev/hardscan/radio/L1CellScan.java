@@ -136,7 +136,9 @@ final class L1CellScan {
                 mipc.pagingTick(1, icd.pagingTick(1));
                 int a0 = mipc.registeredAct(0), a1 = mipc.registeredAct(1);
                 gsm.slot = a1 >= 1 && a1 <= 4 && !(a0 >= 1 && a0 <= 4) ? 1 : 0;
+                long before = gsm.decoded;
                 gsm.record(rec, recLength, nowMs);
+                if (gsm.decoded != before) mipc.gsmSeen(gsm.slot);
             }
         }
     }

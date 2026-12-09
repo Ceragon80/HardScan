@@ -86,6 +86,12 @@ final class MipcScan {
         int channelChanges;
     }
 
+    /** GSM radio resource messages seen for this SIM (GsmRrScan): a CS call in progress then runs on GSM, also when
+     *  MIPC registration reads 0 / "нет" during the call (1796837839202). */
+    void gsmSeen(int slot) {
+        if (cs[slot] != null) cs[slot].gsm = true;
+    }
+
     /** A VoLTE call (mode 20) of this SIM is set up or in progress. */
     boolean volteCall(int slot) {
         CallState c = cs[slot];

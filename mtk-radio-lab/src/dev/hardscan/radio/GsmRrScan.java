@@ -59,7 +59,7 @@ final class GsmRrScan {
             else if (type == 0x2b && b + 7 <= end) handover(r, b, end, nowMs);
             else if (type == 0x2e && b + 4 <= end) { decoded++; mode(r, b + 4, end, "gsm_assignment", ",\"channel\":" + channel(r, b), nowMs); }
             else if (type == 0x10 && b + 4 <= end) { decoded++; codec = modeName(r[b + 3] & 255, null); mode(r, b + 4, end, "gsm_channel_mode_modify", ",\"channel\":" + channel(r, b) + ",\"channelMode\":" + (r[b + 3] & 255), nowMs); }
-            else if (type == 0x0d && b + 1 <= end) { decoded++; row("gsm_channel_release", ",\"rrCause\":" + (r[b] & 255), nowMs); events.add(nowMs, slot, "2G: канал освобождён"); }
+            else if (type == 0x0d && b + 1 <= end) { decoded++; row("gsm_channel_release", ",\"rrCause\":" + (r[b] & 255), nowMs); released = true; events.add(nowMs, slot, "2G: канал освобождён"); }
         } else if (type == 0x15 && b + 16 <= end) measurementReport(r, b, nowMs);
         else if (type == 0x2c) { decoded++; row("gsm_handover_complete", "", nowMs); }
     }
@@ -129,7 +129,7 @@ final class GsmRrScan {
         int ncc = r[b] >> 3 & 7, bcc = r[b] & 7;
         decoded++;
         hoCount++;
-        String from = arfcn >= 0 ? arfcn + "/" + bsic : "?";
+        String from = arfcn >= 0 ? arfcn + "/" + (bsic >= 0 ? String.valueOf(bsic) : "?") : "?";
         arfcn = a;
         bsic = ncc * 8 + bcc;
         mode(r, b + 7, end, "gsm_handover_command", ",\"arfcn\":" + a + ",\"bsic\":" + bsic + ",\"channel\":" + channel(r, b + 2)
@@ -139,13 +139,22 @@ final class GsmRrScan {
 
     private String chanType;
 
+    private boolean released;
+
     private String channel(byte[] r, int b) {
+        if (released) { arfcn = -1; bsic = -1; hoCount = 0; released = false; }   // next call: forget the old cell
         int ct = r[b] >> 3 & 31, tn = r[b] & 7, tsc = r[b + 1] >> 5 & 7;
         boolean hop = (r[b + 1] & 0x10) != 0;
         String type = ct == 1 ? "TCH/F" : (ct & 0x1e) == 2 ? "TCH/H" : (ct & 0x1c) == 4 ? "SDCCH/4" : (ct & 0x18) == 8 ? "SDCCH/8" : "ct" + ct;
         chanType = type;
         String s = "{\"type\":\"" + type + "\",\"tn\":" + tn + ",\"tsc\":" + tsc + ",\"hopping\":" + hop;
-        if (!hop) s += ",\"arfcn\":" + ((r[b + 1] & 3) << 8 | (r[b + 2] & 255));
+        if (!hop) {
+            int a = (r[b + 1] & 3) << 8 | (r[b + 2] & 255);
+            s += ",\"arfcn\":" + a;
+            // A channel without hopping before any handover: in 1796813113582 and 1796837839202 it was on the BCCH
+            // carrier of the serving cell (47, as Android showed), so it stands for the serving ARFCN until a handover.
+            if (arfcn < 0) { arfcn = a; bsic = -1; }
+        }
         return s + "}";
     }
 
@@ -185,17 +194,25 @@ final class GsmRrScan {
             case 0x00: v = "сигнализация"; break;
             case 0x01: v = "FR/HR"; break;
             case 0x21: v = "EFR"; break;
-            case 0x41: v = "AMR"; break;
-            case 0x81: v = "AMR-WB"; break;
+            case 0x41: v = "AMR"; break;          // speech version 3
+            case 0x81: v = "OFR AMR-WB"; break;   // version 4 (O-TCH)
+            case 0x82: v = "AMR-WB"; break;       // version 5: FR AMR-WB, HD voice (seen in 1796837839202)
+            case 0x83: v = "OHR AMR"; break;      // version 6
             case -1: v = codec == null ? "AMR" : codec.replaceAll(" .*", ""); break;
             default: v = String.format(Locale.ROOT, "режим 0x%02x", cm);
         }
-        return (cm == 0x41 || cm == 0x81 || cm == -1) && amrSet != null ? v + " " + amrSet : v;
+        return (cm == 0x41 || cm == 0x81 || cm == 0x82 || cm == 0x83 || cm == -1) && amrSet != null ? v + " " + amrSet : v;
     }
 
-    /** Multi-rate configuration, octet 4: set of AMR codec modes (12.2 … 4.75 kbit/s for AMR-NB). */
+    /** Multi-rate configuration (TS 44.018 10.5.2.21aa): octet 3 bits 8–6 speech version (1 AMR, 2 AMR-WB),
+     *  octet 4 the set of codec modes: AMR-NB 4.75 … 12.2 kbit/s (bits 1–8), AMR-WB 6.60, 8.85, 12.65, 15.85, 23.85 (bits 1–5). */
     private static String amrModes(int set, int first) {
-        if ((first >> 5) == 2) return "WB";
+        if ((first >> 5) == 2) {
+            String[] wb = {"6.60", "8.85", "12.65", "15.85", "23.85"};
+            StringBuilder s = new StringBuilder();
+            for (int i = 4; i >= 0; i--) if ((set >> i & 1) != 0) s.append(s.length() == 0 ? "" : "/").append(wb[i]);
+            return s.toString();
+        }
         String[] nb = {"4.75", "5.15", "5.90", "6.70", "7.40", "7.95", "10.2", "12.2"};
         StringBuilder s = new StringBuilder();
         for (int i = 7; i >= 0; i--) if ((set >> i & 1) != 0) s.append(s.length() == 0 ? "" : "/").append(nb[i]);
@@ -288,7 +305,7 @@ final class GsmRrScan {
     void overview(StringBuilder t, int s, long nowMs) {
         if (s != slot || mrMs == 0 || nowMs - mrMs > FRESH_MS) return;
         t.append("  2G");
-        if (arfcn >= 0) t.append(" ARFCN ").append(arfcn).append(" BSIC ").append(bsic);
+        if (arfcn >= 0) t.append(" ARFCN ").append(arfcn).append(bsic >= 0 ? " BSIC " + bsic : " (по каналу)");
         if (cid >= 0) t.append(" · LAC ").append(lac).append(" CID ").append(cid);
         t.append('\n');
         // FULL counts every frame, SUB only those the BTS always sends: with downlink DTX FULL reads low and RxQual 7.
