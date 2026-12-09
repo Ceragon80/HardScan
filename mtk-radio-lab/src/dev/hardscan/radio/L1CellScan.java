@@ -39,9 +39,10 @@ final class L1CellScan {
 
     long blocks, records, cellRecords, rejected;
     final LteL1Stream dsp = new LteL1Stream();
-    final MipcScan mipc = new MipcScan();
+    final RadioEvents events = new RadioEvents();
+    final MipcScan mipc = new MipcScan(events);
     final NeighborScan meas = new NeighborScan(mipc);
-    final IcdScan icd = new IcdScan();
+    final IcdScan icd = new IcdScan(events);
     private final Map<Long, Cell> cells = new HashMap<>();
 
     static final class Cell {
@@ -128,6 +129,8 @@ final class L1CellScan {
                 mipc.record(rec, recLength, nowMs);
                 meas.record(rec, recLength, nowMs);
                 icd.record(rec, recLength, nowMs);
+                icd.volteCall(0, mipc.volteCall(0));
+                icd.volteCall(1, mipc.volteCall(1));
             }
         }
     }

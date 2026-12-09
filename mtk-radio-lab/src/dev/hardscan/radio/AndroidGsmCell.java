@@ -52,7 +52,9 @@ final class AndroidGsmCell {
             seen[slot] = true;
             try {
                 TelephonyManager tm = telephony.createForSubscriptionId(info.getSubscriptionId());
+                probe(tm, slot, nowMs, log);
                 CellIdentityGsm id = registered(tm);
+                if (id == null) id = fromCellInfo(tm);
                 if (id == null) { text[slot] = null; continue; }
                 CellSignalStrengthGsm sig = signal(tm, id);
                 StringBuilder row = new StringBuilder("{\"source\":\"android.live.gsm_cell\",\"sim\":").append(slot + 1);
@@ -84,10 +86,74 @@ final class AndroidGsmCell {
 
     private final String[] lastIdent = new String[2];
 
+    /** The GSM line of one SIM without the SIM prefix, or null. */
+    String line(int slot) {
+        String t = text[slot];
+        return t == null ? null : "Android: " + t.substring(t.indexOf(' ') + 1);
+    }
+
+    String summaryText() {
+        return summary();
+    }
+
     private String summary() {
         StringBuilder s = new StringBuilder();
         for (String t : text) if (t != null) s.append(t).append('\n');
         return s.length() == 0 ? "" : "2G · Android\n" + s + "\n";
+    }
+
+    private final String[] lastProbe = new String[2];
+
+    /** Why a GSM cell is or is not shown: Android's voice and data network types, the cell identity class of each
+     *  registration domain (CS/PS) and the cell info types it lists. Written when it changes. */
+    private void probe(TelephonyManager tm, int slot, long nowMs, Writer log) throws IOException {
+        StringBuilder row = new StringBuilder("{\"source\":\"android.live.gsm_probe\",\"sim\":").append(slot + 1);
+        try {
+            row.append(",\"voiceType\":").append(tm.getVoiceNetworkType()).append(",\"dataType\":").append(tm.getDataNetworkType());
+        } catch (RuntimeException e) {
+            row.append(",\"typeError\":\"").append(e.getClass().getSimpleName()).append('"');
+        }
+        ServiceState ss = null;
+        try {
+            ss = Build.VERSION.SDK_INT >= 33 ? tm.getServiceState(2) : tm.getServiceState();
+        } catch (RuntimeException e) {
+            row.append(",\"serviceStateError\":\"").append(e.getClass().getSimpleName()).append('"');
+        }
+        if (ss != null) {
+            row.append(",\"state\":").append(ss.getState()).append(",\"domains\":[");
+            boolean first = true;
+            for (NetworkRegistrationInfo n : ss.getNetworkRegistrationInfoList()) {
+                if (n.getTransportType() != 1) continue;
+                CellIdentity c = n.getCellIdentity();
+                row.append(first ? "" : ",").append("{\"domain\":").append(n.getDomain()).append(",\"tech\":").append(n.getAccessNetworkTechnology())
+                    .append(",\"reg\":").append(n.getRegistrationState()).append(",\"cell\":\"").append(c == null ? "null" : c.getClass().getSimpleName()).append("\"}");
+                first = false;
+            }
+            row.append(']');
+        }
+        try {
+            List<CellInfo> all = tm.getAllCellInfo();
+            row.append(",\"cellInfo\":[");
+            if (all != null) for (int i = 0; i < all.size(); i++) {
+                CellInfo c = all.get(i);
+                row.append(i == 0 ? "\"" : ",\"").append(c.getClass().getSimpleName().replace("CellInfo", "")).append(c.isRegistered() ? "*" : "").append('"');
+            }
+            row.append(']');
+        } catch (RuntimeException e) {
+            row.append(",\"cellInfoError\":\"").append(e.getClass().getSimpleName()).append('"');
+        }
+        String s = row.toString();
+        if (s.equals(lastProbe[slot])) return;
+        lastProbe[slot] = s;
+        log.write(s + ",\"elapsedMs\":" + nowMs + "}\n");
+    }
+
+    /** The registered GSM cell from the cell info list, when the service state carries no GSM identity. */
+    private static CellIdentityGsm fromCellInfo(TelephonyManager tm) {
+        List<CellInfo> all = tm.getAllCellInfo();
+        if (all == null) return null;
+        for (CellInfo c : all) if (c instanceof CellInfoGsm && c.isRegistered()) return ((CellInfoGsm) c).getCellIdentity();
+        return null;
     }
 
     private static CellIdentityGsm registered(TelephonyManager tm) {

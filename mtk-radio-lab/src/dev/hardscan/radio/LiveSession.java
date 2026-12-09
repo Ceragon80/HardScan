@@ -97,7 +97,7 @@ final class LiveSession {
                             observer.radio(bytes,fields,last,changes,carriers+registry.secondarySummary(secondary),averageMcs,carrierMcs,lastRate[0],ulReport,
                                 sample==null?null:sample.bandwidthKHz,cellConfig,servingIdentity,
                                 registry.update(primary,cellConfig==null,secondary,log),
-                                psSummary(reader)+dataCell.update(elapsedMs,log)+gsmCell.update(elapsedMs,log)+cellTable(reader,servingIdentity,elapsedMs),dataCell.historySummary());
+                                overview(reader,gsmCell,elapsedMs,log)+psSummary(reader)+dataCell.update(elapsedMs,log)+gsmCell.summaryText()+cellTable(reader,servingIdentity,elapsedMs),dataCell.historySummary());
                         } catch(InterruptedException stopped) {
                             Thread.currentThread().interrupt();
                             throw new InterruptedIOException();
@@ -124,6 +124,10 @@ final class LiveSession {
             log.write(summary.toString()+"\n");
             log.flush();observer.done(result);
         }catch(Exception e){observer.done("Ошибка журнала: "+e.getMessage());}
+    }
+    private static String overview(DmfTrace reader,AndroidGsmCell gsm,long nowMs,Writer log) throws IOException {
+        gsm.update(nowMs,log);
+        return RadioOverview.render(reader.cells,gsm,reader.dataPs,nowMs);
     }
     private static String cellTable(DmfTrace reader,PeriodicLteIdentity.Sample serving,long nowMs){
         ServingCellHistory.Identity id=serving==null?null:serving.primary;

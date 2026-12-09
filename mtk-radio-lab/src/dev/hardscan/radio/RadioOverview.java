@@ -1,0 +1,26 @@
+package dev.hardscan.radio;
+
+/**
+ * One screen of the most useful values per SIM, in the spirit of NSG / Cellular-Pro: serving cell, signal,
+ * carriers, throughput, voice, neighbours and a list of recent events. Details follow in the blocks below it.
+ */
+final class RadioOverview {
+    private RadioOverview() {}
+
+    static String render(L1CellScan cells, AndroidGsmCell gsm, int dataSlot, long nowMs) {
+        StringBuilder t = new StringBuilder();
+        for (int slot = 0; slot < 2; slot++) {
+            StringBuilder s = new StringBuilder();
+            boolean lte = cells.icd.overview(s, slot, nowMs);
+            int len = s.length();
+            cells.mipc.overview(s, slot, nowMs);
+            String g = gsm == null ? null : gsm.line(slot);
+            if (g != null) s.append("  ").append(g).append('\n');
+            if (!lte && s.length() == 0) continue;
+            t.append("━━ SIM").append(slot + 1).append(slot == dataSlot ? " · данные" : "").append(" ━━\n").append(s);
+        }
+        String ev = cells.events.text();
+        if (t.length() == 0 && ev.isEmpty()) return "";
+        return "СВОДКА\n" + t + ev + "\n";
+    }
+}

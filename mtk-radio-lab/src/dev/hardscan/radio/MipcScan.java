@@ -24,6 +24,11 @@ final class MipcScan {
     private static final long FRESH_MS = 60000;
 
     long messages, decoded;
+    private final RadioEvents events;
+
+    MipcScan() { this(new RadioEvents()); }
+
+    MipcScan(RadioEvents events) { this.events = events; }
 
     static final class Signal {
         long ms;
@@ -65,7 +70,23 @@ final class MipcScan {
 
     static final int REG_CNF = 0x408, CALL_IND = 0x4901, CALL_INFO = 0x4902;
     private final String[] regText = new String[2], lastReg = new String[2], callText = new String[2];
-    private final long[] regMs = new long[2], callMs = new long[2], callStart = {-1, -1};
+    private final long[] regMs = new long[2], callMs = new long[2], callStart = {-1, -1}, regLac = {-1, -1}, regCid = {-1, -1};
+    private final int[] regAct = {-1, -1};
+    private final String[] regPlmn = new String[2], callReport = new String[2];
+    private final CallState[] cs = new CallState[2];
+
+    /** One call from creation (0x82 outgoing, 0 incoming) to its end (0x85), times in modem ms from creation. */
+    static final class CallState {
+        boolean incoming, gsm;
+        int mode = -1, cause = -1;
+        long startTick, proceeding = -1, alerting = -1, connect = -1, disconnect = -1;
+    }
+
+    /** A VoLTE call (mode 20) of this SIM is set up or in progress. */
+    boolean volteCall(int slot) {
+        CallState c = cs[slot];
+        return c != null && c.mode == 20;
+    }
     private long tick = -1;
 
     void tick(long t) { tick = t; }
@@ -111,6 +132,12 @@ final class MipcScan {
         if (lac > 0 && lac != 0xffffffffL) row.append(lte ? ",\"tac\":" : ",\"lac\":").append(lac);
         if (cid > 0 && cid != 0xffffffffL) row.append(lte ? ",\"eci\":" : ",\"cid\":").append(cid);
         regText[slot] = String.format(Locale.ROOT, "%s %s %s %d %s %d", a, plmn, lte ? "TAC" : "LAC", lac, lte ? "ECI" : "CID", cid);
+        if (regAct[slot] != act && regMs[slot] != 0) events.add(nowMs, slot, "регистрация " + act(regAct[slot]) + " → " + a);
+        regAct[slot] = act;
+        regPlmn[slot] = plmn;
+        regLac[slot] = lac;
+        regCid[slot] = cid;
+        if (cs[slot] != null && act >= 1 && act <= 4) cs[slot].gsm = true;
         regMs[slot] = nowMs;
         String s = row.toString();
         if (s.equals(lastReg[slot])) return;
@@ -145,9 +172,120 @@ final class MipcScan {
         if (mode >= 0) pending.append(",\"mode\":").append(mode).append(",\"domain\":\"").append(callMode(mode)).append('"');
         if (!since.isEmpty()) pending.append(",\"sinceStartMs\":").append(since);
         pending.append(",\"elapsedMs\":").append(nowMs).append("}\n");
+        callTrack(slot, event, mode, cause, nowMs);
         callText[slot] = (mode >= 0 ? callMode(mode) + " · " : "") + name + (cause > 0 ? " (причина " + cause + ")" : "") + (since.isEmpty() ? "" : ", " + since + " мс от начала");
         callMs[slot] = nowMs;
         if (event == 0x85 || event == 0x81) callStart[slot] = -1;
+    }
+
+    private void callTrack(int slot, int event, int mode, int cause, long nowMs) {
+        CallState c = cs[slot];
+        if (event == 0x82 || event == 0) {
+            c = cs[slot] = new CallState();
+            c.incoming = event == 0;
+            c.startTick = tick;
+            c.gsm = regAct[slot] >= 1 && regAct[slot] <= 4;
+            events.add(nowMs, slot, c.incoming ? "входящий вызов" : "исходящий вызов");
+            return;
+        }
+        if (c == null) return;
+        long t = tick >= c.startTick && c.startTick >= 0 ? Math.round((tick - c.startTick) / 15.625) : -1;
+        if (mode >= 0 && (mode != 0 || c.mode < 0)) c.mode = mode;
+        if (event == 3 && c.proceeding < 0) c.proceeding = t;
+        else if (event == 2 && c.alerting < 0) { c.alerting = t; events.add(nowMs, slot, "гудки"); }
+        else if (event == 6 && c.connect < 0) { c.connect = t; events.add(nowMs, slot, domain(c) + ": разговор"); }
+        else if (event == 1 && c.disconnect < 0) { c.disconnect = t; if (cause > 0) c.cause = cause; }
+        else if (event == 0x85) {
+            if (c.disconnect < 0) c.disconnect = t;
+            if (cause > 0 && c.cause < 0) c.cause = cause;
+            callReport(slot, c, nowMs, true);
+            cs[slot] = null;
+        }
+    }
+
+    /** Domain of a call: VoLTE by its mode; a CS call is CSFB when the SIM was registered on GSM during the call. */
+    private static String domain(CallState c) {
+        if (c.mode == 20 || c.mode == 21) return callMode(c.mode);
+        return c.gsm ? "CSFB → 2G" : "CS";
+    }
+
+    private void callReport(int slot, CallState c, long nowMs, boolean ended) {
+        String outcome = c.connect >= 0 ? "состоялся" : c.alerting >= 0 ? "без ответа" : "не дозвонился";
+        long talk = c.connect >= 0 && c.disconnect >= c.connect ? c.disconnect - c.connect : -1;
+        StringBuilder row = new StringBuilder("{\"source\":\"%SRC%.call_report\",\"sim\":").append(slot + 1)
+            .append(",\"direction\":\"").append(c.incoming ? "incoming" : "outgoing").append("\",\"domain\":\"").append(domain(c))
+            .append("\",\"mode\":").append(c.mode).append(",\"outcome\":\"").append(outcome).append('"');
+        if (c.proceeding >= 0) row.append(",\"proceedingMs\":").append(c.proceeding);
+        if (c.alerting >= 0) row.append(",\"alertingMs\":").append(c.alerting);
+        if (c.connect >= 0) row.append(",\"connectMs\":").append(c.connect);
+        if (talk >= 0) row.append(",\"talkMs\":").append(talk);
+        if (c.disconnect >= 0) row.append(",\"endMs\":").append(c.disconnect);
+        if (c.cause > 0) row.append(",\"cause\":").append(c.cause).append(",\"causeName\":\"").append(causeName(c.cause)).append('"');
+        row.append(",\"ended\":").append(ended);
+        pending.append(row).append(",\"elapsedMs\":").append(nowMs).append("}\n");
+        callReport[slot] = callText(c, ended);
+        events.add(nowMs, slot, "вызов завершён: " + outcome + (talk >= 0 ? ", разговор " + sec(talk) : ""));
+    }
+
+    private static String callText(CallState c, boolean ended) {
+        StringBuilder t = new StringBuilder(domain(c)).append(c.incoming ? " входящий" : " исходящий");
+        if (c.alerting >= 0) t.append(" · гудки ").append(sec(c.alerting));
+        if (c.connect >= 0) t.append(" · ответ ").append(sec(c.connect));
+        if (c.connect >= 0 && c.disconnect >= c.connect) t.append(" · разговор ").append(sec(c.disconnect - c.connect));
+        else if (c.connect >= 0) t.append(" · идёт разговор");
+        if (ended) t.append(" · ").append(c.connect >= 0 ? "завершён" : c.alerting >= 0 ? "без ответа" : "не дозвонился");
+        if (c.cause > 0) t.append(" (").append(c.cause).append(' ').append(causeName(c.cause)).append(')');
+        return t.toString();
+    }
+
+    private static String sec(long ms) {
+        return String.format(Locale.ROOT, "%.1f с", ms / 1000.0);
+    }
+
+    /** Main CC causes of 3GPP TS 24.008 (table 10.5.123). */
+    static String causeName(int c) {
+        switch (c) {
+            case 1: return "номер не существует";
+            case 16: return "нормальное завершение";
+            case 17: return "занято";
+            case 18: return "нет ответа абонента";
+            case 19: return "не отвечает";
+            case 21: return "вызов отклонён";
+            case 27: return "абонент недоступен";
+            case 31: return "нормальное, без уточнения";
+            case 34: return "нет свободного канала";
+            case 38: return "сеть не работает";
+            case 41: return "временный сбой";
+            case 47: return "ресурс недоступен";
+            case 102: return "истёк таймер";
+            case 127: return "ошибка взаимодействия";
+            default: return "код " + c;
+        }
+    }
+
+    /** Short lines for the overview of one SIM: registration, GSM signal, call. */
+    void overview(StringBuilder t, int slot, long nowMs) {
+        Signal s = signal[slot];
+        boolean reg = regMs[slot] > 0 && nowMs - regMs[slot] <= FRESH_MS * 5;
+        boolean gsm = regAct[slot] >= 1 && regAct[slot] <= 4;
+        if (reg && gsm) {
+            t.append(String.format(Locale.ROOT, "  %s %s-%s LAC %d CID %d", act(regAct[slot]), regPlmn[slot].length() >= 5 ? regPlmn[slot].substring(0, 3) : regPlmn[slot],
+                regPlmn[slot].length() >= 5 ? regPlmn[slot].substring(3) : "", regLac[slot], regCid[slot]));
+            if (s.ms > 0 && nowMs - s.ms <= FRESH_MS && s.gsmAsu >= 0 && s.gsmAsu <= 31) {
+                t.append(String.format(Locale.ROOT, " · RSSI %d дБм", -113 + 2 * s.gsmAsu));
+                if (s.gsmBer >= 0 && s.gsmBer <= 7) t.append(" RxQual ").append(s.gsmBer);
+                if (s.gsmTa >= 0 && s.gsmTa <= 63) t.append(" TA ").append(s.gsmTa);
+            }
+            t.append('\n');
+        }
+        CallState c = cs[slot];
+        if (c != null) t.append("  Вызов: ").append(callText(c, false)).append('\n');
+        else if (callReport[slot] != null) t.append("  Последний вызов: ").append(callReport[slot]).append('\n');
+    }
+
+    /** Access technology of the last registration report (−1 = none). */
+    int registeredAct(int slot) {
+        return regAct[slot];
     }
 
     /** Call mode as in AT+ECPI: 0 CS voice (here a CSFB call), 20 IMS voice (VoLTE, checked), 21 IMS video. */

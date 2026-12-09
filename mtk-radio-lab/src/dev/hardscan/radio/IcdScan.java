@@ -26,6 +26,11 @@ final class IcdScan {
     private static final long FRESH_MS = 10000;
 
     long messages, decoded;
+    private final RadioEvents events;
+
+    IcdScan() { this(new RadioEvents()); }
+
+    IcdScan(RadioEvents events) { this.events = events; }
 
     long handovers() { return hoCount[0] + hoCount[1]; }
 
@@ -102,29 +107,40 @@ final class IcdScan {
             // A reselection only when the camped cell differs from the one of the previous idle report.
             if ((rrc[slot] == 2 || rrc[slot] == 0) && key >= 0 && key != idleCell[slot]) {
                 reselections[slot]++;
+                events.add(nowMs, slot, "перевыбор соты → " + pc.earfcn + "/" + pc.pci);
                 extra = ",\"reselection\":true,\"earfcn\":" + pc.earfcn + ",\"pci\":" + pc.pci;
             }
             if (key >= 0) idleCell[slot] = key;
         }
-        if (state == 3) setupTick[slot] = tick;
+        if (state == 3) {
+            setupTick[slot] = tick;
+            setupCause[slot] = cause;
+            extra = ",\"purpose\":\"" + purpose(cause) + "\"";
+        }
         else if (state == 4 && cause == 0x20 && setupTick[slot] >= 0 && tick >= setupTick[slot]) {
             long ms = Math.round((tick - setupTick[slot]) / TICKS_PER_MS);
             setups[slot]++;
             setupSumMs[slot] += ms;
             lastSetup[slot] = ms + " мс";
-            extra = ",\"setupMs\":" + ms;
+            extra = ",\"setupMs\":" + ms + ",\"purpose\":\"" + purpose(setupCause[slot]) + "\"";
+            events.add(nowMs, slot, "RRC установлено (" + purpose(setupCause[slot]) + ") за " + ms + " мс");
             setupTick[slot] = -1;
         } else if (state == 2 && rrc[slot] == 3) {
             setupFails[slot]++;
             extra = ",\"setupFailed\":true";
+            events.add(nowMs, slot, "RRC: неудачная попытка установления");
             setupTick[slot] = -1;
-        } else if (state == 4 && cause == 0x16) lossTick[slot] = tick;
+        } else if (state == 4 && cause == 0x16) {
+            lossTick[slot] = tick;
+            events.add(nowMs, slot, "потеря связи (RLF)");
+        }
         else if (state == 4 && cause == 0x21) {
             reest[slot]++;
             if (lossTick[slot] >= 0 && tick >= lossTick[slot]) {
                 long ms = Math.round((tick - lossTick[slot]) / TICKS_PER_MS);
                 lastReest[slot] = ms + " мс";
                 extra = ",\"reestablishMs\":" + ms;
+                events.add(nowMs, slot, "соединение восстановлено через " + ms + " мс");
             }
             lossTick[slot] = -1;
         }
@@ -141,6 +157,20 @@ final class IcdScan {
         rrcMs[slot] = nowMs;
     }
     private final String[] harqPer = new String[2];
+    private final int[] setupCause = new int[2];
+
+    /** Cause byte of the RRC "connecting" state. 0x10 only when a VoLTE call was set up (mo-VoiceCall?);
+     *  0x0d before data; 0x0e before a CSFB call but also after calls and in a data recording, so probably
+     *  signalling (mo-Signalling: extended service request, TAU); 0x0c once, in idle (mt-Access, paging?). */
+    static String purpose(int cause) {
+        switch (cause) {
+            case 0x0c: return "вызов из сети?";
+            case 0x0d: return "данные";
+            case 0x0e: return "сигнализация";
+            case 0x10: return "голос";
+            default: return String.format(Locale.ROOT, "0x%02x", cause);
+        }
+    }
     private final long[] rrcMs = new long[2], reselections = new long[2], idleCell = {-1, -1};
 
     private final int[] phMin = {99, 99}, phMax = {-99, -99}, phLast = new int[2], phN = new int[2];
@@ -251,6 +281,7 @@ final class IcdScan {
         pending.append(row).append(",\"elapsedMs\":").append(nowMs).append("}\n");
         hoText[slot] = String.format(Locale.ROOT, "%s %d/%s -> %d/%d", src != dst ? "межчастотный" : sp == pci ? "в той же соте" : "внутричастотный",
             src, sp >= 0 ? String.valueOf(sp) : "?", dst, pci) + (modemMs >= 0 && modemMs < 10000 ? String.format(Locale.ROOT, ", %.0f мс", modemMs) : "");
+        events.add(nowMs, slot, "хэндовер " + hoText[slot]);
         hoStartMs[slot] = 0;
         hoStartTick[slot] = -1;
     }
@@ -420,8 +451,11 @@ final class IcdScan {
         if (c.cc == 0 && c.earfcn == -1 && c.pci == 0xffff) {
             CellId old = cellIds[slot].remove(0);
             bearerSet[slot].clear();
+            voiceStreak[slot].clear();
+            voiceRb[slot] = null;
             if (old != null) {
                 releaseCount[slot]++;
+                events.add(nowMs, slot, "соединение освобождено (" + old.earfcn + "/" + old.pci + ")");
                 lastCell[slot * 4] = null;
                 pending.append("{\"source\":\"%SRC%.lte_cell_release\",\"sim\":").append(slot + 1)
                     .append(",\"icd\":\"0x5c401\",\"earfcn\":").append(old.earfcn).append(",\"pci\":").append(old.pci)
@@ -514,12 +548,15 @@ final class IcdScan {
                 .append(bytes).append(" Б").append(nk > 0 ? " NACK " + nk : "");
             tb += t;
             nack += nk;
+            if (t > 0 && id != 0x21 && id != 0x22) voiceCheck(slot, rb, t, bytes, nk, nowMs);
+            if (rb.equals(voiceRb[slot])) { voiceTb[slot] += t; voiceBytes[slot] += bytes; voicePeriodTb[slot] = t; }
             if (k > 0) row.append(',');
             row.append("{\"id\":").append(id).append(",\"rb\":\"").append(rb).append("\",\"tb\":").append(t).append(",\"ack\":").append(ack)
                 .append(",\"nack\":").append(nk).append(",\"dtx\":").append(dtx).append(",\"bytes\":").append(bytes)
                 .append(",\"ackedBytes\":").append(acked).append('}');
         }
         row.append(']');
+        if (voiceRb[slot] != null) row.append(",\"voiceRb\":\"").append(voiceRb[slot]).append('"');
         if (tb > 0) row.append(",\"nackPct\":").append(String.format(Locale.ROOT, "%.1f", 100.0 * nack / tb));
         harqTb[slot] = (int) Math.min(Integer.MAX_VALUE, tb * 1000 / period);
         harqNack[slot] = (int) nack;
@@ -533,6 +570,32 @@ final class IcdScan {
         }
         harqMs[slot] = nowMs;
         pending.append(row).append(",\"elapsedMs\":").append(nowMs).append("}\n");
+    }
+
+    @SuppressWarnings("unchecked")
+    private final java.util.Map<String, Integer>[] voiceStreak = new java.util.Map[]{new java.util.HashMap<String, Integer>(), new java.util.HashMap<String, Integer>()};
+    private final String[] voiceRb = new String[2];
+    private final long[] voiceTb = new long[2], voiceBytes = new long[2], voicePeriodTb = new long[2];
+    private final boolean[] volte = new boolean[2];
+
+    /** Set from MIPC: a VoLTE call of this SIM is being set up or in progress. */
+    void volteCall(int slot, boolean on) { volte[slot] = on; }
+
+    /** The VoLTE voice bearer by its uplink traffic: in both VoLTE recordings it is a DRB set up for the call with
+     *  at most 50 TBs a second (one voice frame per 20 ms), 10–70 bytes per TB (AMR-WB frames, 6-byte SID frames
+     *  in silence) and no NACK at all, while the data DRBs carry NACKs and larger TBs. Three such periods in a row. */
+    private void voiceCheck(int slot, String rb, long t, long bytes, long nk, long nowMs) {
+        boolean like = nk == 0 && t <= 60 && bytes >= 8 * t && bytes <= 80 * t;
+        Integer n = voiceStreak[slot].get(rb);
+        int v = like ? (n == null ? 1 : n + 1) : 0;
+        voiceStreak[slot].put(rb, v);
+        if (v >= 3 && !rb.equals(voiceRb[slot]) && (volte[slot] || voiceRb[slot] == null)) {
+            voiceRb[slot] = rb;
+            voiceTb[slot] = voiceBytes[slot] = 0;
+            pending.append("{\"source\":\"%SRC%.lte_voice_bearer\",\"sim\":").append(slot + 1).append(",\"rb\":\"").append(rb)
+                .append("\",\"volteCall\":").append(volte[slot]).append(",\"elapsedMs\":").append(nowMs).append("}\n");
+            events.add(nowMs, slot, "голосовой канал " + rb + (volte[slot] ? " (VoLTE)" : " (по трафику)"));
+        }
     }
 
     /** 0x1da01: PDN context; the APN is stored as a length-prefixed DNS name (labels). */
@@ -636,6 +699,69 @@ final class IcdScan {
         pending.setLength(0);
     }
 
+    /** Compact NSG-style lines for one SIM; false when the SIM has nothing fresh. */
+    boolean overview(StringBuilder t, int slot, long nowMs) {
+        boolean meas = ms[slot] != 0 && nowMs - ms[slot] <= FRESH_MS;
+        boolean id = cellMs[slot] != 0 && nowMs - cellMs[slot] <= FRESH_MS * 6;
+        boolean rate = rateMs[slot] != 0 && nowMs - rateMs[slot] <= FRESH_MS;
+        boolean rrcKnown = rrc[slot] >= 0;
+        if (!meas && !id && !rate && !rrcKnown) return false;
+        CellId pc = cellIds[slot].get(0);
+        if (rrcKnown) t.append("  RRC ").append(RRC_NAMES[rrc[slot]]).append('\n');
+        if (id && pc != null) {
+            t.append("  LTE B").append(pc.band).append(' ').append(pc.earfcn).append('/').append(pc.pci);
+            if (pc.dlBw > 0 && pc.dlBw < 255) t.append(' ').append(pc.dlBw % 10 == 0 ? String.valueOf(pc.dlBw / 10) : String.format(Locale.ROOT, "%.1f", pc.dlBw / 10.0)).append(" МГц");
+            if (pc.eci != 0xffffffffL) t.append(String.format(Locale.ROOT, " · %d-%s eNB %d-%d TAC %d", pc.mcc, mnc(pc), pc.eci >> 8, pc.eci & 255, pc.tac));
+            t.append('\n');
+        }
+        if (meas) for (Cc c : carriers[slot]) {
+            CellId ci = cellIds[slot].get(c.index);
+            String band = ci != null && ci.earfcn == c.earfcn ? "B" + ci.band + " " : "";
+            if (c.index == 0) {
+                if (!c.measured) continue;
+                int rssi = -255;
+                for (int v : c.rssi4) rssi = Math.max(rssi, v);
+                t.append(String.format(Locale.ROOT, "  RSRP %d  RSRQ %d  SINR %d%s\n", c.rsrp, c.rsrq, c.sinr, rssi > -255 ? "  RSSI " + rssi : ""));
+                StringBuilder q = new StringBuilder();
+                if (c.raw[1] >= 0) q.append("CQI ").append(c.raw[1]).append(c.raw[2] >= 0 ? "/" + c.raw[2] : "").append("  RI ").append(c.raw[3]).append("  TM").append(c.raw[0]);
+                if (phText[slot] != null && nowMs - phMs[slot] <= FRESH_MS) q.append(q.length() > 0 ? "  " : "").append("PHR ").append(phLast[slot]).append(" дБ").append(phLast[slot] <= -23 ? " (предел)" : "");
+                if (q.length() > 0) t.append("  ").append(q).append('\n');
+            } else {
+                t.append("  SCell").append(c.index).append(' ').append(band).append(c.earfcn).append('/').append(c.pci);
+                if (c.measured) t.append(String.format(Locale.ROOT, "  RSRP %d  RSRQ %d  SINR %d", c.rsrp, c.rsrq, c.sinr));
+                else t.append("  не активна");
+                t.append('\n');
+            }
+        }
+        if (rate && (dlBps[slot] > 0 || ulBps[slot] > 0 || rrc[slot] == 4)) {
+            t.append(String.format(Locale.ROOT, "  DL %.2f  UL %.2f Мбит/с", Math.max(0, dlBps[slot]) / 1e6, Math.max(0, ulBps[slot]) / 1e6));
+            if (harqMs[slot] != 0 && nowMs - harqMs[slot] <= FRESH_MS && harqTb[slot] >= 20)
+                t.append(String.format(Locale.ROOT, " · UL BLER %.0f %%", 100.0 * harqNack[slot] / harqTb[slot]));
+            t.append('\n');
+        }
+        if (voiceRb[slot] != null) t.append("  Голос ").append(voiceRb[slot]).append(volte[slot] ? " · VoLTE" : " · по трафику")
+            .append(String.format(Locale.ROOT, " · UL %d кадров/с", voicePeriodTb[slot])).append('\n');
+        if (reportMs[slot] != 0 && nowMs - reportMs[slot] <= FRESH_MS) {
+            List<MeasCell> best = new ArrayList<>();
+            java.util.Set<String> seen = new java.util.HashSet<>();
+            for (List<MeasCell> l : reports[slot].values()) for (MeasCell c : l)
+                if (!c.kind.equals("serving") && seen.add(c.earfcn + "/" + c.pci)) best.add(c);
+            java.util.Collections.sort(best, (x, y) -> y.rsrp - x.rsrp);
+            if (!best.isEmpty()) {
+                t.append("  Соседи (").append(best.size()).append("):");
+                for (int i = 0; i < Math.min(3, best.size()); i++) {
+                    MeasCell c = best.get(i);
+                    t.append(i == 0 ? " " : " | ").append(c.earfcn).append('/').append(c.pci).append(' ').append(c.rsrp).append('/').append(q2(c.rsrq));
+                }
+                t.append('\n');
+            }
+        }
+        if (hoCount[slot] > 0 || releaseCount[slot] > 0 || setups[slot] > 0)
+            t.append("  HO ").append(hoCount[slot]).append(" · RRC уст. ").append(setups[slot]).append(setupFails[slot] > 0 ? " (неудач " + setupFails[slot] + ")" : "")
+                .append(" · разрывов ").append(releaseCount[slot]).append(reselections[slot] > 0 ? " · перевыборов " + reselections[slot] : "").append('\n');
+        return true;
+    }
+
     String summary(long nowMs, int dataSlot) {
         StringBuilder t = new StringBuilder();
         for (int slot = 0; slot < 2; slot++) {
@@ -683,7 +809,8 @@ final class IcdScan {
                 t.append('\n');
             }
             if (phText[slot] != null && nowMs - phMs[slot] <= FRESH_MS) t.append("  Запас мощности PHR ").append(phText[slot]).append('\n');
-            if (!bearerSet[slot].isEmpty()) t.append("  Радиоканалы: ").append(String.join(" ", bearerSet[slot].keySet())).append('\n');
+            if (!bearerSet[slot].isEmpty()) t.append("  Радиоканалы: ").append(String.join(" ", bearerSet[slot].keySet()))
+                .append(voiceRb[slot] != null ? " · голос " + voiceRb[slot] : "").append('\n');
             if (hoCount[slot] > 0 || releaseCount[slot] > 0) {
                 t.append("  Хэндоверов ").append(hoCount[slot]).append(", разрывов соединения ").append(releaseCount[slot]).append('\n');
                 if (hoText[slot] != null) t.append("  Последний хэндовер: ").append(hoText[slot]).append('\n');
