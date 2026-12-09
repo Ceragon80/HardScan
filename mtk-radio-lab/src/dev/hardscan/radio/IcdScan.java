@@ -27,6 +27,10 @@ final class IcdScan {
 
     long messages, decoded;
 
+    long handovers() { return hoCount[0] + hoCount[1]; }
+
+    long releases() { return releaseCount[0] + releaseCount[1]; }
+
     static final class Cc {
         int index, earfcn, ulEarfcn, pci, rsrp, rsrq, sinr;
         int[] rssi2 = new int[2], rsrp2 = new int[2], rssi4 = new int[4], rsrp4 = new int[4], sinr4 = new int[4], raw = new int[4];
@@ -64,6 +68,45 @@ final class IcdScan {
         else if (base == UL_SCHED && n >= 32) ulSched(r, body, slot);
         else if (base == MEAS_REPORT && n >= 308) measReport(r, body, n, slot, nowMs);
         else if (base == MEAS_CONFIG && n >= 4) measConfig(r, body, n, slot, nowMs);
+        else if (base == HANDOVER && n >= 24) handover(r, body, slot, nowMs);
+    }
+
+    static final int HANDOVER = 0x1d81d;
+    private final long[] hoStartMs = new long[2], hoCount = new long[2], releaseCount = new long[2];
+    private final int[] hoSrcEarfcn = new int[2], hoSrcPci = {-1, -1};
+    private final String[] hoText = new String[2];
+
+    /** 0x1d81d, 24 bytes, sent twice per handover (u8 @2: 0 = start, 1 = done):
+     *  u8 1 | u8 ? | u8 phase | u8 | u32 source EARFCN | u32 source ECI | u32 target EARFCN | s32 ? (quarter dB?) | u32 target PCI.
+     *  Checked on intra-frequency (350/5 -> 350/446) and inter-frequency (3623/328 -> 525/487) handovers. */
+    private void handover(byte[] r, int b, int slot, long nowMs) {
+        int phase = r[b + 2] & 255;
+        long src = u32(r, b + 4), dst = u32(r, b + 12), pci = u32(r, b + 20);
+        if (phase > 1 || src > 70000 || dst > 70000 || pci > 1007) return;
+        decoded++;
+        CellId pc = cellIds[slot].get(0);
+        if (phase == 0) {
+            hoStartMs[slot] = nowMs;
+            hoSrcEarfcn[slot] = (int) src;
+            hoSrcPci[slot] = pc != null && pc.earfcn == src ? pc.pci : -1;
+            return;
+        }
+        hoCount[slot]++;
+        long dur = hoStartMs[slot] != 0 && hoSrcEarfcn[slot] == src ? nowMs - hoStartMs[slot] : -1;
+        int sp = hoSrcPci[slot];
+        StringBuilder row = new StringBuilder("{\"source\":\"%SRC%.lte_handover\",\"sim\":").append(slot + 1)
+            .append(",\"icd\":\"0x1d81d\",\"type\":\"").append(src != dst ? "inter" : sp == pci ? "intra_cell" : "intra")
+            .append("\",\"fromEarfcn\":").append(src);
+        if (sp >= 0) row.append(",\"fromPci\":").append(sp);
+        long eci = u32(r, b + 8);
+        if (eci != 0 && eci != 0xffffffffL) row.append(",\"fromEci\":").append(eci).append(",\"fromEnb\":").append(eci >> 8).append(",\"fromCellId\":").append(eci & 255);
+        row.append(",\"toEarfcn\":").append(dst).append(",\"toPci\":").append(pci);
+        if (dur >= 0) row.append(",\"hostGapMs\":").append(dur);
+        row.append(",\"raw\":[").append(r[b + 1] & 255).append(',').append((int) u32(r, b + 16)).append(']');
+        pending.append(row).append(",\"elapsedMs\":").append(nowMs).append("}\n");
+        hoText[slot] = String.format(Locale.ROOT, "%s %d/%s -> %d/%d", src != dst ? "межчастотный" : sp == pci ? "в той же соте" : "внутричастотный",
+            src, sp >= 0 ? String.valueOf(sp) : "?", dst, pci);
+        hoStartMs[slot] = 0;
     }
 
     static final int UL_HARQ = 0x5c229, UL_SCHED = 0x5c215, MEAS_REPORT = 0x5c405, MEAS_CONFIG = 0x1d859;
@@ -224,6 +267,17 @@ final class IcdScan {
         c.ulEarfcn = (int) u32(r, b + 24);
         c.eci = u32(r, b + 28);
         c.pci = u16(r, b + 32);
+        if (c.cc == 0 && c.earfcn == -1 && c.pci == 0xffff) {
+            CellId old = cellIds[slot].remove(0);
+            if (old != null) {
+                releaseCount[slot]++;
+                lastCell[slot * 4] = null;
+                pending.append("{\"source\":\"%SRC%.lte_cell_release\",\"sim\":").append(slot + 1)
+                    .append(",\"icd\":\"0x5c401\",\"earfcn\":").append(old.earfcn).append(",\"pci\":").append(old.pci)
+                    .append(",\"elapsedMs\":").append(nowMs).append("}\n");
+            }
+            return;
+        }
         if (c.cc > 7 || c.earfcn <= 0 || c.earfcn > 70000 || c.pci > 1007) return;
         decoded++;
         cellIds[slot].put(c.cc, c);
@@ -450,6 +504,10 @@ final class IcdScan {
                 }
                 t.append("  Отчёт измерений: соседей ").append(intra).append(" на своей частоте, ").append(inter)
                     .append(" на других ").append(freqs).append('\n');
+            }
+            if (hoCount[slot] > 0 || releaseCount[slot] > 0) {
+                t.append("  Хэндоверов ").append(hoCount[slot]).append(", разрывов соединения ").append(releaseCount[slot]).append('\n');
+                if (hoText[slot] != null) t.append("  Последний хэндовер: ").append(hoText[slot]).append('\n');
             }
             if (measConfigText[slot] != null) t.append("  События измерений:\n").append(measConfigText[slot]);
             if (apn[slot] != null) t.append("  APN ").append(apn[slot]).append('\n');
