@@ -88,13 +88,19 @@ final class IcdScan {
     /** 0x1d809: RRC state. u8 1 | u8 state | u8 cause. States (from the order seen in six recordings):
      *  0 inactive, 2 idle, 3 connecting (cause 0x0c..0x0e), 4 connected (0x20 after setup, 0xff after handover,
      *  0x16 = link lost, 0x21 = re-established), 5 releasing (0x1c, 0x1a, 0xff). 3 -> 2 = setup failed
-     *  (retried after 500 ms in the recordings). Times use the modem clock. */
+     *  (retried after 500 ms in the recordings). 2/0xff from idle or no service = camped on a new cell (reselection;
+     *  0x5c401 gives the new cell a few ms before). 2/0x08 also seen in idle without a cell change. Times use the modem clock. */
     private void rrcState(byte[] r, int b, int slot, long nowMs) {
         int state = r[b + 1] & 255, cause = r[b + 2] & 255;
         if (state > 5) return;
         decoded++;
         double sincePrev = rrcTick[slot] >= 0 && tick >= rrcTick[slot] ? (tick - rrcTick[slot]) / TICKS_PER_MS : -1;
         String extra = "";
+        if (state == 2 && cause == 0xff && (rrc[slot] == 2 || rrc[slot] == 0)) {
+            reselections[slot]++;
+            CellId pc = cellIds[slot].get(0);
+            extra = ",\"reselection\":true" + (pc != null ? ",\"earfcn\":" + pc.earfcn + ",\"pci\":" + pc.pci : "");
+        }
         if (state == 3) setupTick[slot] = tick;
         else if (state == 4 && cause == 0x20 && setupTick[slot] >= 0 && tick >= setupTick[slot]) {
             long ms = Math.round((tick - setupTick[slot]) / TICKS_PER_MS);
@@ -129,7 +135,7 @@ final class IcdScan {
         rrcTick[slot] = tick;
         rrcMs[slot] = nowMs;
     }
-    private final long[] rrcMs = new long[2];
+    private final long[] rrcMs = new long[2], reselections = new long[2];
 
     private final int[] phMin = {99, 99}, phMax = {-99, -99}, phLast = new int[2], phN = new int[2];
     private final long[] phSum = new long[2], phTick = {-1, -1}, phMs = new long[2];
@@ -216,6 +222,9 @@ final class IcdScan {
             hoStartTick[slot] = tick;
             hoSrcEarfcn[slot] = (int) src;
             hoSrcPci[slot] = pc != null && pc.earfcn == src ? pc.pci : -1;
+            List<MeasCell> rep = reports[slot].get(0);
+            if (hoSrcPci[slot] < 0 && rep != null)
+                for (MeasCell m : rep) if (m.kind.equals("serving") && m.earfcn == src) hoSrcPci[slot] = m.pci;
             return;
         }
         hoCount[slot]++;
@@ -655,6 +664,7 @@ final class IcdScan {
                 t.append("  RRC ").append(RRC_NAMES[rrc[slot]]);
                 if (setups[slot] > 0) t.append(String.format(Locale.ROOT, " · установлений %d, среднее %d мс", setups[slot], setupSumMs[slot] / setups[slot]));
                 if (setupFails[slot] > 0) t.append(", неудач ").append(setupFails[slot]);
+                if (reselections[slot] > 0) t.append(", перевыборов соты ").append(reselections[slot]);
                 if (reest[slot] > 0) t.append(", восстановлений ").append(reest[slot]).append(lastReest[slot] != null ? " (" + lastReest[slot] + ")" : "");
                 t.append('\n');
             }
