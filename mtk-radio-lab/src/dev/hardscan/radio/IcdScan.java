@@ -60,8 +60,10 @@ final class IcdScan {
         else if (base == DL_RATE && n >= 16) rate(slot, true, u32(r, body + 8) | (long) u32(r, body + 12) << 32, nowMs);
         else if (base == UL_RATE && n >= 8) rate(slot, false, u32(r, body + 4), nowMs);
         else if (base == PDN && n >= 16) apn(r, body, n, slot, nowMs);
+        else if (base == UL_HARQ && n >= 12 + 132) ulHarq(r, body, n, slot, nowMs);
     }
 
+    static final int UL_HARQ = 0x5c229;
     static final int CELL = 0x5c401, CA_CONFIG = 0x5c415, DL_RATE = 0x5c241, UL_RATE = 0x5c245, PDN = 0x1da01;
 
     static final class CellId {
@@ -152,6 +154,38 @@ final class IcdScan {
         rateMs[slot] = nowMs;
         pending.append("{\"source\":\"%SRC%.lte_throughput\",\"sim\":").append(slot + 1).append(",\"icd\":\"")
             .append(dl ? "0x5c241\",\"dlBps\":" : "0x5c245\",\"ulBps\":").append(bps).append(",\"elapsedMs\":").append(nowMs).append("}\n");
+    }
+
+    private final long[] harqMs = new long[2];
+    private final int[] harqTb = new int[2], harqNack = new int[2];
+
+    /** 0x5c229: uplink HARQ statistics of the last period. u8 version | u8 | u16 | u32 blocks | u32 period ms, then
+     *  blocks of 132 bytes from @12; in a block from +8: u32 TBs | u32 ACK | u32 bytes | u32 | u32 ACKed bytes |
+     *  u32 NACK | u32 | u32 DTX (TBs = ACK + NACK + DTX), then the same counters since the session start.
+     *  Bytes per second follow the UL rate (0x5c245), not the DL rate: checked in a download-then-upload test. */
+    private void ulHarq(byte[] r, int b, int n, int slot, long nowMs) {
+        long blocks = u32(r, b + 4), period = u32(r, b + 8);
+        if (blocks < 1 || blocks > 8 || 12 + 132 * blocks > n || period == 0 || period > 60000) return;
+        decoded++;
+        StringBuilder row = new StringBuilder("{\"source\":\"%SRC%.lte_ul_harq\",\"sim\":").append(slot + 1)
+            .append(",\"icd\":\"0x5c229\",\"periodMs\":").append(period).append(",\"blocks\":[");
+        long tb = 0, nack = 0;
+        for (int k = 0; k < blocks; k++) {
+            int o = b + 12 + 132 * k;
+            long t = u32(r, o + 8), ack = u32(r, o + 12), bytes = u32(r, o + 16), acked = u32(r, o + 24), nk = u32(r, o + 28), dtx = u32(r, o + 36);
+            tb += t;
+            nack += nk;
+            if (k > 0) row.append(',');
+            row.append("{\"id\":").append(r[o] & 255).append(",\"tb\":").append(t).append(",\"ack\":").append(ack)
+                .append(",\"nack\":").append(nk).append(",\"dtx\":").append(dtx).append(",\"bytes\":").append(bytes)
+                .append(",\"ackedBytes\":").append(acked).append('}');
+        }
+        row.append(']');
+        if (tb > 0) row.append(",\"nackPct\":").append(String.format(Locale.ROOT, "%.1f", 100.0 * nack / tb));
+        harqTb[slot] = (int) Math.min(Integer.MAX_VALUE, tb * 1000 / period);
+        harqNack[slot] = (int) nack;
+        harqMs[slot] = nowMs;
+        pending.append(row).append(",\"elapsedMs\":").append(nowMs).append("}\n");
     }
 
     /** 0x1da01: PDN context; the APN is stored as a length-prefixed DNS name (labels). */
@@ -268,6 +302,8 @@ final class IcdScan {
                 t.append(String.format(Locale.ROOT, "  %d-%s TAC %d eNB %d сота %d (ECI %d)\n", pc.mcc, mnc(pc), pc.tac, pc.eci >> 8, pc.eci & 255, pc.eci));
             if (caMs[slot] != 0 && nowMs - caMs[slot] <= FRESH_MS * 6 && caText[slot].length() > 0) t.append("  CA: ").append(caText[slot]).append('\n');
             if (rate) t.append(String.format(Locale.ROOT, "  DL %.2f Мбит/с  UL %.2f Мбит/с\n", Math.max(0, dlBps[slot]) / 1e6, Math.max(0, ulBps[slot]) / 1e6));
+            if (harqMs[slot] != 0 && nowMs - harqMs[slot] <= FRESH_MS && harqTb[slot] > 0)
+                t.append(String.format(Locale.ROOT, "  UL HARQ %d TB/с  NACK %.1f %%\n", harqTb[slot], 100.0 * harqNack[slot] / harqTb[slot]));
             if (apn[slot] != null) t.append("  APN ").append(apn[slot]).append('\n');
             if (!meas) continue;
             for (Cc c : carriers[slot]) {
