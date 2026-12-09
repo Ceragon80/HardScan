@@ -60,9 +60,10 @@ final class MipcScan {
         else if (msg == PCC_IND || msg == PCC_CNF) carriers(r, m, end, slot, msg, nowMs);
         else if (msg == REG_CNF) registration(r, m, end, slot, nowMs);
         else if (msg == CALL_IND) call(r, m, end, slot, nowMs);
+        else if (msg == CALL_INFO) callInfo(r, m, end, slot, nowMs);
     }
 
-    static final int REG_CNF = 0x408, CALL_IND = 0x4901;
+    static final int REG_CNF = 0x408, CALL_IND = 0x4901, CALL_INFO = 0x4902;
     private final String[] regText = new String[2], lastReg = new String[2], callText = new String[2];
     private final long[] regMs = new long[2], callMs = new long[2], callStart = {-1, -1};
     private long tick = -1;
@@ -118,16 +119,19 @@ final class MipcScan {
     /** MIPC call status indication (0x4901, like AT+ECPI): tag 0x100 call id, 0x109 event, 0x10a cause, 0x103 mode.
      *  Seen for a CSFB call: 0x82 → 3 → 4 → 5; an aborted attempt: 0x86, 1 (cause 16), 0x81, 0x85. */
     private void call(byte[] r, int m, int end, int slot, long nowMs) {
-        int o = m + 16, id = -1, event = -1, cause = -1;
+        int o = m + 16, id = -1, event = -1, cause = -1, mode = -1;
         while (o + 4 <= end) {
             int t = u16(r, o), l = u16(r, o + 2), v = o + 4;
             if (v + l > end) break;
-            if (l >= 4 && t == 0x100) id = s32(r, v);
+            if (l >= 4 && t == 0x102) mode = s32(r, v);
+            else if (l >= 4 && t == 0x100) id = s32(r, v);
             else if (l >= 4 && t == 0x109) event = s32(r, v);
             else if (l >= 4 && t == 0x10a) cause = s32(r, v);
             o = m + ((v + l - m + 7) & ~7);
         }
         if (event < 0) return;
+        // At 0x82 (call created) the mode is not known yet and reads 0 even for a VoLTE call.
+        if (event == 0x82 && mode == 0) mode = -1;
         decoded++;
         String name = callEvent(event);
         String since = "";
@@ -136,11 +140,39 @@ final class MipcScan {
         pending.append("{\"source\":\"%SRC%.mipc_call\",\"sim\":").append(slot + 1).append(",\"msg\":\"0x4901\",\"callId\":").append(id)
             .append(",\"event\":").append(event).append(",\"name\":\"").append(name).append('"');
         if (cause > 0) pending.append(",\"cause\":").append(cause);
+        if (mode >= 0) pending.append(",\"mode\":").append(mode).append(",\"domain\":\"").append(callMode(mode)).append('"');
         if (!since.isEmpty()) pending.append(",\"sinceStartMs\":").append(since);
         pending.append(",\"elapsedMs\":").append(nowMs).append("}\n");
-        callText[slot] = name + (cause > 0 ? " (причина " + cause + ")" : "") + (since.isEmpty() ? "" : ", " + since + " мс от начала");
+        callText[slot] = (mode >= 0 ? callMode(mode) + " · " : "") + name + (cause > 0 ? " (причина " + cause + ")" : "") + (since.isEmpty() ? "" : ", " + since + " мс от начала");
         callMs[slot] = nowMs;
         if (event == 0x85 || event == 0x81) callStart[slot] = -1;
+    }
+
+    /** Call mode as in AT+ECPI: 0 CS voice (here a CSFB call), 20 IMS voice (VoLTE, checked), 21 IMS video. */
+    static String callMode(int m) {
+        return m == 0 ? "CS" : m == 20 ? "VoLTE" : m == 21 ? "ViLTE" : "режим " + m;
+    }
+
+    /** 0x4902: call information of another kind. Type 5 carries tag 0x134 = 1 in the CSFB call (GSM) and 4 in the
+     *  VoLTE call (LTE); type 7 tag 0x13c = 1 (CSFB) or 2 (VoLTE). Written with the small tags as they are. */
+    private void callInfo(byte[] r, int m, int end, int slot, long nowMs) {
+        int o = m + 16;
+        StringBuilder tags = new StringBuilder();
+        int type = -1;
+        while (o + 4 <= end) {
+            int t = u16(r, o), l = u16(r, o + 2), v = o + 4;
+            if (v + l > end) break;
+            if (t == 0x100 && l >= 4) type = s32(r, v);
+            else if (l >= 1 && l <= 4) {
+                int val = l == 1 ? r[v] & 255 : l == 2 ? u16(r, v) : s32(r, v);
+                tags.append(tags.length() == 0 ? "" : ",").append("\"0x").append(Integer.toHexString(t)).append("\":").append(val);
+            }
+            o = m + ((v + l - m + 7) & ~7);
+        }
+        if (type < 0) return;
+        decoded++;
+        pending.append("{\"source\":\"%SRC%.mipc_call_info\",\"sim\":").append(slot + 1).append(",\"msg\":\"0x4902\",\"type\":").append(type)
+            .append(",\"tags\":{").append(tags).append("},\"elapsedMs\":").append(nowMs).append("}\n");
     }
 
     static String callEvent(int e) {
@@ -155,6 +187,7 @@ final class MipcScan {
             case 7: return "все вызовы завершены";
             case 0x81: return "вызов освобождён";
             case 0x82: return "исходящий вызов создан";
+            case 0x84: return "событие 132 (перед CONNECT)";
             case 0x85: return "вызов завершён";
             default: return "событие " + e;
         }
