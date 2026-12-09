@@ -1,6 +1,6 @@
 # Radio Lab 2 (MTK Radio Lab) — текущее состояние и как продолжить
 
-Состояние на версию **0.89** (ветка `ccr-3f116f09-h69jpk`). Файл нужен, чтобы продолжить работу
+Состояние на версию **0.90** (ветка `ccr-3f116f09-h69jpk`). Файл нужен, чтобы продолжить работу
 в новом чате без потери контекста. Подробная история находок по версиям — в `README.md` (разделы 0.5x–0.84),
 таблица «что декодируется / что осталось» — в `docs/Radio_Lab_decoding_status.xlsx`.
 
@@ -73,7 +73,7 @@
 | `IcdScan` | все LTE-коды ICD, голосовой канал, сводка и подробный блок |
 | `MipcScan` | MIPC: сигнал, каналы, регистрация, звонки, отчёт о звонке |
 | `GsmRrScan` | GSM L3 во время звонка и MM (регистрация, без записи идентификаторов) |
-| `GsmIdleScan` | GSM в простое: BCCH/CCCH (0x1395), RxLev (0x1523), список BA (0x1520), C1 |
+| `GsmIdleScan` | GSM в простое: BCCH/CCCH (0x1395), RxLev (0x1523), список BA (0x1520), отчёт 0x803 (BSIC, CID), C1/C2 |
 | `RadioOverview`, `RadioEvents` | сводка NSG-стиля и журнал событий |
 | `AndroidGsmCell`, `AndroidDataCell`, `AndroidLteBandwidth` | данные Android для сверки |
 | `ModemFilter` | установка/возврат фильтра emdlogger (`assets/catcher_filter_PLS_ICD.bin`) |
@@ -114,7 +114,7 @@ ANDROID_ALL=/path/android-all.jar sh tools/offline/run.sh raw-XXXX.bin.gz out.js
 3. **LTE UL:** мощность передатчика, MCS/PRB UL (кандидаты 0x1d64d, DMF `lte_power[]`).
 4. **Сигнализация:** RRC/NAS в эфире — проверить, есть ли они с полным фильтром (кнопка «Фильтр модема»).
 5. **GSM:** разобрать CC (SETUP с кодеками, DISCONNECT с причиной) — сообщения уже найдены (0x153a, 0x1764, 0x23f6);
-   range-форматы списка частот; в простое — C2 и rest octets SI3/SI4, SI2/SI2quater/SI13.
+   range-форматы списка частот; в простое — SI2/SI2quater/SI13, таймер штрафа для C2.
 6. **VoLTE:** кодек и потери RTP, SIP, QCI радиоканала (неразобранные поля 0x1d631).
 8. WCDMA и 5G NR — в записях не встречались; нужны записи в таких сетях.
 

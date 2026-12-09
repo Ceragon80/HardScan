@@ -45,7 +45,13 @@ final class GsmIdleScan {
 
     static final class Cell {
         int ci = -1, lac = -1, mcc = -1, mnc = -1, crh = -1, txMax = -1, accessMin = -1;
+        int cro = -1, tempOffset, penaltyTime;   // SI3 rest octets, optional selection parameters (TS 44.018 10.5.2.34)
         boolean neci, acs;
+    }
+
+    /** One cell of the modem's GSM report 0x803: ARFCN, BSIC, RxLev, and CI/LAC when it has read the cell's BCCH. */
+    static final class EmCell {
+        int arfcn, bsic, rxlev, ci = -1, lac = -1, mcc = -1, mnc = -1;
     }
 
     private static final class Sim {
@@ -54,12 +60,17 @@ final class GsmIdleScan {
         long rxMs, measMs;
         final Map<Integer, Cell> cells = new HashMap<>();
         final List<Ncell> ba = new ArrayList<>();
+        final Map<Integer, Cell> byCi = new HashMap<>();
+        List<EmCell> em = new ArrayList<>();
+        EmCell emServing;
+        long emMs;
         String lastCell = "";
     }
 
     void record(byte[] r, int len, long nowMs) {
         if (len < 40 || (r[5] & 255) != 0) return;
-        int msg = u16(r, 14), dst = u16(r, 10);
+        int msg = u16(r, 14), dst = u16(r, 10), src = u16(r, 8);
+        if (msg == 0x803 && (src == 0x111 || src == 0x112) && (dst == 0xea || dst == 0xeb) && len >= 32 + 84) { em(r, len, src - 0x111, nowMs); return; }
         if (dst != 0x111 && dst != 0x112) return;
         int slot = dst - 0x111, b = 32;
         Sim s = sims[slot];
@@ -100,6 +111,8 @@ final class GsmIdleScan {
                 c.ci = u16be(r, p);
                 lai(c, r, p + 2);
                 selection(c, r, p + 11);
+                if (p + 20 <= len) restOctets(c, r, p + 16);
+                s.byCi.put(c.ci, c);
                 decoded++;
                 if (ch == 5 && arfcn != s.arfcn && s.arfcn >= 0)
                     row(slot, "gsm_bcch_neighbour", ",\"arfcn\":" + arfcn + ",\"plmn\":\"" + plmn(c) + "\",\"lac\":" + c.lac + ",\"cid\":" + c.ci, nowMs);
@@ -111,6 +124,80 @@ final class GsmIdleScan {
                 decoded++;
             }
         }
+    }
+
+    /** 0x803 (GSM RR → MMI, ≈ every 2 s per SIM, 6200 bytes, src 0x111 SIM1 / 0x112 SIM2), local body:
+     *  @8 serving MCC, MNC, LAC, CI, index (u16 each) | @20 u16 n | @22 n × (MCC, MNC, LAC, CI, index) of neighbours
+     *  whose BCCH was read | @82 u16 m | @84 m × (u16 ARFCN, u8 BSIC (0xff unknown), u8 RxLev 0..63, u16 0).
+     *  The serving cell is the last entry. 1796842013410: SIM2 512/36 CI 1276 LAC 519 and SIM1 45/58 CI 35397 as in
+     *  Android; ARFCN 97 holds BSIC 8 → CI 2641 and BSIC 37 → CI 5552. */
+    private void em(byte[] r, int len, int slot, long nowMs) {
+        int b = 32, m = u16(r, b + 82), n = u16(r, b + 20);
+        if (m == 0 || m > 32 || n > 6 || b + 84 + 6 * m > len) return;
+        List<EmCell> l = new ArrayList<>();
+        for (int i = 0; i < m; i++) {
+            int o = b + 84 + 6 * i;
+            EmCell c = new EmCell();
+            c.arfcn = u16(r, o);
+            c.bsic = r[o + 2] & 255;
+            c.rxlev = r[o + 3] & 255;
+            if (c.arfcn > 1023 || c.rxlev > 63) return;
+            l.add(c);
+        }
+        for (int i = -1; i < n; i++) {
+            int o = i < 0 ? b + 8 : b + 22 + 10 * i, idx = u16(r, o + 8);
+            if (idx >= m) continue;
+            EmCell c = l.get(idx);
+            c.mcc = u16(r, o);
+            c.mnc = u16(r, o + 2);
+            c.lac = u16(r, o + 4);
+            c.ci = u16(r, o + 6);
+        }
+        Sim s = sims[slot];
+        s.emServing = l.get(m - 1);
+        s.em = l.subList(0, m - 1);
+        s.emMs = nowMs;
+        decoded++;
+        EmCell sv = s.emServing;
+        StringBuilder t = new StringBuilder(",\"serving\":").append(emJson(s, sv)).append(",\"neighbours\":[");
+        for (int i = 0; i < s.em.size(); i++) t.append(i == 0 ? "" : ",").append(emJson(s, s.em.get(i)));
+        t.append(']');
+        if (inCall()) t.append(",\"dedicated\":true");
+        row(slot, "gsm_idle_cells", t.toString(), nowMs);
+    }
+
+    private String emJson(Sim s, EmCell c) {
+        StringBuilder t = new StringBuilder("{\"arfcn\":").append(c.arfcn);
+        if (c.bsic != 0xff) t.append(",\"bsic\":").append(c.bsic);
+        t.append(",\"rxlevDbm\":").append(c.rxlev - 110);
+        if (c.ci >= 0) t.append(",\"lac\":").append(c.lac).append(",\"cid\":").append(c.ci);
+        int[] k = c12(s, c);
+        if (k != null) t.append(",\"c1\":").append(k[0]).append(",\"c2\":").append(k[1]);
+        return t.append('}').toString();
+    }
+
+    /** C1 and C2 of TS 45.008 §6.4 from the cell's own SI3 (found by CI). C2 assumes the penalty time has run out:
+     *  C2 = C1 + 2·CRO, or C1 − 2·CRO when PENALTY_TIME = 31; without selection parameters C2 = C1. */
+    private int[] c12(Sim s, EmCell e) {
+        if (e.ci < 0) return null;
+        Cell c = s.byCi.get(e.ci);
+        if (c == null || c.accessMin < 0 || c.txMax < 0) return null;
+        int p = dcs(e.arfcn) ? 30 : 33;
+        int c1 = e.rxlev - c.accessMin - Math.max(txDbm(e.arfcn, c.txMax) - p, 0);
+        int c2 = c.cro < 0 ? c1 : c.penaltyTime == 31 ? c1 - 2 * c.cro : c1 + 2 * c.cro;
+        return new int[] { c1, c2 };
+    }
+
+    /** SI3 rest octets: L/H bits against the 0x2b padding; H first = optional selection parameters present:
+     *  CBQ(1) CELL_RESELECT_OFFSET(6) TEMPORARY_OFFSET(3) PENALTY_TIME(5). */
+    private static void restOctets(Cell c, byte[] r, int p) {
+        int bit0 = (r[p] & 255) >> 7;
+        if (bit0 == 0) { c.cro = 0; c.tempOffset = 0; c.penaltyTime = 0; return; }   // L: no parameters, C2 = C1
+        long v = 0;
+        for (int i = 0; i < 4; i++) v = v << 8 | (r[p + i] & 255);
+        c.cro = (int) (v >> 24) & 63;              // bits 2..7 (after the H bit and CBQ)
+        c.tempOffset = (int) (v >> 21) & 7;
+        c.penaltyTime = (int) (v >> 16) & 31;
     }
 
     private Cell cell(Sim s, int arfcn) {
@@ -136,12 +223,13 @@ final class GsmIdleScan {
     }
 
     private void cellRow(int slot, Sim s, int arfcn, Cell c, long nowMs) {
-        String k = arfcn + "/" + c.ci + "/" + c.lac + "/" + c.crh + "/" + c.accessMin + "/" + c.txMax;
+        String k = arfcn + "/" + c.ci + "/" + c.lac + "/" + c.crh + "/" + c.accessMin + "/" + c.txMax + "/" + c.cro;
         if (k.equals(s.lastCell) || arfcn != s.arfcn) return;
         s.lastCell = k;
         row(slot, "gsm_idle_cell", ",\"arfcn\":" + arfcn + ",\"plmn\":\"" + plmn(c) + "\",\"lac\":" + c.lac + ",\"cid\":" + c.ci
             + ",\"crhDb\":" + 2 * c.crh + ",\"rxlevAccessMinDbm\":" + (c.accessMin - 110) + ",\"txPwrMaxCchDbm\":" + txDbm(arfcn, c.txMax)
-            + ",\"neci\":" + c.neci + ",\"acs\":" + c.acs, nowMs);
+            + ",\"neci\":" + c.neci + ",\"acs\":" + c.acs
+            + (c.cro >= 0 ? ",\"croDb\":" + 2 * c.cro + ",\"tempOffsetDb\":" + 10 * c.tempOffset + ",\"penaltyTimeS\":" + (20 * c.penaltyTime + 20) : ""), nowMs);
     }
 
     /** One row per BA list report: the modem sends it about every 2 s per SIM. */
@@ -213,13 +301,30 @@ final class GsmIdleScan {
         if (!active(slot, nowMs)) return;
         Cell c = s.cells.get(s.arfcn);
         t.append("  2G простой ARFCN ").append(s.arfcn);
+        EmCell es = s.emServing != null && s.emServing.arfcn == s.arfcn ? s.emServing : null;
         if (c != null && c.ci >= 0) t.append(" · ").append(plmn(c)).append(" LAC ").append(c.lac).append(" CID ").append(c.ci);
+        else if (es != null && es.ci >= 0) t.append(" · ").append(es.mcc).append('-').append(es.mnc < 10 ? "0" : "").append(es.mnc).append(" LAC ").append(es.lac).append(" CID ").append(es.ci);
         t.append('\n').append(String.format(Locale.ROOT, "  RxLev %.0f дБм", s.rxlev));
         int c1 = c1(s);
         if (c1 != Integer.MIN_VALUE) t.append("  C1 ").append(c1);
         if (c != null && c.crh >= 0) t.append("  CRH ").append(2 * c.crh).append(" дБ  мин. доступ ").append(c.accessMin - 110);
         t.append("  пейджинг ").append(s.pagings).append('\n');
-        if (!s.ba.isEmpty() && nowMs - s.measMs <= FRESH_MS) {
+        if (s.emServing != null && nowMs - s.emMs <= FRESH_MS) {
+            EmCell sv = s.emServing;
+            int[] k = c12(s, sv);
+            t.append("  BSIC ").append(sv.bsic == 0xff ? "?" : String.valueOf(sv.bsic)).append(k != null ? "  C2 " + k[1] : "").append('\n');
+            List<EmCell> l = new ArrayList<>(s.em);
+            Collections.sort(l, (x, y) -> y.rxlev - x.rxlev);
+            t.append("  Соседи 2G:");
+            for (int i = 0; i < l.size() && i < 6; i++) {
+                EmCell n = l.get(i);
+                int[] kn = c12(s, n);
+                t.append(i == 0 ? " " : " | ").append(n.arfcn).append('/').append(n.bsic == 0xff ? "?" : String.valueOf(n.bsic)).append(' ').append(n.rxlev - 110);
+                if (kn != null) t.append(" C2 ").append(kn[1]);
+                if (n.ci >= 0) t.append(" CID ").append(n.ci);
+            }
+            t.append('\n');
+        } else if (!s.ba.isEmpty() && nowMs - s.measMs <= FRESH_MS) {
             List<Ncell> l = new ArrayList<>(s.ba);
             Collections.sort(l, (x, y) -> Double.compare(y.dbm, x.dbm));
             t.append("  Соседи 2G (BA ").append(l.size()).append("):");
