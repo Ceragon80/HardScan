@@ -1,0 +1,369 @@
+package dev.hardscan.radio;
+
+import java.io.IOException;
+import java.io.Writer;
+import java.util.ArrayDeque;
+import java.util.Locale;
+
+/**
+ * Air (OTA) messages carried by the stock emdlogger filter inside protocol-stack trace records (stream 0, record type 1).
+ * A trace argument of type "byte array" starts with the marker 8f 9a 9a 8d, then u16 4, u32 message type, u16 length and
+ * the message bytes. Found 10.12.2026 by searching the TAC and cell identity of SIB1 at any bit offset
+ * (recordings 1796848503242 and 1796850050382); NSG on the same phone reads the same emdlogger stream.
+ *
+ * Message types (u32) seen, with the trace module (pairs: SIM1 module, SIM2 = SIM1 module + 1):
+ *   0x2bc MIB, 0x2bd BCCH-DL-SCH, 0x2be DL-CCCH, 0x2bf DL-DCCH, 0x2c0 PCCH?, 0x2c1 UL-CCCH, 0x2c2 UL-DCCH,
+ *   0x2c4 UE capability container (ERRC 0x2d6..0x2df); 0x321 NAS EPS (EMM 0x14f/0x150);
+ *   0x1f4 GSM SACCH L3, 0x1f5 GSM BCCH (pseudo length), 0x1f7 GSM CCCH (and 2-byte RACH), 0xc8/0xc9 GSM L2 DL/UL
+ *   (RR 0x111/0x112); 0x191..0x194 GSM MM and GMM (0x161/0x162); 0x1a2 GSM SM (0x133/0x134).
+ * Only broadcast messages (MIB, BCCH, GSM BCCH) are logged as hex: the others may carry subscriber identities.
+ */
+final class OtaScan {
+    private static final int MARK = 0x8d9a9a8f;
+    private static final int KEEP = 16;
+    private final StringBuilder pending = new StringBuilder();
+    private final ArrayDeque<String> recent = new ArrayDeque<>();
+    private long firstMs = -1;
+    long messages;
+    /** SIB1 of the last cell per SIM, for the overview. */
+    private final String[] sib1 = new String[2];
+
+    void record(byte[] r, int len, long nowMs) {
+        int m = -1;
+        for (int i = 16; i + 12 <= len; i++)
+            if ((r[i] & 255) == 0x8f && u32(r, i) == MARK) { m = i; break; }
+        if (m < 0 || u16(r, m + 4) != 4) return;
+        int type = u32(r, m + 6), n = u16(r, m + 10), d = m + 12;
+        if (n <= 0 || d + n > len) return;
+        int module = u16(r, 14);
+        String ch = channel(type);
+        if (ch == null) return;
+        messages++;
+        int slot = slot(module);
+        boolean lte = type >= 0x2bc && type <= 0x2c4;
+        int earfcn = -1, pci = -1;
+        if (lte) {
+            // Cell of the message: u32 EARFCN and u16 PCI among the arguments before the array.
+            for (int o = 16; o + 6 <= m; o++) {
+                int e = u32(r, o), p = u16(r, o + 4);
+                if (e > 0 && e < 70000 && p <= 503) { earfcn = e; pci = p; break; }
+            }
+        }
+        boolean ul = type == 0x2c1 || type == 0x2c2 || type == 0xc9;
+        String name;
+        String extra = "";
+        switch (type) {
+            case 0x2bc: name = "MIB"; extra = mib(r, d, n); break;
+            case 0x2bd: name = bcch(r, d, n); if (name.equals("SIB1")) { extra = sib1Json(r, d, n); if (!extra.isEmpty()) sib1[slot] = sib1Text(r, d, n, earfcn, pci); } break;
+            case 0x2be: name = pick(r, d, 2, "RRC Connection Reestablishment", "RRC Connection Reestablishment Reject", "RRC Connection Reject", "RRC Connection Setup"); break;
+            case 0x2bf: name = pick(r, d, 4, "CSFB Parameters Response CDMA2000", "DL Information Transfer", "Handover From EUTRA Preparation Request",
+                "Mobility From EUTRA Command", "RRC Connection Reconfiguration", "RRC Connection Release", "Security Mode Command", "UE Capability Enquiry",
+                "Counter Check", "UE Information Request", "Logged Measurement Configuration", "RN Reconfiguration", "RRC Connection Resume", "spare", "spare", "spare"); break;
+            case 0x2c0: name = "Paging"; break;
+            case 0x2c1: name = pick(r, d, 1, "RRC Connection Reestablishment Request", "RRC Connection Request"); break;
+            case 0x2c2: name = pick(r, d, 4, "CSFB Parameters Request CDMA2000", "Measurement Report", "RRC Connection Reconfiguration Complete",
+                "RRC Connection Reestablishment Complete", "RRC Connection Setup Complete", "Security Mode Complete", "Security Mode Failure",
+                "UE Capability Information", "UL Handover Preparation Transfer", "UL Information Transfer", "Counter Check Response",
+                "UE Information Response", "Proximity Indication", "RN Reconfiguration Complete", "MBMS Counting Response", "Inter-Freq RSTD Measurement Indication"); break;
+            case 0x2c4: name = "UE EUTRA Capability"; break;
+            case 0x321: { String[] e = emm(r, d, n); name = e[0]; ul = e[1] != null; break; }
+            case 0x1f5: name = gsmRr(r[d + 2] & 255); break;
+            case 0x1f7: name = n <= 2 ? "Channel Request" : gsmRr(r[d + 2] & 255); ul = n <= 2; break;
+            case 0x1f4: name = gsmRr(r[d + 1] & 255); ul = (r[d + 1] & 255) == 0x15 || (r[d + 1] & 255) == 0x16; break;
+            case 0xc8: case 0xc9: name = "LAPDm"; break;
+            default: { String[] g = gsmNas(r, d, n); name = g[0]; ul = g[1] != null; }
+        }
+        boolean broadcast = type == 0x2bc || type == 0x2bd || type == 0x1f5;
+        pending.append("{\"source\":\"%SRC%.ota\",\"sim\":").append(slot + 1).append(",\"ch\":\"").append(ch).append("\",\"dir\":\"")
+            .append(ul ? "ul" : "dl").append("\",\"msg\":\"").append(name).append("\",\"type\":\"0x").append(Integer.toHexString(type))
+            .append("\",\"module\":\"0x").append(Integer.toHexString(module)).append('"');
+        if (earfcn >= 0) pending.append(",\"earfcn\":").append(earfcn).append(",\"pci\":").append(pci);
+        pending.append(",\"len\":").append(n).append(extra);
+        if (broadcast) pending.append(",\"hex\":\"").append(hex(r, d, Math.min(n, 400))).append('"');
+        pending.append(",\"elapsedMs\":").append(nowMs).append("}\n");
+        if (type == 0xc8 || type == 0xc9) return;   // L2 frames: in the log only, the L3 inside comes again as its own message
+        if (firstMs < 0) firstMs = nowMs;
+        String line = String.format(Locale.ROOT, "%6.1f с SIM%d %s %s %s%s", (nowMs - firstMs) / 1000.0, slot + 1, ul ? "↑" : "↓",
+            lte || type == 0x321 ? "LTE" : "GSM", name, earfcn >= 0 ? " " + earfcn + "/" + pci : "");
+        synchronized (recent) {
+            recent.addLast(line);
+            while (recent.size() > KEEP) recent.removeFirst();
+        }
+    }
+
+    /** First module of each SIM1/SIM2 pair (SIM2 = base + 1): ERRC 0x2d6/0x2d8/0x2da/0x2de, EMM 0x14f, MM/GMM 0x161,
+     *  SM 0x133, GSM RR 0x111, 0x122. GSM RR 0x111 carried SIM1's location update after LTE→2G in 1796848503242. */
+    private static final int[] BASES = {0x2d6, 0x2d8, 0x2da, 0x2de, 0x14f, 0x161, 0x133, 0x111, 0x122};
+
+    private static int slot(int module) {
+        for (int b : BASES) if (module == b || module == b + 1) return module - b;
+        return 0;
+    }
+
+    void overview(StringBuilder t) {
+        for (int s = 0; s < 2; s++) if (sib1[s] != null) t.append("SIM").append(s + 1).append(" ").append(sib1[s]).append('\n');
+        synchronized (recent) {
+            if (recent.isEmpty()) return;
+            t.append("Сигнализация (последние ").append(recent.size()).append(")\n");
+            for (String l : recent) t.append("  ").append(l).append('\n');
+        }
+    }
+
+    void flush(Writer out, String prefix) throws IOException {
+        if (pending.length() == 0) return;
+        out.write(pending.toString().replace("%SRC%", prefix));
+        pending.setLength(0);
+    }
+
+    private static String channel(int type) {
+        switch (type) {
+            case 0x2bc: return "BCCH-BCH";
+            case 0x2bd: return "BCCH-DL-SCH";
+            case 0x2be: return "DL-CCCH";
+            case 0x2bf: return "DL-DCCH";
+            case 0x2c0: return "PCCH";
+            case 0x2c1: return "UL-CCCH";
+            case 0x2c2: return "UL-DCCH";
+            case 0x2c4: return "UE-Capability";
+            case 0x321: return "NAS-EPS";
+            case 0x1f4: return "GSM-SACCH";
+            case 0x1f5: return "GSM-BCCH";
+            case 0x1f7: return "GSM-CCCH";
+            case 0xc8: return "GSM-L2-DL";
+            case 0xc9: return "GSM-L2-UL";
+            case 0x191: case 0x192: case 0x193: case 0x194: return "GSM-MM";
+            case 0x1a2: return "GSM-SM";
+            default: return null;
+        }
+    }
+
+    /** First message choice of a c1 CHOICE: one bit for c1 versus extension, then {@code bits} bits of index. */
+    private static String pick(byte[] r, int d, int bits, String... names) {
+        Bits b = new Bits(r, d, 8);
+        if (b.read(1) != 0) return "extension";
+        int i = b.read(bits);
+        return i < names.length ? names[i] : "c1 " + i;
+    }
+
+    private static final String[] SIB_TYPES = {"sib2", "sib3", "sib4", "sib5", "sib6", "sib7", "sib8", "sib9", "sib10", "sib11"};
+
+    /** BCCH-DL-SCH: SIB1, or SystemInformation with the type of its first SIB (later ones need the whole SIB decoded). */
+    private static String bcch(byte[] r, int d, int n) {
+        Bits b = new Bits(r, d, n);
+        if (b.read(1) != 0) return "BCCH extension";
+        if (b.read(1) == 1) return "SIB1";
+        if (b.read(1) != 0) return "System Information (later release)";
+        b.read(1);                       // nonCriticalExtension present
+        int count = b.read(5) + 1;
+        String first = b.read(1) == 1 ? "sib12+" : sibName(b.read(4));
+        return "System Information: " + first + (count > 1 ? " (+" + (count - 1) + ")" : "");
+    }
+
+    private static String sibName(int i) {
+        return i < SIB_TYPES.length ? SIB_TYPES[i] : "sib?" + i;
+    }
+
+    /** MIB: downlink bandwidth (36.331 MasterInformationBlock). */
+    private static String mib(byte[] r, int d, int n) {
+        if (n < 3) return "";
+        int bw = (r[d] & 255) >> 5;
+        int[] rb = {6, 15, 25, 50, 75, 100};
+        return bw < rb.length ? ",\"dlBandwidthRb\":" + rb[bw] : "";
+    }
+
+    static final class Sib1 {
+        final java.util.List<String> plmns = new java.util.ArrayList<>();
+        int tac = -1, cellIdentity = -1, qRxLevMin, pMax = Integer.MIN_VALUE, band = -1;
+        boolean barred, intraFreqReselectionAllowed;
+        final java.util.List<String> schedule = new java.util.ArrayList<>();
+    }
+
+    /** SystemInformationBlockType1 up to the scheduling list (36.331 r8 layout, unaligned PER). */
+    static Sib1 sib1(byte[] r, int d, int n) {
+        try {
+            Bits b = new Bits(r, d, n);
+            if (b.read(1) != 0 || b.read(1) != 1) return null;
+            boolean pMax = b.read(1) == 1, tdd = b.read(1) == 1;
+            b.read(1);                                   // nonCriticalExtension
+            Sib1 s = new Sib1();
+            boolean csgId = b.read(1) == 1;
+            int plmns = b.read(3) + 1;
+            String lastMcc = "";
+            for (int i = 0; i < plmns; i++) {
+                String mcc = lastMcc;
+                if (b.read(1) == 1) mcc = "" + b.read(4) + b.read(4) + b.read(4);
+                int digits = b.read(1) + 2;
+                StringBuilder mnc = new StringBuilder();
+                for (int k = 0; k < digits; k++) mnc.append(b.read(4));
+                boolean reserved = b.read(1) == 0;
+                s.plmns.add(mcc + "-" + mnc + (reserved ? " (зарезервирована)" : ""));
+                lastMcc = mcc;
+            }
+            s.tac = b.read(16);
+            s.cellIdentity = b.read(28);
+            s.barred = b.read(1) == 0;
+            s.intraFreqReselectionAllowed = b.read(1) == 0;
+            b.read(1);                                   // csg-Indication
+            if (csgId) b.read(27);
+            boolean offset = b.read(1) == 1;
+            s.qRxLevMin = 2 * (b.read(6) - 70);
+            if (offset) b.read(3);
+            if (pMax) s.pMax = b.read(6) - 30;
+            s.band = b.read(6) + 1;
+            int si = b.read(5) + 1;
+            int[] period = {8, 16, 32, 64, 128, 256, 512};
+            for (int i = 0; i < si; i++) {
+                int p = b.read(3);
+                int k = b.read(5);
+                StringBuilder sibs = new StringBuilder(i == 0 ? "sib2" : "");
+                for (int j = 0; j < k; j++) {
+                    String t = b.read(1) == 1 ? "ext" : "sib" + (b.read(4) + 3);
+                    sibs.append(sibs.length() == 0 ? "" : "+").append(t);
+                }
+                s.schedule.add((p < period.length ? period[p] * 10 + " мс " : "") + (sibs.length() == 0 ? "—" : sibs));
+            }
+            if (tdd) b.read(7);
+            return s;
+        } catch (IndexOutOfBoundsException e) {
+            return null;
+        }
+    }
+
+    private static String sib1Json(byte[] r, int d, int n) {
+        Sib1 s = sib1(r, d, n);
+        if (s == null) return "";
+        StringBuilder j = new StringBuilder(",\"plmns\":[");
+        for (int i = 0; i < s.plmns.size(); i++) j.append(i == 0 ? "" : ",").append('"').append(s.plmns.get(i)).append('"');
+        j.append("],\"tac\":").append(s.tac).append(",\"eci\":").append(s.cellIdentity).append(",\"enb\":").append(s.cellIdentity >> 8)
+            .append(",\"cellId\":").append(s.cellIdentity & 255).append(",\"barred\":").append(s.barred).append(",\"qRxLevMinDbm\":").append(s.qRxLevMin)
+            .append(",\"band\":").append(s.band);
+        if (s.pMax != Integer.MIN_VALUE) j.append(",\"pMaxDbm\":").append(s.pMax);
+        j.append(",\"schedule\":[");
+        for (int i = 0; i < s.schedule.size(); i++) j.append(i == 0 ? "" : ",").append('"').append(s.schedule.get(i)).append('"');
+        return j.append(']').toString();
+    }
+
+    private static String sib1Text(byte[] r, int d, int n, int earfcn, int pci) {
+        Sib1 s = sib1(r, d, n);
+        if (s == null) return null;
+        StringBuilder t = new StringBuilder("SIB1");
+        if (earfcn >= 0) t.append(' ').append(earfcn).append('/').append(pci);
+        t.append(" · сети ");
+        for (int i = 0; i < s.plmns.size(); i++) t.append(i == 0 ? "" : ", ").append(s.plmns.get(i));
+        t.append(" · TAC ").append(s.tac).append(" · eNB ").append(s.cellIdentity >> 8).append('-').append(s.cellIdentity & 255)
+            .append(" · B").append(s.band).append(" · q-RxLevMin ").append(s.qRxLevMin);
+        if (s.pMax != Integer.MIN_VALUE) t.append(" · P-Max ").append(s.pMax);
+        if (s.barred) t.append(" · сота закрыта");
+        return t.toString();
+    }
+
+    /** NAS EPS: name, and non-null second element for messages sent by the phone. */
+    private static String[] emm(byte[] r, int d, int n) {
+        int h = (r[d] & 255) >> 4, pd = r[d] & 15;
+        if (pd == 7 && h == 12) return new String[]{"Service Request", "ul"};
+        int o = d;
+        if (pd == 7 && h >= 1 && h <= 4) { o = d + 6; if (n < 8) return new String[]{"NAS (защищённое)", null}; pd = r[o] & 15; }
+        if (pd == 7) {
+            int t = r[o + 1] & 255;
+            return new String[]{EMM.getOrDefault(t, String.format(Locale.ROOT, "EMM 0x%02x", t)), EMM_UL.indexOf("," + t + ",") >= 0 ? "ul" : null};
+        }
+        if (pd == 2 && o + 2 < d + n) {
+            int t = r[o + 2] & 255;
+            return new String[]{ESM.getOrDefault(t, String.format(Locale.ROOT, "ESM 0x%02x", t)), ESM_UL.indexOf("," + t + ",") >= 0 ? "ul" : null};
+        }
+        return new String[]{"NAS PD " + pd, null};
+    }
+
+    private static String[] gsmNas(byte[] r, int d, int n) {
+        if (n < 2) return new String[]{"?", null};
+        int pd = r[d] & 15, t = r[d + 1] & 255;
+        switch (pd) {
+            case 5: { t &= 0x3f; return new String[]{MM.getOrDefault(t, String.format(Locale.ROOT, "MM 0x%02x", t)), MM_UL.indexOf("," + t + ",") >= 0 ? "ul" : null}; }
+            case 8: return new String[]{GMM.getOrDefault(t, String.format(Locale.ROOT, "GMM 0x%02x", t)), GMM_UL.indexOf("," + t + ",") >= 0 ? "ul" : null};
+            case 10: return new String[]{SM.getOrDefault(t, String.format(Locale.ROOT, "SM 0x%02x", t)), SM_UL.indexOf("," + t + ",") >= 0 ? "ul" : null};
+            case 3: { t &= 0x3f; return new String[]{CC.getOrDefault(t, String.format(Locale.ROOT, "CC 0x%02x", t)), null}; }
+            case 6: return new String[]{gsmRr(t), null};
+            default: return new String[]{"PD " + pd + String.format(Locale.ROOT, " 0x%02x", t), null};
+        }
+    }
+
+    private static String gsmRr(int t) {
+        return RR.getOrDefault(t, String.format(Locale.ROOT, "RR 0x%02x", t));
+    }
+
+    private static java.util.Map<Integer, String> map(Object... kv) {
+        java.util.Map<Integer, String> m = new java.util.HashMap<>();
+        for (int i = 0; i < kv.length; i += 2) m.put((Integer) kv[i], (String) kv[i + 1]);
+        return m;
+    }
+
+    private static final java.util.Map<Integer, String> EMM = map(0x41, "Attach Request", 0x42, "Attach Accept", 0x43, "Attach Complete",
+        0x44, "Attach Reject", 0x45, "Detach Request", 0x46, "Detach Accept", 0x48, "TAU Request", 0x49, "TAU Accept", 0x4a, "TAU Complete",
+        0x4b, "TAU Reject", 0x4c, "Extended Service Request", 0x4e, "Service Reject", 0x50, "GUTI Reallocation Command",
+        0x51, "GUTI Reallocation Complete", 0x52, "Authentication Request", 0x53, "Authentication Response", 0x54, "Authentication Reject",
+        0x5c, "Authentication Failure", 0x55, "Identity Request", 0x56, "Identity Response", 0x5d, "Security Mode Command",
+        0x5e, "Security Mode Complete", 0x5f, "Security Mode Reject", 0x60, "EMM Status", 0x61, "EMM Information",
+        0x62, "Downlink NAS Transport", 0x63, "Uplink NAS Transport", 0x64, "CS Service Notification");
+    private static final String EMM_UL = ",65,67,72,74,76,81,83,92,86,94,95,99,";
+    private static final java.util.Map<Integer, String> ESM = map(0xc1, "Activate Default EPS Bearer Request", 0xc2, "Activate Default EPS Bearer Accept",
+        0xc3, "Activate Default EPS Bearer Reject", 0xc5, "Activate Dedicated EPS Bearer Request", 0xc6, "Activate Dedicated EPS Bearer Accept",
+        0xc7, "Activate Dedicated EPS Bearer Reject", 0xc9, "Modify EPS Bearer Request", 0xca, "Modify EPS Bearer Accept",
+        0xcd, "Deactivate EPS Bearer Request", 0xce, "Deactivate EPS Bearer Accept", 0xd0, "PDN Connectivity Request",
+        0xd1, "PDN Connectivity Reject", 0xd2, "PDN Disconnect Request", 0xd9, "ESM Information Request", 0xda, "ESM Information Response",
+        0xdb, "ESM Notification", 0xe8, "ESM Status");
+    private static final String ESM_UL = ",194,195,198,199,202,203,206,208,210,212,214,218,";
+    private static final java.util.Map<Integer, String> MM = map(0x01, "IMSI Detach Indication", 0x02, "Location Updating Accept",
+        0x04, "Location Updating Reject", 0x08, "Location Updating Request", 0x11, "Authentication Reject", 0x12, "Authentication Request",
+        0x14, "Authentication Response", 0x1c, "Authentication Failure", 0x18, "Identity Request", 0x19, "Identity Response",
+        0x1a, "TMSI Reallocation Command", 0x1b, "TMSI Reallocation Complete", 0x21, "CM Service Accept", 0x22, "CM Service Reject",
+        0x23, "CM Service Abort", 0x24, "CM Service Request", 0x29, "Abort", 0x32, "MM Status", 0x33, "MM Information");
+    private static final String MM_UL = ",1,8,20,28,25,27,35,36,";
+    private static final java.util.Map<Integer, String> GMM = map(0x01, "GPRS Attach Request", 0x02, "GPRS Attach Accept", 0x03, "GPRS Attach Complete",
+        0x04, "GPRS Attach Reject", 0x05, "GPRS Detach Request", 0x06, "GPRS Detach Accept", 0x08, "Routing Area Update Request",
+        0x09, "Routing Area Update Accept", 0x0a, "Routing Area Update Complete", 0x0b, "Routing Area Update Reject", 0x0c, "GPRS Service Request",
+        0x0d, "GPRS Service Accept", 0x0e, "GPRS Service Reject", 0x10, "P-TMSI Reallocation Command", 0x11, "P-TMSI Reallocation Complete",
+        0x12, "Authentication and Ciphering Request", 0x13, "Authentication and Ciphering Response", 0x14, "Authentication and Ciphering Reject",
+        0x1c, "Authentication and Ciphering Failure", 0x15, "GMM Identity Request", 0x16, "GMM Identity Response", 0x20, "GMM Status", 0x21, "GMM Information");
+    private static final String GMM_UL = ",1,3,8,10,12,17,19,28,22,";
+    private static final java.util.Map<Integer, String> SM = map(0x41, "Activate PDP Context Request", 0x42, "Activate PDP Context Accept",
+        0x43, "Activate PDP Context Reject", 0x44, "Request PDP Context Activation", 0x46, "Deactivate PDP Context Request",
+        0x47, "Deactivate PDP Context Accept", 0x4a, "Modify PDP Context Request", 0x4b, "Modify PDP Context Accept", 0x55, "SM Status");
+    private static final String SM_UL = ",65,75,";
+    private static final java.util.Map<Integer, String> CC = map(0x01, "Alerting", 0x02, "Call Proceeding", 0x03, "Progress", 0x05, "Setup",
+        0x07, "Connect", 0x08, "Call Confirmed", 0x0f, "Connect Acknowledge", 0x25, "Disconnect", 0x2d, "Release", 0x2a, "Release Complete",
+        0x3d, "Status", 0x34, "Status Enquiry");
+    private static final java.util.Map<Integer, String> RR = map(0x3f, "Immediate Assignment", 0x39, "Immediate Assignment Extended",
+        0x3a, "Immediate Assignment Reject", 0x21, "Paging Request Type 1", 0x22, "Paging Request Type 2", 0x24, "Paging Request Type 3",
+        0x19, "System Information Type 1", 0x1a, "System Information Type 2", 0x02, "System Information Type 2bis", 0x03, "System Information Type 2ter",
+        0x07, "System Information Type 2quater", 0x1b, "System Information Type 3", 0x1c, "System Information Type 4",
+        0x1d, "System Information Type 5", 0x05, "System Information Type 5bis", 0x06, "System Information Type 5ter",
+        0x1e, "System Information Type 6", 0x00, "System Information Type 13", 0x15, "Measurement Report", 0x16, "Classmark Change",
+        0x2e, "Assignment Command", 0x29, "Assignment Complete", 0x2b, "Handover Command", 0x2c, "Handover Complete", 0x0d, "Channel Release",
+        0x35, "Ciphering Mode Command", 0x32, "Ciphering Mode Complete", 0x10, "Channel Mode Modify", 0x17, "Channel Mode Modify Acknowledge",
+        0x12, "RR Status", 0x27, "Paging Response", 0x13, "Classmark Enquiry", 0x2d, "Physical Information");
+
+    private static String hex(byte[] r, int o, int n) {
+        StringBuilder s = new StringBuilder(2 * n);
+        for (int i = 0; i < n; i++) s.append(String.format(Locale.ROOT, "%02x", r[o + i] & 255));
+        return s.toString();
+    }
+
+    private static int u16(byte[] r, int o) { return (r[o] & 255) | (r[o + 1] & 255) << 8; }
+    private static int u32(byte[] r, int o) { return u16(r, o) | u16(r, o + 2) << 16; }
+
+    /** Most-significant-bit-first reader for unaligned PER. */
+    static final class Bits {
+        private final byte[] r;
+        private final int end;
+        private int bit;
+        Bits(byte[] r, int o, int n) { this.r = r; this.bit = 8 * o; this.end = 8 * (o + n); }
+        int read(int n) {
+            int v = 0;
+            for (int i = 0; i < n; i++, bit++) {
+                if (bit >= end) throw new IndexOutOfBoundsException();
+                v = v << 1 | ((r[bit >> 3] >> (7 - (bit & 7))) & 1);
+            }
+            return v;
+        }
+    }
+}

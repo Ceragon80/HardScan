@@ -635,6 +635,7 @@ final class DmfTrace {
          cells.gsm.flush(output, live ? "mtk.live" : "nsg");
          cells.gsmIdle.flush(output, live ? "mtk.live" : "nsg");
          cells.rat.flush(output, live ? "mtk.live" : "nsg");
+         cells.ota.flush(output, live ? "mtk.live" : "nsg");
          if (n == -1) break;
          if (Thread.currentThread().isInterrupted()) throw new InterruptedIOException();
          scanned += n;

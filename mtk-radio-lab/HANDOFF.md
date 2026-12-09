@@ -1,6 +1,6 @@
 # Radio Lab 2 (MTK Radio Lab) — текущее состояние и как продолжить
 
-Состояние на версию **1.01** (ветка `ccr-3f116f09-h69jpk`). Файл нужен, чтобы продолжить работу
+Состояние на версию **1.02** (ветка `ccr-3f116f09-h69jpk`). Файл нужен, чтобы продолжить работу
 в новом чате без потери контекста. Подробная история находок по версиям — в `README.md` (разделы 0.5x–0.84),
 таблица «что декодируется / что осталось» — в `docs/Radio_Lab_decoding_status.xlsx`.
 
@@ -146,3 +146,9 @@ ANDROID_ALL=/path/android-all.jar sh tools/offline/run.sh raw-XXXX.bin.gz out.js
 - **NSG и OTA (1.00):** NSG работает через сокет emdlogger (не открывает ccci сам), одновременно с нашим замером нельзя.
   Ключ к фильтру NSG — `filter_history` в /data/mdlog и /data/debuglogger/mdlog1_config; ждём папку «Диагностики» 1.00,
   снятую при работающем NSG.
+
+## OTA (1.02)
+Сообщения эфира LTE/NAS/GSM найдены в трассах типа 1 со штатным фильтром (см. README «1.02»). Декодер — `OtaScan.java`.
+Сделано: имена сообщений, MIB (полоса), SIB1 (PLMN/MOCN, TAC, cellId, q-RxLevMin, P-Max, band, schedulingInfo).
+Дальше: SIB2 (RACH, мощность), SIB3/5/6/7 (пороги перевыбора, в т.ч. LTE→2G), RRC Reconfiguration (measConfig, SCell),
+Measurement Report, NAS (без идентификаторов), затем экраны в стиле NSG (docs/NSG_parity_plan.md).

@@ -45,6 +45,7 @@ final class L1CellScan {
     final IcdScan icd = new IcdScan(events);
     final GsmRrScan gsm = new GsmRrScan(events);
     final GsmIdleScan gsmIdle = new GsmIdleScan(events);
+    final OtaScan ota = new OtaScan();
     final RatTransitions rat = new RatTransitions(events);
     private final Map<Long, Cell> cells = new HashMap<>();
 
@@ -128,6 +129,7 @@ final class L1CellScan {
             records++;
             if (recLength == 16 + 19 && (rec[5] & 255) == 1 && (rec[6] & 255) == 0xf8 && u32(8) == CELL_TRACE) cell(nowMs, sink);
             else if (recLength == 16 && (rec[5] & 255) == 5 && (rec[8] & 255) == 1 && (rec[9] & 255) == 1) { icd.tick(u32(10) & 0xffffffffL); mipc.tick(u32(10) & 0xffffffffL); }
+            else if ((rec[5] & 255) == 1 && recLength <= rec.length && recLength > 28) ota.record(rec, recLength, nowMs);
             else if ((rec[5] & 255) == 0 && recLength <= rec.length) {
                 mipc.record(rec, recLength, nowMs);
                 meas.record(rec, recLength, nowMs);

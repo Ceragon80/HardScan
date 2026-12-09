@@ -23,7 +23,9 @@ final class RadioOverview {
             t.append("━━ SIM").append(slot + 1).append(slot == dataSlot ? " · данные" : "").append(" ━━\n").append(s);
         }
         String ev = cells.events.text();
-        if (t.length() == 0 && ev.isEmpty()) return "";
-        return "СВОДКА\n" + t + ev + "\n";
+        if (t.length() == 0 && ev.isEmpty() && cells.ota.messages == 0) return "";
+        StringBuilder o = new StringBuilder();
+        cells.ota.overview(o);
+        return "СВОДКА\n" + t + ev + o + "\n";
     }
 }
