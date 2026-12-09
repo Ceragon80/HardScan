@@ -73,7 +73,9 @@ final class MipcScan {
     /** Access technology bits of MIPC (as in SIGNAL "act"): 1/2/4 GSM, GPRS, EDGE; 8.. UMTS family; 0x1000 LTE. */
     static String act(int a) {
         if (a == 0x1000) return "LTE";
-        if (a >= 0x2000) return "NR?" + a;
+        // 0x2000: reported for an LTE cell (same TAC and ECI as the earlier LTE report), probably LTE with CA.
+        if (a == 0x2000) return "LTE-CA?";
+        if (a > 0x2000) return "NR?" + a;
         if (a >= 8) return "UMTS";
         if (a >= 1) return a == 1 ? "GSM" : a == 2 ? "GPRS" : "EDGE";
         return "нет";
@@ -105,7 +107,7 @@ final class MipcScan {
         StringBuilder row = new StringBuilder("{\"source\":\"%SRC%.mipc_registration\",\"sim\":").append(slot + 1)
             .append(",\"msg\":\"MIPC_NW_GET_REGISTER_STATE_CNF\",\"state\":").append(state).append(",\"act\":").append(act)
             .append(",\"rat\":\"").append(a).append("\",\"plmn\":\"").append(plmn).append('"');
-        boolean lte = act == 0x1000;
+        boolean lte = act == 0x1000 || act == 0x2000;
         if (lac > 0 && lac != 0xffffffffL) row.append(lte ? ",\"tac\":" : ",\"lac\":").append(lac);
         if (cid > 0 && cid != 0xffffffffL) row.append(lte ? ",\"eci\":" : ",\"cid\":").append(cid);
         regText[slot] = String.format(Locale.ROOT, "%s %s %s %d %s %d", a, plmn, lte ? "TAC" : "LAC", lac, lte ? "ECI" : "CID", cid);
@@ -188,6 +190,7 @@ final class MipcScan {
             case 0x81: return "вызов освобождён";
             case 0x82: return "исходящий вызов создан";
             case 0x84: return "событие 132 (перед CONNECT)";
+            case 0x86: return "событие 134 (перед DISCONNECT)";
             case 0x85: return "вызов завершён";
             default: return "событие " + e;
         }

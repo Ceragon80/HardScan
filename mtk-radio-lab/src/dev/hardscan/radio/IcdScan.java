@@ -96,10 +96,15 @@ final class IcdScan {
         decoded++;
         double sincePrev = rrcTick[slot] >= 0 && tick >= rrcTick[slot] ? (tick - rrcTick[slot]) / TICKS_PER_MS : -1;
         String extra = "";
-        if (state == 2 && cause == 0xff && (rrc[slot] == 2 || rrc[slot] == 0)) {
-            reselections[slot]++;
+        if (state == 2 && cause == 0xff) {
             CellId pc = cellIds[slot].get(0);
-            extra = ",\"reselection\":true" + (pc != null ? ",\"earfcn\":" + pc.earfcn + ",\"pci\":" + pc.pci : "");
+            long key = pc == null ? -1 : (long) pc.earfcn << 16 | pc.pci;
+            // A reselection only when the camped cell differs from the one of the previous idle report.
+            if ((rrc[slot] == 2 || rrc[slot] == 0) && key >= 0 && key != idleCell[slot]) {
+                reselections[slot]++;
+                extra = ",\"reselection\":true,\"earfcn\":" + pc.earfcn + ",\"pci\":" + pc.pci;
+            }
+            if (key >= 0) idleCell[slot] = key;
         }
         if (state == 3) setupTick[slot] = tick;
         else if (state == 4 && cause == 0x20 && setupTick[slot] >= 0 && tick >= setupTick[slot]) {
@@ -135,7 +140,7 @@ final class IcdScan {
         rrcTick[slot] = tick;
         rrcMs[slot] = nowMs;
     }
-    private final long[] rrcMs = new long[2], reselections = new long[2];
+    private final long[] rrcMs = new long[2], reselections = new long[2], idleCell = {-1, -1};
 
     private final int[] phMin = {99, 99}, phMax = {-99, -99}, phLast = new int[2], phN = new int[2];
     private final long[] phSum = new long[2], phTick = {-1, -1}, phMs = new long[2];
