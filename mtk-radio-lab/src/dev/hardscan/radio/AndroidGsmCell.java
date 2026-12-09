@@ -126,7 +126,7 @@ final class AndroidGsmCell {
                 if (n.getTransportType() != 1) continue;
                 CellIdentity c = n.getCellIdentity();
                 row.append(first ? "" : ",").append("{\"domain\":").append(n.getDomain()).append(",\"tech\":").append(n.getAccessNetworkTechnology())
-                    .append(",\"reg\":").append(n.getRegistrationState()).append(",\"cell\":\"").append(c == null ? "null" : c.getClass().getSimpleName()).append("\"}");
+                    .append(",\"registered\":").append(n.isRegistered()).append(",\"cell\":\"").append(c == null ? "null" : c.getClass().getSimpleName()).append("\"}");
                 first = false;
             }
             row.append(']');
