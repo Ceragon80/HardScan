@@ -116,6 +116,7 @@ final class IcdScan {
         }
         if (state == 3) {
             setupTick[slot] = tick;
+            if (cause == 0x0c) pagingTick[slot] = tick;
             setupCause[slot] = cause;
             extra = ",\"purpose\":\"" + purpose(cause) + "\"";
         }
@@ -160,13 +161,18 @@ final class IcdScan {
     }
     private final String[] harqPer = new String[2];
     private final int[] setupCause = new int[2];
+    private final long[] pagingTick = {-1, -1};
+
+    /** Modem time of the last RRC setup for paging (cause 0x0c), −1 = none. */
+    long pagingTick(int slot) { return pagingTick[slot]; }
 
     /** Cause byte of the RRC "connecting" state. 0x10 only when a VoLTE call was set up (mo-VoiceCall?);
      *  0x0d before data; 0x0e before a CSFB call but also after calls and in a data recording, so probably
-     *  signalling (mo-Signalling: extended service request, TAU); 0x0c once, in idle (mt-Access, paging?). */
+     *  signalling (mo-Signalling: extended service request, TAU); 0x0c right before an incoming VoLTE call and before
+     *  an incoming CSFB call (1796834235003, 1796834078903): mt-Access, the answer to paging. */
     static String purpose(int cause) {
         switch (cause) {
-            case 0x0c: return "вызов из сети?";
+            case 0x0c: return "ответ на вызов из сети";
             case 0x0d: return "данные";
             case 0x0e: return "сигнализация";
             case 0x10: return "голос";
@@ -455,6 +461,7 @@ final class IcdScan {
             bearerSet[slot].clear();
             voiceStreak[slot].clear();
             voiceRb[slot] = null;
+            voiceConfirmed[slot] = false;
             if (old != null) {
                 releaseCount[slot]++;
                 events.add(nowMs, slot, "соединение освобождено (" + old.earfcn + "/" + old.pci + ")");
@@ -578,10 +585,13 @@ final class IcdScan {
     private final java.util.Map<String, Integer>[] voiceStreak = new java.util.Map[]{new java.util.HashMap<String, Integer>(), new java.util.HashMap<String, Integer>()};
     private final String[] voiceRb = new String[2];
     private final long[] voiceTb = new long[2], voiceBytes = new long[2], voicePeriodTb = new long[2], voicePeriodBytes = new long[2];
-    private final boolean[] volte = new boolean[2];
+    private final boolean[] volte = new boolean[2], voiceConfirmed = new boolean[2];
 
     /** Set from MIPC: a VoLTE call of this SIM is being set up or in progress. */
-    void volteCall(int slot, boolean on) { volte[slot] = on; }
+    void volteCall(int slot, boolean on) {
+        volte[slot] = on;
+        if (on && voiceRb[slot] != null) voiceConfirmed[slot] = true;
+    }
 
     /** The VoLTE voice bearer by its uplink traffic: in both VoLTE recordings it is a DRB set up for the call with
      *  at most 50 TBs a second (one voice frame per 20 ms), 10–70 bytes per TB (AMR-WB frames, 6-byte SID frames
@@ -603,6 +613,7 @@ final class IcdScan {
     static final int UL_PDCP = 0x5c239;
     private final String[] pdcpText = new String[2];
     private final long[] pdcpMs = new long[2], voicePackets = {-1, -1};
+    private final boolean[] pdcpZero = new boolean[2];
 
     /** 0x5c239, about once a second: uplink packets per radio bearer. u32 version | u32 blocks, then blocks of
      *  112 bytes: u32 bearer id (as in 0x1d631) | u32 bytes | … | u32 packets @28 | …. Checked: in the speed test the
@@ -628,6 +639,8 @@ final class IcdScan {
         row.append(']');
         pdcpText[slot] = text.toString();
         pdcpMs[slot] = nowMs;
+        if (text.length() == 0 && pdcpZero[slot]) return;   // idle: one row of zeros, not one a second
+        pdcpZero[slot] = text.length() == 0;
         pending.append(row).append(",\"elapsedMs\":").append(nowMs).append("}\n");
     }
 
@@ -775,7 +788,8 @@ final class IcdScan {
                 t.append(String.format(Locale.ROOT, " · UL BLER %.0f %%", 100.0 * harqNack[slot] / harqTb[slot]));
             t.append('\n');
         }
-        if (voiceRb[slot] != null) t.append("  Голос ").append(voiceRb[slot]).append(volte[slot] ? " · VoLTE" : " · по трафику")
+        if (volte[slot] && voiceRb[slot] != null) voiceConfirmed[slot] = true;
+        if (voiceRb[slot] != null) t.append("  Голос ").append(voiceRb[slot]).append(voiceConfirmed[slot] ? " · VoLTE" : " · по трафику")
             .append(voicePackets[slot] >= 0 && nowMs - pdcpMs[slot] <= FRESH_MS ? " · UL " + voicePackets[slot] + " пакетов/с" : String.format(Locale.ROOT, " · UL %d TB/с", voicePeriodTb[slot]))
             .append(String.format(Locale.ROOT, ", %.1f кбит/с", voicePeriodBytes[slot] * 8 / 1000.0)).append('\n');
         if (reportMs[slot] != 0 && nowMs - reportMs[slot] <= FRESH_MS) {

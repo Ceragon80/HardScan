@@ -74,13 +74,15 @@ final class MipcScan {
     private final int[] regAct = {-1, -1};
     private final String[] regPlmn = new String[2], callReport = new String[2];
     private final CallState[] cs = new CallState[2];
-    private final long[] lastCsfbEnd = {-1, -1};
+    private final long[] lastCsfbEnd = {-1, -1}, paging = {-1, -1};
+
+    void pagingTick(int slot, long t) { paging[slot] = t; }
 
     /** One call from creation (0x82 outgoing, 0 incoming) to its end (0x85), times in modem ms from creation. */
     static final class CallState {
         boolean incoming, gsm;
         int mode = -1, cause = -1;
-        long startTick, proceeding = -1, alerting = -1, connect = -1, disconnect = -1, gsmMs = -1;
+        long startTick, proceeding = -1, alerting = -1, connect = -1, disconnect = -1, gsmMs = -1, pagingMs = -1;
         int channelChanges;
     }
 
@@ -202,6 +204,9 @@ final class MipcScan {
             c.incoming = event == 0;
             c.startTick = tick;
             c.gsm = regAct[slot] >= 1 && regAct[slot] <= 4;
+            // Incoming call: time from the RRC setup for paging in LTE (ICD 0x1d809 cause 0x0c) to the call setup.
+            if (c.incoming && paging[slot] >= 0 && tick >= paging[slot] && tick - paging[slot] < 15 * 15625)
+                c.pagingMs = Math.round((tick - paging[slot]) / 15.625);
             events.add(nowMs, slot, c.incoming ? "входящий вызов" : "исходящий вызов");
             return;
         }
@@ -244,6 +249,7 @@ final class MipcScan {
         if (talk >= 0) row.append(",\"talkMs\":").append(talk);
         if (c.disconnect >= 0) row.append(",\"endMs\":").append(c.disconnect);
         if (c.gsmMs >= 0) row.append(",\"gsmRegisteredMs\":").append(c.gsmMs);
+        if (c.pagingMs >= 0) row.append(",\"pagingToSetupMs\":").append(c.pagingMs);
         if (c.channelChanges > 0) row.append(",\"channelChangesInCall\":").append(c.channelChanges);
         if (c.gsm && c.mode != 20 && c.mode != 21) lastCsfbEnd[slot] = tick;
         if (c.cause > 0) row.append(",\"cause\":").append(c.cause).append(",\"causeName\":\"").append(causeName(c.cause)).append('"');
@@ -255,6 +261,7 @@ final class MipcScan {
 
     private static String callText(CallState c, boolean ended) {
         StringBuilder t = new StringBuilder(domain(c)).append(c.incoming ? " входящий" : " исходящий");
+        if (c.pagingMs >= 0) t.append(" · вызов из сети в LTE за ").append(sec(c.pagingMs)).append(" до SETUP");
         if (c.gsmMs >= 0) t.append(" · в 2G через ").append(sec(c.gsmMs));
         if (c.alerting >= 0) t.append(" · гудки ").append(sec(c.alerting));
         if (c.connect >= 0) t.append(" · ответ ").append(sec(c.connect));
