@@ -137,3 +137,5 @@ ANDROID_ALL=/path/android-all.jar sh tools/offline/run.sh raw-XXXX.bin.gz out.js
 - **0.98:** emdlogger при старте сам кладёт штатный фильтр из образа модема (`restore_image_from_pt`). Полный фильтр
   ставится без перезапуска; проверять по `modem_filter=full` и `mipc_messages` в итогах. Если не подействует —
   смотреть поток `thrDetectFilter` и пути `/data/mdlog/catcher_filter_%s_%s.bin`, `mdlog1_customize_config` в emdlogger.
+- **Полный фильтр проверен (запись 1796850050382):** ставится в 0.98 и действует, но LTE RRC в эфире (SIB1/3/7) не даёт.
+  Пороги LTE→2G и список PLMN MOCN из журнала модема не получить; работать со штатным фильтром.
