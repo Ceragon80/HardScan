@@ -69,9 +69,48 @@ final class IcdScan {
         else if (base == MEAS_REPORT && n >= 308) measReport(r, body, n, slot, nowMs);
         else if (base == MEAS_CONFIG && n >= 4) measConfig(r, body, n, slot, nowMs);
         else if (base == HANDOVER && n >= 24) handover(r, body, slot, nowMs);
+        else if (base == BEARERS && n >= 8) bearers(r, body, n, slot, nowMs);
+    }
+
+    static final int BEARERS = 0x1d631;
+    private final String[] lastBearers = new String[2];
+    @SuppressWarnings("unchecked")
+    private final java.util.Map<String, String>[] bearerSet = new java.util.Map[]{new java.util.TreeMap<String, String>(), new java.util.TreeMap<String, String>()};
+
+    /** 0x1d631: radio bearers. u32 version | u32 count | entries of 32 bytes: u8 id (0x21 SRB1, 0x22 SRB2,
+     *  otherwise DRB id) | u8 | 30 bytes not decoded yet. Each record lists only the bearers set up or changed
+     *  (RRC setup, reconfiguration, handover); the full set is kept here until the RRC release. */
+    private void bearers(byte[] r, int b, int n, int slot, long nowMs) {
+        long count = u32(r, b + 4);
+        if (count == 0 || count > 16 || 8 + 32 * count > n) return;
+        decoded++;
+        StringBuilder row = new StringBuilder("{\"source\":\"%SRC%.lte_radio_bearers\",\"sim\":").append(slot + 1)
+            .append(",\"icd\":\"0x1d631\",\"bearers\":[");
+        for (int k = 0; k < count; k++) {
+            int o = b + 8 + 32 * k, id = r[o] & 255;
+            String name = id == 0x21 ? "SRB1" : id == 0x22 ? "SRB2" : "DRB" + id;
+            if (k > 0) row.append(',');
+            StringBuilder raw = new StringBuilder();
+            for (int i = 1; i < 16; i++) raw.append(String.format(Locale.ROOT, "%02x", r[o + i] & 255));
+            row.append("{\"rb\":\"").append(name).append("\",\"raw\":\"").append(raw).append("\"}");
+            bearerSet[slot].put(name, raw.toString());
+        }
+        row.append("],\"all\":\"").append(String.join(" ", bearerSet[slot].keySet())).append('"');
+        String s = row.toString();
+        if (s.equals(lastBearers[slot])) return;
+        lastBearers[slot] = s;
+        pending.append(s).append(",\"elapsedMs\":").append(nowMs).append("}\n");
     }
 
     static final int HANDOVER = 0x1d81d;
+    /** Modem time: 16-byte records of type 5 in stream 0x00, 15 | u32 16 | 05 f8 fd | 01 01 | u32 ticks.
+     *  15625 ticks per second (64 µs): checked against the once-a-second 0x5c229 in two recordings. */
+    static final double TICKS_PER_MS = 15.625;
+    private long tick = -1;
+    private final long[] hoStartTick = {-1, -1};
+
+    void tick(long t) { tick = t; }
+
     private final long[] hoStartMs = new long[2], hoCount = new long[2], releaseCount = new long[2];
     private final int[] hoSrcEarfcn = new int[2], hoSrcPci = {-1, -1};
     private final String[] hoText = new String[2];
@@ -87,6 +126,7 @@ final class IcdScan {
         CellId pc = cellIds[slot].get(0);
         if (phase == 0) {
             hoStartMs[slot] = nowMs;
+            hoStartTick[slot] = tick;
             hoSrcEarfcn[slot] = (int) src;
             hoSrcPci[slot] = pc != null && pc.earfcn == src ? pc.pci : -1;
             return;
@@ -101,12 +141,16 @@ final class IcdScan {
         long eci = u32(r, b + 8);
         if (eci != 0 && eci != 0xffffffffL) row.append(",\"fromEci\":").append(eci).append(",\"fromEnb\":").append(eci >> 8).append(",\"fromCellId\":").append(eci & 255);
         row.append(",\"toEarfcn\":").append(dst).append(",\"toPci\":").append(pci);
+        double modemMs = hoStartTick[slot] >= 0 && tick >= hoStartTick[slot] && hoSrcEarfcn[slot] == src
+            ? (tick - hoStartTick[slot]) / TICKS_PER_MS : -1;
+        if (modemMs >= 0 && modemMs < 10000) row.append(",\"durationMs\":").append(String.format(Locale.ROOT, "%.1f", modemMs));
         if (dur >= 0) row.append(",\"hostGapMs\":").append(dur);
         row.append(",\"raw\":[").append(r[b + 1] & 255).append(',').append((int) u32(r, b + 16)).append(']');
         pending.append(row).append(",\"elapsedMs\":").append(nowMs).append("}\n");
         hoText[slot] = String.format(Locale.ROOT, "%s %d/%s -> %d/%d", src != dst ? "межчастотный" : sp == pci ? "в той же соте" : "внутричастотный",
-            src, sp >= 0 ? String.valueOf(sp) : "?", dst, pci);
+            src, sp >= 0 ? String.valueOf(sp) : "?", dst, pci) + (modemMs >= 0 && modemMs < 10000 ? String.format(Locale.ROOT, ", %.0f мс", modemMs) : "");
         hoStartMs[slot] = 0;
+        hoStartTick[slot] = -1;
     }
 
     static final int UL_HARQ = 0x5c229, UL_SCHED = 0x5c215, MEAS_REPORT = 0x5c405, MEAS_CONFIG = 0x1d859;
@@ -138,7 +182,9 @@ final class IcdScan {
      *  u8 RSRP | u8 RSRQ | u8 q3 | u8 | u8 | u8 intra cells | …; u32 frequencies @80, blocks of 56 bytes from @84:
      *  u32 cells | u32 EARFCN | cells of 8 bytes (up to 6); intra cells of 8 bytes from @308).
      *  Cell: u16 PCI | u8 RSRP | u8 RSRQ | u8 q3 | 3 bytes. RSRP = v − 140 dBm, RSRQ = v / 2 − 20 dB (3GPP ranges);
-     *  matched the EL1 trace exactly (median 0 dB) for serving, intra and inter cells. */
+     *  matched the EL1 trace exactly (median 0 dB) for serving, intra and inter cells.
+     *  q3 = RS-SINR report value (36.133: −23 dB + 0.5 dB steps), written as v / 2 − 23.5 dB;
+     *  against 0x415f PCell SINR r = 0.94–0.96, slope 0.5, three recordings. */
     private void measReport(byte[] r, int b, int n, int slot, long nowMs) {
         int cc = r[b + 1] & 255;
         if (cc > 7) return;
@@ -164,7 +210,9 @@ final class IcdScan {
             MeasCell c = list.get(i);
             if (i > 0) row.append(',');
             row.append("{\"type\":\"").append(c.kind).append("\",\"earfcn\":").append(c.earfcn).append(",\"pci\":").append(c.pci)
-                .append(",\"rsrp\":").append(c.rsrp).append(",\"rsrq\":").append(q2(c.rsrq)).append(",\"q3\":").append(c.q3).append('}');
+                .append(",\"rsrp\":").append(c.rsrp).append(",\"rsrq\":").append(q2(c.rsrq)).append(",\"q3\":").append(c.q3);
+            if (c.q3 > 0 && c.q3 <= 127) row.append(",\"sinr\":").append(q2(c.q3 - 47));
+            row.append('}');
         }
         row.append(']');
         String s = row.toString();
@@ -269,6 +317,7 @@ final class IcdScan {
         c.pci = u16(r, b + 32);
         if (c.cc == 0 && c.earfcn == -1 && c.pci == 0xffff) {
             CellId old = cellIds[slot].remove(0);
+            bearerSet[slot].clear();
             if (old != null) {
                 releaseCount[slot]++;
                 lastCell[slot * 4] = null;
@@ -504,7 +553,18 @@ final class IcdScan {
                 }
                 t.append("  Отчёт измерений: соседей ").append(intra).append(" на своей частоте, ").append(inter)
                     .append(" на других ").append(freqs).append('\n');
+                List<MeasCell> best = new ArrayList<>();
+                java.util.Set<String> seen = new java.util.HashSet<>();
+                for (List<MeasCell> l : reports[slot].values()) for (MeasCell c : l)
+                    if (!c.kind.equals("serving") && seen.add(c.earfcn + "/" + c.pci)) best.add(c);
+                java.util.Collections.sort(best, (x, y) -> y.rsrp - x.rsrp);
+                for (int i = 0; i < Math.min(4, best.size()); i++) {
+                    MeasCell c = best.get(i);
+                    t.append(String.format(Locale.ROOT, "    %s %d/%d  RSRP %d  RSRQ %s%s\n", c.kind.equals("intra") ? "своя" : "друг.",
+                        c.earfcn, c.pci, c.rsrp, q2(c.rsrq), c.q3 > 0 && c.q3 <= 127 ? "  SINR " + q2(c.q3 - 47) : ""));
+                }
             }
+            if (!bearerSet[slot].isEmpty()) t.append("  Радиоканалы: ").append(String.join(" ", bearerSet[slot].keySet())).append('\n');
             if (hoCount[slot] > 0 || releaseCount[slot] > 0) {
                 t.append("  Хэндоверов ").append(hoCount[slot]).append(", разрывов соединения ").append(releaseCount[slot]).append('\n');
                 if (hoText[slot] != null) t.append("  Последний хэндовер: ").append(hoText[slot]).append('\n');
