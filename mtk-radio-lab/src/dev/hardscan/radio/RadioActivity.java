@@ -106,7 +106,8 @@ public final class RadioActivity extends Activity {
                 if(st.error!=null)return;
                 new android.app.AlertDialog.Builder(this).setTitle("Фильтр модема")
                     .setMessage(st.text()+"\n\nПолный фильтр (PLS_PS_ONLY + блоки ICD из пресета Default) отправляет модему все блоки явно: внутренних сообщений и MIPC в журнале больше. "
-                        +"Перед установкой штатный файл сохраняется рядом (catcher_filter_PLS_PS_ONLY.radiolab-orig). После смены emdlogger перезапускается.")
+                        +"Перед установкой штатный файл сохраняется рядом (catcher_filter_PLS_PS_ONLY.radiolab-orig). emdlogger не перезапускается: "
+                        +"при перезапуске и после перезагрузки телефона он сам ставит штатный фильтр из образа модема. Фильтр читается в начале замера.")
                     .setPositiveButton("Установить полный",(d,w)->filterAction(true))
                     .setNeutralButton("Вернуть штатный",(d,w)->filterAction(false))
                     .setNegativeButton("Закрыть",null).show();

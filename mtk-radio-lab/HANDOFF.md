@@ -1,6 +1,6 @@
 # Radio Lab 2 (MTK Radio Lab) — текущее состояние и как продолжить
 
-Состояние на версию **0.97** (ветка `ccr-3f116f09-h69jpk`). Файл нужен, чтобы продолжить работу
+Состояние на версию **0.98** (ветка `ccr-3f116f09-h69jpk`). Файл нужен, чтобы продолжить работу
 в новом чате без потери контекста. Подробная история находок по версиям — в `README.md` (разделы 0.5x–0.84),
 таблица «что декодируется / что осталось» — в `docs/Radio_Lab_decoding_status.xlsx`.
 
@@ -134,3 +134,6 @@ ANDROID_ALL=/path/android-all.jar sh tools/offline/run.sh raw-XXXX.bin.gz out.js
 - **Полный фильтр не держится (0.97).** В двух записях после «Установить полный» фильтр был штатным. 0.97 проверяет md5
   после перезапуска emdlogger и пишет `mtk.live.modem_filter_install`. Если emdlogger подменяет файл — искать, откуда он
   берёт фильтр (getprop, /vendor/etc/mdlog, настройки EngineerMode), и ставить туда или запускать захват без перезапуска.
+- **0.98:** emdlogger при старте сам кладёт штатный фильтр из образа модема (`restore_image_from_pt`). Полный фильтр
+  ставится без перезапуска; проверять по `modem_filter=full` и `mipc_messages` в итогах. Если не подействует —
+  смотреть поток `thrDetectFilter` и пути `/data/mdlog/catcher_filter_%s_%s.bin`, `mdlog1_customize_config` в emdlogger.

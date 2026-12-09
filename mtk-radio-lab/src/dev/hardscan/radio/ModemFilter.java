@@ -17,7 +17,7 @@ import java.util.concurrent.TimeUnit;
  * the APK (assets/catcher_filter_PLS_ICD.bin, 40025 bytes: PLS_PS_ONLY plus the ICD blocks of the Default preset)
  * sends every block explicitly; with it the log carries about 17 times more MIPC messages.
  * Install: the current file is kept once as catcher_filter_PLS_PS_ONLY.radiolab-orig in the same folder, the content is
- * replaced with cat (owner, mode and SELinux label stay), then emdlogger restarts. Restore writes the copy back.
+ * replaced with cat (owner, mode and SELinux label stay), emdlogger is not restarted: when it starts it extracts md1_filter_PLS_PS_ONLY from the modem image over this file. Restore writes the copy back.
  */
 final class ModemFilter {
     static final String DIR = "/data/mdlog/", TARGET = DIR + "catcher_filter_PLS_PS_ONLY.bin",
@@ -76,7 +76,7 @@ final class ModemFilter {
         return st;
     }
 
-    /** Installs the full filter and restarts emdlogger. Returns a one-line result for the screen. */
+    /** Installs the full filter without restarting emdlogger. Returns a one-line result for the screen. */
     static String installFull(Context context) throws IOException {
         File tmp = new File(context.getCacheDir(), ASSET);
         try (InputStream in = context.getAssets().open(ASSET); OutputStream out = new FileOutputStream(tmp)) {
@@ -91,7 +91,9 @@ final class ModemFilter {
             + "for f in " + TARGET + " " + String.join(" ", OLD_BACKUPS) + "; do if [ ! -s " + BACKUP + " ] && [ -s $f ] && [ $(wc -c < $f) -le " + STOCK_MAX + " ]; then cat $f > " + BACKUP + "; fi; done; "
             + "[ -s " + BACKUP + " ] || { echo nobackup; exit 4; }; "
             + "cat " + src + " > " + TARGET + "; sync; echo before=$(md5sum " + TARGET + " | cut -d' ' -f1); "
-            + "stop emdlogger; sleep 2; start emdlogger; sleep 4; echo after=$(md5sum " + TARGET + " | cut -d' ' -f1); "
+            // No restart: at start emdlogger extracts md1_filter_PLS_PS_ONLY from the modem image over this file (seen in 0.97).
+            // The file is read again when a capture starts or resumes logging ("pass initial filter").
+            + "sleep 5; echo after=$(md5sum " + TARGET + " | cut -d' ' -f1); "
             + "echo props=$(getprop | grep -iE 'mdlog|emdlog|catcher' | tr '\\n' ' ' | cut -c1-600); echo ok", 50);
         tmp.delete();
         if (!out.contains("ok")) lastInstall = "{\"source\":\"mtk.live.modem_filter_install\",\"error\":\"" + out.trim().replace("\\", "/").replace("\"", "'").replace("\n", " ") + "\"}";
@@ -103,8 +105,8 @@ final class ModemFilter {
             + "\",\"props\":\"" + tag(out, "props").replace("\\", "/").replace("\"", "'") + "\"}";
         if (!FULL_MD5.equals(before)) throw new IOException("файл не записался (md5 " + before + ")");
         // emdlogger may put its own filter back when it starts: say so instead of reporting success.
-        if (!FULL_MD5.equals(after)) throw new IOException("emdlogger при перезапуске вернул штатный фильтр (md5 " + after + ")");
-        return "Полный фильтр установлен и остался после перезапуска emdlogger";
+        if (!FULL_MD5.equals(after)) throw new IOException("emdlogger сразу вернул штатный фильтр (md5 " + after + ")");
+        return "Полный фильтр записан без перезапуска emdlogger. Не перезагружайте телефон до замера: при старте emdlogger ставит штатный";
     }
 
     /** JSON row describing the last install attempt (null if none in this process); written at the next session start. */
@@ -120,10 +122,10 @@ final class ModemFilter {
         StringBuilder from = new StringBuilder("for f in " + BACKUP);
         for (String s : OLD_BACKUPS) from.append(' ').append(s);
         String out = su(from + "; do if [ -s $f ] && [ $(wc -c < $f) -le " + STOCK_MAX + " ]; then cat $f > " + TARGET
-            + "; sync; stop emdlogger; sleep 2; start emdlogger; echo ok $f; exit 0; fi; done; echo nocopy", 40);
+            + "; sync; echo ok $f; exit 0; fi; done; echo nocopy", 40);
         if (out.contains("nocopy")) throw new IOException("копия штатного фильтра не найдена");
         if (!out.contains("ok")) throw new IOException("не удалось: " + out.trim());
-        return "Штатный фильтр возвращён (" + out.substring(out.indexOf("ok") + 3).trim() + "), emdlogger перезапущен";
+        return "Штатный фильтр возвращён (" + out.substring(out.indexOf("ok") + 3).trim() + ")";
     }
 
     private static String su(String command, int seconds) throws IOException {
