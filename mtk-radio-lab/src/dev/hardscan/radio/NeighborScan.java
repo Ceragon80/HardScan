@@ -42,21 +42,29 @@ final class NeighborScan {
     private final Map<Long, Cell>[] cells = new Map[]{new HashMap<Long, Cell>(), new HashMap<Long, Cell>()};
     private final StringBuilder pending = new StringBuilder();
     private final String[] lastRow = new String[6];
-    private final int[] servEarfcn = new int[2], servPci = {-1, -1};
+    private final int[] servEarfcn = new int[2], servPci = {-1, -1}, idleEarfcn = new int[2], idlePci = new int[2];
+    private final long[] idleMs = new long[2];
     private final MipcScan mipc;
 
     NeighborScan(MipcScan mipc) {
         this.mipc = mipc;
     }
 
-    /** Serving EARFCN/PCI of a slot: the MIPC LTE PCell if known, else the last idle-mode serving message. */
+    /** Serving EARFCN/PCI of a slot: the MIPC LTE PCell while connected; after MIPC reported no carriers,
+     *  the idle-mode serving message 0x5bed if it came later; otherwise unknown. */
     private boolean servingId(int slot) {
         int[] p = mipc == null ? null : mipc.lteServing(slot);
         if (p != null) {
             servEarfcn[slot] = p[0];
             servPci[slot] = p[1];
+            return true;
         }
-        return servEarfcn[slot] > 0 && servPci[slot] >= 0;
+        if (idleEarfcn[slot] > 0 && (mipc == null || idleMs[slot] >= mipc.carriersMs(slot))) {
+            servEarfcn[slot] = idleEarfcn[slot];
+            servPci[slot] = idlePci[slot];
+            return true;
+        }
+        return false;
     }
 
     void record(byte[] r, int len, long nowMs) {
@@ -152,8 +160,9 @@ final class NeighborScan {
         int pci = u16(r, b + 12), rsrp = s16(r, b + 18);
         if (earfcn == 0 || earfcn > 70000 || pci > 1007 || rsrp >= 0 || rsrp < -180 * 4) return;
         messages++;
-        servEarfcn[slot] = (int) earfcn;
-        servPci[slot] = pci;
+        idleEarfcn[slot] = (int) earfcn;
+        idlePci[slot] = pci;
+        idleMs[slot] = nowMs;
         Cell cell = serve(slot, (int) earfcn, pci, nowMs);
         cell.rsrpQ = rsrp;
         cell.rsrqQ = s16(r, b + 20);

@@ -177,6 +177,11 @@ final class MipcScan {
         return null;
     }
 
+    /** Time of the last carrier report for this slot (0 = none). */
+    long carriersMs(int slot) {
+        return carriersMs[slot];
+    }
+
     /** Write decoded rows; source prefix "mtk.live" or "nsg". */
     void flush(Writer out, String prefix) throws IOException {
         if (pending.length() == 0) return;

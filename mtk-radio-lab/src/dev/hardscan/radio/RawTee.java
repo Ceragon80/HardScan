@@ -10,14 +10,34 @@ import java.io.OutputStream;
 import java.util.zip.Deflater;
 import java.util.zip.GZIPOutputStream;
 
-/** Copies the first bytes of the modem stream into a gzip file for offline decoding of the binary frames. */
+/**
+ * Copies the modem stream into a gzip file for offline decoding of the binary frames.
+ * The first {@link #LIMIT} bytes are copied as they are. After that only the frames of stream 0x00
+ * (internal messages and the L1 cell trace) are kept, up to {@link #TOTAL} bytes written, so a long
+ * capture still has its internal messages to the end. Frames: AC CA EF 10 | u32 length | u8 | u8 stream |
+ * 6 bytes | body. The cut at {@link #LIMIT} falls inside a frame; the copy then resumes at the next frame
+ * header, which offline readers find by its magic.
+ */
 final class RawTee extends FilterInputStream {
-    static final long LIMIT = 64L * 1024 * 1024;
+    static final long LIMIT = 64L * 1024 * 1024, TOTAL = 192L * 1024 * 1024;
+    private static final int MAX_FRAME = 1 << 20;
+    private static final byte[] MAGIC = {(byte) 0xac, (byte) 0xca, (byte) 0xef, 0x10};
     private OutputStream out;
-    long copied;
+    long copied, filtered;
+    private final byte[] hdr = new byte[16];
+    private int hn;
+    private long rem;
+    private boolean keep;
+    private final long limit, total;
 
     RawTee(InputStream in, File target) throws IOException {
+        this(in, target, LIMIT, TOTAL);
+    }
+
+    RawTee(InputStream in, File target, long limit, long total) throws IOException {
         super(in);
+        this.limit = limit;
+        this.total = total;
         out = new BufferedOutputStream(new GZIPOutputStream(new FileOutputStream(target), 65536) {
             { def.setLevel(Deflater.BEST_SPEED); }
         }, 65536);
@@ -29,19 +49,56 @@ final class RawTee extends FilterInputStream {
 
     @Override public int read() throws IOException {
         int c = super.read();
-        if (c >= 0 && out != null) { out.write(c); if (++copied >= LIMIT) finish(); }
+        if (c >= 0 && out != null) tee(new byte[]{(byte) c}, 0, 1);
         return c;
     }
 
     @Override public int read(byte[] b, int off, int len) throws IOException {
         int n = super.read(b, off, len);
-        if (n > 0 && out != null) {
-            int k = (int) Math.min(n, LIMIT - copied);
+        if (n > 0 && out != null) tee(b, off, n);
+        return n;
+    }
+
+    private void tee(byte[] b, int off, int n) throws IOException {
+        if (copied < limit) {
+            int k = (int) Math.min(n, limit - copied);
             out.write(b, off, k);
             copied += k;
-            if (copied >= LIMIT) finish();
+            off += k;
+            n -= k;
         }
-        return n;
+        int end = off + n;
+        while (off < end && out != null) {
+            if (rem > 0) {
+                int k = (int) Math.min(rem, end - off);
+                if (keep) write(b, off, k);
+                off += k;
+                rem -= k;
+                continue;
+            }
+            byte c = b[off++];
+            if (hn < 4 && c != MAGIC[hn]) {
+                hn = c == MAGIC[0] ? 1 : 0;
+                hdr[0] = MAGIC[0];
+                continue;
+            }
+            hdr[hn++] = c;
+            if (hn < 16) continue;
+            hn = 0;
+            long length = (hdr[4] & 255) | (hdr[5] & 255) << 8 | (hdr[6] & 255) << 16 | (long) (hdr[7] & 255) << 24;
+            if (length > MAX_FRAME) continue;
+            keep = hdr[9] == 0 && copied + 16 + length <= total;
+            if (keep) {
+                write(hdr, 0, 16);
+                filtered++;
+            }
+            rem = length;
+        }
+    }
+
+    private void write(byte[] b, int off, int n) throws IOException {
+        out.write(b, off, n);
+        copied += n;
     }
 
     void finish() throws IOException {
