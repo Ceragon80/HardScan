@@ -50,6 +50,7 @@ final class GsmRrScan {
         if (o + 2 > end) return;
         messages++;
         int pd = r[o] & 0x0f, type = r[o + 1] & 255;
+        if (pd == 5) { mm(r, o + 2, end, type & 0x3f, dl, nowMs); return; }
         if (pd != 6) return;
         int b = o + 2;
         if (dl) {
@@ -62,6 +63,73 @@ final class GsmRrScan {
             else if (type == 0x0d && b + 1 <= end) { decoded++; row("gsm_channel_release", ",\"rrCause\":" + (r[b] & 255), nowMs); released = true; dedicated = false; events.add(nowMs, slot, "2G: канал освобождён"); }
         } else if (type == 0x15 && b + 16 <= end) measurementReport(r, b, nowMs);
         else if (type == 0x2c) { decoded++; row("gsm_handover_complete", "", nowMs); }
+    }
+
+    /** Mobility management, TS 24.008 §9.2 (UL types carry N(SD) in bits 7-8, masked off). In 1796842165133 SIM1 lost
+     *  LTE, tried the 2G network 250-01 and got LOCATION UPDATING REJECT cause 11. Identities (IMSI, TMSI) are never
+     *  written: only their type. */
+    private void mm(byte[] r, int b, int end, int type, boolean dl, long nowMs) {
+        String name, extra = "";
+        int cause = -1;
+        switch (type) {
+            case 0x08: name = "location_updating_request";
+                if (b < end) extra = ",\"luType\":" + (r[b] & 3) + ",\"luTypeName\":\"" + luType(r[b] & 3) + "\"";
+                break;
+            case 0x02: name = "location_updating_accept";
+                if (b + 5 <= end) extra = ",\"lac\":" + ((r[b + 3] & 255) << 8 | (r[b + 4] & 255));
+                break;
+            case 0x04: name = "location_updating_reject"; if (b < end) cause = r[b] & 255; break;
+            case 0x18: name = "identity_request"; if (b < end) extra = ",\"identityType\":" + (r[b] & 7); break;
+            case 0x19: name = "identity_response"; break;
+            case 0x12: name = "authentication_request"; break;
+            case 0x14: name = "authentication_response"; break;
+            case 0x11: name = "authentication_reject"; break;
+            case 0x1a: name = "tmsi_reallocation_command"; break;
+            case 0x24: name = "cm_service_request";
+                if (b < end) extra = ",\"serviceType\":" + (r[b] & 15);
+                break;
+            case 0x21: name = "cm_service_accept"; break;
+            case 0x22: name = "cm_service_reject"; if (b < end) cause = r[b] & 255; break;
+            case 0x01: name = "imsi_detach_indication"; break;
+            default: return;
+        }
+        decoded++;
+        if (cause >= 0) extra += ",\"cause\":" + cause + ",\"causeName\":\"" + mmCause(cause) + "\"";
+        row("gsm_mm", ",\"dir\":\"" + (dl ? "dl" : "ul") + "\",\"msg\":\"" + name + "\"" + extra, nowMs);
+        if (type == 0x04) events.add(nowMs, slot, "2G: отказ в регистрации (" + cause + " " + mmCause(cause) + ")");
+        else if (type == 0x02) events.add(nowMs, slot, "2G: регистрация принята");
+        else if (type == 0x22) events.add(nowMs, slot, "2G: отказ в обслуживании (" + cause + " " + mmCause(cause) + ")");
+        else if (type == 0x11) events.add(nowMs, slot, "2G: отказ в аутентификации");
+    }
+
+    private static String luType(int t) {
+        return t == 0 ? "обычное" : t == 1 ? "периодическое" : t == 2 ? "IMSI attach" : "резерв";
+    }
+
+    /** Reject causes of TS 24.008 §10.5.3.6 and Annex G. */
+    static String mmCause(int c) {
+        switch (c) {
+            case 2: return "IMSI неизвестен в HLR";
+            case 3: return "недопустимая MS";
+            case 4: return "IMSI неизвестен в VLR";
+            case 5: return "IMEI не принят";
+            case 6: return "недопустимое ME";
+            case 11: return "PLMN не разрешена";
+            case 12: return "LA не разрешена";
+            case 13: return "роуминг в LA не разрешён";
+            case 15: return "нет подходящих сот в LA";
+            case 17: return "сбой сети";
+            case 22: return "перегрузка";
+            case 25: return "не авторизован для CSG";
+            case 32: return "услуга не поддерживается";
+            case 33: return "услуга не подписана";
+            case 34: return "услуга временно недоступна";
+            case 38: return "вызов не идентифицирован";
+            case 95: return "семантически неверное сообщение";
+            case 96: return "неверный обязательный элемент";
+            case 111: return "ошибка протокола";
+            default: return "причина " + c;
+        }
     }
 
     /** SI5 / SI5bis / SI5ter: neighbour cell description, 16 octets (TS 44.018 10.5.2.22 / 10.5.2.22a). */

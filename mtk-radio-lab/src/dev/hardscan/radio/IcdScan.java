@@ -39,6 +39,8 @@ final class IcdScan {
     long rrcSetups() { return setups[0] + setups[1]; }
 
     long rrcFailures() { return setupFails[0] + setupFails[1]; }
+    long rrcFailureSeries() { return failSeries[0] + failSeries[1]; }
+    long pingPongs() { return pingPong[0] + pingPong[1]; }
 
     static final class Cc {
         int index, earfcn, ulEarfcn, pci, rsrp, rsrq, sinr;
@@ -88,6 +90,8 @@ final class IcdScan {
     private static final String[] RRC_NAMES = {"INACTIVE", "?1", "IDLE", "CONNECTING", "CONNECTED", "RELEASING"};
     private final int[] rrc = {-1, -1}, rrcCause = new int[2];
     private final long[] rrcTick = {-1, -1}, setupTick = {-1, -1}, lossTick = {-1, -1};
+    private final long[] failTick = {-1, -1}, failSeries = new long[2];
+    private final int[] seriesLen = new int[2];
     private final long[] setups = new long[2], setupFails = new long[2], reest = new long[2], setupSumMs = new long[2];
     private final String[] lastSetup = new String[2], lastReest = new String[2];
 
@@ -125,13 +129,18 @@ final class IcdScan {
             setups[slot]++;
             setupSumMs[slot] += ms;
             lastSetup[slot] = ms + " мс";
-            extra = ",\"setupMs\":" + ms + ",\"purpose\":\"" + purpose(setupCause[slot]) + "\"";
-            events.add(nowMs, slot, "RRC установлено (" + purpose(setupCause[slot]) + ") за " + ms + " мс");
+            int before = failTick[slot] >= 0 && tick - failTick[slot] < 2000 * TICKS_PER_MS ? seriesLen[slot] : 0;
+            extra = ",\"setupMs\":" + ms + ",\"purpose\":\"" + purpose(setupCause[slot]) + "\"" + (before > 0 ? ",\"afterFailures\":" + before : "");
+            events.add(nowMs, slot, "RRC установлено (" + purpose(setupCause[slot]) + ") за " + ms + " мс" + (before > 0 ? " после " + before + " неудач" : ""));
             setupTick[slot] = -1;
         } else if (state == 2 && rrc[slot] == 3) {
             setupFails[slot]++;
-            extra = ",\"setupFailed\":true";
-            events.add(nowMs, slot, "RRC: неудачная попытка установления");
+            // Attempts closer than 2 s form one series: 20 in 1.5 s at RSRP -106 / SINR -7 in 1796842165133.
+            boolean same = failTick[slot] >= 0 && tick >= failTick[slot] && tick - failTick[slot] < 2000 * TICKS_PER_MS;
+            failTick[slot] = tick;
+            if (same) seriesLen[slot]++;
+            else { failSeries[slot]++; seriesLen[slot] = 1; events.add(nowMs, slot, "RRC: неудачные попытки установления"); }
+            extra = ",\"setupFailed\":true,\"series\":" + failSeries[slot] + ",\"attempt\":" + seriesLen[slot];
             setupTick[slot] = -1;
         } else if (state == 4 && cause == 0x16) {
             lossTick[slot] = tick;
@@ -248,7 +257,8 @@ final class IcdScan {
 
     void tick(long t) { tick = t; }
 
-    private final long[] hoStartMs = new long[2], hoCount = new long[2], releaseCount = new long[2];
+    private final long[] hoStartMs = new long[2], hoCount = new long[2], releaseCount = new long[2], pingPong = new long[2];
+    private final long[][] leftCell = new long[2][4], leftTick = {{-1, -1, -1, -1}, {-1, -1, -1, -1}};
     private final int[] hoSrcEarfcn = new int[2], hoSrcPci = {-1, -1};
     private final String[] hoText = new String[2];
 
@@ -272,8 +282,21 @@ final class IcdScan {
             return;
         }
         hoCount[slot]++;
-        long dur = hoStartMs[slot] != 0 && hoSrcEarfcn[slot] == src ? nowMs - hoStartMs[slot] : -1;
         int sp = hoSrcPci[slot];
+        // Ping-pong: back to a cell that a handover of the last 10 s left (1425/356 -> 38100/249 -> 1425/352 ->
+        // 38100/249 -> 1425/356 within 8 s in 1796842165133). Handovers inside one cell do not count.
+        boolean pp = false;
+        long target = dst * 2000 + pci, limit = (long) (10000 * TICKS_PER_MS);
+        if (!(src == dst && sp == pci))
+            for (int i = 0; i < 4; i++)
+                if (leftTick[slot][i] >= 0 && tick >= leftTick[slot][i] && tick - leftTick[slot][i] < limit && leftCell[slot][i] == target) pp = true;
+        if (pp) pingPong[slot]++;
+        if (sp >= 0 && !(src == dst && sp == pci)) {
+            int i = (int) (hoCount[slot] % 4);
+            leftCell[slot][i] = src * 2000 + sp;
+            leftTick[slot][i] = tick;
+        }
+        long dur = hoStartMs[slot] != 0 && hoSrcEarfcn[slot] == src ? nowMs - hoStartMs[slot] : -1;
         StringBuilder row = new StringBuilder("{\"source\":\"%SRC%.lte_handover\",\"sim\":").append(slot + 1)
             .append(",\"icd\":\"0x1d81d\",\"type\":\"").append(src != dst ? "inter" : sp == pci ? "intra_cell" : "intra")
             .append("\",\"fromEarfcn\":").append(src);
@@ -285,11 +308,12 @@ final class IcdScan {
             ? (tick - hoStartTick[slot]) / TICKS_PER_MS : -1;
         if (modemMs >= 0 && modemMs < 10000) row.append(",\"durationMs\":").append(String.format(Locale.ROOT, "%.1f", modemMs));
         if (dur >= 0) row.append(",\"hostGapMs\":").append(dur);
+        if (pp) row.append(",\"pingPong\":true");
         row.append(",\"raw\":[").append(r[b + 1] & 255).append(',').append((int) u32(r, b + 16)).append(']');
         pending.append(row).append(",\"elapsedMs\":").append(nowMs).append("}\n");
         hoText[slot] = String.format(Locale.ROOT, "%s %d/%s -> %d/%d", src != dst ? "межчастотный" : sp == pci ? "в той же соте" : "внутричастотный",
             src, sp >= 0 ? String.valueOf(sp) : "?", dst, pci) + (modemMs >= 0 && modemMs < 10000 ? String.format(Locale.ROOT, ", %.0f мс", modemMs) : "");
-        events.add(nowMs, slot, "хэндовер " + hoText[slot]);
+        events.add(nowMs, slot, "хэндовер " + hoText[slot] + (pp ? " · пинг-понг" : ""));
         hoStartMs[slot] = 0;
         hoStartTick[slot] = -1;
     }
@@ -808,7 +832,7 @@ final class IcdScan {
             }
         }
         if (hoCount[slot] > 0 || releaseCount[slot] > 0 || setups[slot] > 0)
-            t.append("  HO ").append(hoCount[slot]).append(" · RRC уст. ").append(setups[slot]).append(setupFails[slot] > 0 ? " (неудач " + setupFails[slot] + ")" : "")
+            t.append("  HO ").append(hoCount[slot]).append(pingPong[slot] > 0 ? " (пинг-понг " + pingPong[slot] + ")" : "").append(" · RRC уст. ").append(setups[slot]).append(setupFails[slot] > 0 ? " (неудач " + setupFails[slot] + " в " + failSeries[slot] + " сер.)" : "")
                 .append(" · разрывов ").append(releaseCount[slot]).append(reselections[slot] > 0 ? " · перевыборов " + reselections[slot] : "").append('\n');
         return true;
     }
@@ -856,7 +880,7 @@ final class IcdScan {
             if (rrc[slot] >= 0) {
                 t.append("  RRC ").append(RRC_NAMES[rrc[slot]]);
                 if (setups[slot] > 0) t.append(String.format(Locale.ROOT, " · установлений %d, среднее %d мс", setups[slot], setupSumMs[slot] / setups[slot]));
-                if (setupFails[slot] > 0) t.append(", неудач ").append(setupFails[slot]);
+                if (setupFails[slot] > 0) t.append(", неудачных попыток ").append(setupFails[slot]).append(" (серий ").append(failSeries[slot]).append(')');
                 if (reselections[slot] > 0) t.append(", перевыборов соты ").append(reselections[slot]);
                 if (reest[slot] > 0) t.append(", восстановлений ").append(reest[slot]).append(lastReest[slot] != null ? " (" + lastReest[slot] + ")" : "");
                 t.append('\n');
@@ -865,7 +889,7 @@ final class IcdScan {
             if (!bearerSet[slot].isEmpty()) t.append("  Радиоканалы: ").append(String.join(" ", bearerSet[slot].keySet()))
                 .append(voiceRb[slot] != null ? " · голос " + voiceRb[slot] : "").append('\n');
             if (hoCount[slot] > 0 || releaseCount[slot] > 0) {
-                t.append("  Хэндоверов ").append(hoCount[slot]).append(", разрывов соединения ").append(releaseCount[slot]).append('\n');
+                t.append("  Хэндоверов ").append(hoCount[slot]).append(pingPong[slot] > 0 ? " (пинг-понг " + pingPong[slot] + ")" : "").append(", разрывов соединения ").append(releaseCount[slot]).append('\n');
                 if (hoText[slot] != null) t.append("  Последний хэндовер: ").append(hoText[slot]).append('\n');
             }
             if (measConfigText[slot] != null) t.append("  События измерений:\n").append(measConfigText[slot]);
