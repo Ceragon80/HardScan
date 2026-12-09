@@ -14,6 +14,7 @@ final class RadioOverview {
             boolean lte = cells.icd.overview(s, slot, nowMs);
             int len = s.length();
             cells.mipc.overview(s, slot, nowMs);
+            cells.gsm.overview(s, slot, nowMs);
             String g = gsm == null ? null : gsm.line(slot);
             if (g != null) s.append("  ").append(g).append('\n');
             if (!lte && s.length() == 0) continue;

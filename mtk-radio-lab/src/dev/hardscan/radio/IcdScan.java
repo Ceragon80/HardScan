@@ -75,6 +75,7 @@ final class IcdScan {
         else if (base == PDN && n >= 16) apn(r, body, n, slot, nowMs);
         else if (base == UL_HARQ && n >= 12 + 132) ulHarq(r, body, n, slot, nowMs);
         else if (base == UL_SCHED && n >= 32) ulSched(r, body, slot);
+        else if (base == UL_PDCP && n >= 8) ulPdcp(r, body, n, slot, nowMs);
         else if (base == MEAS_REPORT && n >= 308) measReport(r, body, n, slot, nowMs);
         else if (base == MEAS_CONFIG && n >= 4) measConfig(r, body, n, slot, nowMs);
         else if (base == HANDOVER && n >= 24) handover(r, body, slot, nowMs);
@@ -599,6 +600,37 @@ final class IcdScan {
         }
     }
 
+    static final int UL_PDCP = 0x5c239;
+    private final String[] pdcpText = new String[2];
+    private final long[] pdcpMs = new long[2], voicePackets = {-1, -1};
+
+    /** 0x5c239, about once a second: uplink packets per radio bearer. u32 version | u32 blocks, then blocks of
+     *  112 bytes: u32 bearer id (as in 0x1d631) | u32 bytes | … | u32 packets @28 | …. Checked: in the speed test the
+     *  bytes follow the UL rate (r = 0.98) and the packets the DL rate (TCP ACKs, about 85 bytes each); in the VoLTE
+     *  recordings one block per DRB, SRB1 and SRB2. Layer (PDCP or RLC) not known. */
+    private void ulPdcp(byte[] r, int b, int n, int slot, long nowMs) {
+        long blocks = u32(r, b + 4);
+        if (blocks < 1 || blocks > 12 || 8 + 112 * blocks > n) return;
+        decoded++;
+        StringBuilder row = new StringBuilder("{\"source\":\"%SRC%.lte_ul_packets\",\"sim\":").append(slot + 1)
+            .append(",\"icd\":\"0x5c239\",\"bearers\":[");
+        StringBuilder text = new StringBuilder();
+        voicePackets[slot] = -1;
+        for (int k = 0; k < blocks; k++) {
+            int o = b + 8 + 112 * k, id = (int) u32(r, o);
+            long bytes = u32(r, o + 4), packets = u32(r, o + 28);
+            String rb = id == 0x21 ? "SRB1" : id == 0x22 ? "SRB2" : "DRB" + id;
+            if (k > 0) row.append(',');
+            row.append("{\"rb\":\"").append(rb).append("\",\"bytes\":").append(bytes).append(",\"packets\":").append(packets).append('}');
+            if (packets > 0) text.append(text.length() == 0 ? "" : ", ").append(rb).append(' ').append(packets).append(" пак. по ").append(bytes / packets).append(" Б");
+            if (rb.equals(voiceRb[slot])) voicePackets[slot] = packets;
+        }
+        row.append(']');
+        pdcpText[slot] = text.toString();
+        pdcpMs[slot] = nowMs;
+        pending.append(row).append(",\"elapsedMs\":").append(nowMs).append("}\n");
+    }
+
     /** 0x1da01: PDN context; the APN is stored as a length-prefixed DNS name (labels). */
     private void apn(byte[] r, int b, int n, int slot, long nowMs) {
         for (int i = 0; i < n; i++) {
@@ -744,7 +776,8 @@ final class IcdScan {
             t.append('\n');
         }
         if (voiceRb[slot] != null) t.append("  Голос ").append(voiceRb[slot]).append(volte[slot] ? " · VoLTE" : " · по трафику")
-            .append(String.format(Locale.ROOT, " · UL %d TB/с, %.1f кбит/с", voicePeriodTb[slot], voicePeriodBytes[slot] * 8 / 1000.0)).append('\n');
+            .append(voicePackets[slot] >= 0 && nowMs - pdcpMs[slot] <= FRESH_MS ? " · UL " + voicePackets[slot] + " пакетов/с" : String.format(Locale.ROOT, " · UL %d TB/с", voicePeriodTb[slot]))
+            .append(String.format(Locale.ROOT, ", %.1f кбит/с", voicePeriodBytes[slot] * 8 / 1000.0)).append('\n');
         if (reportMs[slot] != 0 && nowMs - reportMs[slot] <= FRESH_MS) {
             List<MeasCell> best = new ArrayList<>();
             java.util.Set<String> seen = new java.util.HashSet<>();
@@ -784,6 +817,8 @@ final class IcdScan {
                     100.0 * harqNack[slot] / harqTb[slot], bufShown[slot] / 1024));
             if (harqMs[slot] != 0 && nowMs - harqMs[slot] <= FRESH_MS && harqPer[slot] != null && !harqPer[slot].isEmpty())
                 t.append("    по каналам: ").append(harqPer[slot]).append('\n');
+            if (pdcpMs[slot] != 0 && nowMs - pdcpMs[slot] <= FRESH_MS && pdcpText[slot] != null && !pdcpText[slot].isEmpty())
+                t.append("  UL пакеты: ").append(pdcpText[slot]).append('\n');
             if (reportMs[slot] != 0 && nowMs - reportMs[slot] <= FRESH_MS) {
                 int intra = 0, inter = 0;
                 java.util.Set<Integer> freqs = new java.util.TreeSet<>();

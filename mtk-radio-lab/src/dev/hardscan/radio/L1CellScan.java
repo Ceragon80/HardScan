@@ -43,6 +43,7 @@ final class L1CellScan {
     final MipcScan mipc = new MipcScan(events);
     final NeighborScan meas = new NeighborScan(mipc);
     final IcdScan icd = new IcdScan(events);
+    final GsmRrScan gsm = new GsmRrScan(events);
     private final Map<Long, Cell> cells = new HashMap<>();
 
     static final class Cell {
@@ -131,6 +132,9 @@ final class L1CellScan {
                 icd.record(rec, recLength, nowMs);
                 icd.volteCall(0, mipc.volteCall(0));
                 icd.volteCall(1, mipc.volteCall(1));
+                int a0 = mipc.registeredAct(0), a1 = mipc.registeredAct(1);
+                gsm.slot = a1 >= 1 && a1 <= 4 && !(a0 >= 1 && a0 <= 4) ? 1 : 0;
+                gsm.record(rec, recLength, nowMs);
             }
         }
     }
