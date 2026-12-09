@@ -423,18 +423,22 @@ final class IcdScan {
         StringBuilder text = new StringBuilder();
         for (int k = 0; k < items; k++) {
             int o = b + 4 + 28 * k;
-            int event = r[o + 3] & 255, ttt = u16(r, o + 6);
+            int event = r[o + 3] & 255, ttt = u16(r, o + 6), rat = r[o + 4] & 255;
             long earfcn = u32(r, o + 8);
-            String thr1 = threshold(r, o + 16), thr2 = threshold(r, o + 20);
+            String thr1 = threshold(r, o + 16), thr2 = rat == 3 ? threshold(r, o + 20) : interRat(r, o + 20, rat);
+            if (event == 8 && thr1 != null && (r[o + 17] & 255) == 1) b2Rsrp[slot] = (u16(r, o + 18)) - 140;
             int offset = (int) u32(r, o + 24);
             if (k > 0) row.append(',');
-            row.append("{\"measId\":").append(r[o] & 255).append(",\"event\":\"").append(event >= 1 && event <= 6 ? "A" + event : "E" + event)
-                .append("\",\"earfcn\":").append(earfcn).append(",\"tttMs\":").append(ttt);
+            String ev = event >= 1 && event <= 6 ? "A" + event : event == 7 ? "B1" : event == 8 ? "B2" : "E" + event;
+            String ratName = rat == 3 ? "LTE" : rat == 0 ? "GERAN" : rat == 1 ? "UTRA" : "rat" + rat;
+            row.append("{\"measId\":").append(r[o] & 255).append(",\"event\":\"").append(ev).append('"');
+            if (rat != 3) row.append(",\"rat\":\"").append(ratName).append('"');
+            row.append(rat == 0 ? ",\"arfcn\":" : rat == 1 ? ",\"uarfcn\":" : ",\"earfcn\":").append(earfcn).append(",\"tttMs\":").append(ttt);
             if (thr1 != null) row.append(",\"threshold1\":\"").append(thr1).append('"');
             if (thr2 != null) row.append(",\"threshold2\":\"").append(thr2).append('"');
             if (event == 3 || event == 6) row.append(",\"offsetDb\":").append(q2(offset));
             row.append('}');
-            text.append("  A").append(event).append(' ').append(earfcn);
+            text.append("  ").append(ev).append(' ').append(rat == 3 ? "" : ratName + " ").append(earfcn);
             if (thr1 != null) text.append(' ').append(thr1);
             if (thr2 != null) text.append(" / ").append(thr2);
             if (event == 3 || event == 6) text.append(" смещ. ").append(q2(offset)).append(" дБ");
@@ -447,6 +451,18 @@ final class IcdScan {
         lastConfig[slot] = s;
         pending.append(s).append(",\"elapsedMs\":").append(nowMs).append("}\n");
     }
+
+    /** Second threshold of B1/B2: GERAN RSSI 0..63 → v − 110 dBm (TS 36.331 ThresholdGERAN); UTRA kept raw (RSCP or
+     *  Ec/N0 is not told apart, flag 1 seen). */
+    private static String interRat(byte[] r, int o, int rat) {
+        int v = u16(r, o + 2);
+        if ((r[o + 1] & 255) == 0) return null;
+        if (rat == 0) return "RSSI " + (v - 110) + " дБм";
+        return "UTRA " + ((r[o] & 255) == 1 ? "f1" : "f" + (r[o] & 255)) + ":" + v;
+    }
+
+    /** Serving-RSRP threshold of the last B2 (LTE → 2G/3G) in this SIM's measurement config; MIN_VALUE none. */
+    final int[] b2Rsrp = {Integer.MIN_VALUE, Integer.MIN_VALUE};
 
     private static String threshold(byte[] r, int o) {
         int q = r[o + 1] & 255, v = u16(r, o + 2);

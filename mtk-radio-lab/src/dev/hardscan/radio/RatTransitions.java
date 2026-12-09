@@ -24,6 +24,7 @@ final class RatTransitions {
     private final double[] gDbm = {Double.NaN, Double.NaN};
     private final int[] lEarfcn = {-1, -1}, lPci = {-1, -1}, lRsrp = {0, 0}, lRsrq = {0, 0}, lSinr = {0, 0};
     private final boolean[] waitLte = new boolean[2];
+    private final int[] b2 = {Integer.MIN_VALUE, Integer.MIN_VALUE};
     private final String[] fromPlmn = {"", ""};
     int transitions;
 
@@ -42,6 +43,7 @@ final class RatTransitions {
                 if (!Double.isNaN(d)) gDbm[slot] = d;
             }
             IcdScan.Cc pc = icd.pcell(slot);
+            if (rat[slot] == 1) b2[slot] = icd.b2Rsrp[slot];
             if (rat[slot] == 1 && pc != null) {
                 lEarfcn[slot] = pc.earfcn; lPci[slot] = pc.pci; lRsrp[slot] = pc.rsrp; lRsrq[slot] = pc.rsrq; lSinr[slot] = pc.sinr;
             }
@@ -102,6 +104,8 @@ final class RatTransitions {
         if (lEarfcn[slot] >= 0)
             b.append(",\"fromEarfcn\":").append(lEarfcn[slot]).append(",\"fromPci\":").append(lPci[slot])
                 .append(",\"rsrp\":").append(lRsrp[slot]).append(",\"rsrq\":").append(lRsrq[slot]).append(",\"sinr\":").append(lSinr[slot]);
+        if (b2[slot] != Integer.MIN_VALUE && lEarfcn[slot] >= 0)
+            b.append(",\"b2RsrpDbm\":").append(b2[slot]).append(",\"b2Met\":").append(lRsrp[slot] < b2[slot]);
         b.append(",\"fromPlmn\":\"").append(fromPlmn[slot]).append('"');
         String plmn = mipc.registeredPlmn(slot);
         long lac = mipc.registeredLac(slot), cid = mipc.registeredCid(slot);
@@ -110,7 +114,8 @@ final class RatTransitions {
         if (cid >= 0) b.append(",\"toCid\":").append(cid);
         row(slot, b, nowMs);
         events.add(nowMs, slot, (lEarfcn[slot] >= 0 ? String.format(Locale.ROOT, "LTE %d/%d RSRP %d RSRQ %d", lEarfcn[slot], lPci[slot], lRsrp[slot], lRsrq[slot]) : "LTE")
-            + " → 2G " + MipcScan.operator(plmn) + (cid >= 0 ? " CID " + cid : ""));
+            + " → 2G " + MipcScan.operator(plmn) + (cid >= 0 ? " CID " + cid : "")
+            + (b2[slot] != Integer.MIN_VALUE && lEarfcn[slot] >= 0 ? " · порог B2 " + b2[slot] + (lRsrp[slot] < b2[slot] ? " достигнут" : " не достигнут") : ""));
         fromPlmn[slot] = plmn;
     }
 
