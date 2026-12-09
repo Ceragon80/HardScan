@@ -52,15 +52,24 @@ final class ModemFilter {
     static State status() {
         State st = new State();
         try {
-            String out = su("id -u; wc -c < " + TARGET + " 2>/dev/null || echo -1; md5sum " + TARGET + " 2>/dev/null | cut -d' ' -f1; echo md5end; "
-                + "wc -c < " + BACKUP + " 2>/dev/null || echo -1", 15);
-            String[] l = out.split("\n");
-            if (l.length < 4 || !l[0].trim().equals("0")) throw new IOException("нет root");
-            st.size = Long.parseLong(l[1].trim());
-            int i = 2;
-            if (!l[i].trim().equals("md5end")) st.md5 = l[i++].trim();
-            i++;
-            st.backupSize = i < l.length ? Long.parseLong(l[i].trim()) : -1;
+            // Every value on its own tagged line: a missing file must not shift the others.
+            String out = su("echo uid=$(id -u); "
+                + "if [ -f " + TARGET + " ]; then echo size=$(wc -c < " + TARGET + "); echo md5=$(md5sum " + TARGET + " | cut -d' ' -f1); fi; "
+                + "if [ -f " + BACKUP + " ]; then echo backup=$(wc -c < " + BACKUP + "); fi", 15);
+            boolean root = false;
+            for (String line : out.split("\n")) {
+                line = line.trim();
+                int eq = line.indexOf('=');
+                if (eq < 0) continue;
+                String k = line.substring(0, eq), v = line.substring(eq + 1).trim();
+                try {
+                    if (k.equals("uid")) root = v.equals("0");
+                    else if (k.equals("size")) st.size = Long.parseLong(v);
+                    else if (k.equals("md5")) st.md5 = v;
+                    else if (k.equals("backup")) st.backupSize = Long.parseLong(v);
+                } catch (NumberFormatException ignored) {}
+            }
+            if (!root) throw new IOException("нет root");
         } catch (Exception e) {
             st.error = e.getMessage() == null ? e.toString() : e.getMessage();
         }
