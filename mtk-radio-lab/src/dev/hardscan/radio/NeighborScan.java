@@ -13,11 +13,15 @@ import java.util.Map;
  * LTE measurements from internal modem messages (stream 0x00, record type 0), MOLY.NR17.R1.TC8.PR1.SP.V3.P34.
  * Names are hidden in this MDDB; the layouts were matched against the EL1 cell trace.
  *
- * Message 0x59ff (from module 0x309 = SIM1, 0x30a = SIM2): per-frequency measurement results.
- * Local structure: u8 ref | u8 | u16 length | …, frequency slots of 424 bytes from offset 248:
- * u32 EARFCN | u8 | u8 | u8 | u8 cells, then up to 18 cells of 22 bytes:
- * u16 PCI | s16 RSRP | s16 RSRQ | s16 RSSI | s16 RSSI | s16 RSSI | s16 | s16 SINR | s16 | u32 flag,
- * all levels in quarter dB, 0x7fff = not measured.
+ * Message 0x59ff (from module 0x309 = SIM1, 0x30a = SIM2): measurement results. Local structure:
+ * u8 ref | u8 | u16 length | …; three variants, told apart by the length:
+ *  - 95: serving cell. s16 RSRP @24 | s16 RSRQ @34 | s16 SINR @50 | s16 RSSI @60. No cell identity:
+ *    the EARFCN/PCI come from the MIPC PCell or from message 0x5bed.
+ *  - 632: cells on the serving frequency. u8 cells @218, cells from @220 (EARFCN not carried).
+ *  - otherwise (2360, 4056): other frequencies, slots of 424 bytes from @248:
+ *    u32 EARFCN | u8 | u8 | u8 | u8 cells, then the cells.
+ * Cell, 22 bytes: u16 PCI | s16 RSRP | s16 RSRQ | s16 RSSI | s16 RSSI | s16 RSSI | s16 | s16 SINR | s16 | u32 flag.
+ * All levels in quarter dB, 0x7fff = not measured.
  *
  * Message 0x5bed (from module 0x2d8 = SIM1, 0x2d9 = SIM2): serving cell.
  * u8 | u8 | u16 length | u32 | u32 EARFCN | u16 PCI | s16 | s16 | s16 RSRP | s16 RSRQ | s16 SINR | s16, quarter dB.
@@ -37,7 +41,23 @@ final class NeighborScan {
     @SuppressWarnings("unchecked")
     private final Map<Long, Cell>[] cells = new Map[]{new HashMap<Long, Cell>(), new HashMap<Long, Cell>()};
     private final StringBuilder pending = new StringBuilder();
-    private final String[] lastRow = new String[4];
+    private final String[] lastRow = new String[6];
+    private final int[] servEarfcn = new int[2], servPci = {-1, -1};
+    private final MipcScan mipc;
+
+    NeighborScan(MipcScan mipc) {
+        this.mipc = mipc;
+    }
+
+    /** Serving EARFCN/PCI of a slot: the MIPC LTE PCell if known, else the last idle-mode serving message. */
+    private boolean servingId(int slot) {
+        int[] p = mipc == null ? null : mipc.lteServing(slot);
+        if (p != null) {
+            servEarfcn[slot] = p[0];
+            servPci[slot] = p[1];
+        }
+        return servEarfcn[slot] > 0 && servPci[slot] >= 0;
+    }
 
     void record(byte[] r, int len, long nowMs) {
         if (len < 40 || (r[5] & 255) != 0) return;
@@ -50,23 +70,20 @@ final class NeighborScan {
 
     private void meas(byte[] r, int b, int length, int slot, long nowMs) {
         messages++;
+        if (length >= 66 && length < 200) {
+            servingConnected(r, b, slot, nowMs);
+            return;
+        }
         List<Cell> found = new ArrayList<>();
-        for (int o = 248; o + 8 <= length; o += 424) {
+        if (length == 632) {
+            long earfcn = u32(r, b + 212);
+            if (earfcn == 0 && servingId(slot)) earfcn = servEarfcn[slot];
+            if (earfcn > 0 && earfcn <= 70000) cells(r, b, length, 220, r[b + 218] & 255, (int) earfcn, slot, nowMs, found);
+        } else for (int o = 248; o + 8 <= length; o += 424) {
             long earfcn = u32(r, b + o);
             int n = r[b + o + 7] & 255;
-            if (earfcn == 0 || earfcn > 70000 || n > 18) continue;
-            for (int k = 0; k < n; k++) {
-                int c = b + o + 8 + 22 * k;
-                if (c + 22 > b + length) break;
-                int pci = u16(r, c), rsrp = s16(r, c + 2);
-                if (pci > 1007 || rsrp == 0x7fff || rsrp >= 0 || rsrp < -180 * 4) continue;
-                Cell cell = put(slot, (int) earfcn, pci, nowMs);
-                cell.rsrpQ = rsrp;
-                cell.rsrqQ = s16(r, c + 4);
-                cell.rssiQ = s16(r, c + 6);
-                cell.sinrQ = s16(r, c + 14);
-                found.add(cell);
-            }
+            if (earfcn == 0 || earfcn > 70000) continue;
+            cells(r, b, length, o + 8, n, (int) earfcn, slot, nowMs, found);
         }
         if (found.isEmpty()) return;
         cellsDecoded += found.size();
@@ -82,6 +99,48 @@ final class NeighborScan {
         emit(slot, row.toString(), nowMs);
     }
 
+    private void cells(byte[] r, int b, int length, int first, int n, int earfcn, int slot, long nowMs, List<Cell> found) {
+        if (n > 18) return;
+        for (int k = 0; k < n; k++) {
+            int c = b + first + 22 * k;
+            if (c + 22 > b + length) break;
+            int pci = u16(r, c), rsrp = s16(r, c + 2);
+            if (pci > 1007 || rsrp == 0x7fff || rsrp >= 0 || rsrp < -180 * 4) continue;
+            Cell cell = put(slot, earfcn, pci, nowMs);
+            cell.rsrpQ = rsrp;
+            cell.rsrqQ = s16(r, c + 4);
+            cell.rssiQ = s16(r, c + 6);
+            cell.sinrQ = s16(r, c + 14);
+            found.add(cell);
+        }
+    }
+
+    /** Variant 95 of 0x59ff: the serving cell in connected mode, without its identity. */
+    private void servingConnected(byte[] r, int b, int slot, long nowMs) {
+        int rsrp = s16(r, b + 24);
+        if (rsrp >= 0 || rsrp < -180 * 4) return;
+        boolean known = servingId(slot);
+        Cell cell = known ? serve(slot, servEarfcn[slot], servPci[slot], nowMs) : new Cell();
+        cell.rsrpQ = rsrp;
+        cell.rsrqQ = s16(r, b + 34);
+        cell.sinrQ = s16(r, b + 50);
+        cell.rssiQ = s16(r, b + 60);
+        cellsDecoded++;
+        StringBuilder row = new StringBuilder("{\"source\":\"%SRC%.lte_serving_meas\",\"sim\":").append(slot + 1)
+            .append(",\"msg\":\"0x59ff\"");
+        if (known) row.append(",\"earfcn\":").append(servEarfcn[slot]).append(",\"pci\":").append(servPci[slot]);
+        row.append(",\"rsrp\":").append(q(cell.rsrpQ)).append(",\"rsrq\":").append(q(cell.rsrqQ))
+            .append(",\"rssi\":").append(q(cell.rssiQ)).append(",\"sinr\":").append(q(cell.sinrQ));
+        emit(4 + slot, row.toString(), nowMs);
+    }
+
+    private Cell serve(int slot, int earfcn, int pci, long nowMs) {
+        for (Cell c : cells[slot].values()) c.serving = false;
+        Cell cell = put(slot, earfcn, pci, nowMs);
+        cell.serving = true;
+        return cell;
+    }
+
     private void emit(int slot, String row, long nowMs) {
         if (row.equals(lastRow[slot])) return;
         lastRow[slot] = row;
@@ -93,15 +152,15 @@ final class NeighborScan {
         int pci = u16(r, b + 12), rsrp = s16(r, b + 18);
         if (earfcn == 0 || earfcn > 70000 || pci > 1007 || rsrp >= 0 || rsrp < -180 * 4) return;
         messages++;
-        for (Cell c : cells[slot].values()) c.serving = false;
-        Cell cell = put(slot, (int) earfcn, pci, nowMs);
-        cell.serving = true;
+        servEarfcn[slot] = (int) earfcn;
+        servPci[slot] = pci;
+        Cell cell = serve(slot, (int) earfcn, pci, nowMs);
         cell.rsrpQ = rsrp;
         cell.rsrqQ = s16(r, b + 20);
         cell.sinrQ = s16(r, b + 22);
         cellsDecoded++;
         emit(2 + slot, new StringBuilder("{\"source\":\"%SRC%.lte_serving_meas\",\"sim\":").append(slot + 1)
-            .append(",\"earfcn\":").append(earfcn).append(",\"pci\":").append(pci)
+            .append(",\"msg\":\"0x5bed\",\"earfcn\":").append(earfcn).append(",\"pci\":").append(pci)
             .append(",\"rsrp\":").append(q(cell.rsrpQ)).append(",\"rsrq\":").append(q(cell.rsrqQ))
             .append(",\"sinr\":").append(q(cell.sinrQ)).toString(), nowMs);
     }

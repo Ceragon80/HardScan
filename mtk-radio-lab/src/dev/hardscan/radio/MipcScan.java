@@ -120,7 +120,17 @@ final class MipcScan {
         }
         List<Carrier> list = !v1.isEmpty() ? v1 : v0;
         if (list.isEmpty() && !empty) return;
-        carriers[slot] = list;
+        // While the cell's system information is still being read the modem reports a provisional
+        // config (UL bandwidth 0, DL bandwidth from the MIB default, UL channel unknown). The row keeps
+        // what the modem said; the summary keeps the full values known for the same cell.
+        List<Carrier> shown = new ArrayList<>();
+        for (Carrier c : list) {
+            Carrier keep = c;
+            if (c.ulBwKHz == 0) for (Carrier p : carriers[slot])
+                if (p.dlChannel == c.dlChannel && p.pci == c.pci && p.ulBwKHz > 0) keep = p;
+            shown.add(keep);
+        }
+        carriers[slot] = shown;
         carriersMs[slot] = nowMs;
         decoded++;
         pending.append("{\"source\":\"%SRC%.mipc_pcc\",\"sim\":").append(slot + 1).append(",\"msg\":\"")
@@ -158,6 +168,13 @@ final class MipcScan {
             c.band = -1;
         }
         return c;
+    }
+
+    /** DL EARFCN and PCI of the LTE PCell last reported for this slot (fresh), or null. */
+    int[] lteServing(int slot) {
+        for (Carrier c : carriers[slot])
+            if (c.rat == 0x1000 && c.status == 1 && c.dlChannel > 0 && c.pci >= 0 && c.pci <= 1007) return new int[]{c.dlChannel, c.pci};
+        return null;
     }
 
     /** Write decoded rows; source prefix "mtk.live" or "nsg". */

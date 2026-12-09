@@ -40,7 +40,7 @@ final class L1CellScan {
     long blocks, records, cellRecords, rejected;
     final LteL1Stream dsp = new LteL1Stream();
     final MipcScan mipc = new MipcScan();
-    final NeighborScan meas = new NeighborScan();
+    final NeighborScan meas = new NeighborScan(mipc);
     private final Map<Long, Cell> cells = new HashMap<>();
 
     static final class Cell {
