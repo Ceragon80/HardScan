@@ -110,8 +110,17 @@ public final class RadioActivity extends Activity {
                         +"при перезапуске и после перезагрузки телефона он сам ставит штатный фильтр из образа модема. Фильтр читается в начале замера.")
                     .setPositiveButton("Установить полный",(d,w)->filterAction(true))
                     .setNeutralButton("Вернуть штатный",(d,w)->filterAction(false))
-                    .setNegativeButton("Закрыть",null).show();
+                    .setNegativeButton("Диагностика",(d,w)->diagnose()).show();
             });
+        }).start();
+    }
+    /** Snapshot of the logging set-up for comparing with NSG: run it while NSG is recording. */
+    private void diagnose(){
+        state.setText("Сбор диагностики…");
+        new Thread(()->{
+            String msg;
+            try{msg=ModemFilter.diagnose();}catch(Exception e){msg="Диагностика: "+e.getMessage();}
+            String m=msg;runOnUiThread(()->state.setText(m));
         }).start();
     }
     private void filterAction(boolean full){

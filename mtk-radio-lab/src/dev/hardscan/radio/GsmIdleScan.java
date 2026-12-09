@@ -51,6 +51,9 @@ final class GsmIdleScan {
         int ci = -1, lac = -1, mcc = -1, mnc = -1, crh = -1, txMax = -1, accessMin = -1;
         int cro = -1, tempOffset, penaltyTime;   // SI3 rest octets, optional selection parameters (TS 44.018 10.5.2.34)
         boolean neci, acs;
+        // SI3 control channel description, cell options and RACH control parameters (TS 44.018 10.5.2.11/3/29); -1 = not read
+        int bsAgBlksRes = -1, ccchConf = -1, bsPaMfrms = -1, t3212 = -1, rlt = -1, dtx = -1, maxRetrans = -1, txInteger = -1;
+        boolean att, pwrc, barred, reNotAllowed;
     }
 
     /** One cell of the modem's GSM report 0x803: ARFCN, BSIC, RxLev, and CI/LAC when it has read the cell's BCCH. */
@@ -122,6 +125,8 @@ final class GsmIdleScan {
                 c.ci = u16be(r, p);
                 lai(c, r, p + 2);
                 selection(c, r, p + 11);
+                si3Control(c, r, p + 7);
+                rach(c, r, p + 13);
                 if (p + 20 <= len) restOctets(c, r, p + 16);
                 s.byCi.put(c.ci, c);
                 decoded++;
@@ -290,6 +295,11 @@ final class GsmIdleScan {
         row(slot, "gsm_idle_cell", ",\"arfcn\":" + arfcn + ",\"plmn\":\"" + plmn(c) + "\",\"lac\":" + c.lac + ",\"cid\":" + c.ci
             + ",\"crhDb\":" + 2 * c.crh + ",\"rxlevAccessMinDbm\":" + (c.accessMin - 110) + ",\"txPwrMaxCchDbm\":" + txDbm(arfcn, c.txMax)
             + ",\"neci\":" + c.neci + ",\"acs\":" + c.acs
+            + (c.t3212 >= 0 ? ",\"t3212Deci\":" + c.t3212 + ",\"att\":" + c.att + ",\"bsAgBlksRes\":" + c.bsAgBlksRes
+                + ",\"ccchConf\":" + c.ccchConf + ",\"bsPaMfrms\":" + c.bsPaMfrms + ",\"pwrc\":" + c.pwrc + ",\"dtx\":" + c.dtx
+                + ",\"radioLinkTimeout\":" + c.rlt : "")
+            + (c.maxRetrans >= 0 ? ",\"maxRetrans\":" + c.maxRetrans + ",\"txInteger\":" + c.txInteger
+                + ",\"cellBarred\":" + c.barred + ",\"reestablishAllowed\":" + !c.reNotAllowed : "")
             + (c.cro >= 0 ? ",\"croDb\":" + 2 * c.cro + ",\"tempOffsetDb\":" + 10 * c.tempOffset + ",\"penaltyTimeS\":" + (20 * c.penaltyTime + 20) : ""), nowMs);
     }
 
@@ -345,6 +355,30 @@ final class GsmIdleScan {
         c.accessMin = r[p + 1] & 63;
     }
 
+    private static final int[] TX_INTEGER = {3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 14, 16, 20, 25, 32, 50};
+
+    /** Control channel description (3 octets) and BCCH cell options (1 octet) of SI3. */
+    private static void si3Control(Cell c, byte[] r, int p) {
+        int a = r[p] & 255, b = r[p + 1] & 255, o = r[p + 3] & 255;
+        c.att = (a & 0x40) != 0;
+        c.bsAgBlksRes = (a >> 3) & 7;
+        c.ccchConf = a & 7;
+        c.bsPaMfrms = (b & 7) + 2;
+        c.t3212 = r[p + 2] & 255;
+        c.pwrc = (o & 0x40) != 0;
+        c.dtx = (o >> 4) & 3;
+        c.rlt = 4 * ((o & 15) + 1);
+    }
+
+    /** RACH control parameters, first octet (access classes are not kept). */
+    private static void rach(Cell c, byte[] r, int p) {
+        int a = r[p] & 255;
+        c.maxRetrans = new int[]{1, 2, 4, 7}[a >> 6];
+        c.txInteger = TX_INTEGER[(a >> 2) & 15];
+        c.barred = (a & 2) != 0;
+        c.reNotAllowed = (a & 1) != 0;
+    }
+
     private static String plmn(Cell c) {
         return c.mcc + "-" + (c.mnc < 10 ? "0" : "") + c.mnc;
     }
@@ -370,6 +404,11 @@ final class GsmIdleScan {
         if (c1 != Integer.MIN_VALUE) t.append("  C1 ").append(c1);
         if (c != null && c.crh >= 0) t.append("  CRH ").append(2 * c.crh).append(" дБ  мин. доступ ").append(c.accessMin - 110);
         t.append("  пейджинг ").append(s.pagings).append('\n');
+        if (c != null && c.t3212 >= 0)
+            t.append("  T3212 ").append(c.t3212).append(" × 6 мин · BS_AG_BLKS_RES ").append(c.bsAgBlksRes).append(" · BS_PA_MFRMS ")
+                .append(c.bsPaMfrms).append(" · CCCH ").append(c.ccchConf).append(" · RLT ").append(c.rlt)
+                .append(" · RACH: повторов ").append(c.maxRetrans).append(", Tx-integer ").append(c.txInteger)
+                .append(c.barred ? " · сота закрыта" : "").append(c.reNotAllowed ? " · без восстановления" : "").append('\n');
         java.util.TreeMap<Integer, GsmSysInfo.Si2quater> q = s.si2q.get(s.arfcn);
         if (q != null) {
             StringBuilder e = new StringBuilder();

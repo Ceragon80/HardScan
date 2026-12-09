@@ -109,6 +109,31 @@ final class ModemFilter {
         return "Полный фильтр записан без перезапуска emdlogger. Не перезагружайте телефон до замера: при старте emdlogger ставит штатный";
     }
 
+    /**
+     * Collects what other diagnostic apps (NSG) change in the modem logging set-up: filter files, emdlogger and debuglogger
+     * properties, logger processes and the device nodes they hold open. Run it while NSG is logging. Saved to Download.
+     */
+    static String diagnose() throws IOException {
+        String out = su("echo '## time'; date; "
+            + "echo '## props'; getprop | grep -iE 'mdlog|emdlog|debuglog|catcher|mtklog|md_log|mdlogger'; "
+            + "echo '## processes'; ps -A -o PID,USER,NAME | grep -iE 'mdlog|emdlog|debuglog|qtrun|nsg|logger|catcher|muxreport'; "
+            + "echo '## /data/mdlog'; ls -la /data/mdlog; md5sum /data/mdlog/*.bin; "
+            + "echo '## /data/debuglogger'; ls -la /data/debuglogger /data/debuglogger/mdlog1 2>&1 | head -60; "
+            + "echo '## filters anywhere'; find /data/mdlog /data/debuglogger /data/local/tmp /sdcard -maxdepth 4 -iname '*filter*' -exec ls -la {} \\; -exec md5sum {} \\; 2>/dev/null | head -60; "
+            + "echo '## nsg data'; for d in $(ls -d /data/data/*qtrun* /data/data/*QuickTest* 2>/dev/null); do ls -laR $d 2>&1 | grep -vE 'cache|code_cache' | head -120; done; "
+            + "echo '## open fds of logger and NSG processes'; for p in $(ps -A -o PID,NAME | grep -iE 'mdlog|emdlog|debuglog|qtrun' | awk '{print $1}'); do "
+            + "echo \"-- pid $p $(cat /proc/$p/cmdline | tr '\\0' ' ')\"; ls -l /proc/$p/fd 2>/dev/null | grep -vE 'pipe:|anon_inode|/system/|/apex/|/data/app/|\\.jar|\\.apk|\\.so' | head -40; done; "
+            + "echo '## ccci nodes'; ls -la /dev/ccci* /dev/ttyC* 2>/dev/null | head -60; "
+            + "echo '## sockets'; ls -la /dev/socket | grep -iE 'mdlog|emdlog|debuglog|mdl'", 60);
+        String name = "radiolab_diag_" + System.currentTimeMillis() + ".txt";
+        File f = new File("/sdcard/Download", name);
+        try (OutputStream o = new FileOutputStream(f)) { o.write(out.getBytes("UTF-8")); }
+        catch (IOException e) {
+            su("cat > /sdcard/Download/" + name + " <<'RADIOLAB_EOF'\n" + out.replace("RADIOLAB_EOF", "") + "\nRADIOLAB_EOF", 20);
+        }
+        return "Диагностика сохранена: Download/" + name;
+    }
+
     /** JSON row describing the last install attempt (null if none in this process); written at the next session start. */
     static volatile String lastInstall;
 

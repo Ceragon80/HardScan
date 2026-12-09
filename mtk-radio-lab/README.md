@@ -1277,6 +1277,20 @@ SIM берётся по MIPC (та, что зарегистрирована в G
 - SIM, которая с начала записи в 2G, теперь тоже даёт строку перехода (MIPC сообщает технологию только при
   смене; берётся по соте 2G из сообщений модема).
 
+### 0.99 · Параметры SI3 и диагностика для сравнения с NSG
+
+Скриншоты NSG на этом же телефоне показывают MIB/SIB1/SIB2/SIB5, RRC Reconfiguration и Measurement Report: модем
+OTA отдаёт, но не с нашими фильтрами. План выхода на экраны NSG — `docs/NSG_parity_plan.md`.
+
+- **SI3:** control channel description (ATT, BS_AG_BLKS_RES, CCCH_CONF, BS_PA_MFRMS, T3212), cell options
+  (PWRC, DTX, Radio Link Timeout), RACH control (Max retrans, Tx-integer, cell barred, re-establishment). Поля в
+  `gsm_idle_cell`, строка в сводке простоя. С NSG на соте 45 / CID 35397 совпали CRH 10, мин. доступ −109, T3212 40,
+  BS_AG_BLKS_RES 1, CCCH 0, RLT 16, штраф 20 с, CRO 0, NECI. Не совпали BS_PA_MFRMS (у нас 2, у NSG 9),
+  Max retrans (2 против 1), Tx-integer (32 против 17): байты `c8 00 28 53 a5 41 78 00 00` по TS 44.018 дают наши значения.
+- **«Фильтр модема» → «Диагностика»** сохраняет в Download снимок настроек журналирования: свойства mdlog, процессы
+  логгеров и NSG, файлы фильтров с md5, данные NSG, открытые устройства процессов, узлы ccci. Запускать во время
+  записи в NSG, чтобы узнать, как NSG получает OTA.
+
 ### 0.98 · Полный фильтр без перезапуска emdlogger
 
 0.97 на телефоне показала: после `stop/start emdlogger` файл снова штатный (md5 5f38bf86…). В бинарнике emdlogger

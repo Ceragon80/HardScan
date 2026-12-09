@@ -1,6 +1,6 @@
 # Radio Lab 2 (MTK Radio Lab) — текущее состояние и как продолжить
 
-Состояние на версию **0.98** (ветка `ccr-3f116f09-h69jpk`). Файл нужен, чтобы продолжить работу
+Состояние на версию **0.99** (ветка `ccr-3f116f09-h69jpk`). Файл нужен, чтобы продолжить работу
 в новом чате без потери контекста. Подробная история находок по версиям — в `README.md` (разделы 0.5x–0.84),
 таблица «что декодируется / что осталось» — в `docs/Radio_Lab_decoding_status.xlsx`.
 
@@ -139,3 +139,7 @@ ANDROID_ALL=/path/android-all.jar sh tools/offline/run.sh raw-XXXX.bin.gz out.js
   смотреть поток `thrDetectFilter` и пути `/data/mdlog/catcher_filter_%s_%s.bin`, `mdlog1_customize_config` в emdlogger.
 - **Полный фильтр проверен (запись 1796850050382):** ставится в 0.98 и действует, но LTE RRC в эфире (SIB1/3/7) не даёт.
   Пороги LTE→2G и список PLMN MOCN из журнала модема не получить; работать со штатным фильтром.
+- **Цель дальше — экраны как у NSG.** План и таблица соответствия полей NSG — `docs/NSG_parity_plan.md`.
+  Порядок: 1) доступ к OTA (снимок «Диагностика» при работающем NSG, замер Radio Lab параллельно с NSG);
+  3) экраны-страницы на имеющихся данных; 2) декодер LTE RRC (MIB/SIB1/2/3/5/7, Reconfiguration, MeasReport);
+  4) MCS/RB/TxPower; 5) добивка GSM (SI13 T3168/T3192, Page mode, ciphering, GMM/SM); 6) NAS LTE.
