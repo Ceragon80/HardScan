@@ -44,19 +44,34 @@ final class NeighborScan {
     private final String[] lastRow = new String[6];
     private final int[] servEarfcn = new int[2], servPci = {-1, -1}, idleEarfcn = new int[2], idlePci = new int[2];
     private final long[] idleMs = new long[2];
+    private final int[] hintEarfcn = new int[2], hintPci = new int[2];
     private final MipcScan mipc;
 
     NeighborScan(MipcScan mipc) {
         this.mipc = mipc;
     }
 
-    /** Serving EARFCN/PCI of a slot: the MIPC LTE PCell while connected; after MIPC reported no carriers,
-     *  the idle-mode serving message 0x5bed if it came later; otherwise unknown. */
+    /** Serving cell of the data SIM from the DMF trace (servindex 0). The modem sends the MIPC carrier
+     *  report only on change, so a capture started during a connection has none until the next change. */
+    void dataServing(int slot, int earfcn, int pci) {
+        if (slot < 0 || slot > 1 || earfcn <= 0 || earfcn > 70000 || pci < 0 || pci > 1007) return;
+        hintEarfcn[slot] = earfcn;
+        hintPci[slot] = pci;
+        hintEarfcn[1 - slot] = 0;
+    }
+
+    /** Serving EARFCN/PCI of a slot, in order: the MIPC LTE PCell; for the data SIM, the DMF serving cell;
+     *  after MIPC reported no carriers, the idle-mode serving message 0x5bed if it came later; else unknown. */
     private boolean servingId(int slot) {
         int[] p = mipc == null ? null : mipc.lteServing(slot);
         if (p != null) {
             servEarfcn[slot] = p[0];
             servPci[slot] = p[1];
+            return true;
+        }
+        if (hintEarfcn[slot] > 0) {
+            servEarfcn[slot] = hintEarfcn[slot];
+            servPci[slot] = hintPci[slot];
             return true;
         }
         if (idleEarfcn[slot] > 0 && (mipc == null || idleMs[slot] >= mipc.carriersMs(slot))) {

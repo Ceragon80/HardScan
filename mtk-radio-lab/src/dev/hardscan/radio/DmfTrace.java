@@ -787,6 +787,7 @@ final class DmfTrace {
    }
 
    private void writeMeasurement(ServingCellHistory.Measurement var1, long var2) throws IOException {
+      if (var1.index == 0) cells.meas.dataServing(this.dataPs, var1.earfcn, var1.pci);
       Writer var5 = this.output;
       StringBuilder var6 = new StringBuilder();
       String var4;

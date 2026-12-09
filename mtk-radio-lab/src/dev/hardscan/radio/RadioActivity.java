@@ -47,7 +47,8 @@ public final class RadioActivity extends Activity {
             }
         });
     }
-    private static final int PERMS=1, SAVE=2, TRACE=3, SAVE_RAW=4;
+    private static final int PERMS=1, SAVE=2, TRACE=3, SAVE_RAW=4, AUTO_PERMS=5;
+    private static final String[] NEEDED={Manifest.permission.ACCESS_FINE_LOCATION,Manifest.permission.ACCESS_COARSE_LOCATION,Manifest.permission.READ_PHONE_STATE};
 
     @Override public void onCreate(Bundle saved){
         super.onCreate(saved);
@@ -89,6 +90,38 @@ public final class RadioActivity extends Activity {
         exportRaw.setEnabled(rawFile()!=null);
         toggle.setOnClickListener(v->{if(loop!=null) stop();else permissions();});
         export.setOnClickListener(v->{Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/octet-stream").addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE,log.getName());startActivityForResult(i,SAVE);});
+        if(saved==null)askPermissions();
+    }
+    /** Precise location and phone state: without them Android hides the cell identities (CellInfo, PhysicalChannelConfig). */
+    private List<String> missingPermissions(){
+        List<String> m=new ArrayList<>();
+        for(String n:NEEDED)if(checkSelfPermission(n)!=PackageManager.PERMISSION_GRANTED)m.add(n);
+        return m;
+    }
+    private void askPermissions(){
+        List<String> m=missingPermissions();
+        if(!m.isEmpty())requestPermissions(NEEDED,AUTO_PERMS);
+        else checkLocationService();
+    }
+    private void checkLocationService(){
+        android.location.LocationManager lm=getSystemService(android.location.LocationManager.class);
+        if(lm==null||lm.isLocationEnabled())return;
+        new android.app.AlertDialog.Builder(this).setTitle("Геолокация выключена")
+            .setMessage("Пока геолокация выключена, Android не сообщает приложению обслуживающую соту. Данные модема это не затрагивает.")
+            .setNegativeButton("Позже",null)
+            .setPositiveButton("Включить",(d,w)->startActivity(new Intent(android.provider.Settings.ACTION_LOCATION_SOURCE_SETTINGS))).show();
+    }
+    private void permissionsDenied(){
+        List<String> m=missingPermissions();
+        boolean onlyPrecise=m.size()==1&&m.contains(Manifest.permission.ACCESS_FINE_LOCATION);
+        String text=onlyPrecise?"Выдано только приблизительное местоположение. Для данных о сотах нужно точное: Разрешения → Местоположение → «Точное местоположение».":
+            "Без доступа к местоположению (точному) и к телефону Android не отдаёт данные о сотах; сравнение с модемом будет пустым.";
+        state.setText(onlyPrecise?"Нужно точное местоположение":"Разрешите точную геопозицию и доступ к телефону для чтения сот");
+        new android.app.AlertDialog.Builder(this).setTitle("Разрешения").setMessage(text)
+            .setNegativeButton("Позже",null)
+            .setNeutralButton("Запросить снова",(d,w)->requestPermissions(NEEDED,AUTO_PERMS))
+            .setPositiveButton("Настройки",(d,w)->startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                android.net.Uri.fromParts("package",getPackageName(),null)))).show();
     }
     private File rawFile(){
         if(log==null||!log.getName().startsWith("live-"))return null;
@@ -103,8 +136,10 @@ public final class RadioActivity extends Activity {
     }
     @Override public void onRequestPermissionsResult(int code,String[] perms,int[] grants){
         super.onRequestPermissionsResult(code,perms,grants);
-        if(code==PERMS && checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)==0 && checkSelfPermission(Manifest.permission.READ_PHONE_STATE)==0)start();
-        else state.setText("Разрешите точную геопозицию и доступ к телефону для чтения сот");
+        boolean ok=checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)==0 && checkSelfPermission(Manifest.permission.READ_PHONE_STATE)==0;
+        if(code==AUTO_PERMS){if(ok)checkLocationService();else permissionsDenied();return;}
+        if(code==PERMS && ok){checkLocationService();start();}
+        else permissionsDenied();
     }
     private void start(){
         if(loop!=null)return;
