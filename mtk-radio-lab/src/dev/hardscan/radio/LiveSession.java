@@ -45,6 +45,7 @@ final class LiveSession {
                 if(!executable.matches("[a-zA-Z0-9_./~=+:-]+"))throw new IOException("Путь APK не распознан");
                 ModemFilter.State filter=ModemFilter.status();
                 log.write(filter.json()+"\n");
+                String inst=ModemFilter.lastInstall;if(inst!=null)log.write(inst+"\n");
                 synchronized(report){report.append("modem_filter=").append(filter.mode()).append("\ncapture_seconds=").append(seconds).append('\n');}
                 Process p;
                 synchronized(this){

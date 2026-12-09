@@ -90,12 +90,29 @@ final class ModemFilter {
         String out = su("set -e; [ \"$(md5sum " + src + " | cut -d' ' -f1)\" = " + FULL_MD5 + " ] || { echo badasset; exit 3; }; "
             + "for f in " + TARGET + " " + String.join(" ", OLD_BACKUPS) + "; do if [ ! -s " + BACKUP + " ] && [ -s $f ] && [ $(wc -c < $f) -le " + STOCK_MAX + " ]; then cat $f > " + BACKUP + "; fi; done; "
             + "[ -s " + BACKUP + " ] || { echo nobackup; exit 4; }; "
-            + "cat " + src + " > " + TARGET + "; sync; stop emdlogger; sleep 2; start emdlogger; echo ok", 40);
+            + "cat " + src + " > " + TARGET + "; sync; echo before=$(md5sum " + TARGET + " | cut -d' ' -f1); "
+            + "stop emdlogger; sleep 2; start emdlogger; sleep 4; echo after=$(md5sum " + TARGET + " | cut -d' ' -f1); "
+            + "echo props=$(getprop | grep -iE 'mdlog|emdlog|catcher' | tr '\\n' ' ' | cut -c1-600); echo ok", 50);
         tmp.delete();
+        if (!out.contains("ok")) lastInstall = "{\"source\":\"mtk.live.modem_filter_install\",\"error\":\"" + out.trim().replace("\\", "/").replace("\"", "'").replace("\n", " ") + "\"}";
         if (out.contains("badasset")) throw new IOException("файл фильтра в APK повреждён");
         if (out.contains("nobackup")) throw new IOException("нет копии штатного фильтра: установка отменена");
         if (!out.contains("ok")) throw new IOException("не удалось: " + out.trim());
-        return "Полный фильтр установлен, emdlogger перезапущен";
+        String before = tag(out, "before"), after = tag(out, "after");
+        lastInstall = "{\"source\":\"mtk.live.modem_filter_install\",\"before\":\"" + before + "\",\"after\":\"" + after
+            + "\",\"props\":\"" + tag(out, "props").replace("\\", "/").replace("\"", "'") + "\"}";
+        if (!FULL_MD5.equals(before)) throw new IOException("файл не записался (md5 " + before + ")");
+        // emdlogger may put its own filter back when it starts: say so instead of reporting success.
+        if (!FULL_MD5.equals(after)) throw new IOException("emdlogger при перезапуске вернул штатный фильтр (md5 " + after + ")");
+        return "Полный фильтр установлен и остался после перезапуска emdlogger";
+    }
+
+    /** JSON row describing the last install attempt (null if none in this process); written at the next session start. */
+    static volatile String lastInstall;
+
+    private static String tag(String out, String key) {
+        for (String line : out.split("\n")) if (line.trim().startsWith(key + "=")) return line.trim().substring(key.length() + 1).trim();
+        return "";
     }
 
     /** Puts the stock filter back from the app's copy, or from the copies made by hand during the first test. */
