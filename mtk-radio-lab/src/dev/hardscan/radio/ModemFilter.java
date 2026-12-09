@@ -121,24 +121,23 @@ final class ModemFilter {
             + "echo '## time'; date; "
             + "echo '## props'; getprop | grep -iE 'mdlog|emdlog|debuglog|catcher|mtklog|md_log|mdlogger'; "
             + "echo '## processes'; ps -A -o PID,USER,NAME | grep -iE 'mdlog|emdlog|debuglog|qtrun|logger|catcher|muxreport'; "
-            + "echo '## /data/mdlog'; ls -la /data/mdlog; md5sum /data/mdlog/*; "
+            + "echo '## /data/mdlog'; ls -la /data/mdlog; find /data/mdlog -maxdepth 1 -type f -exec md5sum {} \\; ; "
             + "for f in /data/mdlog/mdlog1_*config* /data/mdlog/mdlog1_custom_autostart; do echo \"-- $f\"; od -A d -t x1 $f | head -8; done; "
             + "echo '## /data/debuglogger'; ls -laR /data/debuglogger/mdlog1_config; "
             + "echo '## copies'; cp /data/mdlog/filter_history " + dir + "/mdlog_filter_history.bin; "
             + "cp /data/debuglogger/mdlog1_config/filter_history " + dir + "/debuglogger_filter_history.bin; "
             + "cp /data/mdlog/catcher_filter_*.bin " + dir + "/ ; "
-            + "echo '## strings of filter_history'; strings -n 4 /data/mdlog/filter_history | tail -80; "
-            + "strings -n 4 /data/debuglogger/mdlog1_config/filter_history | tail -120; "
+            + "echo '## filter_history (od)'; od -A d -c /data/mdlog/filter_history | tail -150; "
             + "echo '## NSG data'; ls -laR " + nsg + " 2>&1 | grep -vE 'code_cache|app_webview|/cache' | head -300; "
             + "ls -laR /sdcard/Android/data/com.qtrun.QuickTest 2>&1 | head -100; "
             + "echo '## NSG filter-like files'; mkdir -p " + dir + "/nsg; "
-            + "find " + nsg + " /sdcard/Android/data/com.qtrun.QuickTest -type f \\( -iname '*filter*' -o -iname '*.bin' -o -iname '*.flt' -o -iname '*.cfg' -o -iname '*.xml' \\) -size -2M 2>/dev/null | while read f; do "
+            + "timeout 20 find " + nsg + " /sdcard/Android/data/com.qtrun.QuickTest -type f \\( -iname '*filter*' -o -iname '*.bin' -o -iname '*.flt' -o -iname '*.cfg' -o -iname '*.xml' \\) -size -2M 2>/dev/null | while read f; do "
             + "ls -la \"$f\"; md5sum \"$f\"; cp \"$f\" " + dir + "/nsg/$(echo $f | tr '/' '_'); done; "
             + "echo '## sockets of emdlogger and NSG'; for p in $(ps -A -o PID,NAME | grep -iE 'emdlog|qtrun' | awk '{print $1}'); do "
             + "echo \"-- pid $p $(cat /proc/$p/cmdline | tr '\\0' ' ')\"; for i in $(ls -l /proc/$p/fd 2>/dev/null | grep -o 'socket:\\[[0-9]*' | cut -d[ -f2); do "
-            + "grep \" $i \" /proc/net/unix; done; ls -l /proc/$p/fd 2>/dev/null | grep -E 'dev/|data/' | grep -vE 'ashmem|binder|mali|pmsg|null|resource-cache'; done; "
+            + "grep \" $i \" /proc/net/unix; done | head -20; ls -l /proc/$p/fd 2>/dev/null | grep -E 'dev/|data/' | grep -vE 'ashmem|binder|mali|pmsg|null|resource-cache'; done; "
             + "echo '## /dev/socket'; ls -la /dev/socket; "
-            + "echo '## logcat emdlogger'; logcat -d -b all 2>/dev/null | grep -iE 'emdlogger|mdlogger|catcher|filter|qtrun' | tail -400; "
+            + "echo '## logcat emdlogger'; timeout 20 logcat -d -b all 2>/dev/null | grep -iE 'emdlogger|mdlogger|catcher|filter|qtrun' | tail -400; "
             + "true ) > " + dir + "/report.txt 2>&1; echo done", 90, 2000);
         return "Диагностика сохранена: Download/radiolab_diag_" + t + "/ (report.txt и копии файлов)" + (out.contains("done") ? "" : " · " + out.trim());
     }
@@ -167,19 +166,22 @@ final class ModemFilter {
     private static String su(String command, int seconds, int maxChars) throws IOException {
         Process p = new ProcessBuilder("su", "-c", command).redirectErrorStream(true).start();
         StringBuilder text = new StringBuilder();
-        try (BufferedReader r = new BufferedReader(new InputStreamReader(p.getInputStream()))) {
-            long end = System.currentTimeMillis() + seconds * 1000L;
-            String line;
-            while ((line = r.readLine()) != null) {
-                if (text.length() < maxChars) text.append(line).append('\n');
-                if (System.currentTimeMillis() > end) break;
-            }
-            if (!p.waitFor(Math.max(1, (end - System.currentTimeMillis()) / 1000), TimeUnit.SECONDS)) throw new IOException("истекло время ожидания su");
+        // Read on a side thread: a command that blocks without printing must still time out.
+        Thread reader = new Thread(() -> {
+            try (BufferedReader r = new BufferedReader(new InputStreamReader(p.getInputStream()))) {
+                String line;
+                while ((line = r.readLine()) != null) synchronized (text) { if (text.length() < maxChars) text.append(line).append('\n'); }
+            } catch (IOException ignored) {}
+        });
+        reader.start();
+        try {
+            if (!p.waitFor(seconds, TimeUnit.SECONDS)) { p.destroyForcibly(); throw new IOException("истекло время ожидания su"); }
+            reader.join(2000);
         } catch (InterruptedException e) {
             throw new IOException("прервано");
         } finally {
             p.destroy();
         }
-        return text.toString();
+        synchronized (text) { return text.toString(); }
     }
 }
