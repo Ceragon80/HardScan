@@ -165,8 +165,10 @@ static int idle(const char *reply){
 #define OUTPUT_STALL_LIMIT_MS 3000
 #define OUTPUT_STALL_LOG_MS 500
 
+/* Capture length in ms: argv[1] in seconds, 10..600, 30 by default. */
+static long long captureMs=30000;
 static int capture(int master){
-    long long end=now()+30000;
+    long long end=now()+captureMs;
     unsigned char buf[16384];
     long long bytes=0, maxOutputWait=0, waitStarted=-1;
     unsigned outputStalls=0;
@@ -231,7 +233,8 @@ finish:
         reason,error,bytes,outputStalls,maxOutputWait);
     return rc?rc:bytes?0:2;
 }
-int main(void){
+int main(int argc,char **argv){
+    if(argc>1){long v=strtol(argv[1],NULL,10);if(v>=10&&v<=600)captureMs=v*1000LL;}
     signal(SIGPIPE,SIG_IGN);signal(SIGTERM,cancel);signal(SIGINT,cancel);
 #ifndef HOST_TEST
     char platform[PROP_VALUE_MAX]={0};__system_property_get("ro.board.platform",platform);

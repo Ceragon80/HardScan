@@ -65,12 +65,13 @@ public final class RadioActivity extends Activity {
         exportRaw.setOnClickListener(v->{File raw=rawFile();if(raw==null)return;Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/octet-stream").addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE,raw.getName());startActivityForResult(i,SAVE_RAW);});
         openTrace=new Button(this);openTrace.setText("Разобрать трассу NSG");page.addView(openTrace);
         openTrace.setOnClickListener(v->startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE),TRACE));
-        liveButton=new Button(this);liveButton.setText("Живой MTK · 30 секунд");page.addView(liveButton);
+        liveButton=new Button(this);liveButton.setText("Живой MTK · выбрать длительность");page.addView(liveButton);
         liveButton.setOnClickListener(v->{
             if(liveSession!=null){liveSession.requestStop("user");liveButton.setEnabled(false);return;}
-            new android.app.AlertDialog.Builder(this).setTitle("Сеанс emdlogger")
-                .setMessage("Закройте NSG и Cellular-Pro. При доступном штатном канале приложение временно переключит ttyGS3 на свой PTY и восстановит исходную ссылку при завершении. Замер длится до 30 секунд.")
-                .setNegativeButton("Отмена",null).setPositiveButton("Начать",(d,w)->live()).show();
+            String[] names={"30 секунд","2 минуты","5 минут","10 минут"};int[] secs={30,120,300,600};
+            new android.app.AlertDialog.Builder(this).setTitle("Живой MTK · длительность")
+                .setItems(names,(d,w)->live(secs[w]))
+                .setNegativeButton("Отмена",null).show();
         });
         Button filterButton=new Button(this);filterButton.setText("Фильтр модема (emdlogger)");page.addView(filterButton);
         filterButton.setOnClickListener(v->modemFilter());
@@ -306,14 +307,14 @@ public final class RadioActivity extends Activity {
         if(liveSession!=null)liveSession.requestStop("activity_destroyed");
         stop();generation++;worker.shutdown();super.onDestroy();
     }
-    private void live(){
+    private void live(int seconds){
         File file=new File(getFilesDir(),"live-"+System.currentTimeMillis()+".jsonl");
         try{if(!file.createNewFile())throw new IOException("Файл уже существует");}
         catch(IOException e){state.setText("Ошибка журнала: "+e.getMessage());return;}
         log=file;getPreferences(0).edit().putString("last",file.getName()).apply();
-        LiveSession session=new LiveSession();liveSession=session;
+        LiveSession session=new LiveSession();session.seconds=seconds;liveSession=session;
         toggle.setEnabled(false);openTrace.setEnabled(false);export.setEnabled(false);exportRaw.setEnabled(false);root.setEnabled(false);
-        liveButton.setText("Остановить живой MTK");state.setText("Запрос root и состояния emdlogger…");
+        liveButton.setText("Остановить живой MTK");state.setText("Запрос root и состояния emdlogger… · замер "+(seconds<60?seconds+" с":seconds/60+" мин"));
         cells.setText(LteDashboard.render(Collections.emptyMap(),"","","—","","—",null,null,null,null,null,"",""));debug.setText("");
         if(android.os.Build.VERSION.SDK_INT>=33&&checkSelfPermission("android.permission.POST_NOTIFICATIONS")!=PackageManager.PERMISSION_GRANTED)
             requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"},NOTIFY);
@@ -328,7 +329,7 @@ public final class RadioActivity extends Activity {
             public void done(String message){
                 CaptureService.stop(getApplicationContext());
                 ui.post(()->{if(isDestroyed())return;liveSession=null;debug.setText(message);state.setText(message.contains("stock_route_reason=")?"Захват MTK не запустился · причина в журнале":"Сеанс завершён · результат ниже");
-                    liveButton.setText("Живой MTK · 30 секунд");liveButton.setEnabled(true);toggle.setEnabled(true);
+                    liveButton.setText("Живой MTK · выбрать длительность");liveButton.setEnabled(true);toggle.setEnabled(true);
                     openTrace.setEnabled(true);root.setEnabled(true);export.setEnabled(log!=null && log.isFile());exportRaw.setEnabled(rawFile()!=null);});
             }
         }));

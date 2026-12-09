@@ -30,6 +30,7 @@ final class MipcScan {
         int rsrp, rsrq, rssnr, cqi, ta;          // LTE_SIGNAL_V1: -dBm, -dB, 0.1 dB, index, Ts units
         boolean lte;
         int rssiQ = Integer.MIN_VALUE, rsrqQ, rsrpQ, sinrQ, act; // raw report, quarter dB
+        int gsmAsu = -1, gsmBer = 99, gsmTa = Integer.MAX_VALUE;  // GSM_SIGNAL: ASU 0..31, BER 0..7 (99 unknown), TA
     }
 
     static final class Carrier {
@@ -57,6 +58,106 @@ final class MipcScan {
         if (slot < 0) return;
         if (msg == SIGNAL_IND || msg == GET_SIGNAL_CNF) signal(r, m, end, slot, msg, nowMs);
         else if (msg == PCC_IND || msg == PCC_CNF) carriers(r, m, end, slot, msg, nowMs);
+        else if (msg == REG_CNF) registration(r, m, end, slot, nowMs);
+        else if (msg == CALL_IND) call(r, m, end, slot, nowMs);
+    }
+
+    static final int REG_CNF = 0x408, CALL_IND = 0x4901;
+    private final String[] regText = new String[2], lastReg = new String[2], callText = new String[2];
+    private final long[] regMs = new long[2], callMs = new long[2], callStart = {-1, -1};
+    private long tick = -1;
+
+    void tick(long t) { tick = t; }
+
+    /** Access technology bits of MIPC (as in SIGNAL "act"): 1/2/4 GSM, GPRS, EDGE; 8.. UMTS family; 0x1000 LTE. */
+    static String act(int a) {
+        if (a == 0x1000) return "LTE";
+        if (a >= 0x2000) return "NR?" + a;
+        if (a >= 8) return "UMTS";
+        if (a >= 1) return a == 1 ? "GSM" : a == 2 ? "GPRS" : "EDGE";
+        return "нет";
+    }
+
+    /** MIPC_NW_GET_REGISTER_STATE_CNF: tag 0x100 (38 bytes) u8 state | u8 | char[8] PLMN | char[8] PLMN |
+     *  u32 LAC/TAC | u32 LAC/TAC | u32 cell id | u32 cell id | u32; tag 0x103 u32 access technology.
+     *  Not zeroed in the logged copy: the LTE cell id matched the ECI from Android. */
+    private void registration(byte[] r, int m, int end, int slot, long nowMs) {
+        int o = m + 16, state = -1, act = -1;
+        long lac = -1, cid = -1;
+        String plmn = null;
+        while (o + 4 <= end) {
+            int t = u16(r, o), l = u16(r, o + 2), v = o + 4;
+            if (v + l > end) break;
+            if (t == 0x100 && l >= 34) {
+                state = r[v] & 255;
+                StringBuilder p = new StringBuilder();
+                for (int i = 2; i < 10 && r[v + i] >= '0' && r[v + i] <= '9'; i++) p.append((char) r[v + i]);
+                plmn = p.toString();
+                lac = u32(r, v + 18);
+                cid = u32(r, v + 26);
+            } else if (t == 0x103 && l >= 4) act = s32(r, v);
+            o = m + ((v + l - m + 7) & ~7);
+        }
+        if (state < 0) return;
+        decoded++;
+        String a = act(act);
+        StringBuilder row = new StringBuilder("{\"source\":\"%SRC%.mipc_registration\",\"sim\":").append(slot + 1)
+            .append(",\"msg\":\"MIPC_NW_GET_REGISTER_STATE_CNF\",\"state\":").append(state).append(",\"act\":").append(act)
+            .append(",\"rat\":\"").append(a).append("\",\"plmn\":\"").append(plmn).append('"');
+        boolean lte = act == 0x1000;
+        if (lac > 0 && lac != 0xffffffffL) row.append(lte ? ",\"tac\":" : ",\"lac\":").append(lac);
+        if (cid > 0 && cid != 0xffffffffL) row.append(lte ? ",\"eci\":" : ",\"cid\":").append(cid);
+        regText[slot] = String.format(Locale.ROOT, "%s %s %s %d %s %d", a, plmn, lte ? "TAC" : "LAC", lac, lte ? "ECI" : "CID", cid);
+        regMs[slot] = nowMs;
+        String s = row.toString();
+        if (s.equals(lastReg[slot])) return;
+        lastReg[slot] = s;
+        pending.append(s).append(",\"elapsedMs\":").append(nowMs).append("}\n");
+    }
+
+    /** MIPC call status indication (0x4901, like AT+ECPI): tag 0x100 call id, 0x109 event, 0x10a cause, 0x103 mode.
+     *  Seen for a CSFB call: 0x82 → 3 → 4 → 5; an aborted attempt: 0x86, 1 (cause 16), 0x81, 0x85. */
+    private void call(byte[] r, int m, int end, int slot, long nowMs) {
+        int o = m + 16, id = -1, event = -1, cause = -1;
+        while (o + 4 <= end) {
+            int t = u16(r, o), l = u16(r, o + 2), v = o + 4;
+            if (v + l > end) break;
+            if (l >= 4 && t == 0x100) id = s32(r, v);
+            else if (l >= 4 && t == 0x109) event = s32(r, v);
+            else if (l >= 4 && t == 0x10a) cause = s32(r, v);
+            o = m + ((v + l - m + 7) & ~7);
+        }
+        if (event < 0) return;
+        decoded++;
+        String name = callEvent(event);
+        String since = "";
+        if (event == 0x82 || event == 0) callStart[slot] = tick;
+        else if (callStart[slot] >= 0 && tick >= callStart[slot]) since = String.valueOf(Math.round((tick - callStart[slot]) / 15.625));
+        pending.append("{\"source\":\"%SRC%.mipc_call\",\"sim\":").append(slot + 1).append(",\"msg\":\"0x4901\",\"callId\":").append(id)
+            .append(",\"event\":").append(event).append(",\"name\":\"").append(name).append('"');
+        if (cause > 0) pending.append(",\"cause\":").append(cause);
+        if (!since.isEmpty()) pending.append(",\"sinceStartMs\":").append(since);
+        pending.append(",\"elapsedMs\":").append(nowMs).append("}\n");
+        callText[slot] = name + (cause > 0 ? " (причина " + cause + ")" : "") + (since.isEmpty() ? "" : ", " + since + " мс от начала");
+        callMs[slot] = nowMs;
+        if (event == 0x85 || event == 0x81) callStart[slot] = -1;
+    }
+
+    static String callEvent(int e) {
+        switch (e) {
+            case 0: return "входящий SETUP";
+            case 1: return "DISCONNECT";
+            case 2: return "ALERTING (гудки)";
+            case 3: return "CALL PROCEEDING";
+            case 4: return "канал назначен (SYNC)";
+            case 5: return "PROGRESS";
+            case 6: return "CONNECT (разговор)";
+            case 7: return "все вызовы завершены";
+            case 0x81: return "вызов освобождён";
+            case 0x82: return "исходящий вызов создан";
+            case 0x85: return "вызов завершён";
+            default: return "событие " + e;
+        }
     }
 
     private void signal(byte[] r, int m, int end, int slot, int msg, long nowMs) {
@@ -76,6 +177,11 @@ final class MipcScan {
                 s.cqi = s32(r, v + 16);
                 s.ta = s32(r, v + 20);
                 any = true;
+            } else if (msg == SIGNAL_IND && t == 0x10a && l >= 12) {
+                s.gsmAsu = s32(r, v);
+                s.gsmBer = s32(r, v + 4);
+                s.gsmTa = s32(r, v + 8);
+                any = true;
             } else if (t == rawTag && l >= 36) {
                 s.rssiQ = s32(r, v + 8);
                 s.rsrqQ = s32(r, v + 20);
@@ -90,7 +196,7 @@ final class MipcScan {
         s.ms = nowMs;
         Signal p = signal[slot];
         boolean same = p.ms == nowMs && p.lte == s.lte && p.rsrp == s.rsrp && p.rsrq == s.rsrq && p.rssnr == s.rssnr
-            && p.rsrpQ == s.rsrpQ && p.rsrqQ == s.rsrqQ && p.sinrQ == s.sinrQ;
+            && p.rsrpQ == s.rsrpQ && p.rsrqQ == s.rsrqQ && p.sinrQ == s.sinrQ && p.gsmAsu == s.gsmAsu;
         signal[slot] = s;
         if (same) return;
         decoded++;
@@ -100,6 +206,11 @@ final class MipcScan {
             .append(",\"rssnr10\":").append(s.rssnr).append(",\"cqi\":").append(s.cqi).append(",\"ta\":").append(s.ta);
         if (s.rssiQ != Integer.MIN_VALUE) pending.append(",\"rssiQdBm\":").append(s.rssiQ).append(",\"rsrqQdB\":").append(s.rsrqQ)
             .append(",\"rsrpQdBm\":").append(s.rsrpQ).append(",\"sinrQdB\":").append(s.sinrQ).append(",\"act\":").append(s.act);
+        if (s.gsmAsu >= 0 && s.gsmAsu <= 31) {
+            pending.append(",\"gsmAsu\":").append(s.gsmAsu).append(",\"gsmRssiDbm\":").append(-113 + 2 * s.gsmAsu);
+            if (s.gsmBer >= 0 && s.gsmBer <= 7) pending.append(",\"gsmBer\":").append(s.gsmBer);
+            if (s.gsmTa >= 0 && s.gsmTa <= 255) pending.append(",\"gsmTa\":").append(s.gsmTa);
+        }
         pending.append(",\"elapsedMs\":").append(nowMs).append("}\n");
     }
 
@@ -203,11 +314,17 @@ final class MipcScan {
             Signal s = signal[slot];
             boolean sig = s.ms > 0 && nowMs - s.ms <= FRESH_MS;
             boolean cc = carriersMs[slot] > 0 && nowMs - carriersMs[slot] <= FRESH_MS * 5 && !carriers[slot].isEmpty();
-            if (!sig && !cc) continue;
+            boolean reg = regMs[slot] > 0 && nowMs - regMs[slot] <= FRESH_MS * 5;
+            boolean callFresh = callMs[slot] > 0 && nowMs - callMs[slot] <= FRESH_MS * 5;
+            if (!sig && !cc && !reg && !callFresh) continue;
             t.append("SIM").append(slot + 1).append(slot == dataSlot ? " (данные)" : "").append(":\n");
+            if (reg) t.append("  Регистрация: ").append(regText[slot]).append('\n');
+            if (sig && s.gsmAsu >= 0 && s.gsmAsu <= 31) t.append(String.format(Locale.ROOT, "  GSM RSSI %d дБм (ASU %d)%s%s\n", -113 + 2 * s.gsmAsu, s.gsmAsu,
+                s.gsmBer >= 0 && s.gsmBer <= 7 ? "  BER " + s.gsmBer : "", s.gsmTa >= 0 && s.gsmTa <= 255 ? "  TA " + s.gsmTa : ""));
+            if (callFresh) t.append("  Вызов: ").append(callText[slot]).append('\n');
             if (sig && s.lte) t.append(String.format(Locale.ROOT, "  RSRP %d  RSRQ %d  SNR %.1f  CQI %d  TA %d\n",
                 -s.rsrp, -s.rsrq, s.rssnr / 10.0, s.cqi, s.ta));
-            else if (sig && s.rssiQ != Integer.MIN_VALUE) t.append(String.format(Locale.ROOT, "  RSRP %.1f  RSRQ %.1f  RSSI %.1f\n",
+            else if (sig && s.rssiQ != Integer.MIN_VALUE && s.act == 0x1000) t.append(String.format(Locale.ROOT, "  RSRP %.1f  RSRQ %.1f  RSSI %.1f\n",
                 s.rsrpQ / 4.0, s.rsrqQ / 4.0, s.rssiQ / 4.0));
             if (cc) for (Carrier c : carriers[slot]) {
                 t.append("  ").append(c.status == 1 ? "PCell" : c.status == 2 ? "SCell" : "CC?" + c.status).append(' ')

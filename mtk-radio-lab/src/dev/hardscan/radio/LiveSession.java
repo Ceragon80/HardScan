@@ -35,6 +35,8 @@ final class LiveSession {
     private void closeHelperInput(){
         if(helper!=null)try{helper.getOutputStream().close();}catch(IOException ignored){}
     }
+    /** Capture length in seconds, passed to the native helper (10..600). */
+    int seconds=30;
     void run(Context context,String executable,File file,Observer observer){
         StringBuilder report=new StringBuilder();
         try(Writer log=new BufferedWriter(new OutputStreamWriter(new FileOutputStream(file),StandardCharsets.UTF_8))){
@@ -43,14 +45,14 @@ final class LiveSession {
                 if(!executable.matches("[a-zA-Z0-9_./~=+:-]+"))throw new IOException("Путь APK не распознан");
                 ModemFilter.State filter=ModemFilter.status();
                 log.write(filter.json()+"\n");
-                synchronized(report){report.append("modem_filter=").append(filter.mode()).append('\n');}
+                synchronized(report){report.append("modem_filter=").append(filter.mode()).append("\ncapture_seconds=").append(seconds).append('\n');}
                 Process p;
                 synchronized(this){
                     if(stopRequestedBy!=null)throw new IOException("Замер отменён");
-                    helper=new ProcessBuilder("su","-c","exec '"+executable+"'").start();p=helper;
+                    helper=new ProcessBuilder("su","-c","exec '"+executable+"' "+seconds).start();p=helper;
                 }
                 Thread watchdog=new Thread(()->{
-                    try{Thread.sleep(55000);requestStop("watchdog");
+                    try{Thread.sleep(seconds*1000L+25000);requestStop("watchdog");
                         Thread.sleep(10000);if(p.isAlive())p.destroy();
                     }catch(InterruptedException finished){Thread.currentThread().interrupt();}
                 });
@@ -62,13 +64,16 @@ final class LiveSession {
                 });
                 diagnostic.start();
                 for(File old:file.getParentFile().listFiles())if(old.getName().startsWith("raw-"))old.delete();
-                RawTee raw=new RawTee(p.getInputStream(),RawTee.forLog(file));
+                // Long captures: the full stream only for the first 16 MB, then stream 0x00 (ICD, internal messages) up to 256 MB.
+                RawTee raw=seconds<=30?new RawTee(p.getInputStream(),RawTee.forLog(file))
+                    :new RawTee(p.getInputStream(),RawTee.forLog(file),16L<<20,256L<<20);
                 try(InputStream in=raw; RegistryLteBandwidth registry=new RegistryLteBandwidth()){
                     DmfTrace reader=new DmfTrace(log,"2311DRK48G".equalsIgnoreCase(Build.MODEL));
                     MobileTraffic traffic=new MobileTraffic();
                     String[] lastRate={"—"};
                     AndroidLteBandwidth bandwidth=new AndroidLteBandwidth(context);
                     AndroidDataCell dataCell=new AndroidDataCell(context);
+                    AndroidGsmCell gsmCell=new AndroidGsmCell(context);
                     AndroidLteBandwidth.Sample[] loggedBandwidth={null};
                     selectDataPs(reader,log);
                     reader.live(in,SystemClock::elapsedRealtime,(bytes,fields,last,changes,carriers,averageMcs,carrierMcs,ulReport,primary,cellConfig,servingIdentity,secondary)->{
@@ -92,7 +97,7 @@ final class LiveSession {
                             observer.radio(bytes,fields,last,changes,carriers+registry.secondarySummary(secondary),averageMcs,carrierMcs,lastRate[0],ulReport,
                                 sample==null?null:sample.bandwidthKHz,cellConfig,servingIdentity,
                                 registry.update(primary,cellConfig==null,secondary,log),
-                                psSummary(reader)+dataCell.update(elapsedMs,log)+cellTable(reader,servingIdentity,elapsedMs),dataCell.historySummary());
+                                psSummary(reader)+dataCell.update(elapsedMs,log)+gsmCell.update(elapsedMs,log)+cellTable(reader,servingIdentity,elapsedMs),dataCell.historySummary());
                         } catch(InterruptedException stopped) {
                             Thread.currentThread().interrupt();
                             throw new InterruptedIOException();

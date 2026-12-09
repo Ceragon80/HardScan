@@ -123,7 +123,7 @@ final class L1CellScan {
             recState = 0;
             records++;
             if (recLength == 16 + 19 && (rec[5] & 255) == 1 && (rec[6] & 255) == 0xf8 && u32(8) == CELL_TRACE) cell(nowMs, sink);
-            else if (recLength == 16 && (rec[5] & 255) == 5 && (rec[8] & 255) == 1 && (rec[9] & 255) == 1) icd.tick(u32(10) & 0xffffffffL);
+            else if (recLength == 16 && (rec[5] & 255) == 5 && (rec[8] & 255) == 1 && (rec[9] & 255) == 1) { icd.tick(u32(10) & 0xffffffffL); mipc.tick(u32(10) & 0xffffffffL); }
             else if ((rec[5] & 255) == 0 && recLength <= rec.length) {
                 mipc.record(rec, recLength, nowMs);
                 meas.record(rec, recLength, nowMs);
