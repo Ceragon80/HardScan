@@ -114,24 +114,33 @@ final class ModemFilter {
      * properties, logger processes and the device nodes they hold open. Run it while NSG is logging. Saved to Download.
      */
     static String diagnose() throws IOException {
-        String out = su("echo '## time'; date; "
+        long t = System.currentTimeMillis();
+        String dir = "/sdcard/Download/radiolab_diag_" + t;
+        String nsg = "/data/data/com.qtrun.QuickTest";
+        String out = su("mkdir -p " + dir + "; ( "
+            + "echo '## time'; date; "
             + "echo '## props'; getprop | grep -iE 'mdlog|emdlog|debuglog|catcher|mtklog|md_log|mdlogger'; "
-            + "echo '## processes'; ps -A -o PID,USER,NAME | grep -iE 'mdlog|emdlog|debuglog|qtrun|nsg|logger|catcher|muxreport'; "
-            + "echo '## /data/mdlog'; ls -la /data/mdlog; md5sum /data/mdlog/*.bin; "
-            + "echo '## /data/debuglogger'; ls -la /data/debuglogger /data/debuglogger/mdlog1 2>&1 | head -60; "
-            + "echo '## filters anywhere'; find /data/mdlog /data/debuglogger /data/local/tmp /sdcard -maxdepth 4 -iname '*filter*' -exec ls -la {} \\; -exec md5sum {} \\; 2>/dev/null | head -60; "
-            + "echo '## nsg data'; for d in $(ls -d /data/data/*qtrun* /data/data/*QuickTest* 2>/dev/null); do ls -laR $d 2>&1 | grep -vE 'cache|code_cache' | head -120; done; "
-            + "echo '## open fds of logger and NSG processes'; for p in $(ps -A -o PID,NAME | grep -iE 'mdlog|emdlog|debuglog|qtrun' | awk '{print $1}'); do "
-            + "echo \"-- pid $p $(cat /proc/$p/cmdline | tr '\\0' ' ')\"; ls -l /proc/$p/fd 2>/dev/null | grep -vE 'pipe:|anon_inode|/system/|/apex/|/data/app/|\\.jar|\\.apk|\\.so' | head -40; done; "
-            + "echo '## ccci nodes'; ls -la /dev/ccci* /dev/ttyC* 2>/dev/null | head -60; "
-            + "echo '## sockets'; ls -la /dev/socket | grep -iE 'mdlog|emdlog|debuglog|mdl'", 60);
-        String name = "radiolab_diag_" + System.currentTimeMillis() + ".txt";
-        File f = new File("/sdcard/Download", name);
-        try (OutputStream o = new FileOutputStream(f)) { o.write(out.getBytes("UTF-8")); }
-        catch (IOException e) {
-            su("cat > /sdcard/Download/" + name + " <<'RADIOLAB_EOF'\n" + out.replace("RADIOLAB_EOF", "") + "\nRADIOLAB_EOF", 20);
-        }
-        return "Диагностика сохранена: Download/" + name;
+            + "echo '## processes'; ps -A -o PID,USER,NAME | grep -iE 'mdlog|emdlog|debuglog|qtrun|logger|catcher|muxreport'; "
+            + "echo '## /data/mdlog'; ls -la /data/mdlog; md5sum /data/mdlog/*; "
+            + "for f in /data/mdlog/mdlog1_*config* /data/mdlog/mdlog1_custom_autostart; do echo \"-- $f\"; od -A d -t x1 $f | head -8; done; "
+            + "echo '## /data/debuglogger'; ls -laR /data/debuglogger/mdlog1_config; "
+            + "echo '## copies'; cp /data/mdlog/filter_history " + dir + "/mdlog_filter_history.bin; "
+            + "cp /data/debuglogger/mdlog1_config/filter_history " + dir + "/debuglogger_filter_history.bin; "
+            + "cp /data/mdlog/catcher_filter_*.bin " + dir + "/ ; "
+            + "echo '## strings of filter_history'; strings -n 4 /data/mdlog/filter_history | tail -80; "
+            + "strings -n 4 /data/debuglogger/mdlog1_config/filter_history | tail -120; "
+            + "echo '## NSG data'; ls -laR " + nsg + " 2>&1 | grep -vE 'code_cache|app_webview|/cache' | head -300; "
+            + "ls -laR /sdcard/Android/data/com.qtrun.QuickTest 2>&1 | head -100; "
+            + "echo '## NSG filter-like files'; mkdir -p " + dir + "/nsg; "
+            + "find " + nsg + " /sdcard/Android/data/com.qtrun.QuickTest -type f \\( -iname '*filter*' -o -iname '*.bin' -o -iname '*.flt' -o -iname '*.cfg' -o -iname '*.xml' \\) -size -2M 2>/dev/null | while read f; do "
+            + "ls -la \"$f\"; md5sum \"$f\"; cp \"$f\" " + dir + "/nsg/$(echo $f | tr '/' '_'); done; "
+            + "echo '## sockets of emdlogger and NSG'; for p in $(ps -A -o PID,NAME | grep -iE 'emdlog|qtrun' | awk '{print $1}'); do "
+            + "echo \"-- pid $p $(cat /proc/$p/cmdline | tr '\\0' ' ')\"; for i in $(ls -l /proc/$p/fd 2>/dev/null | grep -o 'socket:\\[[0-9]*' | cut -d[ -f2); do "
+            + "grep \" $i \" /proc/net/unix; done; ls -l /proc/$p/fd 2>/dev/null | grep -E 'dev/|data/' | grep -vE 'ashmem|binder|mali|pmsg|null|resource-cache'; done; "
+            + "echo '## /dev/socket'; ls -la /dev/socket; "
+            + "echo '## logcat emdlogger'; logcat -d -b all 2>/dev/null | grep -iE 'emdlogger|mdlogger|catcher|filter|qtrun' | tail -400; "
+            + "true ) > " + dir + "/report.txt 2>&1; echo done", 90, 2000);
+        return "Диагностика сохранена: Download/radiolab_diag_" + t + "/ (report.txt и копии файлов)" + (out.contains("done") ? "" : " · " + out.trim());
     }
 
     /** JSON row describing the last install attempt (null if none in this process); written at the next session start. */
@@ -153,14 +162,16 @@ final class ModemFilter {
         return "Штатный фильтр возвращён (" + out.substring(out.indexOf("ok") + 3).trim() + ")";
     }
 
-    private static String su(String command, int seconds) throws IOException {
+    private static String su(String command, int seconds) throws IOException { return su(command, seconds, 8192); }
+
+    private static String su(String command, int seconds, int maxChars) throws IOException {
         Process p = new ProcessBuilder("su", "-c", command).redirectErrorStream(true).start();
         StringBuilder text = new StringBuilder();
         try (BufferedReader r = new BufferedReader(new InputStreamReader(p.getInputStream()))) {
             long end = System.currentTimeMillis() + seconds * 1000L;
             String line;
             while ((line = r.readLine()) != null) {
-                if (text.length() < 8192) text.append(line).append('\n');
+                if (text.length() < maxChars) text.append(line).append('\n');
                 if (System.currentTimeMillis() > end) break;
             }
             if (!p.waitFor(Math.max(1, (end - System.currentTimeMillis()) / 1000), TimeUnit.SECONDS)) throw new IOException("истекло время ожидания su");

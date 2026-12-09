@@ -1277,6 +1277,16 @@ SIM берётся по MIPC (та, что зарегистрирована в G
 - SIM, которая с начала записи в 2G, теперь тоже даёт строку перехода (MIPC сообщает технологию только при
   смене; берётся по соте 2G из сообщений модема).
 
+### 1.00 · Диагностика v2: как NSG получает OTA
+
+Снимок при работающем NSG (radiolab_diag_1796851844782): устройства `ccci_md1_sta`, `ccci_ccb_dhl`, `ccci_ccb_ctrl`,
+`ccci_raw_dhl` держит только emdlogger; у NSG (`com.qtrun.QuickTest`) только сокеты — он работает через emdlogger,
+поэтому замер Radio Lab при работающем NSG не запускается. В `/data/mdlog/filter_history` (4551 Б) и
+`/data/debuglogger/mdlog1_config/filter_history` (18079 Б) меняются при работе NSG — вероятно, история фильтров.
+Первый снимок обрезался на 8 КБ. «Диагностика» 1.00 пишет папку `Download/radiolab_diag_<время>/`: report.txt
+(свойства, файлы, od конфигов mdlog1_*, strings из filter_history, файлы NSG, unix-сокеты emdlogger и NSG,
+logcat по emdlogger/filter), копии обоих filter_history, catcher_filter_*.bin и похожих на фильтры файлов NSG.
+
 ### 0.99 · Параметры SI3 и диагностика для сравнения с NSG
 
 Скриншоты NSG на этом же телефоне показывают MIB/SIB1/SIB2/SIB5, RRC Reconfiguration и Measurement Report: модем
