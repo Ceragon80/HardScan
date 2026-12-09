@@ -17,7 +17,11 @@
 - Работать только в ветке `ccr-3f116f09-h69jpk`. Ветку `mtk-radio-lab` не трогать (в ней работает другой ИИ).
 - APK собирает GitHub Actions (workflow «MTK Radio Lab APK») на каждый push; локально не собирать.
   Ссылка на APK: `https://github.com/ceragon80/hardscan/actions/runs/<run_id>/artifacts/<artifact_id>`
-  (`gh api repos/ceragon80/hardscan/actions/runs?branch=ccr-3f116f09-h69jpk&per_page=1`, затем `.../runs/<id>/artifacts`).
+  На каждый push идут ДВА workflow: «MTK Radio Lab APK» (нужный, артефакт `MTK-Radio-Lab`) и «Android» (другое
+  приложение HardScan, артефакт `HardScan-debug`). Брать run только с `name == "MTK Radio Lab APK"`:
+  `gh api "repos/ceragon80/hardscan/actions/runs?branch=ccr-3f116f09-h69jpk&head_sha=<sha>" --jq '.workflow_runs[] | select(.name=="MTK Radio Lab APK") | .id'`,
+  затем `.../runs/<id>/artifacts` и проверить, что артефакт называется `MTK-Radio-Lab`.
+  (В 0.83 и 0.84 по ошибке были выданы ссылки на `HardScan-debug`.)
 - Ключи подписи из `/home/user/HardScan/signing/` никогда не коммитить и не показывать.
 - Декомпиляция прошивки/приложений MTK разрешена владельцем.
 - Pull request не создавать, если не попросят.
