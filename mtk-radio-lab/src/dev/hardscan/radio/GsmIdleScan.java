@@ -65,6 +65,7 @@ final class GsmIdleScan {
         EmCell emServing;
         long emMs;
         String lastCell = "";
+        int blocksSinceEm;
         final Map<String, String> lastSi = new HashMap<>();
         final Map<Integer, java.util.TreeMap<Integer, GsmSysInfo.Si2quater>> si2q = new HashMap<>();
         final Map<Integer, String> gprs = new HashMap<>();
@@ -107,8 +108,11 @@ final class GsmIdleScan {
             int arfcn = u16(r, b + 12), ch = r[b + 14] & 255, o = b + 16;
             if ((r[o] & 0x0f) != 6) return;
             int type = r[o + 1] & 255, p = o + 2;
-            if (type == 0x21 || type == 0x22 || type == 0x24) { s.pagings++; serving(slot, s, arfcn, nowMs); }
-            else if (type == 0x3f) { s.immAssign++; serving(slot, s, arfcn, nowMs); }
+            s.blocksSinceEm++;
+            boolean emFresh = s.emServing != null && nowMs - s.emMs <= EM_CAMP_MS && s.blocksSinceEm <= EM_CAMP_BLOCKS
+                && s.emServing.arfcn == arfcn;
+            if (type == 0x21 || type == 0x22 || type == 0x24) { s.pagings++; if (!emFresh) serving(slot, s, arfcn, false, nowMs); }
+            else if (type == 0x3f) { s.immAssign++; if (!emFresh) serving(slot, s, arfcn, false, nowMs); }
             else if (type == 0x1b && p + 14 <= len) {
                 Cell c = cell(s, arfcn);
                 c.ci = u16be(r, p);
@@ -125,7 +129,7 @@ final class GsmIdleScan {
                 lai(c, r, p);
                 selection(c, r, p + 5);
                 decoded++;
-            } else if (ch == 5) sysInfo(slot, s, arfcn, type, r, p, Math.min(len, o + 23), nowMs);
+            } else if (ch == 5 || ch == 7) sysInfo(slot, s, arfcn, type, r, p, Math.min(len, o + 23), nowMs);
         }
     }
 
@@ -160,6 +164,8 @@ final class GsmIdleScan {
         s.emServing = l.get(m - 1);
         s.em = l.subList(0, m - 1);
         s.emMs = nowMs;
+        s.blocksSinceEm = 0;
+        if (!dedicated && s.emServing.arfcn >= 0) serving(slot, s, s.emServing.arfcn, true, nowMs);
         decoded++;
         EmCell sv = s.emServing;
         StringBuilder t = new StringBuilder(",\"serving\":").append(emJson(s, sv)).append(",\"neighbours\":[");
@@ -242,11 +248,18 @@ final class GsmIdleScan {
         return c;
     }
 
+    /** 0x803 names the serving cell directly (1796844363451: 512 → 585 → 96 → 512, the same moments as MIPC CID).
+     *  Paging still counts when it comes from another ARFCN than the last 0x803 (back from LTE, 0x803 not yet sent:
+     *  CSFB to 47 in 1796837839202) or when 0x803 is stale; two consecutive blocks are needed then. */
+    private static final long EM_CAMP_MS = 6000;
+    /** Same, counted in 0x1395 blocks of this SIM (usually 1–30 between two 0x803; none while the SIM is in LTE). */
+    private static final int EM_CAMP_BLOCKS = 60;
+
     /** Paging and AGCH are read only on the cell the SIM is camped on; a lone block from another ARFCN is not a
      *  reselection (SIM2 in 1796839467224 read one more paging block on 89 after moving to 585). */
-    private void serving(int slot, Sim s, int arfcn, long nowMs) {
+    private void serving(int slot, Sim s, int arfcn, boolean fromModem, long nowMs) {
         if (arfcn == s.arfcn) { s.candidate = -1; return; }
-        if (s.arfcn >= 0 && (arfcn != s.candidate || ++s.candidateCount < 2)) {
+        if (!fromModem && s.arfcn >= 0 && (arfcn != s.candidate || ++s.candidateCount < 2)) {
             if (arfcn != s.candidate) { s.candidate = arfcn; s.candidateCount = 1; }
             return;
         }
@@ -255,7 +268,7 @@ final class GsmIdleScan {
         s.arfcn = arfcn;
         Cell c = s.cells.get(arfcn);
         events.add(nowMs, slot, "2G: " + (old < 0 ? "сота" : "перевыбор " + old + " →") + " ARFCN " + arfcn + (c != null && c.ci >= 0 ? " CID " + c.ci : ""));
-        row(slot, "gsm_idle_camp", ",\"arfcn\":" + arfcn + (old >= 0 ? ",\"from\":" + old : ""), nowMs);
+        row(slot, "gsm_idle_camp", ",\"arfcn\":" + arfcn + (old >= 0 ? ",\"from\":" + old : "") + ",\"by\":\"" + (fromModem ? "rr_report" : "paging") + "\"", nowMs);
     }
 
     private void cellRow(int slot, Sim s, int arfcn, Cell c, long nowMs) {

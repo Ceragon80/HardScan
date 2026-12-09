@@ -1,6 +1,6 @@
 # Radio Lab 2 (MTK Radio Lab) — текущее состояние и как продолжить
 
-Состояние на версию **0.91** (ветка `ccr-3f116f09-h69jpk`). Файл нужен, чтобы продолжить работу
+Состояние на версию **0.92** (ветка `ccr-3f116f09-h69jpk`). Файл нужен, чтобы продолжить работу
 в новом чате без потери контекста. Подробная история находок по версиям — в `README.md` (разделы 0.5x–0.84),
 таблица «что декодируется / что осталось» — в `docs/Radio_Lab_decoding_status.xlsx`.
 
@@ -73,7 +73,7 @@
 | `IcdScan` | все LTE-коды ICD, голосовой канал, сводка и подробный блок |
 | `MipcScan` | MIPC: сигнал, каналы, регистрация, звонки, отчёт о звонке |
 | `GsmRrScan` | GSM L3 во время звонка и MM (регистрация, без записи идентификаторов) |
-| `GsmIdleScan` | GSM в простое: BCCH/CCCH (0x1395), RxLev (0x1523), список BA (0x1520), отчёт 0x803 (BSIC, CID), C1/C2 |
+| `GsmIdleScan` | GSM в простое: BCCH/CCCH (0x1395; канал 5 BCCH, 7 расширенный BCCH, 8/9 PCH/AGCH), перевыбор по 0x803, RxLev (0x1523), список BA (0x1520), отчёт 0x803 (BSIC, CID), C1/C2 |
 | `GsmSysInfo` | Разбор SI2quater (CSN.1, соседи LTE/UTRAN, приоритеты) и SI13 (GPRS); списки частот SI1/SI2 — через `GsmRrScan.frequencies` |
 | `RadioOverview`, `RadioEvents` | сводка NSG-стиля и журнал событий |
 | `AndroidGsmCell`, `AndroidDataCell`, `AndroidLteBandwidth` | данные Android для сверки |
