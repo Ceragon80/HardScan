@@ -101,6 +101,22 @@ final class MipcScan {
 
     void tick(long t) { tick = t; }
 
+    /** Russian networks by MCC-MNC; others as the bare code. */
+    static String operator(String plmn) {
+        String n;
+        switch (plmn == null ? "" : plmn) {
+            case "25001": n = "МТС"; break;
+            case "25002": n = "МегаФон"; break;
+            case "25099": n = "Билайн"; break;
+            case "25020": n = "Tele2"; break;
+            case "25011": n = "Yota"; break;
+            case "25062": n = "Т-Мобайл"; break;
+            case "25060": n = "Волна"; break;
+            default: return plmn;
+        }
+        return n + " (" + plmn + ")";
+    }
+
     /** Access technology bits of MIPC (as in SIGNAL "act"): 1/2/4 GSM, GPRS, EDGE; 8.. UMTS family; 0x1000 LTE. */
     static String act(int a) {
         if (a == 0x1000) return "LTE";
@@ -141,8 +157,11 @@ final class MipcScan {
         boolean lte = act == 0x1000 || act == 0x2000;
         if (lac > 0 && lac != 0xffffffffL) row.append(lte ? ",\"tac\":" : ",\"lac\":").append(lac);
         if (cid > 0 && cid != 0xffffffffL) row.append(lte ? ",\"eci\":" : ",\"cid\":").append(cid);
-        regText[slot] = String.format(Locale.ROOT, "%s %s %s %d %s %d", a, plmn, lte ? "TAC" : "LAC", lac, lte ? "ECI" : "CID", cid);
+        regText[slot] = String.format(Locale.ROOT, "%s %s %s %d %s %d", a, operator(plmn), lte ? "TAC" : "LAC", lac, lte ? "ECI" : "CID", cid);
         if (regAct[slot] != act && regMs[slot] != 0) events.add(nowMs, slot, "регистрация " + act(regAct[slot]) + " → " + a);
+        // An MVNO SIM (SIM1 in 1796842165133) moves between host networks after a re-registration: 25001 -> 25099.
+        if (regPlmn[slot] != null && plmn != null && !plmn.isEmpty() && !plmn.equals(regPlmn[slot]))
+            events.add(nowMs, slot, "сеть " + operator(regPlmn[slot]) + " → " + operator(plmn));
         regAct[slot] = act;
         regPlmn[slot] = plmn;
         regLac[slot] = lac;
@@ -312,6 +331,8 @@ final class MipcScan {
         if (reg && gsm) {
             t.append(String.format(Locale.ROOT, "  %s %s-%s LAC %d CID %d", act(regAct[slot]), regPlmn[slot].length() >= 5 ? regPlmn[slot].substring(0, 3) : regPlmn[slot],
                 regPlmn[slot].length() >= 5 ? regPlmn[slot].substring(3) : "", regLac[slot], regCid[slot]));
+            String op = operator(regPlmn[slot]);
+            if (op != null && !op.equals(regPlmn[slot])) t.append(" · ").append(op, 0, op.indexOf(' '));
             if (s.ms > 0 && nowMs - s.ms <= FRESH_MS && s.gsmAsu >= 0 && s.gsmAsu <= 31) {
                 t.append(String.format(Locale.ROOT, " · RSSI %d дБм", -113 + 2 * s.gsmAsu));
                 if (s.gsmBer >= 0 && s.gsmBer <= 7) t.append(" RxQual ").append(s.gsmBer);
