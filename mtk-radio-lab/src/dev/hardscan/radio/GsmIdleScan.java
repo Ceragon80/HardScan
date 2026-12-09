@@ -65,6 +65,9 @@ final class GsmIdleScan {
         EmCell emServing;
         long emMs;
         String lastCell = "";
+        final Map<String, String> lastSi = new HashMap<>();
+        final Map<Integer, java.util.TreeMap<Integer, GsmSysInfo.Si2quater>> si2q = new HashMap<>();
+        final Map<Integer, String> gprs = new HashMap<>();
     }
 
     void record(byte[] r, int len, long nowMs) {
@@ -122,7 +125,7 @@ final class GsmIdleScan {
                 lai(c, r, p);
                 selection(c, r, p + 5);
                 decoded++;
-            }
+            } else if (ch == 5) sysInfo(slot, s, arfcn, type, r, p, Math.min(len, o + 23), nowMs);
         }
     }
 
@@ -198,6 +201,39 @@ final class GsmIdleScan {
         c.cro = (int) (v >> 24) & 63;              // bits 2..7 (after the H bit and CBQ)
         c.tempOffset = (int) (v >> 21) & 7;
         c.penaltyTime = (int) (v >> 16) & 31;
+    }
+
+    /** SI1, SI2, SI2bis, SI2ter, SI2quater, SI13 of the serving cell and of neighbours whose BCCH the modem reads;
+     *  one row per new content. end = the 23-octet block after the pseudo length. */
+    private void sysInfo(int slot, Sim s, int arfcn, int type, byte[] r, int p, int end, long nowMs) {
+        String name, body;
+        String key = arfcn + "/" + type;
+        if ((type == 0x19 || type == 0x1a || type == 0x02 || type == 0x03) && p + 16 <= end) {
+            java.util.TreeSet<Integer> set = new java.util.TreeSet<>();
+            String fmt = GsmRrScan.frequencies(r, p, type == 0x03, set);
+            if (fmt == null) return;
+            name = type == 0x19 ? "si1" : type == 0x1a ? "si2" : type == 0x02 ? "si2bis" : "si2ter";
+            body = ",\"" + (type == 0x19 ? "cellAllocation" : "ba") + "\":" + GsmSysInfo.list(set) + ",\"format\":\"" + fmt + "\"";
+            if (type == 0x1a && p + 17 <= end) body += ",\"nccPermitted\":" + (r[p + 16] & 255);
+        } else if (type == 0x07 && p + 3 <= end) {
+            GsmSysInfo.Si2quater q = GsmSysInfo.si2quater(r, p, end - p);
+            if (q == null) return;
+            java.util.TreeMap<Integer, GsmSysInfo.Si2quater> m = s.si2q.get(arfcn);
+            if (m == null) s.si2q.put(arfcn, m = new java.util.TreeMap<>());
+            m.put(q.index, q);
+            name = "si2quater";
+            body = GsmSysInfo.si2quaterJson(q);
+            key += "/" + q.index;
+        } else if (type == 0x00 && p + 3 <= end) {
+            body = GsmSysInfo.si13(r, p, end - p);
+            if (body == null) return;
+            s.gprs.put(arfcn, body);
+            name = "si13";
+        } else return;
+        decoded++;
+        if (body.equals(s.lastSi.get(key))) return;
+        s.lastSi.put(key, body);
+        row(slot, "gsm_" + name, ",\"arfcn\":" + arfcn + body, nowMs);
     }
 
     private Cell cell(Sim s, int arfcn) {
@@ -309,6 +345,24 @@ final class GsmIdleScan {
         if (c1 != Integer.MIN_VALUE) t.append("  C1 ").append(c1);
         if (c != null && c.crh >= 0) t.append("  CRH ").append(2 * c.crh).append(" дБ  мин. доступ ").append(c.accessMin - 110);
         t.append("  пейджинг ").append(s.pagings).append('\n');
+        java.util.TreeMap<Integer, GsmSysInfo.Si2quater> q = s.si2q.get(s.arfcn);
+        if (q != null) {
+            StringBuilder e = new StringBuilder();
+            for (GsmSysInfo.Si2quater x : q.values())
+                for (GsmSysInfo.Eutran g : x.eutran) {
+                    e.append(e.length() == 0 ? "" : " | ");
+                    for (int i = 0; i < g.earfcn.size(); i++) e.append(i == 0 ? "" : ",").append(g.earfcn.get(i));
+                    if (g.priority >= 0) e.append(" P").append(g.priority);
+                    e.append(" порог ").append(g.threshHigh).append(" дБ");
+                }
+            if (e.length() > 0) t.append("  LTE из 2G: ").append(e).append('\n');
+        }
+        String g = s.gprs.get(s.arfcn);
+        if (g != null) {
+            java.util.regex.Matcher m = java.util.regex.Pattern.compile("\"rac\":(\\d+).*\"nmo\":\"([^\"]+)\".*\"egprs\":(\\w+),\"dtm\":(\\w+)").matcher(g);
+            if (m.find()) t.append("  GPRS: RAC ").append(m.group(1)).append(" · NMO ").append(m.group(2)).append(m.group(3).equals("true") ? " · EDGE" : "")
+                .append(m.group(4).equals("true") ? " · DTM" : "").append('\n');
+        }
         if (s.emServing != null && nowMs - s.emMs <= FRESH_MS) {
             EmCell sv = s.emServing;
             int[] k = c12(s, sv);

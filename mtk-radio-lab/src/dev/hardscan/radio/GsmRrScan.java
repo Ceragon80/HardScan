@@ -155,16 +155,20 @@ final class GsmRrScan {
     }
 
     /** Bit map 0 and variable bit map formats; the range formats are not decoded (null). */
-    private static String frequencies(byte[] r, int b, boolean ext, TreeSet<Integer> out) {
+    /** Frequency lists of TS 44.018 10.5.2.13 / 10.5.2.22 / 10.5.2.22a / 10.5.2.1b (16 octets): bit map 0, variable bit
+     *  map and the range 1024/512/256/128 formats (Annex J). In the extended lists (SI2ter/SI5ter) bits 7-5 of the
+     *  first octet are multiband/BA-IND, so only bit 8 and bits 4-2 identify the format. Range formats were not met in
+     *  the recordings yet. */
+    static String frequencies(byte[] r, int b, boolean ext, TreeSet<Integer> out) {
         int f = r[b] & 255;
-        if (ext || (f & 0xc0) == 0) {
+        if ((f & (ext ? 0x80 : 0xc0)) == 0) {
             for (int k = 0; k < 16; k++) for (int bit = 0; bit < 8; bit++) {
                 if (k == 0 && bit >= 4) continue;
                 if ((r[b + k] >> bit & 1) != 0) out.add(k == 0 ? 121 + bit : 8 * (15 - k) + bit + 1);
             }
             return "bitmap0";
         }
-        if ((f & 0xce) == 0x8e) {
+        if ((f & 0x8e) == 0x8e) {
             int orig = (f & 1) << 9 | (r[b + 1] & 255) << 1 | (r[b + 2] & 255) >> 7;
             out.add(orig);
             // RRFCN n = 1..7: octet index 2, bits 6..0; n = 8..: following octets, bits 7..0.
@@ -175,7 +179,33 @@ final class GsmRrScan {
             }
             return "variable";
         }
-        return null;
+        int range = (f & 0x88) == 0x80 ? 1024 : (f & 0x8e) == 0x88 ? 512 : (f & 0x8e) == 0x8a ? 256 : (f & 0x8e) == 0x8c ? 128 : 0;
+        if (range == 0) return null;
+        int[] bits = new int[128];
+        for (int i = 0; i < 128; i++) bits[i] = r[b + i / 8] >> (7 - i % 8) & 1;
+        Bits in = new Bits(bits);
+        int orig = 0;
+        if (range == 1024) { in.p = 5; if (in.get(1) == 1) out.add(0); }
+        else { in.p = 7; orig = in.get(10); out.add(orig); }
+        int size = range == 1024 ? 10 : range == 512 ? 9 : range == 256 ? 8 : 7;
+        List<Integer> w = new ArrayList<>();
+        w.add(0);
+        outer:
+        for (int level = 1; size > 0; level *= 2, size--)
+            for (int i = 0; i < level; i++) {
+                if (in.p + size > 128) break outer;
+                w.add(in.get(size));
+            }
+        for (int k = 1; k < w.size() && w.get(k) != 0; k++) {
+            int idx = k, j = Integer.highestOneBit(k), n = w.get(idx);
+            while (idx > 1) {
+                if (2 * idx < 3 * j) { idx -= j / 2; n = Math.floorMod(n + w.get(idx) - range / j - 1, 2 * range / j - 1) + 1; }
+                else { idx -= j; n = Math.floorMod(n + w.get(idx) - 1, 2 * range / j - 1) + 1; }
+                j /= 2;
+            }
+            out.add(range == 1024 ? n : (orig + n) % 1024);
+        }
+        return "range" + range;
     }
 
     /** SI6: cell identity and location area of the serving cell. */
@@ -347,7 +377,7 @@ final class GsmRrScan {
         row("gsm_meas_report", t, nowMs);
     }
 
-    private static final class Bits {
+    static final class Bits {
         final int[] v;
         int p;
         Bits(int[] v) { this.v = v; }

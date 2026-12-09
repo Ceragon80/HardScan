@@ -1,4 +1,4 @@
-# MTK Radio Lab 0.90 · Radio Lab 2
+# MTK Radio Lab 0.91 · Radio Lab 2
 Тестовый регистратор LTE/NR для Android 11+. Устанавливаемый пакет — dev.hardscan.radio.live. На POCO X6 Pro функциональность требует проверки. Интернет-разрешения нет.
 
 ## Замер на телефоне
@@ -1189,3 +1189,28 @@ SIM берётся по MIPC (та, что зарегистрирована в G
   на 512.
 - В сводке: BSIC и C2 обслуживающей, соседи «ARFCN/BSIC уровень C2 CID»; CID обслуживающей берётся из 0x803, если
   её SI3 в записи не читался.
+
+### 0.91 · GSM в простое: SI1, SI2/SI2bis/SI2ter, SI2quater, SI13
+
+Те же блоки 0x1395 (канал 5 = BCCH), что и SI3/SI4. Одна строка журнала на каждое новое содержимое (по ARFCN и типу):
+
+| Тип L3 | Сообщение | Строка | Поля |
+|---|---|---|---|
+| 0x19 | SI1 | `gsm_si1` | `cellAllocation` (частоты соты для прыжков) |
+| 0x1a / 0x02 / 0x03 | SI2 / SI2bis / SI2ter | `gsm_si2`, `gsm_si2bis`, `gsm_si2ter` | `ba`, `format`, у SI2 `nccPermitted` |
+| 0x07 | SI2quater | `gsm_si2quater` | `index`/`count`, приоритеты GERAN, THRESH_priority_search, THRESH_GSM_low, Qsearch_I, приоритет UTRAN, `eutran[]` (EARFCN, приоритет, THRESH_high дБ, Qrxlevmin дБм) |
+| 0x00 | SI13 | `gsm_si13` | BCCH_CHANGE_MARK, RAC, NMO, порог приоритетного доступа, NETWORK_CONTROL_ORDER, T3192, EGPRS, DTM |
+
+- Разбор SI2quater — по CSN.1 из TS 44.018 вплоть до E-UTRAN Neighbour Cells (Rel-8). Важно: перед списком
+  EARFCN идёт структура «GPRS E-UTRAN Measurement Parameters» (Qsearch_P, REP_QUANT, MULTIRAT, пороги FDD/TDD) —
+  без неё список не выравнивается.
+- Проверка: SI2 соты 45 (Билайн) = 22, 23, 24, 26, 28, 46–51 и SI2ter = 737–744, 808 — те же списки, что SI5/SI5ter
+  этой соты во время звонка. SI2quater Билайна даёт LTE 1575/1724 (P7, порог 6 дБ), 3250/3623 (P7, 10 дБ), 525 (8 дБ) —
+  ровно частоты, на которых SIM1 работает в LTE. МегаФон 585: SI2quater с UTRAN FDD 10687.
+- Сводка простоя: «LTE из 2G: 1575,1724 P7 порог 6 дБ | 3250,3623 P7 порог 10 дБ» и «GPRS: RAC 1 · NMO II · EDGE».
+- **Исправление SI5ter.** Для расширенных списков (SI2ter/SI5ter) формат определяется только битами 8 и 4–2 первого
+  октета (TS 44.018 10.5.2.1a/b, биты 7 и 6 там заняты MP/spare). Старая проверка маской 0xce разбирала SI5ter как
+  bitmap0 и давала ARFCN 41, 105–124; теперь variable bitmap → 737–808. Номера соседей ≥ 11 в отчётах измерений
+  при звонке в 0.84–0.90 были поэтому неверны.
+- Range-форматы (1024/512/256/128, приложение J) реализованы, но в наших записях не встречались — не проверены.
+
