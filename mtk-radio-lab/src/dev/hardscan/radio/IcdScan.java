@@ -61,9 +61,138 @@ final class IcdScan {
         else if (base == UL_RATE && n >= 8) rate(slot, false, u32(r, body + 4), nowMs);
         else if (base == PDN && n >= 16) apn(r, body, n, slot, nowMs);
         else if (base == UL_HARQ && n >= 12 + 132) ulHarq(r, body, n, slot, nowMs);
+        else if (base == UL_SCHED && n >= 32) ulSched(r, body, slot);
+        else if (base == MEAS_REPORT && n >= 308) measReport(r, body, n, slot, nowMs);
+        else if (base == MEAS_CONFIG && n >= 4) measConfig(r, body, n, slot, nowMs);
     }
 
-    static final int UL_HARQ = 0x5c229;
+    static final int UL_HARQ = 0x5c229, UL_SCHED = 0x5c215, MEAS_REPORT = 0x5c405, MEAS_CONFIG = 0x1d859;
+
+    // 0x5c215, ~10 per second: u8 version | u8 UL TBs | u32 | u32 | u32 | u32 | u32 granted bytes | u32 sent bytes |
+    // u32 buffer (BSR) bytes. Summed here and written with the next 0x5c229 row.
+    private final long[] schedTb = new long[2], schedGrant = new long[2], schedSent = new long[2], schedBufMax = new long[2], bufShown = new long[2];
+    private final int[] schedN = new int[2];
+
+    private void ulSched(byte[] r, int b, int slot) {
+        schedN[slot]++;
+        schedTb[slot] += r[b + 1] & 255;
+        schedGrant[slot] += u32(r, b + 20);
+        schedSent[slot] += u32(r, b + 24);
+        schedBufMax[slot] = Math.max(schedBufMax[slot], u32(r, b + 28));
+    }
+
+    static final class MeasCell {
+        int earfcn, pci, rsrp, rsrq, q3;
+        String kind;
+    }
+
+    @SuppressWarnings("unchecked")
+    private final java.util.Map<Integer, List<MeasCell>>[] reports = new java.util.Map[]{new java.util.TreeMap<Integer, List<MeasCell>>(), new java.util.TreeMap<Integer, List<MeasCell>>()};
+    private final long[] reportMs = new long[2];
+    private final String[] lastReport = new String[16];
+
+    /** 0x5c405: measurement report of one carrier (u8 version | u8 carrier index | u16 PCI | u32 EARFCN |
+     *  u8 RSRP | u8 RSRQ | u8 q3 | u8 | u8 | u8 intra cells | …; u32 frequencies @80, blocks of 56 bytes from @84:
+     *  u32 cells | u32 EARFCN | cells of 8 bytes (up to 6); intra cells of 8 bytes from @308).
+     *  Cell: u16 PCI | u8 RSRP | u8 RSRQ | u8 q3 | 3 bytes. RSRP = v − 140 dBm, RSRQ = v / 2 − 20 dB (3GPP ranges);
+     *  matched the EL1 trace exactly (median 0 dB) for serving, intra and inter cells. */
+    private void measReport(byte[] r, int b, int n, int slot, long nowMs) {
+        int cc = r[b + 1] & 255;
+        if (cc > 7) return;
+        List<MeasCell> list = new ArrayList<>();
+        long earfcn = u32(r, b + 4);
+        if (earfcn == 0 || earfcn > 70000) return;
+        addCell(list, "serving", (int) earfcn, u16(r, b + 2), r, b + 8);
+        int intra = r[b + 13] & 255;
+        for (int k = 0; k < intra && 308 + 8 * k + 8 <= n; k++) addCell(list, "intra", (int) earfcn, u16(r, b + 308 + 8 * k), r, b + 308 + 8 * k + 2);
+        long freqs = u32(r, b + 80);
+        for (int f = 0; f < Math.min(freqs, 4); f++) {
+            int o = b + 84 + 56 * f;
+            long cells = u32(r, o), fe = u32(r, o + 4);
+            if (fe == 0 || fe > 70000) continue;
+            for (int k = 0; k < Math.min(cells, 6); k++) addCell(list, "inter", (int) fe, u16(r, o + 8 + 8 * k), r, o + 8 + 8 * k + 2);
+        }
+        decoded++;
+        reports[slot].put(cc, list);
+        reportMs[slot] = nowMs;
+        StringBuilder row = new StringBuilder("{\"source\":\"%SRC%.lte_meas_report\",\"sim\":").append(slot + 1)
+            .append(",\"icd\":\"0x5c405\",\"cc\":").append(cc).append(",\"cells\":[");
+        for (int i = 0; i < list.size(); i++) {
+            MeasCell c = list.get(i);
+            if (i > 0) row.append(',');
+            row.append("{\"type\":\"").append(c.kind).append("\",\"earfcn\":").append(c.earfcn).append(",\"pci\":").append(c.pci)
+                .append(",\"rsrp\":").append(c.rsrp).append(",\"rsrq\":").append(q2(c.rsrq)).append(",\"q3\":").append(c.q3).append('}');
+        }
+        row.append(']');
+        String s = row.toString();
+        int key = slot * 8 + cc;
+        if (s.equals(lastReport[key])) return;
+        lastReport[key] = s;
+        pending.append(s).append(",\"elapsedMs\":").append(nowMs).append("}\n");
+    }
+
+    private static void addCell(List<MeasCell> list, String kind, int earfcn, int pci, byte[] r, int o) {
+        int rsrp = r[o] & 255, rsrq = r[o + 1] & 255;
+        if (pci > 1007 || rsrp == 0 || rsrp > 97) return;
+        MeasCell c = new MeasCell();
+        c.kind = kind;
+        c.earfcn = earfcn;
+        c.pci = pci;
+        c.rsrp = rsrp - 140;
+        c.rsrq = rsrq - 40;   // half dB
+        c.q3 = r[o + 2] & 255;
+        list.add(c);
+    }
+
+    private static String q2(int halfDb) {
+        return halfDb % 2 == 0 ? Integer.toString(halfDb / 2) : String.format(Locale.ROOT, "%.1f", halfDb / 2.0);
+    }
+
+    private final String[] measConfigText = new String[2], lastConfig = new String[2];
+
+    /** 0x1d859: RRC measurement configuration. u8 version | u8 items | u16, then items of 28 bytes:
+     *  u8 measId | u8 | u8 | u8 event (1..6 = A1..A6) | u8 | u8 | u16 time to trigger ms | u32 EARFCN | u32 |
+     *  u8 | u8 quantity (1 RSRP, 2 RSRQ) | u16 threshold 1 | u8 | u8 quantity | u16 threshold 2 | s32 offset (0.5 dB). */
+    private void measConfig(byte[] r, int b, int n, int slot, long nowMs) {
+        int items = r[b + 1] & 255;
+        if (items == 0 || 4 + 28 * items > n) return;
+        decoded++;
+        StringBuilder row = new StringBuilder("{\"source\":\"%SRC%.lte_meas_config\",\"sim\":").append(slot + 1).append(",\"icd\":\"0x1d859\",\"events\":[");
+        StringBuilder text = new StringBuilder();
+        for (int k = 0; k < items; k++) {
+            int o = b + 4 + 28 * k;
+            int event = r[o + 3] & 255, ttt = u16(r, o + 6);
+            long earfcn = u32(r, o + 8);
+            String thr1 = threshold(r, o + 16), thr2 = threshold(r, o + 20);
+            int offset = (int) u32(r, o + 24);
+            if (k > 0) row.append(',');
+            row.append("{\"measId\":").append(r[o] & 255).append(",\"event\":\"").append(event >= 1 && event <= 6 ? "A" + event : "E" + event)
+                .append("\",\"earfcn\":").append(earfcn).append(",\"tttMs\":").append(ttt);
+            if (thr1 != null) row.append(",\"threshold1\":\"").append(thr1).append('"');
+            if (thr2 != null) row.append(",\"threshold2\":\"").append(thr2).append('"');
+            if (event == 3 || event == 6) row.append(",\"offsetDb\":").append(q2(offset));
+            row.append('}');
+            text.append("  A").append(event).append(' ').append(earfcn);
+            if (thr1 != null) text.append(' ').append(thr1);
+            if (thr2 != null) text.append(" / ").append(thr2);
+            if (event == 3 || event == 6) text.append(" смещ. ").append(q2(offset)).append(" дБ");
+            text.append(" TTT ").append(ttt).append('\n');
+        }
+        row.append(']');
+        measConfigText[slot] = text.toString();
+        String s = row.toString();
+        if (s.equals(lastConfig[slot])) return;
+        lastConfig[slot] = s;
+        pending.append(s).append(",\"elapsedMs\":").append(nowMs).append("}\n");
+    }
+
+    private static String threshold(byte[] r, int o) {
+        int q = r[o + 1] & 255, v = u16(r, o + 2);
+        if ((r[o] & 255) == 0 || q == 0) return null;
+        if (q == 1) return (v - 140) + " дБм";
+        if (q == 2) return q2(v - 40) + " дБ";
+        return "q" + q + ":" + v;
+    }
     static final int CELL = 0x5c401, CA_CONFIG = 0x5c415, DL_RATE = 0x5c241, UL_RATE = 0x5c245, PDN = 0x1da01;
 
     static final class CellId {
@@ -184,6 +313,13 @@ final class IcdScan {
         if (tb > 0) row.append(",\"nackPct\":").append(String.format(Locale.ROOT, "%.1f", 100.0 * nack / tb));
         harqTb[slot] = (int) Math.min(Integer.MAX_VALUE, tb * 1000 / period);
         harqNack[slot] = (int) nack;
+        if (schedN[slot] > 0) {
+            row.append(",\"grants\":").append(schedTb[slot]).append(",\"grantBytes\":").append(schedGrant[slot])
+                .append(",\"sentBytes\":").append(schedSent[slot]).append(",\"bufferMaxBytes\":").append(schedBufMax[slot]);
+            bufShown[slot] = schedBufMax[slot];
+            schedN[slot] = 0;
+            schedTb[slot] = schedGrant[slot] = schedSent[slot] = schedBufMax[slot] = 0;
+        }
         harqMs[slot] = nowMs;
         pending.append(row).append(",\"elapsedMs\":").append(nowMs).append("}\n");
     }
@@ -263,7 +399,7 @@ final class IcdScan {
             if (c.measured) {
                 row.append(",\"rsrp\":").append(c.rsrp).append(",\"rsrq\":").append(c.rsrq).append(",\"sinr\":").append(c.sinr)
                     .append(",\"rssiRx\":").append(arr(c.rssi4)).append(",\"rsrpRx\":").append(arr(c.rsrp4))
-                    .append(",\"sinrRx\":").append(arr(c.sinr4)).append(",\"raw38\":").append(arr(c.raw));
+                    .append(",\"sinrRx\":").append(arr(c.sinr4)).append(",\"tm\":").append(c.raw[0]).append(",\"cqi\":[").append(c.raw[1]).append(',').append(c.raw[2]).append("],\"rank\":").append(c.raw[3]);
             }
             row.append('}');
         }
@@ -303,7 +439,19 @@ final class IcdScan {
             if (caMs[slot] != 0 && nowMs - caMs[slot] <= FRESH_MS * 6 && caText[slot].length() > 0) t.append("  CA: ").append(caText[slot]).append('\n');
             if (rate) t.append(String.format(Locale.ROOT, "  DL %.2f Мбит/с  UL %.2f Мбит/с\n", Math.max(0, dlBps[slot]) / 1e6, Math.max(0, ulBps[slot]) / 1e6));
             if (harqMs[slot] != 0 && nowMs - harqMs[slot] <= FRESH_MS && harqTb[slot] > 0)
-                t.append(String.format(Locale.ROOT, "  UL HARQ %d TB/с  NACK %.1f %%\n", harqTb[slot], 100.0 * harqNack[slot] / harqTb[slot]));
+                t.append(String.format(Locale.ROOT, "  UL HARQ %d TB/с  NACK %.1f %%  буфер до %d КБ\n", harqTb[slot],
+                    100.0 * harqNack[slot] / harqTb[slot], bufShown[slot] / 1024));
+            if (reportMs[slot] != 0 && nowMs - reportMs[slot] <= FRESH_MS) {
+                int intra = 0, inter = 0;
+                java.util.Set<Integer> freqs = new java.util.TreeSet<>();
+                for (List<MeasCell> l : reports[slot].values()) for (MeasCell c : l) {
+                    if (c.kind.equals("intra")) intra++;
+                    else if (c.kind.equals("inter")) { inter++; freqs.add(c.earfcn); }
+                }
+                t.append("  Отчёт измерений: соседей ").append(intra).append(" на своей частоте, ").append(inter)
+                    .append(" на других ").append(freqs).append('\n');
+            }
+            if (measConfigText[slot] != null) t.append("  События измерений:\n").append(measConfigText[slot]);
             if (apn[slot] != null) t.append("  APN ").append(apn[slot]).append('\n');
             if (!meas) continue;
             for (Cc c : carriers[slot]) {
@@ -316,6 +464,8 @@ final class IcdScan {
                 StringBuilder rx = new StringBuilder();
                 for (int i = 0; i < 4; i++) if (c.rsrp4[i] != -255) rx.append(rx.length() == 0 ? "" : " / ").append(c.rsrp4[i]);
                 if (rx.length() > 0) t.append("    RSRP по антеннам ").append(rx).append('\n');
+                if (c.raw[1] >= 0) t.append(String.format(Locale.ROOT, "    CQI %d%s  RI %d  TM%d\n", c.raw[1],
+                    c.raw[2] >= 0 ? "/" + c.raw[2] : "", c.raw[3], c.raw[0]));
             }
         }
         if (t.length() == 0) return "";
