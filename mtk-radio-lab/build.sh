@@ -9,7 +9,7 @@ mkdir -p "$out/classes" "$out/dex" dist
 java -m jdk.compiler/com.sun.tools.javac.Main -encoding UTF-8 -source 8 -target 8 -bootclasspath "$api:$bt/core-lambda-stubs.jar" -d "$out/classes" src/dev/hardscan/radio/*.java
 (cd "$out/classes" && zip -qr "$out/classes.jar" .)
 "$bt/d8" --min-api 30 --lib "$api" --output "$out/dex" "$out/classes.jar"
-"$bt/aapt2" link --manifest AndroidManifest.xml -I "$api" -o "$out/app.apk"
+"$bt/aapt2" link --manifest AndroidManifest.xml -I "$api" -A assets -o "$out/app.apk"
 ndk="${ANDROID_NDK_HOME:-${ANDROID_HOME:-}/ndk/27.3.13750724}"
 cc="$ndk/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android30-clang"
 mkdir -p "$out/lib/arm64-v8a"

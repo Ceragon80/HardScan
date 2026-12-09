@@ -1,0 +1,121 @@
+package dev.hardscan.radio;
+
+import android.content.Context;
+
+import java.io.BufferedReader;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.io.OutputStream;
+import java.util.concurrent.TimeUnit;
+
+/**
+ * The emdlogger filter file. On this firmware emdlogger sends /data/mdlog/catcher_filter_PLS_PS_ONLY.bin to the modem
+ * when it starts. The stock file (about 300 bytes) only names the modem's built-in preset. The full file bundled in
+ * the APK (assets/catcher_filter_PLS_ICD.bin, 40025 bytes: PLS_PS_ONLY plus the ICD blocks of the Default preset)
+ * sends every block explicitly; with it the log carries about 17 times more MIPC messages.
+ * Install: the current file is kept once as catcher_filter_PLS_PS_ONLY.radiolab-orig in the same folder, the content is
+ * replaced with cat (owner, mode and SELinux label stay), then emdlogger restarts. Restore writes the copy back.
+ */
+final class ModemFilter {
+    static final String DIR = "/data/mdlog/", TARGET = DIR + "catcher_filter_PLS_PS_ONLY.bin",
+        BACKUP = DIR + "catcher_filter_PLS_PS_ONLY.radiolab-orig", ASSET = "catcher_filter_PLS_ICD.bin";
+    /** Copies made by hand during the first filter test, used when the app has no copy of its own. */
+    private static final String[] OLD_BACKUPS = {"/sdcard/Download/catcher_filter_PLS_PS_ONLY.orig", "/sdcard/Download/plsps_backup.bin"};
+    static final String FULL_MD5 = "9dcf237c2af3571c3b10d80861272fb5";
+    private static final int STOCK_MAX = 4096;
+
+    static final class State {
+        long size = -1, backupSize = -1;
+        String md5 = "", error;
+        String mode() {
+            if (error != null) return "unknown";
+            if (size < 0) return "missing";
+            if (FULL_MD5.equals(md5)) return "full";
+            return size <= STOCK_MAX ? "stock" : "other";
+        }
+        String text() {
+            if (error != null) return "Фильтр модема: " + error;
+            String m = mode();
+            String s = m.equals("full") ? "полный (PLS + ICD, " + size + " Б)" : m.equals("stock") ? "штатный (" + size + " Б)"
+                : m.equals("missing") ? "файла нет" : "другой (" + size + " Б)";
+            return "Фильтр модема: " + s + (backupSize > 0 ? " · копия штатного есть" : " · копии штатного нет");
+        }
+        String json() {
+            return "{\"source\":\"mtk.live.modem_filter\",\"mode\":\"" + mode() + "\",\"size\":" + size + ",\"md5\":\"" + md5
+                + "\",\"backupSize\":" + backupSize + (error != null ? ",\"error\":\"" + error.replace("\"", "'") + "\"" : "") + "}";
+        }
+    }
+
+    static State status() {
+        State st = new State();
+        try {
+            String out = su("id -u; wc -c < " + TARGET + " 2>/dev/null || echo -1; md5sum " + TARGET + " 2>/dev/null | cut -d' ' -f1; echo md5end; "
+                + "wc -c < " + BACKUP + " 2>/dev/null || echo -1", 15);
+            String[] l = out.split("\n");
+            if (l.length < 4 || !l[0].trim().equals("0")) throw new IOException("нет root");
+            st.size = Long.parseLong(l[1].trim());
+            int i = 2;
+            if (!l[i].trim().equals("md5end")) st.md5 = l[i++].trim();
+            i++;
+            st.backupSize = i < l.length ? Long.parseLong(l[i].trim()) : -1;
+        } catch (Exception e) {
+            st.error = e.getMessage() == null ? e.toString() : e.getMessage();
+        }
+        return st;
+    }
+
+    /** Installs the full filter and restarts emdlogger. Returns a one-line result for the screen. */
+    static String installFull(Context context) throws IOException {
+        File tmp = new File(context.getCacheDir(), ASSET);
+        try (InputStream in = context.getAssets().open(ASSET); OutputStream out = new FileOutputStream(tmp)) {
+            byte[] b = new byte[8192];
+            int n;
+            while ((n = in.read(b)) > 0) out.write(b, 0, n);
+        }
+        tmp.setReadable(true, false);
+        String src = tmp.getAbsolutePath();
+        // Keep the stock file once; never overwrite an existing copy and never keep our own file as the copy.
+        String out = su("set -e; [ \"$(md5sum " + src + " | cut -d' ' -f1)\" = " + FULL_MD5 + " ] || { echo badasset; exit 3; }; "
+            + "for f in " + TARGET + " " + String.join(" ", OLD_BACKUPS) + "; do if [ ! -s " + BACKUP + " ] && [ -s $f ] && [ $(wc -c < $f) -le " + STOCK_MAX + " ]; then cat $f > " + BACKUP + "; fi; done; "
+            + "[ -s " + BACKUP + " ] || { echo nobackup; exit 4; }; "
+            + "cat " + src + " > " + TARGET + "; sync; stop emdlogger; sleep 2; start emdlogger; echo ok", 40);
+        tmp.delete();
+        if (out.contains("badasset")) throw new IOException("файл фильтра в APK повреждён");
+        if (out.contains("nobackup")) throw new IOException("нет копии штатного фильтра: установка отменена");
+        if (!out.contains("ok")) throw new IOException("не удалось: " + out.trim());
+        return "Полный фильтр установлен, emdlogger перезапущен";
+    }
+
+    /** Puts the stock filter back from the app's copy, or from the copies made by hand during the first test. */
+    static String restore() throws IOException {
+        StringBuilder from = new StringBuilder("for f in " + BACKUP);
+        for (String s : OLD_BACKUPS) from.append(' ').append(s);
+        String out = su(from + "; do if [ -s $f ] && [ $(wc -c < $f) -le " + STOCK_MAX + " ]; then cat $f > " + TARGET
+            + "; sync; stop emdlogger; sleep 2; start emdlogger; echo ok $f; exit 0; fi; done; echo nocopy", 40);
+        if (out.contains("nocopy")) throw new IOException("копия штатного фильтра не найдена");
+        if (!out.contains("ok")) throw new IOException("не удалось: " + out.trim());
+        return "Штатный фильтр возвращён (" + out.substring(out.indexOf("ok") + 3).trim() + "), emdlogger перезапущен";
+    }
+
+    private static String su(String command, int seconds) throws IOException {
+        Process p = new ProcessBuilder("su", "-c", command).redirectErrorStream(true).start();
+        StringBuilder text = new StringBuilder();
+        try (BufferedReader r = new BufferedReader(new InputStreamReader(p.getInputStream()))) {
+            long end = System.currentTimeMillis() + seconds * 1000L;
+            String line;
+            while ((line = r.readLine()) != null) {
+                if (text.length() < 8192) text.append(line).append('\n');
+                if (System.currentTimeMillis() > end) break;
+            }
+            if (!p.waitFor(Math.max(1, (end - System.currentTimeMillis()) / 1000), TimeUnit.SECONDS)) throw new IOException("истекло время ожидания su");
+        } catch (InterruptedException e) {
+            throw new IOException("прервано");
+        } finally {
+            p.destroy();
+        }
+        return text.toString();
+    }
+}

@@ -41,6 +41,9 @@ final class LiveSession {
             try{
                 if(!new File(executable).canExecute())throw new IOException("Нет ARM64-компонента");
                 if(!executable.matches("[a-zA-Z0-9_./~=+:-]+"))throw new IOException("Путь APK не распознан");
+                ModemFilter.State filter=ModemFilter.status();
+                log.write(filter.json()+"\n");
+                synchronized(report){report.append("modem_filter=").append(filter.mode()).append('\n');}
                 Process p;
                 synchronized(this){
                     if(stopRequestedBy!=null)throw new IOException("Замер отменён");

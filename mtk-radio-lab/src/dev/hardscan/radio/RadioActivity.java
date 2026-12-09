@@ -72,6 +72,8 @@ public final class RadioActivity extends Activity {
                 .setMessage("Закройте NSG и Cellular-Pro. При доступном штатном канале приложение временно переключит ttyGS3 на свой PTY и восстановит исходную ссылку при завершении. Замер длится до 30 секунд.")
                 .setNegativeButton("Отмена",null).setPositiveButton("Начать",(d,w)->live()).show();
         });
+        Button filterButton=new Button(this);filterButton.setText("Фильтр модема (emdlogger)");page.addView(filterButton);
+        filterButton.setOnClickListener(v->modemFilter());
         speedTestButton=new Button(this);
         speedTestButton.setText("Тест скорости · Яндекс");
         speedTestButton.setOnClickListener(v->showSpeedTest());
@@ -91,6 +93,34 @@ public final class RadioActivity extends Activity {
         toggle.setOnClickListener(v->{if(loop!=null) stop();else permissions();});
         export.setOnClickListener(v->{Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/octet-stream").addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE,log.getName());startActivityForResult(i,SAVE);});
         if(saved==null)askPermissions();
+    }
+    /** Shows which emdlogger filter is installed and offers the full one or the stock one back. */
+    private void modemFilter(){
+        if(liveSession!=null){state.setText("Остановите живой замер: смена фильтра перезапускает emdlogger");return;}
+        state.setText("Проверка фильтра модема…");
+        new Thread(()->{
+            ModemFilter.State st=ModemFilter.status();
+            runOnUiThread(()->{
+                state.setText(st.text());
+                if(st.error!=null)return;
+                new android.app.AlertDialog.Builder(this).setTitle("Фильтр модема")
+                    .setMessage(st.text()+"\n\nПолный фильтр (PLS_PS_ONLY + блоки ICD из пресета Default) отправляет модему все блоки явно: внутренних сообщений и MIPC в журнале больше. "
+                        +"Перед установкой штатный файл сохраняется рядом (catcher_filter_PLS_PS_ONLY.radiolab-orig). После смены emdlogger перезапускается.")
+                    .setPositiveButton("Установить полный",(d,w)->filterAction(true))
+                    .setNeutralButton("Вернуть штатный",(d,w)->filterAction(false))
+                    .setNegativeButton("Закрыть",null).show();
+            });
+        }).start();
+    }
+    private void filterAction(boolean full){
+        state.setText(full?"Установка полного фильтра…":"Возврат штатного фильтра…");
+        new Thread(()->{
+            String msg;
+            try{msg=full?ModemFilter.installFull(this):ModemFilter.restore();}
+            catch(Exception e){msg="Фильтр модема: "+e.getMessage();}
+            String text=msg+"\n"+ModemFilter.status().text();
+            runOnUiThread(()->state.setText(text));
+        }).start();
     }
     /** Precise location and phone state: without them Android hides the cell identities (CellInfo, PhysicalChannelConfig). */
     private List<String> missingPermissions(){
