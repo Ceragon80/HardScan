@@ -31,6 +31,10 @@ final class IcdScan {
 
     long releases() { return releaseCount[0] + releaseCount[1]; }
 
+    long rrcSetups() { return setups[0] + setups[1]; }
+
+    long rrcFailures() { return setupFails[0] + setupFails[1]; }
+
     static final class Cc {
         int index, earfcn, ulEarfcn, pci, rsrp, rsrq, sinr;
         int[] rssi2 = new int[2], rsrp2 = new int[2], rssi4 = new int[4], rsrp4 = new int[4], sinr4 = new int[4], raw = new int[4];
@@ -70,6 +74,89 @@ final class IcdScan {
         else if (base == MEAS_CONFIG && n >= 4) measConfig(r, body, n, slot, nowMs);
         else if (base == HANDOVER && n >= 24) handover(r, body, slot, nowMs);
         else if (base == BEARERS && n >= 8) bearers(r, body, n, slot, nowMs);
+        else if (base == RRC_STATE && n >= 3) rrcState(r, body, slot, nowMs);
+        else if (base == PHR && n >= 4) phr(r, body, slot, nowMs);
+    }
+
+    static final int RRC_STATE = 0x1d809, PHR = 0x1d401;
+    private static final String[] RRC_NAMES = {"INACTIVE", "?1", "IDLE", "CONNECTING", "CONNECTED", "RELEASING"};
+    private final int[] rrc = {-1, -1}, rrcCause = new int[2];
+    private final long[] rrcTick = {-1, -1}, setupTick = {-1, -1}, lossTick = {-1, -1};
+    private final long[] setups = new long[2], setupFails = new long[2], reest = new long[2], setupSumMs = new long[2];
+    private final String[] lastSetup = new String[2], lastReest = new String[2];
+
+    /** 0x1d809: RRC state. u8 1 | u8 state | u8 cause. States (from the order seen in six recordings):
+     *  0 inactive, 2 idle, 3 connecting (cause 0x0c..0x0e), 4 connected (0x20 after setup, 0xff after handover,
+     *  0x16 = link lost, 0x21 = re-established), 5 releasing (0x1c, 0x1a, 0xff). 3 -> 2 = setup failed
+     *  (retried after 500 ms in the recordings). Times use the modem clock. */
+    private void rrcState(byte[] r, int b, int slot, long nowMs) {
+        int state = r[b + 1] & 255, cause = r[b + 2] & 255;
+        if (state > 5) return;
+        decoded++;
+        double sincePrev = rrcTick[slot] >= 0 && tick >= rrcTick[slot] ? (tick - rrcTick[slot]) / TICKS_PER_MS : -1;
+        String extra = "";
+        if (state == 3) setupTick[slot] = tick;
+        else if (state == 4 && cause == 0x20 && setupTick[slot] >= 0 && tick >= setupTick[slot]) {
+            long ms = Math.round((tick - setupTick[slot]) / TICKS_PER_MS);
+            setups[slot]++;
+            setupSumMs[slot] += ms;
+            lastSetup[slot] = ms + " мс";
+            extra = ",\"setupMs\":" + ms;
+            setupTick[slot] = -1;
+        } else if (state == 2 && rrc[slot] == 3) {
+            setupFails[slot]++;
+            extra = ",\"setupFailed\":true";
+            setupTick[slot] = -1;
+        } else if (state == 4 && cause == 0x16) lossTick[slot] = tick;
+        else if (state == 4 && cause == 0x21) {
+            reest[slot]++;
+            if (lossTick[slot] >= 0 && tick >= lossTick[slot]) {
+                long ms = Math.round((tick - lossTick[slot]) / TICKS_PER_MS);
+                lastReest[slot] = ms + " мс";
+                extra = ",\"reestablishMs\":" + ms;
+            }
+            lossTick[slot] = -1;
+        }
+        StringBuilder row = new StringBuilder("{\"source\":\"%SRC%.lte_rrc_state\",\"sim\":").append(slot + 1)
+            .append(",\"icd\":\"0x1d809\",\"state\":\"").append(RRC_NAMES[state]).append("\",\"cause\":\"0x")
+            .append(String.format(Locale.ROOT, "%02x", cause)).append('"');
+        if (rrc[slot] >= 0) row.append(",\"from\":\"").append(RRC_NAMES[rrc[slot]]).append('"');
+        if (sincePrev >= 0 && sincePrev < 3600000) row.append(",\"sincePrevMs\":").append(Math.round(sincePrev));
+        row.append(extra);
+        pending.append(row).append(",\"elapsedMs\":").append(nowMs).append("}\n");
+        rrc[slot] = state;
+        rrcCause[slot] = cause;
+        rrcTick[slot] = tick;
+        rrcMs[slot] = nowMs;
+    }
+    private final long[] rrcMs = new long[2];
+
+    private final int[] phMin = {99, 99}, phMax = {-99, -99}, phLast = new int[2], phN = new int[2];
+    private final long[] phSum = new long[2], phTick = {-1, -1}, phMs = new long[2];
+    private String phText[] = new String[2];
+
+    /** 0x1d401: power headroom report. u8 1 | s8 PH dB (−23 = the lowest value of the 3GPP range: power limited) |
+     *  u8 SFN (low 8 bits) | u8. Against the serving RSRP of 0x5c405 in six recordings: r = 0.80, about +1 dB of PH
+     *  per dB of RSRP. Summed for a second of modem time. */
+    private void phr(byte[] r, int b, int slot, long nowMs) {
+        int ph = r[b + 1];
+        if (ph < -23 || ph > 40) return;
+        decoded++;
+        phMin[slot] = Math.min(phMin[slot], ph);
+        phMax[slot] = Math.max(phMax[slot], ph);
+        phSum[slot] += ph;
+        phN[slot]++;
+        phLast[slot] = ph;
+        phMs[slot] = nowMs;
+        if (phTick[slot] < 0) phTick[slot] = tick;
+        if (tick >= 0 && tick - phTick[slot] < 15625) return;
+        double mean = (double) phSum[slot] / phN[slot];
+        pending.append("{\"source\":\"%SRC%.lte_power_headroom\",\"sim\":").append(slot + 1)
+            .append(",\"icd\":\"0x1d401\",\"reports\":").append(phN[slot]).append(",\"phDb\":").append(ph)
+            .append(",\"minDb\":").append(phMin[slot]).append(",\"maxDb\":").append(phMax[slot])
+            .append(",\"meanDb\":").append(String.format(Locale.ROOT, "%.1f", mean)).append(",\"elapsedMs\":").append(nowMs).append("}\n");
+        phText[slot] = String.format(Locale.ROOT, "%d дБ (за 1 с: %d…%d)%s", ph, phMin[slot], phMax[slot], phMin[slot] <= -23 ? " · упор в мощность" : "");
+        phMin[slot] = 99; phMax[slot] = -99; phSum[slot] = 0; phN[slot] = 0; phTick[slot] = tick;
     }
 
     static final int BEARERS = 0x1d631;
@@ -564,6 +651,14 @@ final class IcdScan {
                         c.earfcn, c.pci, c.rsrp, q2(c.rsrq), c.q3 > 0 && c.q3 <= 127 ? "  SINR " + q2(c.q3 - 47) : ""));
                 }
             }
+            if (rrc[slot] >= 0) {
+                t.append("  RRC ").append(RRC_NAMES[rrc[slot]]);
+                if (setups[slot] > 0) t.append(String.format(Locale.ROOT, " · установлений %d, среднее %d мс", setups[slot], setupSumMs[slot] / setups[slot]));
+                if (setupFails[slot] > 0) t.append(", неудач ").append(setupFails[slot]);
+                if (reest[slot] > 0) t.append(", восстановлений ").append(reest[slot]).append(lastReest[slot] != null ? " (" + lastReest[slot] + ")" : "");
+                t.append('\n');
+            }
+            if (phText[slot] != null && nowMs - phMs[slot] <= FRESH_MS) t.append("  Запас мощности PHR ").append(phText[slot]).append('\n');
             if (!bearerSet[slot].isEmpty()) t.append("  Радиоканалы: ").append(String.join(" ", bearerSet[slot].keySet())).append('\n');
             if (hoCount[slot] > 0 || releaseCount[slot] > 0) {
                 t.append("  Хэндоверов ").append(hoCount[slot]).append(", разрывов соединения ").append(releaseCount[slot]).append('\n');
