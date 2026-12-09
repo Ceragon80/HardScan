@@ -1,4 +1,4 @@
-# MTK Radio Lab 0.81 · Radio Lab 2
+# MTK Radio Lab 0.82 · Radio Lab 2
 Тестовый регистратор LTE/NR для Android 11+. Устанавливаемый пакет — dev.hardscan.radio.live. На POCO X6 Pro функциональность требует проверки. Интернет-разрешения нет.
 
 ## Замер на телефоне

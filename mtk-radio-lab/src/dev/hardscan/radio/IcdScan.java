@@ -549,7 +549,7 @@ final class IcdScan {
             tb += t;
             nack += nk;
             if (t > 0 && id != 0x21 && id != 0x22) voiceCheck(slot, rb, t, bytes, nk, nowMs);
-            if (rb.equals(voiceRb[slot])) { voiceTb[slot] += t; voiceBytes[slot] += bytes; voicePeriodTb[slot] = t; }
+            if (rb.equals(voiceRb[slot])) { voiceTb[slot] += t; voiceBytes[slot] += bytes; voicePeriodTb[slot] = t * 1000 / period; voicePeriodBytes[slot] = bytes * 1000 / period; }
             if (k > 0) row.append(',');
             row.append("{\"id\":").append(id).append(",\"rb\":\"").append(rb).append("\",\"tb\":").append(t).append(",\"ack\":").append(ack)
                 .append(",\"nack\":").append(nk).append(",\"dtx\":").append(dtx).append(",\"bytes\":").append(bytes)
@@ -575,7 +575,7 @@ final class IcdScan {
     @SuppressWarnings("unchecked")
     private final java.util.Map<String, Integer>[] voiceStreak = new java.util.Map[]{new java.util.HashMap<String, Integer>(), new java.util.HashMap<String, Integer>()};
     private final String[] voiceRb = new String[2];
-    private final long[] voiceTb = new long[2], voiceBytes = new long[2], voicePeriodTb = new long[2];
+    private final long[] voiceTb = new long[2], voiceBytes = new long[2], voicePeriodTb = new long[2], voicePeriodBytes = new long[2];
     private final boolean[] volte = new boolean[2];
 
     /** Set from MIPC: a VoLTE call of this SIM is being set up or in progress. */
@@ -585,7 +585,7 @@ final class IcdScan {
      *  at most 50 TBs a second (one voice frame per 20 ms), 10–70 bytes per TB (AMR-WB frames, 6-byte SID frames
      *  in silence) and no NACK at all, while the data DRBs carry NACKs and larger TBs. Three such periods in a row. */
     private void voiceCheck(int slot, String rb, long t, long bytes, long nk, long nowMs) {
-        boolean like = nk == 0 && t <= 60 && bytes >= 8 * t && bytes <= 80 * t;
+        boolean like = nk == 0 && t <= 100 && bytes >= 8 * t && bytes <= 80 * t;
         Integer n = voiceStreak[slot].get(rb);
         int v = like ? (n == null ? 1 : n + 1) : 0;
         voiceStreak[slot].put(rb, v);
@@ -708,6 +708,9 @@ final class IcdScan {
         if (!meas && !id && !rate && !rrcKnown) return false;
         CellId pc = cellIds[slot].get(0);
         if (rrcKnown) t.append("  RRC ").append(RRC_NAMES[rrc[slot]]).append('\n');
+        List<MeasCell> rep0 = reports[slot].get(0);
+        if (!(id && pc != null) && rep0 != null && reportMs[slot] != 0 && nowMs - reportMs[slot] <= FRESH_MS)
+            for (MeasCell m : rep0) if (m.kind.equals("serving")) { t.append("  LTE ").append(m.earfcn).append('/').append(m.pci).append(" (по отчёту измерений)\n"); break; }
         if (id && pc != null) {
             t.append("  LTE B").append(pc.band).append(' ').append(pc.earfcn).append('/').append(pc.pci);
             if (pc.dlBw > 0 && pc.dlBw < 255) t.append(' ').append(pc.dlBw % 10 == 0 ? String.valueOf(pc.dlBw / 10) : String.format(Locale.ROOT, "%.1f", pc.dlBw / 10.0)).append(" МГц");
@@ -740,7 +743,7 @@ final class IcdScan {
             t.append('\n');
         }
         if (voiceRb[slot] != null) t.append("  Голос ").append(voiceRb[slot]).append(volte[slot] ? " · VoLTE" : " · по трафику")
-            .append(String.format(Locale.ROOT, " · UL %d кадров/с", voicePeriodTb[slot])).append('\n');
+            .append(String.format(Locale.ROOT, " · UL %d TB/с, %.1f кбит/с", voicePeriodTb[slot], voicePeriodBytes[slot] * 8 / 1000.0)).append('\n');
         if (reportMs[slot] != 0 && nowMs - reportMs[slot] <= FRESH_MS) {
             List<MeasCell> best = new ArrayList<>();
             java.util.Set<String> seen = new java.util.HashSet<>();
