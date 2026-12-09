@@ -28,6 +28,8 @@ final class GsmIdleScan {
     long decoded;
     /** Set by the caller while the SIM in GSM has a call: 0x1520 keeps coming then, as the BA list of the call. */
     boolean dedicated;
+    /** Idle camps on a 2G cell (first camp and every reselection) per SIM: proof that the SIM is on GSM. */
+    final int[] camps = new int[2];
     /** SIM (0/1) whose CCCH carried the latest immediate assignment, -1 none yet. */
     int iaSlot = -1;
     long mrCount;
@@ -275,6 +277,7 @@ final class GsmIdleScan {
         s.candidate = -1;
         int old = s.arfcn;
         s.arfcn = arfcn;
+        camps[slot]++;
         Cell c = s.cells.get(arfcn);
         events.add(nowMs, slot, "2G: " + (old < 0 ? "сота" : "перевыбор " + old + " →") + " ARFCN " + arfcn + (c != null && c.ci >= 0 ? " CID " + c.ci : ""));
         row(slot, "gsm_idle_camp", ",\"arfcn\":" + arfcn + (old >= 0 ? ",\"from\":" + old : "") + ",\"by\":\"" + (fromModem ? "rr_report" : "paging") + "\"", nowMs);

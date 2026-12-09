@@ -24,7 +24,11 @@ final class RatTransitions {
     private final double[] gDbm = {Double.NaN, Double.NaN};
     private final int[] lEarfcn = {-1, -1}, lPci = {-1, -1}, lRsrp = {0, 0}, lRsrq = {0, 0}, lSinr = {0, 0};
     private final boolean[] waitLte = new boolean[2];
-    private final int[] b2 = {Integer.MIN_VALUE, Integer.MIN_VALUE};
+    private final int[] b2 = {Integer.MIN_VALUE, Integer.MIN_VALUE}, waitCount = new int[2];
+    private final IcdScan.Cc[] staleCc = new IcdScan.Cc[2];
+    /** Modem records to wait for the first LTE PCell measurement (about 10 s of the stream). */
+    private static final int WAIT_UPDATES = 20000;
+    private final int[] regSeen = {-2, -2}, campSeen = new int[2], lteSeen = new int[2], lteRegSeen = new int[2];
     private final String[] fromPlmn = {"", ""};
     int transitions;
 
@@ -33,9 +37,19 @@ final class RatTransitions {
     void update(MipcScan mipc, GsmIdleScan gsm, IcdScan icd, long nowMs) {
         for (int slot = 0; slot < 2; slot++) {
             int a = mipc.registeredAct(slot);
-            int now = a >= 1 && a <= 4 ? 0 : a == 0x1000 || a == 0x2000 ? 1 : -1;
+            int reg = a >= 1 && a <= 4 ? 0 : a == 0x1000 || a == 0x2000 ? 1 : -1;
+            // MIPC may keep the old RAT while the SIM is elsewhere (SIM2 in 1796847398830: 2G camp on 585 for 37 s,
+            // MIPC LTE "searching"). A new 2G camp or new LTE RRC activity is the RAT too.
+            int now = reg;
+            if (reg != regSeen[slot]) regSeen[slot] = reg;
+            else now = rat[slot];
+            boolean gsmNow = false;
+            if (gsm.camps[slot] != campSeen[slot]) { campSeen[slot] = gsm.camps[slot]; if (rat[slot] >= 0) { now = 0; gsmNow = true; } }
+            if (icd.lteActivity[slot] != lteSeen[slot]) { lteSeen[slot] = icd.lteActivity[slot]; if (rat[slot] >= 0 && !gsmNow) now = 1; }
+            if (rat[slot] < 0) now = reg;
             // MIPC tells the RAT only on a change: a SIM idle in 2G from the start is known by its camped cell
             if (rat[slot] < 0 && now != 0 && gsm.servingArfcn(slot) >= 0) { rat[slot] = 0; fromPlmn[slot] = ""; }
+            else if (rat[slot] < 0 && now < 0 && icd.lteActivity[slot] > 0) { rat[slot] = 1; fromPlmn[slot] = ""; }
             // remember the last cell on each side while the SIM is there
             if (rat[slot] == 0 && gsm.servingArfcn(slot) >= 0) {
                 gArfcn[slot] = gsm.servingArfcn(slot);
@@ -49,8 +63,17 @@ final class RatTransitions {
             if (rat[slot] == 1 && pc != null) {
                 lEarfcn[slot] = pc.earfcn; lPci[slot] = pc.pci; lRsrp[slot] = pc.rsrp; lRsrq[slot] = pc.rsrq; lSinr[slot] = pc.sinr;
             }
-            if (waitLte[slot] && pc != null && rat[slot] == 1) { waitLte[slot] = false; toLte(slot, gsm, mipc, pc, nowMs); }
-            if (now >= 0 && now == rat[slot] && !mipc.registeredPlmn(slot).isEmpty()) fromPlmn[slot] = mipc.registeredPlmn(slot);
+            boolean mipcLte = reg == 1 || waitCount[slot] > WAIT_UPDATES / 2;
+            if (waitLte[slot] && pc != null && pc != staleCc[slot] && rat[slot] == 1 && mipcLte) { waitLte[slot] = false; toLte(slot, gsm, mipc, icd, pc, nowMs); }
+            // no PCell measurement (the SIM lost LTE again at once: SIM2 in 1796847398830): write with the RRC cell
+            else if (waitLte[slot] && rat[slot] == 1 && ++waitCount[slot] > WAIT_UPDATES) {
+                waitLte[slot] = false;
+                int[] id = icd.cellId(slot);
+                IcdScan.Cc c = new IcdScan.Cc();
+                c.earfcn = id != null ? id[0] : -1; c.pci = id != null ? id[1] : -1; c.rsrp = Integer.MIN_VALUE;
+                toLte(slot, gsm, mipc, icd, c, nowMs);
+            }
+            if (now >= 0 && now == rat[slot] && !waitLte[slot] && !mipc.registeredPlmn(slot).isEmpty()) fromPlmn[slot] = mipc.registeredPlmn(slot);
             if (now < 0 || now == rat[slot]) continue;
             int was = rat[slot];
             rat[slot] = now;
@@ -58,27 +81,37 @@ final class RatTransitions {
             transitions++;
             if (now == 1) {
                 waitLte[slot] = true;   // LTE levels follow with the first PCell measurement
+                waitCount[slot] = 0;
+                staleCc[slot] = icd.pcell(slot);   // a measurement from before the move is not the new cell's
                 lEarfcn[slot] = -1;
             } else {
                 waitLte[slot] = false;
-                toGsm(slot, mipc, nowMs);
+                toGsm(slot, mipc, gsm, reg == 0, nowMs);
                 gArfcn[slot] = -1; gCid[slot] = -1; gDbm[slot] = Double.NaN;
             }
         }
     }
 
-    private void toLte(int slot, GsmIdleScan gsm, MipcScan mipc, IcdScan.Cc pc, long nowMs) {
+    private void toLte(int slot, GsmIdleScan gsm, MipcScan mipc, IcdScan icd, IcdScan.Cc pc, long nowMs) {
         StringBuilder b = new StringBuilder(",\"direction\":\"2G->LTE\"");
         b.append(",\"fromArfcn\":").append(gArfcn[slot]);
         if (gCid[slot] >= 0) b.append(",\"fromCid\":").append(gCid[slot]);
         if (!Double.isNaN(gDbm[slot])) b.append(",\"fromRxlevDbm\":").append(fmt(gDbm[slot]));
         b.append(",\"fromPlmn\":\"").append(fromPlmn[slot]).append('"');
-        String plmn = mipc.registeredPlmn(slot);
-        b.append(",\"toEarfcn\":").append(pc.earfcn).append(",\"toPci\":").append(pc.pci).append(",\"toPlmn\":\"").append(plmn).append('"')
-            .append(",\"rsrp\":").append(pc.rsrp).append(",\"rsrq\":").append(pc.rsrq).append(",\"sinr\":").append(pc.sinr);
+        // registered PLMN from MIPC (the row waits for MIPC to report LTE). 0x5c401 gives the cell's first PLMN
+        // only: the shared LTE cells of eNB 509675 say 25001 (МТС) while SIM1 registers there as 25099 (Билайн).
+        String plmn = mipc.registeredPlmn(slot), cellPlmn = icd.cellPlmn(slot);
+        boolean meas = pc.rsrp != Integer.MIN_VALUE;
+        b.append(",\"toEarfcn\":").append(pc.earfcn).append(",\"toPci\":").append(pc.pci).append(",\"toPlmn\":\"").append(plmn).append('"');
+        if (!cellPlmn.isEmpty() && !cellPlmn.equals(plmn)) b.append(",\"cellPlmn\":\"").append(cellPlmn).append('"');
+        if (meas) b.append(",\"rsrp\":").append(pc.rsrp).append(",\"rsrq\":").append(pc.rsrq).append(",\"sinr\":").append(pc.sinr);
+        else b.append(",\"measured\":false");
         String verdict;
         GsmSysInfo.Eutran e = gArfcn[slot] >= 0 ? gsm.eutran(slot, gArfcn[slot], pc.earfcn) : null;
-        if (!fromPlmn[slot].isEmpty() && !plmn.isEmpty() && !plmn.equals(fromPlmn[slot])) {
+        if (!meas) {
+            b.append(",\"criterion\":\"no_lte_measurement\"");
+            verdict = "LTE не измерено (сота сразу потеряна)";
+        } else if (!fromPlmn[slot].isEmpty() && !plmn.isEmpty() && !plmn.equals(fromPlmn[slot])) {
             verdict = "другая сеть: " + MipcScan.operator(fromPlmn[slot]) + " → " + MipcScan.operator(plmn) + ", не перевыбор по SI2quater";
             b.append(",\"criterion\":\"plmn_change\"");
         } else if (e != null) {
@@ -101,12 +134,12 @@ final class RatTransitions {
             verdict = "SI2quater соты не прочитан";
         }
         row(slot, b, nowMs);
-        events.add(nowMs, slot, String.format(Locale.ROOT, "2G %s → LTE %d/%d RSRP %d · %s",
-            gArfcn[slot] >= 0 ? String.valueOf(gArfcn[slot]) : "?", pc.earfcn, pc.pci, pc.rsrp, verdict));
+        events.add(nowMs, slot, String.format(Locale.ROOT, "2G %s → LTE %d/%d%s · %s",
+            gArfcn[slot] >= 0 ? String.valueOf(gArfcn[slot]) : "?", pc.earfcn, pc.pci, meas ? " RSRP " + pc.rsrp : "", verdict));
         fromPlmn[slot] = plmn;
     }
 
-    private void toGsm(int slot, MipcScan mipc, long nowMs) {
+    private void toGsm(int slot, MipcScan mipc, GsmIdleScan gsm, boolean mipcGsm, long nowMs) {
         StringBuilder b = new StringBuilder(",\"direction\":\"LTE->2G\"");
         if (lEarfcn[slot] >= 0)
             b.append(",\"fromEarfcn\":").append(lEarfcn[slot]).append(",\"fromPci\":").append(lPci[slot])
@@ -114,14 +147,16 @@ final class RatTransitions {
         if (b2[slot] != Integer.MIN_VALUE && lEarfcn[slot] >= 0)
             b.append(",\"b2RsrpDbm\":").append(b2[slot]).append(",\"b2Met\":").append(lRsrp[slot] < b2[slot]);
         b.append(",\"fromPlmn\":\"").append(fromPlmn[slot]).append('"');
-        String plmn = mipc.registeredPlmn(slot);
-        long lac = mipc.registeredLac(slot), cid = mipc.registeredCid(slot);
-        b.append(",\"toPlmn\":\"").append(plmn).append('"');
+        // MIPC names the 2G cell only when it reported GSM; otherwise the modem's own 2G camp does
+        String plmn = mipcGsm ? mipc.registeredPlmn(slot) : "";
+        long lac = mipcGsm ? mipc.registeredLac(slot) : -1, cid = mipcGsm ? mipc.registeredCid(slot) : gsm.servingCid(slot);
+        if (gsm.servingArfcn(slot) >= 0) b.append(",\"toArfcn\":").append(gsm.servingArfcn(slot));
+        if (!plmn.isEmpty()) b.append(",\"toPlmn\":\"").append(plmn).append('"');
         if (lac >= 0) b.append(",\"toLac\":").append(lac);
         if (cid >= 0) b.append(",\"toCid\":").append(cid);
         row(slot, b, nowMs);
         events.add(nowMs, slot, (lEarfcn[slot] >= 0 ? String.format(Locale.ROOT, "LTE %d/%d RSRP %d RSRQ %d", lEarfcn[slot], lPci[slot], lRsrp[slot], lRsrq[slot]) : "LTE")
-            + " → 2G " + MipcScan.operator(plmn) + (cid >= 0 ? " CID " + cid : "")
+            + " → 2G " + (plmn.isEmpty() ? "" : MipcScan.operator(plmn) + " ") + (gsm.servingArfcn(slot) >= 0 ? "ARFCN " + gsm.servingArfcn(slot) : "") + (cid >= 0 ? " CID " + cid : "")
             + (b2[slot] != Integer.MIN_VALUE && lEarfcn[slot] >= 0 ? " · порог B2 " + b2[slot] + (lRsrp[slot] < b2[slot] ? " достигнут" : " не достигнут") : ""));
         fromPlmn[slot] = plmn;
     }

@@ -162,6 +162,7 @@ final class MipcScan {
         // An MVNO SIM (SIM1 in 1796842165133) moves between host networks after a re-registration: 25001 -> 25099.
         if (regPlmn[slot] != null && plmn != null && !plmn.isEmpty() && !plmn.equals(regPlmn[slot]))
             events.add(nowMs, slot, "сеть " + operator(regPlmn[slot]) + " → " + operator(plmn));
+        if (lte && (state == 1 || state == 5)) lteRegs[slot]++;
         regAct[slot] = act;
         regPlmn[slot] = plmn;
         regLac[slot] = lac;
@@ -346,6 +347,9 @@ final class MipcScan {
     }
 
     /** Access technology of the last registration report (−1 = none). */
+    /** Registered-on-LTE reports per SIM (also when the RAT did not change since the previous report). */
+    final int[] lteRegs = new int[2];
+
     long registeredLac(int slot) { return regLac[slot]; }
     long registeredCid(int slot) { return regCid[slot]; }
     String registeredPlmn(int slot) { return regPlmn[slot] == null ? "" : regPlmn[slot]; }

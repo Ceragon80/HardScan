@@ -110,7 +110,7 @@ final class IcdScan {
             CellId pc = cellIds[slot].get(0);
             long key = pc == null ? -1 : (long) pc.earfcn << 16 | pc.pci;
             // A reselection only when the camped cell differs from the one of the previous idle report.
-            if (rrc[slot] == 0 && key >= 0) events.add(nowMs, slot, "LTE: выбрана сота " + pc.earfcn + "/" + pc.pci);
+            if (rrc[slot] == 0 && key >= 0) { events.add(nowMs, slot, "LTE: выбрана сота " + pc.earfcn + "/" + pc.pci); lteActivity[slot]++; }
             if ((rrc[slot] == 2 || rrc[slot] == 0) && key >= 0 && key != idleCell[slot]) {
                 reselections[slot]++;
                 if (rrc[slot] == 2) events.add(nowMs, slot, "перевыбор соты → " + pc.earfcn + "/" + pc.pci);
@@ -174,6 +174,22 @@ final class IcdScan {
 
     /** Modem time of the last RRC setup for paging (cause 0x0c), −1 = none. */
     long pagingTick(int slot) { return pagingTick[slot]; }
+
+    /** Camps on an LTE cell from "no LTE" (RRC INACTIVE → IDLE) of this SIM: proof that the SIM is on LTE. */
+    final int[] lteActivity = new int[2];
+
+    /** EARFCN and PCI of this SIM's PCell from 0x5c401, null while unknown. */
+    int[] cellId(int slot) {
+        CellId c = cellIds[slot].get(0);
+        return c == null ? null : new int[]{c.earfcn, c.pci};
+    }
+
+    /** PLMN of this SIM's LTE PCell as "25099" from 0x5c401, "" while unknown. */
+    String cellPlmn(int slot) {
+        CellId c = cellIds[slot].get(0);
+        if (c == null || c.mcc <= 0) return "";
+        return String.format(java.util.Locale.ROOT, c.mncDigits == 3 ? "%03d%03d" : "%03d%02d", c.mcc, c.mnc);
+    }
 
     /** First measured carrier (the PCell) of this SIM, null while none. */
     Cc pcell(int slot) {
