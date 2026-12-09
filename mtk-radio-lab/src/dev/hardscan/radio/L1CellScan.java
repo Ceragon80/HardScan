@@ -41,6 +41,7 @@ final class L1CellScan {
     final LteL1Stream dsp = new LteL1Stream();
     final MipcScan mipc = new MipcScan();
     final NeighborScan meas = new NeighborScan(mipc);
+    final IcdScan icd = new IcdScan();
     private final Map<Long, Cell> cells = new HashMap<>();
 
     static final class Cell {
@@ -125,6 +126,7 @@ final class L1CellScan {
             else if ((rec[5] & 255) == 0 && recLength <= rec.length) {
                 mipc.record(rec, recLength, nowMs);
                 meas.record(rec, recLength, nowMs);
+                icd.record(rec, recLength, nowMs);
             }
         }
     }
