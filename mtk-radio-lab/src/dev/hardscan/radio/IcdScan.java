@@ -175,6 +175,12 @@ final class IcdScan {
     /** Modem time of the last RRC setup for paging (cause 0x0c), −1 = none. */
     long pagingTick(int slot) { return pagingTick[slot]; }
 
+    /** First measured carrier (the PCell) of this SIM, null while none. */
+    Cc pcell(int slot) {
+        for (Cc c : carriers[slot]) if (c.measured) return c;
+        return null;
+    }
+
     /** Cause byte of the RRC "connecting" state. 0x10 only when a VoLTE call was set up (mo-VoiceCall?);
      *  0x0d before data; 0x0e before a CSFB call but also after calls and in a data recording, so probably
      *  signalling (mo-Signalling: extended service request, TAU); 0x0c right before an incoming VoLTE call and before

@@ -21,6 +21,9 @@ final class GsmRrScan {
     private final StringBuilder pending = new StringBuilder();
     long messages, decoded;
     int slot;   // the SIM in GSM, set from MIPC
+    /** SIM proven by SI6 of this dedicated session (its CI is the idle serving cell of exactly one SIM), -1 none. */
+    int lockedSlot = -1;
+    GsmIdleScan idle;
 
     GsmRrScan(RadioEvents events) { this.events = events; }
 
@@ -60,7 +63,7 @@ final class GsmRrScan {
             else if (type == 0x2b && b + 7 <= end) handover(r, b, end, nowMs);
             else if (type == 0x2e && b + 4 <= end) { decoded++; mode(r, b + 4, end, "gsm_assignment", ",\"channel\":" + channel(r, b), nowMs); }
             else if (type == 0x10 && b + 4 <= end) { decoded++; codec = modeName(r[b + 3] & 255, null); mode(r, b + 4, end, "gsm_channel_mode_modify", ",\"channel\":" + channel(r, b) + ",\"channelMode\":" + (r[b + 3] & 255), nowMs); }
-            else if (type == 0x0d && b + 1 <= end) { decoded++; row("gsm_channel_release", ",\"rrCause\":" + (r[b] & 255), nowMs); released = true; dedicated = false; events.add(nowMs, slot, "2G: канал освобождён"); }
+            else if (type == 0x0d && b + 1 <= end) { decoded++; row("gsm_channel_release", ",\"rrCause\":" + (r[b] & 255), nowMs); released = true; dedicated = false; events.add(nowMs, slot, "2G: канал освобождён"); lockedSlot = -1; }
         } else if (type == 0x15 && b + 16 <= end) measurementReport(r, b, nowMs);
         else if (type == 0x2c) { decoded++; row("gsm_handover_complete", "", nowMs); }
     }
@@ -216,6 +219,10 @@ final class GsmRrScan {
         if (d3 != 15) n = n * 10 + d3;
         int l = u16be(r, b + 5);
         decoded++;
+        if (idle != null && lockedSlot < 0) {
+            boolean s0 = idle.servingCid(0) == c, s1 = idle.servingCid(1) == c;
+            if (s0 != s1) { lockedSlot = s1 ? 1 : 0; slot = lockedSlot; }
+        }
         if (c == cid && l == lac) return;
         cid = c; lac = l; mcc = m; mnc = n;
         row("gsm_si6", ",\"cid\":" + c + ",\"lac\":" + l + ",\"mcc\":" + m + ",\"mnc\":" + n, nowMs);

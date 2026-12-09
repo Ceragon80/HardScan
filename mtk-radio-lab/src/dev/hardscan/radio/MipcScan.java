@@ -346,6 +346,10 @@ final class MipcScan {
     }
 
     /** Access technology of the last registration report (−1 = none). */
+    long registeredLac(int slot) { return regLac[slot]; }
+    long registeredCid(int slot) { return regCid[slot]; }
+    String registeredPlmn(int slot) { return regPlmn[slot] == null ? "" : regPlmn[slot]; }
+
     int registeredAct(int slot) {
         return regAct[slot];
     }

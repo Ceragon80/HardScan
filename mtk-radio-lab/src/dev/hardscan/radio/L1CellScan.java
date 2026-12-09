@@ -45,6 +45,7 @@ final class L1CellScan {
     final IcdScan icd = new IcdScan(events);
     final GsmRrScan gsm = new GsmRrScan(events);
     final GsmIdleScan gsmIdle = new GsmIdleScan(events);
+    final RatTransitions rat = new RatTransitions(events);
     private final Map<Long, Cell> cells = new HashMap<>();
 
     static final class Cell {
@@ -136,12 +137,20 @@ final class L1CellScan {
                 mipc.pagingTick(0, icd.pagingTick(0));
                 mipc.pagingTick(1, icd.pagingTick(1));
                 int a0 = mipc.registeredAct(0), a1 = mipc.registeredAct(1);
-                gsm.slot = a1 >= 1 && a1 <= 4 && !(a0 >= 1 && a0 <= 4) ? 1 : 0;
+                boolean g0 = a0 >= 1 && a0 <= 4, g1 = a1 >= 1 && a1 <= 4;
+                // Dedicated-mode RR runs on one address (0x111) whichever SIM uses it. When MIPC does not single out
+                // the SIM in GSM, take the SIM whose CCCH carried the last immediate assignment (all sessions in
+                // five recordings; LU reject cause 11 on МТС 2G in 1796845121824 was SIM1, not SIM2).
+                gsm.idle = gsmIdle;
+                if (gsm.lockedSlot >= 0) gsm.slot = gsm.lockedSlot;
+                else if (!gsm.dedicated)
+                    gsm.slot = g0 != g1 ? (g1 ? 1 : 0) : gsmIdle.iaSlot >= 0 ? gsmIdle.iaSlot : 0;
                 long before = gsm.decoded;
                 gsm.record(rec, recLength, nowMs);
                 gsmIdle.dedicated = gsm.dedicated;
                 gsmIdle.mrCount = gsm.mrCount;
                 gsmIdle.record(rec, recLength, nowMs);
+                rat.update(mipc, gsmIdle, icd, nowMs);
                 if (gsm.decoded != before) mipc.gsmSeen(gsm.slot);
             }
         }

@@ -28,6 +28,8 @@ final class GsmIdleScan {
     long decoded;
     /** Set by the caller while the SIM in GSM has a call: 0x1520 keeps coming then, as the BA list of the call. */
     boolean dedicated;
+    /** SIM (0/1) whose CCCH carried the latest immediate assignment, -1 none yet. */
+    int iaSlot = -1;
     long mrCount;
     private long lastMrCount;
     private int baWithoutMr;
@@ -112,7 +114,7 @@ final class GsmIdleScan {
             boolean emFresh = s.emServing != null && nowMs - s.emMs <= EM_CAMP_MS && s.blocksSinceEm <= EM_CAMP_BLOCKS
                 && s.emServing.arfcn == arfcn;
             if (type == 0x21 || type == 0x22 || type == 0x24) { s.pagings++; if (!emFresh) serving(slot, s, arfcn, false, nowMs); }
-            else if (type == 0x3f) { s.immAssign++; if (!emFresh) serving(slot, s, arfcn, false, nowMs); }
+            else if (type == 0x3f) { s.immAssign++; iaSlot = slot; if (!emFresh) serving(slot, s, arfcn, false, nowMs); }
             else if (type == 0x1b && p + 14 <= len) {
                 Cell c = cell(s, arfcn);
                 c.ci = u16be(r, p);
@@ -409,6 +411,32 @@ final class GsmIdleScan {
         pending.append("{\"source\":\"%SRC%.").append(src).append("\",\"sim\":").append(slot + 1).append(body)
             .append(",\"elapsedMs\":").append(nowMs).append("}\n");
     }
+
+    int servingArfcn(int slot) { return sims[slot].arfcn; }
+
+    int servingCid(int slot) {
+        Sim s = sims[slot];
+        if (s.emServing != null && s.emServing.arfcn == s.arfcn && s.emServing.ci >= 0) return s.emServing.ci;
+        Cell c = s.cells.get(s.arfcn);
+        return c != null ? c.ci : -1;
+    }
+
+    /** Serving RxLev in dBm: 0x1523 when present, else the RxLev of 0x803. NaN when unknown. */
+    double servingDbm(int slot) {
+        Sim s = sims[slot];
+        if (!Double.isNaN(s.rxlev)) return s.rxlev;
+        return s.emServing != null && s.emServing.arfcn == s.arfcn ? s.emServing.rxlev - 110 : Double.NaN;
+    }
+
+    /** SI2quater entry of 2G cell {@code arfcn} that lists {@code earfcn}; null when not listed or not read. */
+    GsmSysInfo.Eutran eutran(int slot, int arfcn, int earfcn) {
+        java.util.TreeMap<Integer, GsmSysInfo.Si2quater> m = sims[slot].si2q.get(arfcn);
+        if (m == null) return null;
+        for (GsmSysInfo.Si2quater q : m.values()) for (GsmSysInfo.Eutran e : q.eutran) if (e.earfcn.contains(earfcn)) return e;
+        return null;
+    }
+
+    boolean si2quaterRead(int slot, int arfcn) { return sims[slot].si2q.containsKey(arfcn); }
 
     void flush(Writer out, String prefix) throws IOException {
         if (pending.length() == 0) return;
