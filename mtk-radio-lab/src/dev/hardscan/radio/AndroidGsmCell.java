@@ -53,8 +53,13 @@ final class AndroidGsmCell {
             try {
                 TelephonyManager tm = telephony.createForSubscriptionId(info.getSubscriptionId());
                 probe(tm, slot, nowMs, log);
-                CellIdentityGsm id = registered(tm);
-                if (id == null) id = fromCellInfo(tm);
+                // getAllCellInfo lists the cells of both SIMs: take a GSM cell from it only for a SIM whose
+                // CS registration is GSM, and only when it is the one registered GSM cell (fresher than ServiceState
+                // after a handover in the call: 1796832728635 showed 743/32 in CellInfo while ServiceState kept 740/58).
+                if (!csGsm(tm)) { text[slot] = null; continue; }
+                CellIdentityGsm id = fromCellInfo(tm);
+                String from = "cellinfo";
+                if (id == null) { id = registered(tm); from = "servicestate"; }
                 if (id == null) { text[slot] = null; continue; }
                 CellSignalStrengthGsm sig = signal(tm, id);
                 StringBuilder row = new StringBuilder("{\"source\":\"android.live.gsm_cell\",\"sim\":").append(slot + 1);
@@ -65,6 +70,7 @@ final class AndroidGsmCell {
                 if (ok(id.getLac())) { row.append(",\"lac\":").append(id.getLac()); t.append(" LAC ").append(id.getLac()); }
                 if (ok(id.getCid())) { row.append(",\"cid\":").append(id.getCid()); t.append(" CID ").append(id.getCid()); }
                 String ident = row.toString();
+                row.append(",\"from\":\"").append(from).append('"');
                 if (sig != null) {
                     if (ok(sig.getDbm()) && sig.getDbm() < 0) { row.append(",\"rssiDbm\":").append(sig.getDbm()); t.append(" · RSSI ").append(sig.getDbm()).append(" дБм"); }
                     if (ok(sig.getBitErrorRate()) && sig.getBitErrorRate() <= 7) { row.append(",\"ber\":").append(sig.getBitErrorRate()); t.append(" BER ").append(sig.getBitErrorRate()); }
@@ -148,12 +154,28 @@ final class AndroidGsmCell {
         log.write(s + ",\"elapsedMs\":" + nowMs + "}\n");
     }
 
-    /** The registered GSM cell from the cell info list, when the service state carries no GSM identity. */
+    /** The only registered GSM cell of the cell info list (null when there is none or more than one). */
     private static CellIdentityGsm fromCellInfo(TelephonyManager tm) {
         List<CellInfo> all = tm.getAllCellInfo();
         if (all == null) return null;
-        for (CellInfo c : all) if (c instanceof CellInfoGsm && c.isRegistered()) return ((CellInfoGsm) c).getCellIdentity();
-        return null;
+        CellIdentityGsm found = null;
+        for (CellInfo c : all) if (c instanceof CellInfoGsm && c.isRegistered()) {
+            if (found != null) return null;
+            found = ((CellInfoGsm) c).getCellIdentity();
+        }
+        return found;
+    }
+
+    /** The CS (voice) registration of this SIM is on GSM / GPRS / EDGE. */
+    private static boolean csGsm(TelephonyManager tm) {
+        ServiceState ss = Build.VERSION.SDK_INT >= 33 ? tm.getServiceState(2) : tm.getServiceState();
+        if (ss == null) return false;
+        for (NetworkRegistrationInfo n : ss.getNetworkRegistrationInfoList()) {
+            if (n.getTransportType() != 1 || n.getDomain() != NetworkRegistrationInfo.DOMAIN_CS) continue;
+            int t = n.getAccessNetworkTechnology();
+            return t == TelephonyManager.NETWORK_TYPE_GSM || t == TelephonyManager.NETWORK_TYPE_GPRS || t == TelephonyManager.NETWORK_TYPE_EDGE;
+        }
+        return false;
     }
 
     private static CellIdentityGsm registered(TelephonyManager tm) {
@@ -174,7 +196,7 @@ final class AndroidGsmCell {
             if (!(c instanceof CellInfoGsm) || !c.isRegistered()) continue;
             CellInfoGsm g = (CellInfoGsm) c;
             CellIdentityGsm gi = g.getCellIdentity();
-            if (!ok(id.getArfcn()) || gi.getArfcn() == id.getArfcn()) return g.getCellSignalStrength();
+            if (!ok(id.getArfcn()) || gi.getArfcn() == id.getArfcn() && gi.getBsic() == id.getBsic()) return g.getCellSignalStrength();
         }
         return null;
     }

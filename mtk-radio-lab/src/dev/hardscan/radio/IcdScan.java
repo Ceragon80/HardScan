@@ -105,9 +105,10 @@ final class IcdScan {
             CellId pc = cellIds[slot].get(0);
             long key = pc == null ? -1 : (long) pc.earfcn << 16 | pc.pci;
             // A reselection only when the camped cell differs from the one of the previous idle report.
+            if (rrc[slot] == 0 && key >= 0) events.add(nowMs, slot, "LTE: выбрана сота " + pc.earfcn + "/" + pc.pci);
             if ((rrc[slot] == 2 || rrc[slot] == 0) && key >= 0 && key != idleCell[slot]) {
                 reselections[slot]++;
-                events.add(nowMs, slot, "перевыбор соты → " + pc.earfcn + "/" + pc.pci);
+                if (rrc[slot] == 2) events.add(nowMs, slot, "перевыбор соты → " + pc.earfcn + "/" + pc.pci);
                 extra = ",\"reselection\":true,\"earfcn\":" + pc.earfcn + ",\"pci\":" + pc.pci;
             }
             if (key >= 0) idleCell[slot] = key;

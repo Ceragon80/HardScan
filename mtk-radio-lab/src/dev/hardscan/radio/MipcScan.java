@@ -74,12 +74,14 @@ final class MipcScan {
     private final int[] regAct = {-1, -1};
     private final String[] regPlmn = new String[2], callReport = new String[2];
     private final CallState[] cs = new CallState[2];
+    private final long[] lastCsfbEnd = {-1, -1};
 
     /** One call from creation (0x82 outgoing, 0 incoming) to its end (0x85), times in modem ms from creation. */
     static final class CallState {
         boolean incoming, gsm;
         int mode = -1, cause = -1;
-        long startTick, proceeding = -1, alerting = -1, connect = -1, disconnect = -1;
+        long startTick, proceeding = -1, alerting = -1, connect = -1, disconnect = -1, gsmMs = -1;
+        int channelChanges;
     }
 
     /** A VoLTE call (mode 20) of this SIM is set up or in progress. */
@@ -137,7 +139,22 @@ final class MipcScan {
         regPlmn[slot] = plmn;
         regLac[slot] = lac;
         regCid[slot] = cid;
-        if (cs[slot] != null && act >= 1 && act <= 4) cs[slot].gsm = true;
+        CallState cur = cs[slot];
+        if (cur != null && act >= 1 && act <= 4) {
+            cur.gsm = true;
+            if (cur.gsmMs < 0 && tick >= cur.startTick && cur.startTick >= 0) cur.gsmMs = Math.round((tick - cur.startTick) / 15.625);
+        }
+        // Back on LTE after a CSFB call: time from the call's end in modem ms.
+        if ((act == 0x1000 || act == 0x2000) && lastCsfbEnd[slot] >= 0 && tick >= lastCsfbEnd[slot]) {
+            long back = Math.round((tick - lastCsfbEnd[slot]) / 15.625);
+            if (back < 60000) {
+                pending.append("{\"source\":\"%SRC%.csfb_return\",\"sim\":").append(slot + 1).append(",\"lteAfterCallEndMs\":").append(back)
+                    .append(",\"elapsedMs\":").append(nowMs).append("}\n");
+                events.add(nowMs, slot, "возврат в LTE через " + sec(back) + " после звонка");
+                if (callReport[slot] != null) callReport[slot] += " · LTE через " + sec(back);
+            }
+            lastCsfbEnd[slot] = -1;
+        }
         regMs[slot] = nowMs;
         String s = row.toString();
         if (s.equals(lastReg[slot])) return;
@@ -191,6 +208,12 @@ final class MipcScan {
         if (c == null) return;
         long t = tick >= c.startTick && c.startTick >= 0 ? Math.round((tick - c.startTick) / 15.625) : -1;
         if (mode >= 0 && (mode != 0 || c.mode < 0)) c.mode = mode;
+        if (event == 4 && c.connect >= 0) {
+            // A new traffic channel during the conversation: in the CSFB call of 1796832728635 it came with the
+            // GSM cell changing from 740/BSIC 58 to 743/BSIC 32 (CellInfo), i.e. a GSM handover.
+            c.channelChanges++;
+            events.add(nowMs, slot, "2G: новый канал в разговоре (хэндовер GSM?)");
+        }
         if (event == 3 && c.proceeding < 0) c.proceeding = t;
         else if (event == 2 && c.alerting < 0) { c.alerting = t; events.add(nowMs, slot, "гудки"); }
         else if (event == 6 && c.connect < 0) { c.connect = t; events.add(nowMs, slot, domain(c) + ": разговор"); }
@@ -220,6 +243,9 @@ final class MipcScan {
         if (c.connect >= 0) row.append(",\"connectMs\":").append(c.connect);
         if (talk >= 0) row.append(",\"talkMs\":").append(talk);
         if (c.disconnect >= 0) row.append(",\"endMs\":").append(c.disconnect);
+        if (c.gsmMs >= 0) row.append(",\"gsmRegisteredMs\":").append(c.gsmMs);
+        if (c.channelChanges > 0) row.append(",\"channelChangesInCall\":").append(c.channelChanges);
+        if (c.gsm && c.mode != 20 && c.mode != 21) lastCsfbEnd[slot] = tick;
         if (c.cause > 0) row.append(",\"cause\":").append(c.cause).append(",\"causeName\":\"").append(causeName(c.cause)).append('"');
         row.append(",\"ended\":").append(ended);
         pending.append(row).append(",\"elapsedMs\":").append(nowMs).append("}\n");
@@ -229,10 +255,12 @@ final class MipcScan {
 
     private static String callText(CallState c, boolean ended) {
         StringBuilder t = new StringBuilder(domain(c)).append(c.incoming ? " входящий" : " исходящий");
+        if (c.gsmMs >= 0) t.append(" · в 2G через ").append(sec(c.gsmMs));
         if (c.alerting >= 0) t.append(" · гудки ").append(sec(c.alerting));
         if (c.connect >= 0) t.append(" · ответ ").append(sec(c.connect));
         if (c.connect >= 0 && c.disconnect >= c.connect) t.append(" · разговор ").append(sec(c.disconnect - c.connect));
         else if (c.connect >= 0) t.append(" · идёт разговор");
+        if (c.channelChanges > 0) t.append(" · смен канала ").append(c.channelChanges);
         if (ended) t.append(" · ").append(c.connect >= 0 ? "завершён" : c.alerting >= 0 ? "без ответа" : "не дозвонился");
         if (c.cause > 0) t.append(" (").append(c.cause).append(' ').append(causeName(c.cause)).append(')');
         return t.toString();
