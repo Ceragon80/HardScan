@@ -229,6 +229,13 @@ final class GsmIdleScan {
             java.util.TreeMap<Integer, GsmSysInfo.Si2quater> m = s.si2q.get(arfcn);
             if (m == null) s.si2q.put(arfcn, m = new java.util.TreeMap<>());
             m.put(q.index, q);
+            Cell cc = s.cells.get(arfcn);
+            if (cc != null && cc.ci >= 0) {
+                String ck = cc.mcc + "-" + cc.mnc + "/" + cc.lac + "/" + cc.ci;
+                java.util.TreeMap<Integer, GsmSysInfo.Si2quater> cm = SI2Q_CACHE.get(ck);
+                if (cm == null) SI2Q_CACHE.put(ck, cm = new java.util.TreeMap<>());
+                cm.put(q.index, q);
+            }
             name = "si2quater";
             body = GsmSysInfo.si2quaterJson(q);
             key += "/" + q.index;
@@ -428,15 +435,41 @@ final class GsmIdleScan {
         return s.emServing != null && s.emServing.arfcn == s.arfcn ? s.emServing.rxlev - 110 : Double.NaN;
     }
 
+    /** SI2quater of every cell read while the app runs, by "mcc-mnc/lac/ci": a later recording on the same cell
+     *  may miss parts (1796846392604 read 1 of 3 parts of cell 48; the part with 1724 was read in 1796842013410). */
+    private static final Map<String, java.util.TreeMap<Integer, GsmSysInfo.Si2quater>> SI2Q_CACHE = new java.util.concurrent.ConcurrentHashMap<>();
+    /** True when the last {@link #eutran} answer came from {@link #SI2Q_CACHE}. */
+    boolean eutranFromCache;
+
     /** SI2quater entry of 2G cell {@code arfcn} that lists {@code earfcn}; null when not listed or not read. */
     GsmSysInfo.Eutran eutran(int slot, int arfcn, int earfcn) {
-        java.util.TreeMap<Integer, GsmSysInfo.Si2quater> m = sims[slot].si2q.get(arfcn);
+        eutranFromCache = false;
+        GsmSysInfo.Eutran e = find(sims[slot].si2q.get(arfcn), earfcn);
+        if (e != null) return e;
+        Cell c = sims[slot].cells.get(arfcn);
+        if (c == null || c.ci < 0) return null;
+        e = find(SI2Q_CACHE.get(c.mcc + "-" + c.mnc + "/" + c.lac + "/" + c.ci), earfcn);
+        eutranFromCache = e != null;
+        return e;
+    }
+
+    private static GsmSysInfo.Eutran find(java.util.TreeMap<Integer, GsmSysInfo.Si2quater> m, int earfcn) {
         if (m == null) return null;
         for (GsmSysInfo.Si2quater q : m.values()) for (GsmSysInfo.Eutran e : q.eutran) if (e.earfcn.contains(earfcn)) return e;
         return null;
     }
 
     boolean si2quaterRead(int slot, int arfcn) { return sims[slot].si2q.containsKey(arfcn); }
+
+    /** "read/total" instances of SI2quater of this cell, e.g. "1/3", this recording first, else the cache (then
+     *  prefixed "cache:"); null when none read. */
+    String si2quaterParts(int slot, int arfcn) {
+        java.util.TreeMap<Integer, GsmSysInfo.Si2quater> m = sims[slot].si2q.get(arfcn);
+        String pre = "";
+        Cell c = sims[slot].cells.get(arfcn);
+        if ((m == null || m.isEmpty()) && c != null && c.ci >= 0) { m = SI2Q_CACHE.get(c.mcc + "-" + c.mnc + "/" + c.lac + "/" + c.ci); pre = "cache:"; }
+        return m == null || m.isEmpty() ? null : pre + m.size() + "/" + (m.firstEntry().getValue().count + 1);
+    }
 
     void flush(Writer out, String prefix) throws IOException {
         if (pending.length() == 0) return;

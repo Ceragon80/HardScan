@@ -34,6 +34,8 @@ final class RatTransitions {
         for (int slot = 0; slot < 2; slot++) {
             int a = mipc.registeredAct(slot);
             int now = a >= 1 && a <= 4 ? 0 : a == 0x1000 || a == 0x2000 ? 1 : -1;
+            // MIPC tells the RAT only on a change: a SIM idle in 2G from the start is known by its camped cell
+            if (rat[slot] < 0 && now != 0 && gsm.servingArfcn(slot) >= 0) { rat[slot] = 0; fromPlmn[slot] = ""; }
             // remember the last cell on each side while the SIM is there
             if (rat[slot] == 0 && gsm.servingArfcn(slot) >= 0) {
                 gArfcn[slot] = gsm.servingArfcn(slot);
@@ -82,13 +84,18 @@ final class RatTransitions {
         } else if (e != null) {
             int qmin = e.qrxlevmin == Integer.MIN_VALUE ? -140 : e.qrxlevmin, need = qmin + e.threshHigh;
             boolean ok = pc.rsrp > need;
+            if (gsm.eutranFromCache) b.append(",\"si2quaterFrom\":\"cache\"");
             b.append(",\"si2quater\":{\"priority\":").append(e.priority).append(",\"threshHighDb\":").append(e.threshHigh)
                 .append(",\"qrxlevminDbm\":").append(qmin).append("},\"needRsrp\":").append(need)
                 .append(",\"criterion\":\"").append(ok ? "met" : "not_met").append('"');
-            verdict = "SI2quater: P" + e.priority + ", нужно RSRP > " + need + " → " + (ok ? "выполнено" : "не выполнено");
-        } else if (gArfcn[slot] >= 0 && gsm.si2quaterRead(slot, gArfcn[slot])) {
-            b.append(",\"criterion\":\"not_listed\"");
-            verdict = "частоты " + pc.earfcn + " нет в SI2quater соты " + gArfcn[slot];
+            verdict = "SI2quater" + (gsm.eutranFromCache ? " (из прошлой записи)" : "") + ": P" + e.priority + ", нужно RSRP > " + need + " → " + (ok ? "выполнено" : "не выполнено");
+        } else if (gArfcn[slot] >= 0 && gsm.si2quaterParts(slot, gArfcn[slot]) != null) {
+            String parts = gsm.si2quaterParts(slot, gArfcn[slot]);
+            String[] pr = parts.replace("cache:", "").split("/");
+            boolean all = pr[0].equals(pr[1]);
+            b.append(",\"criterion\":\"").append(all ? "not_listed" : "partial").append("\",\"si2quaterParts\":\"").append(parts).append('"');
+            verdict = all ? "частоты " + pc.earfcn + " нет в SI2quater соты " + gArfcn[slot]
+                : "SI2quater соты " + gArfcn[slot] + " прочитан не полностью (" + parts + ")";
         } else {
             b.append(",\"criterion\":\"unknown\"");
             verdict = "SI2quater соты не прочитан";
