@@ -59,7 +59,7 @@ final class GsmRrScan {
             else if (type == 0x2b && b + 7 <= end) handover(r, b, end, nowMs);
             else if (type == 0x2e && b + 4 <= end) { decoded++; mode(r, b + 4, end, "gsm_assignment", ",\"channel\":" + channel(r, b), nowMs); }
             else if (type == 0x10 && b + 4 <= end) { decoded++; codec = modeName(r[b + 3] & 255, null); mode(r, b + 4, end, "gsm_channel_mode_modify", ",\"channel\":" + channel(r, b) + ",\"channelMode\":" + (r[b + 3] & 255), nowMs); }
-            else if (type == 0x0d && b + 1 <= end) { decoded++; row("gsm_channel_release", ",\"rrCause\":" + (r[b] & 255), nowMs); released = true; events.add(nowMs, slot, "2G: канал освобождён"); }
+            else if (type == 0x0d && b + 1 <= end) { decoded++; row("gsm_channel_release", ",\"rrCause\":" + (r[b] & 255), nowMs); released = true; dedicated = false; events.add(nowMs, slot, "2G: канал освобождён"); }
         } else if (type == 0x15 && b + 16 <= end) measurementReport(r, b, nowMs);
         else if (type == 0x2c) { decoded++; row("gsm_handover_complete", "", nowMs); }
     }
@@ -250,7 +250,7 @@ final class GsmRrScan {
         qSub = in.get(3);
         int n = in.get(3);
         decoded++;
-        mrMs = nowMs;
+        mrMs = nowMs; dedicated = true; mrCount++;
         ncells.clear();
         if (n != 7) for (int i = 0; i < n; i++) {
             Ncell c = new Ncell();
@@ -300,6 +300,12 @@ final class GsmRrScan {
         out.write(pending.toString().replace("%SRC%", prefix));
         pending.setLength(0);
     }
+
+    long lastMs() { return mrMs; }
+
+    /** Between the first measurement report of a call and its channel release. */
+    boolean dedicated;
+    long mrCount;
 
     /** Overview lines for the SIM in GSM, or nothing when no measurement report is fresh. */
     void overview(StringBuilder t, int s, long nowMs) {

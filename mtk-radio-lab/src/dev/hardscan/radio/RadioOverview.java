@@ -14,7 +14,9 @@ final class RadioOverview {
             boolean lte = cells.icd.overview(s, slot, nowMs);
             int len = s.length();
             cells.mipc.overview(s, slot, nowMs);
-            cells.gsm.overview(s, slot, nowMs);
+            // A call's measurement reports win while they are newer than the idle ones of the same SIM.
+            if (!(cells.gsmIdle.inCall() && cells.gsm.slot == slot) && cells.gsmIdle.active(slot, nowMs) && cells.gsmIdle.lastMs(slot) >= cells.gsm.lastMs()) cells.gsmIdle.overview(s, slot, nowMs);
+            else cells.gsm.overview(s, slot, nowMs);
             String g = gsm == null ? null : gsm.line(slot);
             if (g != null) s.append("  ").append(g).append('\n');
             if (!lte && s.length() == 0) continue;

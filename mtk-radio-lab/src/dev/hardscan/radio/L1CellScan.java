@@ -44,6 +44,7 @@ final class L1CellScan {
     final NeighborScan meas = new NeighborScan(mipc);
     final IcdScan icd = new IcdScan(events);
     final GsmRrScan gsm = new GsmRrScan(events);
+    final GsmIdleScan gsmIdle = new GsmIdleScan(events);
     private final Map<Long, Cell> cells = new HashMap<>();
 
     static final class Cell {
@@ -138,6 +139,9 @@ final class L1CellScan {
                 gsm.slot = a1 >= 1 && a1 <= 4 && !(a0 >= 1 && a0 <= 4) ? 1 : 0;
                 long before = gsm.decoded;
                 gsm.record(rec, recLength, nowMs);
+                gsmIdle.dedicated = gsm.dedicated;
+                gsmIdle.mrCount = gsm.mrCount;
+                gsmIdle.record(rec, recLength, nowMs);
                 if (gsm.decoded != before) mipc.gsmSeen(gsm.slot);
             }
         }
