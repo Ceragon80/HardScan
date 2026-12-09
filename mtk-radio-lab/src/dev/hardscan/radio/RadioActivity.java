@@ -47,7 +47,7 @@ public final class RadioActivity extends Activity {
             }
         });
     }
-    private static final int PERMS=1, SAVE=2, TRACE=3, SAVE_RAW=4, AUTO_PERMS=5;
+    private static final int PERMS=1, SAVE=2, TRACE=3, SAVE_RAW=4, AUTO_PERMS=5, NOTIFY=6;
     private static final String[] NEEDED={Manifest.permission.ACCESS_FINE_LOCATION,Manifest.permission.ACCESS_COARSE_LOCATION,Manifest.permission.READ_PHONE_STATE};
 
     @Override public void onCreate(Bundle saved){
@@ -167,6 +167,7 @@ public final class RadioActivity extends Activity {
     @Override public void onRequestPermissionsResult(int code,String[] perms,int[] grants){
         super.onRequestPermissionsResult(code,perms,grants);
         boolean ok=checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)==0 && checkSelfPermission(Manifest.permission.READ_PHONE_STATE)==0;
+        if(code==NOTIFY)return;
         if(code==AUTO_PERMS){if(ok)checkLocationService();else permissionsDenied();return;}
         if(code==PERMS && ok){checkLocationService();start();}
         else permissionsDenied();
@@ -314,6 +315,9 @@ public final class RadioActivity extends Activity {
         toggle.setEnabled(false);openTrace.setEnabled(false);export.setEnabled(false);exportRaw.setEnabled(false);root.setEnabled(false);
         liveButton.setText("Остановить живой MTK");state.setText("Запрос root и состояния emdlogger…");
         cells.setText(LteDashboard.render(Collections.emptyMap(),"","","—","","—",null,null,null,null,null,"",""));debug.setText("");
+        if(android.os.Build.VERSION.SDK_INT>=33&&checkSelfPermission("android.permission.POST_NOTIFICATIONS")!=PackageManager.PERMISSION_GRANTED)
+            requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"},NOTIFY);
+        CaptureService.start(this);
         String helper=getApplicationInfo().nativeLibraryDir+"/libmtkcapture.so";
         worker.execute(()->session.run(getApplicationContext(),helper,file,new LiveSession.Observer(){
             public void radio(long bytes,long count,Map<String,Integer> last,String changes,String carriers,String averageMcs,String carrierMcs,String mobileRate,LteUplinkReport.Sample ulReport,Integer androidBandwidthKHz,LteCellConfiguration.Sample cellConfig,PeriodicLteIdentity.Sample servingIdentity,RegistryLteBandwidth.Sample registryBandwidth,String dataCell,String dataCellHistory){
@@ -322,6 +326,7 @@ public final class RadioActivity extends Activity {
                     cells.setText(LteDashboard.render(last,changes,carriers,averageMcs,carrierMcs,mobileRate,ulReport,androidBandwidthKHz,cellConfig,servingIdentity,registryBandwidth,dataCell,dataCellHistory));});
             }
             public void done(String message){
+                CaptureService.stop(getApplicationContext());
                 ui.post(()->{if(isDestroyed())return;liveSession=null;debug.setText(message);state.setText(message.contains("stock_route_reason=")?"Захват MTK не запустился · причина в журнале":"Сеанс завершён · результат ниже");
                     liveButton.setText("Живой MTK · 30 секунд");liveButton.setEnabled(true);toggle.setEnabled(true);
                     openTrace.setEnabled(true);root.setEnabled(true);export.setEnabled(log!=null && log.isFile());exportRaw.setEnabled(rawFile()!=null);});
