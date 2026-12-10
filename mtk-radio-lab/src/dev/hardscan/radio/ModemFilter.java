@@ -127,12 +127,17 @@ final class ModemFilter {
             while ((n = in.read(b)) > 0) o.write(b, 0, n); a = o.toByteArray();
         }
         java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+        int seq = 1;
+        // Command 1 without payload first (NSG sends it with a 500 ms wait and reads two 64-byte strings from the answer):
+        // an answer frame in the stream shows that host commands written into the PTY reach the modem at all.
+        out.write(frame(new byte[0], 1, seq++));
         for (int i = 0; i + 16 <= a.length; ) {
             if ((a[i] & 0xff) != 0xac || (a[i + 1] & 0xff) != 0xca || (a[i + 2] & 0xff) != 0xef || a[i + 3] != 0x10) { i++; continue; }
             int len = (a[i + 4] & 0xff) | (a[i + 5] & 0xff) << 8 | (a[i + 6] & 0xff) << 16;
             if (len < 0 || i + 16 + len > a.length) break;
             int c0 = i + 16 + 8;
-            if (len >= 28 && a[c0] == 0x12 && a[c0 + 6] == 7 && a[c0 + 7] == 0) out.write(a, i, 16 + len);
+            if (len >= 28 && a[c0] == 0x12 && a[c0 + 6] == 7 && a[c0 + 7] == 0)
+                out.write(frame(java.util.Arrays.copyOfRange(a, c0 + 12, i + 16 + len), 7, seq++));
             i += 16 + len;
         }
         if (out.size() == 0) return null;
@@ -140,6 +145,19 @@ final class ModemFilter {
         try (FileOutputStream w = new FileOutputStream(f)) { w.write(out.toByteArray()); }
         f.setReadable(true, false);
         return f;
+    }
+
+    /**
+     * Host command frame as NSG builds it (0x237ef64 in libqtrun_arch_jni.so): words 0x12 | len << 8, cmd << 16 | seq << 8
+     * and their sum, then the payload; outer frame ac ca ef 10 | len | 10 a0 00 00 | 0x10ef6abc ^ len | 17 08 00 00 ac db cf e5.
+     */
+    static byte[] frame(byte[] payload, int cmd, int seq) {
+        int inner = 12 + payload.length, outer = 8 + inner;
+        java.nio.ByteBuffer f = java.nio.ByteBuffer.allocate(16 + outer).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+        int w0 = 0x12 | inner << 8, w1 = cmd << 16 | (seq & 0xff) << 8;
+        f.putInt(0x10efcaac).putInt(outer).putInt(0xa010).putInt(0x10ef6abc ^ outer)
+            .putInt(0x817).putInt(0xe5cfdbac).putInt(w0).putInt(w1).putInt(w0 + w1).put(payload);
+        return f.array();
     }
 
     static String diagnose() throws IOException {
