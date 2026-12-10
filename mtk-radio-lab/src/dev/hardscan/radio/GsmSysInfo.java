@@ -37,12 +37,14 @@ final class GsmSysInfo {
         }
     }
 
-    static final class Eutran {
+    static final class Eutran implements java.io.Serializable {
+        private static final long serialVersionUID = 1L;
         final List<Integer> earfcn = new ArrayList<>();
         int priority = -1, threshHigh, threshLow = -1, qrxlevmin = Integer.MIN_VALUE;
     }
 
-    static final class Si2quater {
+    static final class Si2quater implements java.io.Serializable {
+        private static final long serialVersionUID = 1L;
         int index, count, geranPriority = -1, threshPrioSearch = -1, threshGsmLow = -1, qsearchI = -1;
         final List<Eutran> eutran = new ArrayList<>();
         final List<Integer> utranFdd = new ArrayList<>();

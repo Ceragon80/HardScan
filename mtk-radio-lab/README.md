@@ -1277,6 +1277,21 @@ SIM берётся по MIPC (та, что зарегистрирована в G
 - SIM, которая с начала записи в 2G, теперь тоже даёт строку перехода (MIPC сообщает технологию только при
   смене; берётся по соте 2G из сообщений модема).
 
+### 1.09 · Физический уровень из RRC, SCell, сохранённые SIB
+
+1. **PhysicalConfigDedicated** (36.331) из RRC Connection Setup и Reconfiguration: P-A PDSCH; мощность UL (P0-UE PUSCH/PUCCH,
+   ΔMCS, накопление TPC, P_SRS offset, фильтр); CQI (апериодический режим rm12…rm31, периодический wideband/subband с периодом
+   по cqi-pmi-ConfigIndex, RI, ACK/NACK+CQI); SRS (полоса, период по srs-ConfigIndex); TM (Rel-8 и antennaInfo-r10 из расширения);
+   SR (период по sr-ConfigIndex, dsr-TransMax). Основные настройки приходят в RRC Connection Setup (DL-CCCH), теперь он разбирается.
+   Примеры: Билайн 3623 — TM4, CQI wideband 80 мс, SR 10 мс; МегаФон — TM1/TM4, CQI 40 мс, SR 10 мс, P-A −3 дБ.
+2. **SCell (sCellToAddModList-r10 / ToReleaseList)** из nonCriticalExtension v1020: индекс, EARFCN/PCI, полоса, число портов, TDD.
+   Совпало с ICD: 3250/464, 3250/319, 3250/183 (B7), 38100/409 (B38 TDD). Выделенная часть SCell (PhysicalConfigDedicatedSCell)
+   не разбирается — после неё сообщение помечается partial, это ожидаемо. SPS-Config не разбирается.
+3. **Сохранённые SIB** (`SibCache`, файл `radiolab_sib_cache.bin` в каталоге приложения): SIB1–SIB7 по соте «earfcn/pci» и
+   SI2quater 2G по «mcc-mnc/lac/ci» переживают перезапуск приложения. Вкладка «Сота LTE» показывает SIB текущей PCell из
+   сохранённых с датой чтения; проверка PL = RS − RSRP и правило LTE→2G берут данные оттуда, если в записи SIB не читались.
+   В журнале строка `mtk.live.sib_cache` с числом сохранённых сот.
+
 ### 1.08 · По записи 1.06 (1796879150277)
 
 - Запись: SIM1 Билайн, установление RRC 1724/52, межчастотный HO 1724/52 → 3623/328 (54 мс), далее край покрытия

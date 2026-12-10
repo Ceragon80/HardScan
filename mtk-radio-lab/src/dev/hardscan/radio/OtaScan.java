@@ -100,14 +100,24 @@ final class OtaScan {
     private final RadioEvents events;
     OtaScan(RadioEvents events) { this.events = events; }
     /** Per SIM and cell "EARFCN/PCI": what LTE→2G reselection needs, kept for the whole session. */
-    static final class CellSi {
+    static final class CellSi implements java.io.Serializable {
+        private static final long serialVersionUID = 1L;
         int qRxLevMin = Integer.MIN_VALUE, prio = -1, threshLow = -1, pMax = Integer.MIN_VALUE;
         int rsPower = Integer.MIN_VALUE, p0Pusch = Integer.MIN_VALUE; double alpha = -1;
         String geran;
     }
 
     /** SIB1/SIB2 of an LTE cell "earfcn/pci" as read on this SIM, or null. */
-    CellSi cellInfo(int slot, int earfcn, int pci) { return slot < 0 || slot > 1 ? null : cellSi[slot].get(earfcn + "/" + pci); }
+    CellSi cellInfo(int slot, int earfcn, int pci) {
+        if (slot < 0 || slot > 1) return null;
+        CellSi c = cellSi[slot].get(earfcn + "/" + pci);
+        if (c != null) return c;
+        SibCache.Lte e = SibCache.get(earfcn + "/" + pci);
+        return e == null ? null : e.si;
+    }
+
+    /** True when SIBs of this cell were read in this recording on this SIM. */
+    boolean sibsReadHere(int slot, String cell) { return cellSi[slot].containsKey(cell); }
     @SuppressWarnings("unchecked")
     private final java.util.Map<String, CellSi>[] cellSi = new java.util.Map[]{new java.util.HashMap<>(), new java.util.HashMap<>()};
 
@@ -160,6 +170,7 @@ final class OtaScan {
                         cellSi(slot, cell).qRxLevMin = s1.qRxLevMin;
                         cellSi(slot, cell).pMax = s1.pMax;
                         sib1[slot] = sib1Text(r, d, n, earfcn, pci);
+                        SibCache.put(cell, cellSi(slot, cell), sib1[slot], sibs[slot]);
                     }
                 } else if (name.startsWith("System Information:")) {
                     LteSib.Result si = LteSib.decode(r, d, n);
@@ -172,6 +183,7 @@ final class OtaScan {
                     if (si.servingPriority >= 0) { c.prio = si.servingPriority; c.threshLow = si.threshServingLowDb; }
                     if (si.geran.length() > 0) c.geran = si.geran.toString();
                     if (si.rsPowerDbm != Integer.MIN_VALUE) { c.rsPower = si.rsPowerDbm; c.p0Pusch = si.p0PuschDbm; c.alpha = si.alpha; }
+                    SibCache.put(cell, c, sib1[slot], sibs[slot]);
                 }
                 break;
             case 0x2be: name = pick(r, d, 2, "RRC Connection Reestablishment", "RRC Connection Reestablishment Reject", "RRC Connection Reject", "RRC Connection Setup"); break;
@@ -198,6 +210,9 @@ final class OtaScan {
             LteRrc.Release rel = LteRrc.release(r, d, n);
             if (rel != null) { extra = rel.json(); eventText = rel.text(); lastRelease[slot] = rel; lastReleaseMs[slot] = nowMs; }
             meas[slot].clear();
+        } else if (type == 0x2be && name.equals("RRC Connection Setup")) {
+            LteMeas.Reconf rc = meas[slot].setup(r, d, n);
+            if (rc != null) { extra = rc.json.toString(); if (rc.text.length() > 0) detail = rc.text.toString(); }
         } else if (type == 0x2bf && name.equals("RRC Connection Reconfiguration")) {
             LteMeas.Reconf rc = meas[slot].reconfiguration(r, d, n);
             if (rc != null) {
@@ -275,7 +290,7 @@ final class OtaScan {
      *  {leave LTE below RSRP dBm, GSM above dBm, GERAN priority, serving priority}; leave = MIN_VALUE when 2G has the higher priority;
      *  null when the cell's SIB1/SIB3/SIB7 were not all read. */
     int[] lteToGeran(int slot, int earfcn, int pci) {
-        CellSi c = cellSi[slot].get(earfcn + "/" + pci);
+        CellSi c = cellInfo(slot, earfcn, pci);
         if (c == null || c.geran == null || c.prio < 0 || c.qRxLevMin == Integer.MIN_VALUE) return null;
         for (String g : c.geran.split(";")) {
             String[] f = g.split(":");

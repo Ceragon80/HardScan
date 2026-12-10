@@ -16,9 +16,22 @@ final class NsgPages {
         p[2] = perSim(cells, dataSlot, (t, s) -> {
             String sc = cells.ota.sibCell(s);
             IcdScan.Cc pc = cells.icd.pcell(s);
-            if (sc != null && pc != null && !sc.equals(pc.earfcn + "/" + pc.pci))
-                t.append("Сейчас PCell ").append(pc.earfcn).append('/').append(pc.pci).append(": её SIB не читались в этой записи; ниже SIB соты ")
-                    .append(sc).append(" (прочитаны при выборе соты, поиске или по запросу CGI)\n");
+            String pcCell = pc == null ? null : pc.earfcn + "/" + pc.pci;
+            if (pcCell != null && !cells.ota.sibsReadHere(s, pcCell)) {
+                SibCache.Lte e = SibCache.get(pcCell);
+                if (e != null) {
+                    t.append("PCell ").append(pcCell).append(" · SIB из сохранённых (прочитаны ")
+                        .append(new java.text.SimpleDateFormat("dd.MM HH:mm", java.util.Locale.ROOT).format(new java.util.Date(e.wallMs))).append(")\n");
+                    if (e.sib1 != null) t.append(e.sib1).append('\n');
+                    for (String x : e.sibs) if (x != null) t.append(x).append('\n');
+                    t.append('\n');
+                }
+                if (sc != null && !sc.equals(pcCell))
+                    t.append("В этой записи SIB PCell ").append(pcCell).append(" не читались; ниже SIB соты ")
+                        .append(sc).append(" (прочитаны при выборе соты, поиске или по запросу CGI)\n");
+                boolean any = cells.ota.configPage(t, s);
+                return any || e != null;
+            }
             return cells.ota.configPage(t, s);
         }, "SIB соты ещё не прочитаны (появляются при выборе соты)");
         p[3] = perSim(cells, dataSlot, (t, s) -> { int len = t.length(); cells.icd.rrcStats(t, s); cells.ota.rrcPage(t, s); return t.length() > len; }, "нет данных RRC");

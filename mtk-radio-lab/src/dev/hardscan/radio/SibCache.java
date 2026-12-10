@@ -1,0 +1,77 @@
+package dev.hardscan.radio;
+
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.ObjectInputStream;
+import java.io.ObjectOutputStream;
+import java.io.Serializable;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.TreeMap;
+import java.util.concurrent.ConcurrentHashMap;
+
+/**
+ * System information kept between recordings and app restarts: LTE SIB1–SIB7 by cell "earfcn/pci" and GSM SI2quater
+ * by "mcc-mnc/lac/ci". In connection the phone does not re-read the SIBs of its cell, so the power check
+ * (PL = RS − RSRP) and the LTE→2G rule need SIBs read earlier on that cell.
+ */
+final class SibCache {
+    private SibCache() {}
+
+    static final class Lte implements Serializable {
+        private static final long serialVersionUID = 1L;
+        OtaScan.CellSi si;
+        String sib1;
+        String[] sibs = new String[6];
+        long wallMs;
+    }
+
+    static final Map<String, Lte> LTE = new ConcurrentHashMap<>();
+    private static final String FILE = "radiolab_sib_cache.bin";
+    private static boolean loaded;
+
+    static void put(String cell, OtaScan.CellSi si, String sib1, String[] sibs) {
+        Lte e = LTE.get(cell);
+        if (e == null) LTE.put(cell, e = new Lte());
+        e.si = si;
+        if (sib1 != null) e.sib1 = sib1;
+        for (int i = 0; i < sibs.length; i++) if (sibs[i] != null) e.sibs[i] = sibs[i];
+        e.wallMs = System.currentTimeMillis();
+    }
+
+    static Lte get(String cell) { return LTE.get(cell); }
+
+    @SuppressWarnings("unchecked")
+    static synchronized void load(File dir) {
+        if (loaded) return;
+        loaded = true;
+        File f = new File(dir, FILE);
+        if (!f.isFile()) return;
+        try (ObjectInputStream in = new ObjectInputStream(new FileInputStream(f))) {
+            Map<String, Lte> lte = (Map<String, Lte>) in.readObject();
+            Map<String, TreeMap<Integer, GsmSysInfo.Si2quater>> si2q = (Map<String, TreeMap<Integer, GsmSysInfo.Si2quater>>) in.readObject();
+            for (Map.Entry<String, Lte> e : lte.entrySet()) LTE.putIfAbsent(e.getKey(), e.getValue());
+            for (Map.Entry<String, TreeMap<Integer, GsmSysInfo.Si2quater>> e : si2q.entrySet()) GsmIdleScan.SI2Q_CACHE.putIfAbsent(e.getKey(), e.getValue());
+        } catch (Exception | LinkageError ignored) {
+            // an old or damaged file: start afresh
+        }
+    }
+
+    static synchronized void save(File dir) {
+        File f = new File(dir, FILE), tmp = new File(dir, FILE + ".tmp");
+        try (ObjectOutputStream out = new ObjectOutputStream(new FileOutputStream(tmp))) {
+            out.writeObject(new HashMap<>(LTE));
+            Map<String, TreeMap<Integer, GsmSysInfo.Si2quater>> si2q = new HashMap<>();
+            for (Map.Entry<String, TreeMap<Integer, GsmSysInfo.Si2quater>> e : GsmIdleScan.SI2Q_CACHE.entrySet()) si2q.put(e.getKey(), new TreeMap<>(e.getValue()));
+            out.writeObject(si2q);
+        } catch (Exception e) {
+            tmp.delete();
+            return;
+        }
+        if (!tmp.renameTo(f)) tmp.delete();
+    }
+
+    static int lteCells() { return LTE.size(); }
+    static int gsmCells() { return GsmIdleScan.SI2Q_CACHE.size(); }
+}

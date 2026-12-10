@@ -40,6 +40,8 @@ final class LiveSession {
     void run(Context context,String executable,File file,Observer observer){
         StringBuilder report=new StringBuilder();
         try(Writer log=new BufferedWriter(new OutputStreamWriter(new FileOutputStream(file),StandardCharsets.UTF_8))){
+            SibCache.load(context.getFilesDir());
+            log.write("{\"source\":\"mtk.live.sib_cache\",\"lteCells\":"+SibCache.lteCells()+",\"gsmCells\":"+SibCache.gsmCells()+"}\n");
             try{
                 if(!new File(executable).canExecute())throw new IOException("Нет ARM64-компонента");
                 if(!executable.matches("[a-zA-Z0-9_./~=+:-]+"))throw new IOException("Путь APK не распознан");
@@ -123,6 +125,7 @@ final class LiveSession {
             speedTestEvents.close();
             speedTestEvents.writeTo(log);
             log.write(summary.toString()+"\n");
+            SibCache.save(context.getFilesDir());
             log.flush();observer.done(result);
         }catch(Exception e){observer.done("Ошибка журнала: "+e.getMessage());}
     }

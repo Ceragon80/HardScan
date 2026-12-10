@@ -16,7 +16,13 @@ final class LteMeas {
     final Map<Integer, int[]> ids = new TreeMap<>();
     String gap, sMeasure, drx, filter;
 
-    void clear() { objects.clear(); reports.clear(); reportEvent.clear(); ids.clear(); gap = null; sMeasure = null; }
+    void clear() {
+        objects.clear(); reports.clear(); reportEvent.clear(); ids.clear(); gap = null; sMeasure = null;
+        tm = cqi = sr = srs = ulPower = pdschPa = null; scells.clear();
+    }
+
+    /** SCells added by RRC (sCellToAddModList-r10): index → "earfcn/pci" (+ DL bandwidth), kept until RRC release. */
+    final Map<Integer, String> scells = new TreeMap<>();
 
     private static final int[] TTT = {0, 40, 64, 80, 100, 128, 160, 256, 320, 480, 512, 640, 1024, 1280, 2560, 5120};
     private static final String[] INTERVAL = {"120 мс", "240 мс", "480 мс", "640 мс", "1024 мс", "2048 мс", "5120 мс", "10240 мс", "1 мин", "6 мин", "12 мин", "30 мин", "60 мин", "?", "?", "?"};
@@ -32,6 +38,23 @@ final class LteMeas {
         boolean measConfig;
     }
 
+    /** RRCConnectionSetup (DL-CCCH): radioResourceConfigDedicated of the new connection, with CQI/SR/SRS/TM. */
+    Reconf setup(byte[] r, int d, int n) {
+        Reconf out = new Reconf();
+        try {
+            OtaScan.Bits b = new OtaScan.Bits(r, d, n);
+            if (b.read(1) != 0 || b.read(2) != 3) return null;
+            b.read(2);
+            if (b.read(1) != 0 || b.read(3) != 0) return null;
+            b.flag();                                               // nonCriticalExtension
+            clear();
+            radioResource(b, out);
+        } catch (IndexOutOfBoundsException e) {
+            out.json.append(",\"partial\":true");
+        }
+        return out;
+    }
+
     Reconf reconfiguration(byte[] r, int d, int n) {
         Reconf out = new Reconf();
         try {
@@ -40,11 +63,14 @@ final class LteMeas {
             b.read(2);
             if (b.read(1) != 0 || b.read(3) != 0) return null;
             boolean meas = b.flag(), mob = b.flag(), nas = b.flag(), rrd = b.flag();
-            b.flag(); b.flag();                                    // securityConfigHO, nonCriticalExtension
+            boolean sec = b.flag(), nce = b.flag();
             if (meas) { measConfig(b, out); out.measConfig = true; }
             if (mob) mobility(b, out);
             if (nas) { int k = b.read(4) + 1; for (int i = 0; i < k; i++) b.skip(8 * b.length()); out.json.append(",\"nasPdus\":").append(k); }
+            radioResourceDone = false;
             if (rrd) radioResource(b, out);
+            if (sec) throw new IndexOutOfBoundsException();             // securityConfigHO comes only with a handover
+            if (nce && (!rrd || radioResourceDone)) nonCritical(b, out);
         } catch (IndexOutOfBoundsException e) {
             if (out.handover == null) out.json.append(",\"partial\":true");   // a handover stops at mobilityControlInfo on purpose
         }
@@ -253,7 +279,7 @@ final class LteMeas {
 
     private void radioResource(OtaScan.Bits b, Reconf out) {
         boolean ext = b.flag(), srb = b.flag(), drbAdd = b.flag(), drbRel = b.flag(), mac = b.flag();
-        b.flag(); b.flag();                                         // sps-Config, physicalConfigDedicated
+        boolean sps = b.flag(), phy = b.flag();
         StringBuilder bearers = new StringBuilder();
         if (srb) {
             int k = b.read(1) + 1;
@@ -291,7 +317,192 @@ final class LteMeas {
             out.json.append(",\"mac\":\"").append(m).append('"');
             out.text.append(out.text.length() == 0 ? "" : " · ").append(m);
         }
-        // sps-Config, physicalConfigDedicated and the r10 SCell list (nonCriticalExtension) are not walked
+        if (sps) throw new IndexOutOfBoundsException();             // SPS (VoLTE semi-persistent scheduling): not walked
+        if (phy) {
+            String p = physical(b);
+            if (p.equals("PHY")) p = "PHY (без CQI/SR/SRS/TM)";
+            out.json.append(",\"phy\":\"").append(p).append('"');
+            out.text.append(out.text.length() == 0 ? "" : " · ").append(p);
+        }
+        if (ext) b.extensions();                                    // rlf-TimersAndConstants-r9, measSubframePatternPCell-r10, …
+        radioResourceDone = true;
+    }
+
+    /** RRCConnectionReconfiguration-v890 → v920 → v1020: the SCell lists of carrier aggregation. */
+    private void nonCritical(OtaScan.Bits b, Reconf out) {
+        boolean late = b.flag(), v920 = b.flag();
+        if (late) b.skip(8 * b.length());
+        if (!v920) return;
+        boolean other = b.flag(), full = b.flag(), v1020 = b.flag();
+        if (other) {
+            boolean e = b.flag(), prox = b.flag();
+            if (prox) b.skip(2);
+            if (e) b.extensions();
+        }
+        if (full) { b.read(1); out.json.append(",\"fullConfig\":true"); }
+        if (!v1020) return;
+        boolean rel = b.flag(), add = b.flag();
+        b.flag();                                                   // v1130 and later
+        StringBuilder t = new StringBuilder();
+        if (rel) {
+            int k = b.read(2) + 1;
+            for (int i = 0; i < k; i++) { int id = b.read(3) + 1; scells.remove(id); t.append(t.length() == 0 ? "" : " ").append("−SCell").append(id); }
+        }
+        try {
+            if (add) {
+                int k = b.read(2) + 1;
+                for (int i = 0; i < k; i++) {
+                    boolean e = b.flag(), idP = b.flag(), common = b.flag(), ded = b.flag();
+                    int id = b.read(3) + 1;
+                    String cell = scells.getOrDefault(id, "?");
+                    if (idP) { int pci = b.read(9), f = b.read(16); cell = f + "/" + pci; }
+                    scells.put(id, cell);
+                    t.append(t.length() == 0 ? "" : " ").append("+SCell").append(id).append(' ').append(cell);
+                    if (common) {
+                        String bw = scellCommon(b);
+                        scells.put(id, cell + " " + bw);
+                        t.append(' ').append(bw);
+                    }
+                    if (ded) throw new IndexOutOfBoundsException();     // PhysicalConfigDedicatedSCell-r10: not walked
+                    if (e) b.extensions();
+                }
+            }
+        } finally {
+            if (t.length() > 0) {
+                out.json.append(",\"scells\":\"").append(t).append('"');
+                out.text.append(out.text.length() == 0 ? "" : " · ").append(t);
+            }
+        }
+    }
+
+    private static final String[] BW_MHZ = {"1.4", "3", "5", "10", "15", "20"};
+
+    /** RadioResourceConfigCommonSCell-r10 up to the DL bandwidth (the rest is walked when there is no UL part). */
+    private static String scellCommon(OtaScan.Bits b) {
+        boolean e = b.flag(), ul = b.flag();
+        boolean mbsfn = b.flag(), tdd = b.flag();
+        int bw = b.read(3);
+        String out = bw < 6 ? BW_MHZ[bw] + " МГц" : "?";
+        int ports = new int[]{1, 2, 4, -1}[b.read(2)];
+        out += ", " + ports + " порт" + (ports == 1 ? "" : "а");
+        if (mbsfn) throw new IndexOutOfBoundsException();
+        b.read(1); b.read(2);                                       // phich
+        b.read(7); b.read(2);                                       // pdsch-ConfigCommon
+        if (tdd) { b.read(3); b.read(4); out += ", TDD"; }
+        if (ul) throw new IndexOutOfBoundsException();              // UL CA: not walked
+        if (e) b.extensions();
+        return out;
+    }
+
+    /** Set when radioResourceConfigDedicated was walked to its end, so the r10 SCell list after it can be read. */
+    private boolean radioResourceDone;
+
+    private static final String[] P_A = {"-6", "-4.77", "-3", "-1.77", "0", "1", "2", "3"};
+
+    /** CQI/PMI periodicity of cqi-pmi-ConfigIndex, FDD (36.213 table 7.2.2-1A). */
+    static int cqiPeriod(int i) {
+        if (i <= 1) return 2; if (i <= 6) return 5; if (i <= 16) return 10; if (i <= 36) return 20; if (i <= 76) return 40;
+        if (i <= 156) return 80; if (i <= 316) return 160; if (i == 317) return -1; if (i <= 349) return 32; if (i <= 413) return 64;
+        if (i <= 541) return 128; return -1;
+    }
+    /** SR periodicity of sr-ConfigIndex (36.213 table 10.1.5-1). */
+    static int srPeriod(int i) {
+        if (i <= 4) return 5; if (i <= 14) return 10; if (i <= 34) return 20; if (i <= 74) return 40; if (i <= 154) return 80;
+        if (i <= 156) return 2; return 1;
+    }
+    /** SRS periodicity of srs-ConfigIndex, FDD (36.213 table 8.2-1). */
+    static int srsPeriod(int i) {
+        if (i <= 1) return 2; if (i <= 6) return 5; if (i <= 16) return 10; if (i <= 36) return 20; if (i <= 76) return 40;
+        if (i <= 156) return 80; if (i <= 316) return 160; if (i <= 636) return 320; return -1;
+    }
+
+    /** Last PhysicalConfigDedicated parts of this SIM, kept until RRC release; shown on the measurement page. */
+    String tm, cqi, sr, srs, ulPower, pdschPa;
+
+    /** PhysicalConfigDedicated (36.331 Rel-8 root, v920 and r10 antenna info from the extensions). */
+    private String physical(OtaScan.Bits b) {
+        boolean ext = b.flag();
+        boolean[] p = new boolean[10];
+        for (int i = 0; i < 10; i++) p[i] = b.flag();
+        StringBuilder t = new StringBuilder("PHY");
+        if (p[0]) { pdschPa = "P-A " + P_A[b.read(3)] + " дБ"; t.append(' ').append(pdschPa); }
+        if (p[1]) {                                                 // pucch-ConfigDedicated
+            boolean tdd = b.flag();
+            if (b.flag()) { b.read(2); b.read(11); }
+            if (tdd) b.read(1);
+        }
+        if (p[2]) b.read(12);                                       // pusch-ConfigDedicated: beta offsets
+        if (p[3]) {
+            boolean filter = b.flag();
+            int p0Pusch = b.read(4) - 8; boolean dMcs = b.read(1) == 1, acc = b.flag();
+            int p0Pucch = b.read(4) - 8, srsOff = b.read(4);
+            String f = "";
+            if (filter) { if (b.flag()) throw new IndexOutOfBoundsException(); f = ", фильтр fc" + b.read(5); }
+            ulPower = String.format(Locale.ROOT, "P0-UE PUSCH %+d, PUCCH %+d дБ, ΔMCS %s, накопление TPC %s, P_SRS offset %d%s",
+                p0Pusch, p0Pucch, dMcs ? "вкл" : "выкл", acc ? "да" : "нет", srsOff, f);
+            t.append(" · ").append(ulPower);
+        }
+        for (int i = 4; i <= 5; i++) if (p[i] && b.flag()) { b.read(16); if (b.flag()) b.read(5); else b.read(4); }   // tpc-PDCCH
+        if (p[6]) {
+            boolean ap = b.flag(), per = b.flag();
+            StringBuilder c = new StringBuilder("CQI");
+            if (ap) c.append(" апериод. ").append(new String[]{"rm12", "rm20", "rm22", "rm30", "rm31", "?", "?", "?"}[b.read(3)]);
+            c.append(" · Δ EPRE ").append(b.read(3) - 1);
+            if (per) {
+                if (b.flag()) {
+                    boolean ri = b.flag();
+                    b.read(11);
+                    int idx = b.read(10);
+                    String fmt = b.flag() ? "subband k=" + (b.read(2) + 1) : "wideband";
+                    int riIdx = ri ? b.read(10) : -1;
+                    boolean sim = b.flag();
+                    int period = cqiPeriod(idx);
+                    c.append(" · период. ").append(fmt).append(", ").append(period < 0 ? "?" : period + " мс").append(" (I ").append(idx).append(')');
+                    if (riIdx >= 0) c.append(", RI I ").append(riIdx);
+                    if (sim) c.append(", ACK/NACK+CQI");
+                } else c.append(" · период. выкл");
+            }
+            cqi = c.toString();
+            t.append(" · ").append(cqi);
+        }
+        if (p[7]) {
+            if (b.flag()) {
+                int bw = b.read(2), hop = b.read(2), pos = b.read(5); boolean dur = b.flag();
+                int idx = b.read(10), comb = b.read(1), cs = b.read(3);
+                int period = srsPeriod(idx);
+                srs = "SRS BW " + bw + ", hop " + hop + ", " + (dur ? "периодический" : "однократный") + ", " + (period < 0 ? "?" : period + " мс")
+                    + " (I " + idx + "), comb " + comb + ", CS " + cs;
+            } else srs = "SRS выкл";
+            t.append(" · ").append(srs);
+        }
+        if (p[8]) {
+            if (!b.flag()) {
+                boolean cb = b.flag();
+                int mode = b.read(3) + 1;
+                if (cb) { int[] len = {2, 4, 6, 64, 4, 16, 4, 16}; b.skip(len[b.read(3)]); }
+                if (b.flag()) b.read(1);
+                tm = "TM" + mode;
+            } else tm = "TM по умолчанию";
+            t.append(" · ").append(tm);
+        }
+        if (p[9]) {
+            if (b.flag()) {
+                b.read(11);
+                int idx = b.read(8), max = new int[]{4, 8, 16, 32, 64, -1, -1, -1}[b.read(3)];
+                sr = "SR " + srPeriod(idx) + " мс (I " + idx + "), dsr-TransMax " + max;
+            } else sr = "SR выкл";
+            t.append(" · ").append(sr);
+        }
+        if (ext) {
+            OtaScan.Bits[] e = b.extensions();
+            if (e.length > 1 && e[1] != null) {                     // r10 group: antennaInfo-r10 first
+                OtaScan.Bits g = e[1];
+                boolean ant = g.flag();
+                g.skip(10);
+                if (ant && !g.flag()) { g.flag(); tm = "TM" + (g.read(4) + 1); t.append(" · ").append(tm).append(" (r10)"); }
+            }
+        }
+        return t.toString();
     }
 
     private static String rlc(OtaScan.Bits b) {
@@ -462,7 +673,20 @@ final class LteMeas {
     }
 
     /** Overview lines of the configuration: measId → object and event. */
+    /** Dedicated physical layer and SCells of the connection (NSG «PHY config» / «CA»). */
+    void phyOverview(StringBuilder t, String prefix) {
+        if (tm == null && cqi == null && sr == null && srs == null && ulPower == null && pdschPa == null && scells.isEmpty()) return;
+        t.append(prefix).append("Физический уровень (RRC)\n");
+        if (tm != null || pdschPa != null) t.append("    ").append(tm != null ? tm : "").append(tm != null && pdschPa != null ? " · " : "").append(pdschPa != null ? pdschPa : "").append('\n');
+        if (cqi != null) t.append("    ").append(cqi).append('\n');
+        if (sr != null) t.append("    ").append(sr).append('\n');
+        if (srs != null) t.append("    ").append(srs).append('\n');
+        if (ulPower != null) t.append("    ").append(ulPower).append('\n');
+        for (Map.Entry<Integer, String> e : scells.entrySet()) t.append("    SCell").append(e.getKey()).append(' ').append(e.getValue()).append('\n');
+    }
+
     void overview(StringBuilder t, String prefix) {
+        phyOverview(t, prefix);
         if (ids.isEmpty()) return;
         t.append(prefix).append("Конфигурация измерений");
         if (filter != null) t.append(" · ").append(filter);

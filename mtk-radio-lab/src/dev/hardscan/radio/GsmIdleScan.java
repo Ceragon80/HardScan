@@ -479,7 +479,7 @@ final class GsmIdleScan {
 
     /** SI2quater of every cell read while the app runs, by "mcc-mnc/lac/ci": a later recording on the same cell
      *  may miss parts (1796846392604 read 1 of 3 parts of cell 48; the part with 1724 was read in 1796842013410). */
-    private static final Map<String, java.util.TreeMap<Integer, GsmSysInfo.Si2quater>> SI2Q_CACHE = new java.util.concurrent.ConcurrentHashMap<>();
+    static final Map<String, java.util.TreeMap<Integer, GsmSysInfo.Si2quater>> SI2Q_CACHE = new java.util.concurrent.ConcurrentHashMap<>();
     /** True when the last {@link #eutran} answer came from {@link #SI2Q_CACHE}. */
     boolean eutranFromCache;
 
