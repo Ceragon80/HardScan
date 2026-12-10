@@ -126,9 +126,17 @@ final class LiveSession {
             log.flush();observer.done(result);
         }catch(Exception e){observer.done("Ошибка журнала: "+e.getMessage());}
     }
+    private static long lastPowerLog;
     private static String overview(DmfTrace reader,AndroidGsmCell gsm,long nowMs,Writer log) throws IOException {
         gsm.update(nowMs,log);
-        NsgPages.update(reader.cells,gsm,reader.dataPs,nowMs);
+        NsgPages.update(reader.cells,gsm,reader.dataPs,reader.powerMcs,nowMs);
+        if(nowMs-lastPowerLog>=5000){
+            String j=reader.powerMcs.json();
+            if(!j.isEmpty()){
+                lastPowerLog=nowMs;
+                log.write("{\"source\":\"mtk.live.lte_power_mcs\",\"elapsedMs\":"+nowMs+",\"dataPs\":"+reader.dataPs+","+j+"}\n");
+            }
+        }
         return RadioOverview.render(reader.cells,gsm,reader.dataPs,nowMs);
     }
     private static String cellTable(DmfTrace reader,PeriodicLteIdentity.Sample serving,long nowMs){

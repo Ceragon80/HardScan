@@ -17,6 +17,8 @@ final class LteSib {
         final StringBuilder json = new StringBuilder();
         /** SIB3: serving priority and threshServingLow (dB); SIB7: GERAN priorities and threshX-Low (dB). */
         int servingPriority = -1, threshServingLowDb = -1, sNonIntraSearchDb = -1;
+        /** SIB2 uplink power control: referenceSignalPower, p0-NominalPUSCH (dBm), alpha; MIN_VALUE when absent. */
+        int rsPowerDbm = Integer.MIN_VALUE, p0PuschDbm = Integer.MIN_VALUE; double alpha = -1;
         final StringBuilder geran = new StringBuilder();
     }
 
@@ -100,6 +102,7 @@ final class LteSib {
         }
         int p0Pusch = b.read(8) - 126;
         String alpha = new String[]{"0", "0.4", "0.5", "0.6", "0.7", "0.8", "0.9", "1"}[b.read(3)];
+        out.rsPowerDbm = rsPower; out.p0PuschDbm = p0Pusch; out.alpha = Double.parseDouble(alpha);
         int p0Pucch = b.read(5) - 127;
         b.read(2); b.read(2); b.read(2); b.read(2); b.read(2);   // deltaFList-PUCCH
         int deltaMsg3 = 2 * (b.read(3) - 1);

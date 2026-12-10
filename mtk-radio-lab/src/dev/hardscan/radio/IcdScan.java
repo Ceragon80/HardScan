@@ -192,6 +192,9 @@ final class IcdScan {
     }
 
     /** First measured carrier (the PCell) of this SIM, null while none. */
+    /** Last 1-s PHR summary of the SIM (0x1d401), or null when not fresh. */
+    String phr(int slot, long nowMs) { return phText[slot] != null && nowMs - phMs[slot] <= FRESH_MS ? phText[slot] : null; }
+
     Cc pcell(int slot) {
         for (Cc c : carriers[slot]) if (c.measured) return c;
         return null;

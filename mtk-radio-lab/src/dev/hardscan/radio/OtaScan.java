@@ -100,7 +100,14 @@ final class OtaScan {
     private final RadioEvents events;
     OtaScan(RadioEvents events) { this.events = events; }
     /** Per SIM and cell "EARFCN/PCI": what LTE→2G reselection needs, kept for the whole session. */
-    static final class CellSi { int qRxLevMin = Integer.MIN_VALUE, prio = -1, threshLow = -1; String geran; }
+    static final class CellSi {
+        int qRxLevMin = Integer.MIN_VALUE, prio = -1, threshLow = -1, pMax = Integer.MIN_VALUE;
+        int rsPower = Integer.MIN_VALUE, p0Pusch = Integer.MIN_VALUE; double alpha = -1;
+        String geran;
+    }
+
+    /** SIB1/SIB2 of an LTE cell "earfcn/pci" as read on this SIM, or null. */
+    CellSi cellInfo(int slot, int earfcn, int pci) { return slot < 0 || slot > 1 ? null : cellSi[slot].get(earfcn + "/" + pci); }
     @SuppressWarnings("unchecked")
     private final java.util.Map<String, CellSi>[] cellSi = new java.util.Map[]{new java.util.HashMap<>(), new java.util.HashMap<>()};
 
@@ -151,6 +158,7 @@ final class OtaScan {
                         if (!cell.equals(sibCell[slot])) java.util.Arrays.fill(sibs[slot], null);
                         sibCell[slot] = cell;
                         cellSi(slot, cell).qRxLevMin = s1.qRxLevMin;
+                        cellSi(slot, cell).pMax = s1.pMax;
                         sib1[slot] = sib1Text(r, d, n, earfcn, pci);
                     }
                 } else if (name.startsWith("System Information:")) {
@@ -163,6 +171,7 @@ final class OtaScan {
                     CellSi c = cellSi(slot, cell);
                     if (si.servingPriority >= 0) { c.prio = si.servingPriority; c.threshLow = si.threshServingLowDb; }
                     if (si.geran.length() > 0) c.geran = si.geran.toString();
+                    if (si.rsPowerDbm != Integer.MIN_VALUE) { c.rsPower = si.rsPowerDbm; c.p0Pusch = si.p0PuschDbm; c.alpha = si.alpha; }
                 }
                 break;
             case 0x2be: name = pick(r, d, 2, "RRC Connection Reestablishment", "RRC Connection Reestablishment Reject", "RRC Connection Reject", "RRC Connection Setup"); break;

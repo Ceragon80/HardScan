@@ -39,6 +39,7 @@ final class DmfTrace {
    private final LteCrcInterval crcInterval;
    private final RecentDlMcs dlMcs;
    final LteDlMcsWindow dlMcsWindow;
+   final LtePowerMcs powerMcs = new LtePowerMcs();
    private LongSupplier elapsedClock;
    // Protocol stack of the data SIM (MTK ps_id); -1 keeps the whole stream, as in NSG import.
    volatile int dataPs = -1;
@@ -190,6 +191,7 @@ final class DmfTrace {
                      continue;
                   }
                   this.scheduling.accept(var21, var7, var3, var11, this.parts, this.live);
+                  this.powerMcs.accept(var21, var7, var11);
                   long var13 = this.history.primaryObservations();
                   var17 = this.history.accept(var21, var7, var11);
                   if (this.history.primaryObservations() != var13) {

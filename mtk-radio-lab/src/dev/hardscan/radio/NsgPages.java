@@ -7,23 +7,24 @@ package dev.hardscan.radio;
 final class NsgPages {
     private NsgPages() {}
 
-    static final String[] NAMES = {"Сводка", "LTE соты", "Сота LTE", "RACH/RRC", "Измерения", "CA/MIMO", "Сигнализация", "События", "GSM"};
+    static final String[] NAMES = {"Сводка", "LTE соты", "Сота LTE", "RACH/RRC", "Измерения", "CA/MIMO", "Мощность/MCS", "Сигнализация", "События", "GSM"};
     static volatile String[] latest = new String[NAMES.length];
 
-    static void update(L1CellScan cells, AndroidGsmCell gsm, int dataSlot, long nowMs) {
+    static void update(L1CellScan cells, AndroidGsmCell gsm, int dataSlot, LtePowerMcs power, long nowMs) {
         String[] p = new String[NAMES.length];
         p[1] = perSim(cells, dataSlot, (t, s) -> cells.icd.cellPage(t, s, nowMs), "нет свежих измерений LTE");
         p[2] = perSim(cells, dataSlot, (t, s) -> cells.ota.configPage(t, s), "SIB соты ещё не прочитаны (появляются при выборе соты)");
         p[3] = perSim(cells, dataSlot, (t, s) -> { int len = t.length(); cells.icd.rrcStats(t, s); cells.ota.rrcPage(t, s); return t.length() > len; }, "нет данных RRC");
         p[4] = perSim(cells, dataSlot, (t, s) -> cells.ota.measPage(t, s), "конфигурация измерений приходит в RRC Reconfiguration в соединении");
         p[5] = perSim(cells, dataSlot, (t, s) -> cells.icd.mimoPage(t, s, nowMs), "нет свежих измерений несущих");
+        p[6] = powerPage(cells, dataSlot, power, nowMs);
         StringBuilder sig = new StringBuilder("LTE (RRC, NAS)\n");
         cells.ota.signalling(sig, true, 60);
         sig.append("\nGSM\n");
         cells.ota.signalling(sig, false, 30);
-        p[6] = sig.toString();
+        p[7] = sig.toString();
         String ev = cells.events.text();
-        p[7] = ev.isEmpty() ? "событий пока нет" : ev;
+        p[8] = ev.isEmpty() ? "событий пока нет" : ev;
         StringBuilder g = new StringBuilder();
         for (int slot = 0; slot < 2; slot++) {
             StringBuilder s = new StringBuilder();
@@ -36,8 +37,30 @@ final class NsgPages {
             if (a != null) s.append("  ").append(a).append('\n');
             if (s.length() > 0) g.append("━━ SIM").append(slot + 1).append(" ━━\n").append(s);
         }
-        p[8] = g.length() == 0 ? "SIM сейчас не в 2G" : g.toString();
+        p[9] = g.length() == 0 ? "SIM сейчас не в 2G" : g.toString();
         latest = p;
+    }
+
+    /** Uplink power and DL MCS come from the DMF trace of the data SIM only; PHR from ICD for both SIMs. */
+    private static String powerPage(L1CellScan cells, int dataSlot, LtePowerMcs power, long nowMs) {
+        StringBuilder t = new StringBuilder();
+        StringBuilder s = new StringBuilder();
+        int rsrp = Integer.MIN_VALUE; OtaScan.CellSi si = null; String phr = null;
+        if (dataSlot >= 0 && dataSlot < 2) {
+            IcdScan.Cc pc = cells.icd.pcell(dataSlot);
+            if (pc != null) { rsrp = pc.rsrp; si = cells.ota.cellInfo(dataSlot, pc.earfcn, pc.pci); }
+            phr = cells.icd.phr(dataSlot, nowMs);
+        }
+        if (power != null && power.page(s, rsrp, si, phr))
+            t.append("━━ ").append(dataSlot >= 0 ? "SIM" + (dataSlot + 1) + " · данные" : "SIM данных не определена").append(" ━━\n").append(s).append('\n');
+        for (int slot = 0; slot < 2; slot++) {
+            if (slot == dataSlot) continue;
+            String o = cells.icd.phr(slot, nowMs);
+            if (o != null) t.append("━━ SIM").append(slot + 1).append(" ━━\n  PHR ").append(o).append('\n');
+        }
+        if (t.length() > 0) t.append("Мощность и MCS по каналам модем отдаёт только для SIM данных (трасса DMF).\n"
+            + "MCS → модуляция по таблице 64QAM: включена ли сетью таблица 256QAM, из журнала не видно.");
+        return t.length() == 0 ? "нет данных мощности и MCS (появляются при передаче данных)" : t.toString();
     }
 
     interface Part { boolean add(StringBuilder t, int slot); }
