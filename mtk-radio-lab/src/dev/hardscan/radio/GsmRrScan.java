@@ -54,6 +54,7 @@ final class GsmRrScan {
         messages++;
         int pd = r[o] & 0x0f, type = r[o + 1] & 255;
         if (pd == 5) { mm(r, o + 2, end, type & 0x3f, dl, nowMs); return; }
+        if (pd == 3) { cc(r, o + 2, end, type & 0x3f, dl, (r[o] & 0x80) != 0, nowMs); return; }
         if (pd != 6) return;
         int b = o + 2;
         if (dl) {
@@ -395,6 +396,217 @@ final class GsmRrScan {
         }
     }
 
+    /** Last CC line of the call (GSM page). */
+    private String ccText;
+    private long ccMs;
+
+    /** Call control, TS 24.008 §9.3 (UL types carry N(SD) in bits 7-8, masked off). The called and calling numbers are
+     *  never decoded or written; from SETUP only the bearer capability (speech versions) and the supported codec list. */
+    private void cc(byte[] r, int b, int end, int type, boolean dl, boolean tiFlag, long nowMs) {
+        String name;
+        switch (type) {
+            case 0x01: name = "Alerting"; break;
+            case 0x02: name = "Call Proceeding"; break;
+            case 0x03: name = "Progress"; break;
+            case 0x05: name = "Setup"; break;
+            case 0x07: name = "Connect"; break;
+            case 0x08: name = "Call Confirmed"; break;
+            case 0x0f: name = "Connect Acknowledge"; break;
+            case 0x25: name = "Disconnect"; break;
+            case 0x2d: name = "Release"; break;
+            case 0x2a: name = "Release Complete"; break;
+            case 0x3d: name = "Status"; break;
+            case 0x34: name = "Status Enquiry"; break;
+            case 0x35: name = "Start DTMF"; break;
+            case 0x36: name = "Start DTMF Acknowledge"; break;
+            case 0x31: name = "Stop DTMF"; break;
+            case 0x32: name = "Stop DTMF Acknowledge"; break;
+            default: name = String.format(Locale.ROOT, "CC 0x%02x", type);
+        }
+        StringBuilder j = new StringBuilder(",\"msg\":\"").append(name).append("\",\"dir\":\"").append(dl ? "dl" : "ul").append('"');
+        StringBuilder t = new StringBuilder(name);
+        String causeText = null;
+        try {
+            int p = b;
+            if (type == 0x25) {                                     // Disconnect: cause is mandatory LV
+                causeText = cause(r, p + 1, r[p] & 255, j);
+                p += 1 + (r[p] & 255);
+            } else if (type == 0x03 && (r[p] & 255) >= 2) {          // Progress: progress indicator is mandatory LV
+                int d = r[p + 2] & 0x7f;
+                String pi = progress(d);
+                j.append(",\"progress\":").append(d).append(",\"progressName\":\"").append(pi).append('"');
+                t.append(" · ").append(pi);
+                p += 1 + (r[p] & 255);
+            }
+            while (p < end) {
+                int iei = r[p] & 255;
+                if (iei == 0x2b && dl) break;
+                if ((iei & 0x80) != 0) { p++; continue; }           // single-octet IEs
+                if (iei == 0x34) { p += 2; continue; }             // Signal, TV
+                if (p + 2 > end) break;
+                int len = r[p + 1] & 255, v = p + 2;
+                if (v + len > end) break;
+                if (iei == 0x04 && (type == 0x05 || type == 0x08)) {
+                    String sv = speechVersions(r, v, len);
+                    if (sv != null) { j.append(",\"speechVersions\":\"").append(sv).append('"'); t.append(" · речь ").append(sv); }
+                } else if (iei == 0x08) {
+                    causeText = cause(r, v, len, j);
+                } else if (iei == 0x1e && len >= 2) {
+                    int d = r[v + 1] & 0x7f;
+                    String pi = progress(d);
+                    j.append(",\"progress\":").append(d).append(",\"progressName\":\"").append(pi).append('"');
+                    t.append(" · ").append(pi);
+                } else if (iei == 0x40 && type == 0x05) {
+                    String sc = supportedCodecs(r, v, len);
+                    if (sc != null) { j.append(",\"supportedCodecs\":\"").append(sc).append('"'); t.append(" · кодеки ").append(sc); }
+                }
+                p = v + len;
+            }
+        } catch (ArrayIndexOutOfBoundsException e) {
+            j.append(",\"partial\":true");
+        }
+        if (causeText != null) t.append(" · ").append(causeText);
+        decoded++;
+        row("gsm_cc", j.toString(), nowMs);
+        ccText = (dl ? "↓ " : "↑ ") + t;
+        ccMs = nowMs;
+        if (type == 0x25 || (causeText != null && type != 0x2a)) events.add(nowMs, slot, "2G CC " + t);
+    }
+
+    /** Bearer capability (10.5.4.5): octet 3, then octets 3a… with speech version indication (bits 4-1) while ext = 0. */
+    private static String speechVersions(byte[] r, int v, int len) {
+        if (len < 2 || (r[v] & 7) != 0) return null;            // ITC 000 = speech
+        StringBuilder s = new StringBuilder();
+        int o = v;
+        while ((r[o] & 0x80) == 0 && o + 1 < v + len) {
+            o++;
+            String n;
+            switch (r[o] & 15) {
+                case 0: n = "FR"; break;
+                case 2: n = "EFR"; break;
+                case 4: n = "AMR"; break;
+                case 6: n = "OFR AMR-WB"; break;
+                case 8: n = "AMR-WB"; break;
+                case 1: n = "HR"; break;
+                case 5: n = "HR AMR"; break;
+                case 7: n = "OHR AMR-WB"; break;
+                case 11: n = "OHR AMR"; break;
+                default: n = "v" + (r[o] & 15);
+            }
+            if (s.length() > 0) s.append(", ");
+            s.append(n);
+        }
+        return s.length() == 0 ? null : s.toString();
+    }
+
+    /** Supported codec list (10.5.4.32): {system id, length, bitmap…}; bit names for UMTS/GSM (TS 26.103). */
+    private static String supportedCodecs(byte[] r, int v, int len) {
+        StringBuilder s = new StringBuilder();
+        String[] b1 = {"GSM FR", "GSM HR", "GSM EFR", "FR AMR", "HR AMR", "UMTS AMR", "UMTS AMR2", "TDMA EFR"};
+        String[] b2 = {"PDC EFR", "FR AMR-WB", "UMTS AMR-WB", "OHR AMR", "OFR AMR-WB", "OHR AMR-WB", null, null};
+        int p = v;
+        while (p + 2 <= v + len) {
+            int sys = r[p] & 255, l = r[p + 1] & 255;
+            StringBuilder one = new StringBuilder();
+            for (int k = 0; k < l && k < 2 && p + 2 + k < v + len; k++) {
+                int m = r[p + 2 + k] & 255;
+                for (int bit = 0; bit < 8; bit++) {
+                    String n = k == 0 ? b1[bit] : b2[bit];
+                    if ((m >> bit & 1) != 0 && n != null) one.append(one.length() > 0 ? ", " : "").append(n);
+                }
+            }
+            if (one.length() > 0) s.append(s.length() > 0 ? "; " : "").append(sys == 0 ? "GSM: " : sys == 4 ? "UMTS: " : "сист. " + sys + ": ").append(one);
+            p += 2 + l;
+        }
+        return s.length() == 0 ? null : s.toString();
+    }
+
+    private static String cause(byte[] r, int v, int len, StringBuilder j) {
+        if (len < 2) return null;
+        int loc = r[v] & 15, o = (r[v] & 0x80) != 0 ? v + 1 : v + 2;
+        if (o >= v + len) return null;
+        int c = r[o] & 0x7f;
+        String n = ccCause(c), where = location(loc);
+        j.append(",\"cause\":").append(c).append(",\"causeName\":\"").append(n).append("\",\"location\":\"").append(where).append('"');
+        return "причина " + c + " " + n + " (" + where + ")";
+    }
+
+    static String ccCause(int c) {
+        switch (c) {
+            case 1: return "номер не существует";
+            case 3: return "нет маршрута";
+            case 6: return "канал недопустим";
+            case 8: return "запрет оператора";
+            case 16: return "нормальное завершение";
+            case 17: return "абонент занят";
+            case 18: return "абонент не отвечает";
+            case 19: return "нет ответа";
+            case 21: return "вызов отклонён";
+            case 22: return "номер изменён";
+            case 26: return "освобождение невыбранного абонента";
+            case 27: return "аппарат недоступен";
+            case 28: return "неверный формат номера";
+            case 29: return "услуга отклонена";
+            case 31: return "нормальное, без уточнения";
+            case 34: return "нет свободного канала";
+            case 38: return "сеть не работает";
+            case 41: return "временный отказ";
+            case 42: return "перегрузка";
+            case 44: return "канал недоступен";
+            case 47: return "ресурс недоступен";
+            case 49: return "QoS недоступно";
+            case 50: return "услуга не подписана";
+            case 55: return "входящие запрещены в группе";
+            case 57: return "нет права на услугу";
+            case 58: return "услуга временно недоступна";
+            case 63: return "услуга недоступна";
+            case 65: return "услуга не реализована";
+            case 68: return "ACM ≥ ACMmax";
+            case 69: return "функция не реализована";
+            case 79: return "услуга не реализована";
+            case 81: return "неверный TI";
+            case 88: return "несовместимый адресат";
+            case 95: return "неверное сообщение";
+            case 96: return "нет обязательного элемента";
+            case 97: return "неизвестный тип сообщения";
+            case 98: return "сообщение не к месту";
+            case 99: return "неизвестный элемент";
+            case 100: return "неверное содержимое элемента";
+            case 101: return "сообщение не к состоянию";
+            case 102: return "истёк таймер";
+            case 111: return "ошибка протокола";
+            case 127: return "ошибка взаимодействия";
+            default: return "код " + c;
+        }
+    }
+
+    private static String location(int l) {
+        switch (l) {
+            case 0: return "абонент";
+            case 1: return "частная сеть, местный";
+            case 2: return "сеть, местный абонент";
+            case 3: return "транзитная сеть";
+            case 4: return "сеть, удалённый абонент";
+            case 5: return "частная сеть, удалённый";
+            case 7: return "международная сеть";
+            case 10: return "за точкой взаимодействия";
+            default: return "место " + l;
+        }
+    }
+
+    private static String progress(int d) {
+        switch (d) {
+            case 1: return "вызов не полностью ISDN";
+            case 2: return "адресат не ISDN";
+            case 3: return "источник не ISDN";
+            case 4: return "возврат в ISDN";
+            case 8: return "звуковая информация в канале";
+            case 32: return "вызов полностью PLMN/ISDN";
+            case 64: return "в очереди";
+            default: return "индикатор " + d;
+        }
+    }
+
     private void row(String src, String body, long nowMs) {
         pending.append("{\"source\":\"%SRC%.").append(src).append("\",\"sim\":").append(slot + 1).append(body)
             .append(",\"elapsedMs\":").append(nowMs).append("}\n");
@@ -426,6 +638,7 @@ final class GsmRrScan {
         if (ta >= 0) t.append("  TA ").append(ta);
         t.append('\n');
         if (codec != null) t.append("  ").append(chanType != null ? chanType + " · " : "").append("кодек ").append(codec).append(hoCount > 0 ? " · хэндоверов " + hoCount : "").append('\n');
+        if (ccText != null && nowMs - ccMs < 60000) t.append("  Вызов (CC): ").append(ccText).append('\n');
         if (!ncells.isEmpty()) {
             List<Ncell> l = new ArrayList<>(ncells);
             java.util.Collections.sort(l, (x, y) -> y.rxlev - x.rxlev);

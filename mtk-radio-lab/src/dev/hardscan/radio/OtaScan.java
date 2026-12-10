@@ -256,6 +256,19 @@ final class OtaScan {
         }
         if (name.equals("CM Service Request") || name.equals("Paging Response") || name.equals("Location Updating Request")
             || name.equals("CM Re-establishment Request")) gsmAccess.procedure(slot, name, nowMs);
+        if (type == 0x321 && (name.endsWith("EPS Bearer Request"))) {
+            String[] nas = LteNas.decode(name, r, d, n);
+            if (nas != null) {
+                extra += nas[0];
+                detail = nas[1];
+                int ebi = (r[d] & 255) >> 4;
+                synchronized (recent) {
+                    if (name.startsWith("Deactivate")) bearers[slot].remove(ebi);
+                    else if (nas[1].contains("QCI")) bearers[slot].put(ebi, nas[1]);
+                }
+                if (nas[1].contains("QCI 1 ") || name.startsWith("Deactivate")) eventText = "LTE " + name.replace(" Request", "") + ": " + nas[1];
+            }
+        }
         if (type == 0x321 && (name.equals("TAU Accept") || name.equals("EMM Information"))) {
             String[] nas = LteNas.decode(name, r, d, n);
             if (nas != null) {
@@ -292,8 +305,10 @@ final class OtaScan {
     }
 
     /** First module of each SIM1/SIM2 pair (SIM2 = base + 1): ERRC 0x2d6/0x2d8/0x2da/0x2de, EMM 0x14f, MM/GMM 0x161,
-     *  SM 0x133, GSM RR 0x111, 0x122. GSM RR 0x111 carried SIM1's location update after LTE→2G in 1796848503242. */
-    private static final int[] BASES = {0x2d6, 0x2d8, 0x2da, 0x2de, 0x14f, 0x161, 0x133, 0x111, 0x122};
+     *  SM 0x133, GSM RR 0x111, 0x122, ESM 0x131. GSM RR 0x111 carried SIM1's location update after LTE→2G in 1796848503242.
+     *  ESM: bearers of SIM2's VoLTE calls (MegaFon APN, QCI 1) came from 0x132 in 1796811252820 / 1796834235003, so 0x131
+     *  is taken as SIM1 (not seen yet: SIM1 has no VoLTE). */
+    private static final int[] BASES = {0x2d6, 0x2d8, 0x2da, 0x2de, 0x14f, 0x161, 0x133, 0x111, 0x122, 0x131};
 
     private static int slot(int module) {
         for (int b : BASES) if (module == b || module == b + 1) return module - b;
@@ -344,6 +359,9 @@ final class OtaScan {
     private final java.util.Map<String, Long> mrEventMs = new java.util.HashMap<>();
     /** Last decoded TAU Accept / EMM Information line per SIM. */
     private final String[] nasInfo = new String[2];
+    /** EPS bearers per SIM seen in this recording: EBI → "EBI n QCI q (…) · GBR …". */
+    @SuppressWarnings("unchecked")
+    private final java.util.TreeMap<Integer, String>[] bearers = new java.util.TreeMap[]{new java.util.TreeMap<>(), new java.util.TreeMap<>()};
     /** 2G access procedure and (E)GPRS coding per SIM (GSM page). */
     final GsmAccess gsmAccess = new GsmAccess();
 
@@ -382,6 +400,7 @@ final class OtaScan {
         }
         synchronized (recent) {
             if (nasInfo[s] != null) t.append("NAS ").append(nasInfo[s]).append('\n');
+            for (String b : bearers[s].values()) t.append("Канал EPS ").append(b).append('\n');
             if (!rrcHistory[s].isEmpty()) {
                 t.append("Процедуры RRC\n");
                 for (String l : rrcHistory[s]) t.append("  ").append(l).append('\n');

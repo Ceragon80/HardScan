@@ -12,6 +12,7 @@ final class LteNas {
     /** {json fields, text} or null. */
     static String[] decode(String name, byte[] r, int d, int n) {
         try {
+            if ((r[d] & 15) == 2 && n >= 3) return esm(r, d, d + n);
             int h = (r[d] & 255) >> 4;
             int o = d + (h >= 1 && h <= 4 ? 6 : 0);                 // security-protected header: skip MAC and SQN
             int end = d + n;
@@ -22,6 +23,60 @@ final class LteNas {
             return null;
         } catch (IndexOutOfBoundsException e) {
             return null;
+        }
+    }
+
+    /** ESM bearer messages (24.301 8.3): EPS bearer identity in the header, EPS QoS (9.9.4.3): QCI and MBR/GBR.
+     *  The APN and the TFT are not output. json carries "ebi"; text starts with "EBI n". */
+    private static String[] esm(byte[] r, int d, int end) {
+        int ebi = (r[d] & 255) >> 4, type = r[d + 2] & 255, o = d + 3;
+        int qos = -1;
+        switch (type) {
+            case 0xc1: qos = o; break;                               // Activate Default: EPS QoS LV first
+            case 0xc5: qos = o + 1; break;                           // Activate Dedicated: linked EBI (half octet + spare), then EPS QoS LV
+            case 0xc9:                                               // Modify: optional IEs, EPS QoS is IEI 0x5b TLV
+                if (o + 1 < end && (r[o] & 255) == 0x5b) qos = o + 1;
+                break;
+            case 0xcd: {                                             // Deactivate: ESM cause
+                if (o >= end) return null;
+                int c = r[o] & 255;
+                return new String[]{",\"ebi\":" + ebi + ",\"esmCause\":" + c, "EBI " + ebi + " снят, причина " + c + (c == 36 ? " (штатное отключение)" : "")};
+            }
+            default: return null;
+        }
+        if (qos < 0 || qos + 2 > end) return new String[]{",\"ebi\":" + ebi, "EBI " + ebi};
+        int len = r[qos] & 255, q = r[qos + 1] & 255;
+        StringBuilder j = new StringBuilder(",\"ebi\":").append(ebi).append(",\"qci\":").append(q);
+        StringBuilder t = new StringBuilder("EBI ").append(ebi).append(" QCI ").append(q).append(" (").append(qciName(q)).append(')');
+        if (type == 0xc5) j.append(",\"linkedEbi\":").append(r[o] & 15);
+        if (len >= 5 && qos + 6 <= end) {
+            int mu = rate(r[qos + 2] & 255), md = rate(r[qos + 3] & 255), gu = rate(r[qos + 4] & 255), gd = rate(r[qos + 5] & 255);
+            j.append(",\"mbrUlKbps\":").append(mu).append(",\"mbrDlKbps\":").append(md).append(",\"gbrUlKbps\":").append(gu).append(",\"gbrDlKbps\":").append(gd);
+            t.append(" · GBR ").append(gu).append('/').append(gd).append(" кбит/с");
+        }
+        return new String[]{j.toString(), t.toString()};
+    }
+
+    /** Bit rate (9.9.4.3, octets 4–7): 1–63 kbps, 64–568 in 8 kbps steps, 576–8640 in 64 kbps steps; 0xff = 0. */
+    static int rate(int v) {
+        if (v == 0 || v == 0xff) return 0;
+        if (v < 0x40) return v;
+        if (v < 0x80) return 64 + (v - 0x40) * 8;
+        return 576 + (v - 0x80) * 64;
+    }
+
+    static String qciName(int q) {
+        switch (q) {
+            case 1: return "голос VoLTE";
+            case 2: return "видео";
+            case 3: return "игры реального времени";
+            case 4: return "потоковое видео";
+            case 5: return "сигнализация IMS";
+            case 6: case 8: case 9: return "данные";
+            case 7: return "голос/видео без GBR";
+            case 65: case 66: return "MC push-to-talk";
+            case 69: case 70: return "MC сигнализация/данные";
+            default: return q >= 128 ? "оператор" : "QCI " + q;
         }
     }
 
