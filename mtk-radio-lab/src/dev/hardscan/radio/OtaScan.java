@@ -201,7 +201,7 @@ final class OtaScan {
             case 0x1f5: name = gsmRr(r[d + 2] & 255); break;
             case 0x1f7: name = n <= 2 ? "Channel Request" : gsmRr(r[d + 2] & 255); ul = n <= 2; break;
             case 0x1f4: name = gsmRr(r[d + 1] & 255); ul = ",21,22,50,52,41,23,44,40,47,39,".contains("," + (r[d + 1] & 255) + ","); break;
-            case 0xc8: case 0xc9: name = rlcMac(r, d, n, type == 0xc9); break;
+            case 0xc8: case 0xc9: { name = rlcMac(r, d, n, type == 0xc9); String x = gsmAccess.rlcMac(slot, r, d, n, type == 0xc9, nowMs); if (x != null) extra = x; break; }
             default: { String[] g = gsmNas(r, d, n); name = g[0]; ul = g[1] != null; }
         }
         String eventText = null;
@@ -243,8 +243,19 @@ final class OtaScan {
                 detail = g[1];
                 if (name.equals("Ciphering Mode Command") || name.equals("Assignment Command") || name.equals("GPRS Suspension Request"))
                     eventText = "2G " + name + ": " + g[1];
+                switch (name) {
+                    case "Channel Request": gsmAccess.channelRequest(slot, g[1], nowMs); break;
+                    case "Immediate Assignment": gsmAccess.immediateAssignment(slot, g[1], nowMs); break;
+                    case "Ciphering Mode Command": gsmAccess.cipher(slot, g[1]); break;
+                    case "Assignment Command": gsmAccess.assignment(slot, g[1], nowMs); break;
+                    case "GPRS Suspension Request": gsmAccess.suspension(slot, g[1]); break;
+                    default:
+                }
             }
+            if (name.equals("Channel Release")) gsmAccess.release(slot, nowMs);
         }
+        if (name.equals("CM Service Request") || name.equals("Paging Response") || name.equals("Location Updating Request")
+            || name.equals("CM Re-establishment Request")) gsmAccess.procedure(slot, name, nowMs);
         if (type == 0x321 && (name.equals("TAU Accept") || name.equals("EMM Information"))) {
             String[] nas = LteNas.decode(name, r, d, n);
             if (nas != null) {
@@ -333,6 +344,8 @@ final class OtaScan {
     private final java.util.Map<String, Long> mrEventMs = new java.util.HashMap<>();
     /** Last decoded TAU Accept / EMM Information line per SIM. */
     private final String[] nasInfo = new String[2];
+    /** 2G access procedure and (E)GPRS coding per SIM (GSM page). */
+    final GsmAccess gsmAccess = new GsmAccess();
 
     /** "earfcn/pci" of the cell whose SIBs are shown for this SIM, or null. */
     String sibCell(int s) { return sibCell[s]; }

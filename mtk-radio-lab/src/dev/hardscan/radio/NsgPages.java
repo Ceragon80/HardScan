@@ -53,6 +53,7 @@ final class NsgPages {
             if (cells.rat.rat(slot) == 1 && !call) continue;
             if (cells.gsmIdle.active(slot, nowMs)) cells.gsmIdle.overview(s, slot, nowMs);
             if (call || cells.gsm.slot == slot && cells.rat.rat(slot) == 0) cells.gsm.overview(s, slot, nowMs);
+            cells.ota.gsmAccess.page(s, slot, nowMs);
             String a = gsm == null ? null : gsm.line(slot);
             if (a != null) s.append("  ").append(a).append('\n');
             if (s.length() > 0) g.append("━━ SIM").append(slot + 1).append(" ━━\n").append(s);

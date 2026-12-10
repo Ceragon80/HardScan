@@ -171,6 +171,21 @@ Measurement Report, NAS (без идентификаторов), затем эк
 `RadioActivity`: ряд кнопок-вкладок, `livePage`, `showPage()`. Офлайн-харнесс печатает страницы (`=== PAGE …`).
 Дальше: physicalConfigDedicated (CQI/SR/SRS), SCell r10, MCS/RB/мощность PUSCH, графики.
 
+### 1.16 · Вкладка GSM: доступ и EDGE
+
+`GsmAccess.java` (по SIM), выводится на вкладке «GSM», пока SIM в 2G:
+- **Доступ CS**: процедура (CM Service Request / Paging Response / LU Request), причина и число запросов канала,
+  время до Immediate Assignment и канал, приостановка GPRS, шифрование, канал разговора и время от назначения до него,
+  освобождение канала. Новая попытка — запрос через > 3 с или после полученного назначения.
+- **Пакетный доступ** отдельно (11-битный RA, TBF), чтобы после звонка сводка звонка не пропадала.
+- **(E)GPRS** из управляющих блоков RLC/MAC (TS 44.060):
+  - Packet Uplink Ack/Nack (тип 9): EGPRS Channel Coding Command (4 бита) → MCS передачи; для GPRS — CS-1…4;
+  - EGPRS Packet Downlink Ack/Nack (тип 8): GMSK/8PSK MEAN_BEP и CV_BEP, C_VALUE (C ≈ −110 + значение, дБм);
+  - доли MCS за 10 с, число Ack/Nack за 10 с.
+  В журнале: поля `ulCoding`, `cDbm`, `pskMeanBep`/`gmskMeanBep` в строках `ota` RLC/MAC.
+  Проверено: TFI из Ack/Nack совпадает с TFI в назначениях; C близко к RxLev соты (−87 против −91).
+- MCS приёма (вниз) в трассе нет: блоков данных RLC в потоке нет, только управляющие.
+
 ### 1.15 · GSM: доступ, назначение канала, шифрование (по записи 1796933420564 и прежним)
 
 `GsmDed.java` разбирает сообщения RR из OTA-трассы (0x1f7 CCCH, 0x1f4 SACCH/DCCH):
