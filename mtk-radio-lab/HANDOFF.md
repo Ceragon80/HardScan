@@ -171,6 +171,25 @@ Measurement Report, NAS (без идентификаторов), затем эк
 `RadioActivity`: ряд кнопок-вкладок, `livePage`, `showPage()`. Офлайн-харнесс печатает страницы (`=== PAGE …`).
 Дальше: physicalConfigDedicated (CQI/SR/SRS), SCell r10, MCS/RB/мощность PUSCH, графики.
 
+### 1.25 · Подробный журнал emdlogger для проверки ICD+
+
+Итог 1.24 на телефоне: icd_inject 574/574, набор ICD не изменился, TA/RACH нет. В журнале emdlogger есть
+`ccb_tmc_host_reader_thread: start`, но ни строки о данных от хоста.
+
+Разбор `ccb_tmc_host_reader_thread` (emdlogger 0x51488…):
+- Обычный режим (флаг 0x10621f8 = 0): читает с PTY до 0x800 байт. Если пришло ровно 203 байта и они совпадают с
+  таблицей 0x17150 (TMC-пакет `ac db cf e5 40 fe bb 00 …`), переходит в режим TMC и посылает модему
+  SPLM_A2M_AP_LOGGING_STOP. Иначе пересылает байты как есть в буфер CCB 2 (`ccci_ccb_write_alloc/done`,
+  функция 0x47ce0) и пишет `MAL_ccb_WriteToLogPort: write N bytes`.
+- Режим TMC: ждёт `ac db cf e5`, заголовок `[x, 0xfe, len16 < 0x20d]`, читает len+8 байт.
+- NSG этот 203-байтный пакет не содержит, значит работает в обычном режиме, как и мы.
+- Строки о пересылке и дамп принятых от хоста данных (`ccb READ ELT data`) emdlogger пишет только с отладкой:
+  `ro.build.type=eng` или `persist.vendor.mdlog1.logmuch=true` (читается при старте emdlogger).
+
+1.25: «Фильтр модема» → «Ещё…» → «Включить подробный журнал emdlogger» ставит свойство и перезапускает emdlogger.
+В итогах сеанса `emd_verbose=on/off`; строки `mtk.live.emdlogger_log` теперь сначала все строки о хосте, фильтре,
+CCB и TMC (до 800), затем 300 прочих (фильтр строк частоты исправлен: toybox grep не понимает `\|`).
+
 ### 1.24 · ICD+ по последовательности NSG; журнал emdlogger в каждом замере
 
 - 1796939087417 (1.23, ICD+): `icd_inject=800/800`, набор ICD прежний, ответов в потоке нет; `fields=0`, `mipc_messages=0`

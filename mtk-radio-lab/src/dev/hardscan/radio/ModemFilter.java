@@ -171,12 +171,30 @@ final class ModemFilter {
         return f.array();
     }
 
-    /** emdlogger's own log (tag EMDLOGGER1) since epochMs, last 400 lines: shows what it did with host commands. */
+    static final String EMD_VERBOSE = "emdVerbose";
+
+    /**
+     * emdlogger's verbose log: debug lines are on when ro.build.type is eng or persist.vendor.mdlog1.logmuch is "true",
+     * read once when emdlogger starts. With it the host reader logs "MAL_ccb_WriteToLogPort: write N bytes" and dumps
+     * the host data it reads ("ccb READ ELT data"), so a capture shows whether ICD+ commands reach the modem.
+     * Restarting emdlogger puts the stock filter back, which is what it is anyway.
+     */
+    static String setVerbose(boolean on) throws IOException {
+        String out = su("setprop persist.vendor.mdlog1.logmuch " + (on ? "true" : "false")
+            + "; stop emdlogger; sleep 1; start emdlogger; sleep 2; echo prop=$(getprop persist.vendor.mdlog1.logmuch) pid=$(pidof emdlogger)", 20, 4000);
+        return (on ? "Подробный журнал emdlogger включён" : "Подробный журнал emdlogger выключен")
+            + " (emdlogger перезапущен: " + out.trim() + ")";
+    }
+
+    /** emdlogger's own log (tag EMDLOGGER1) since epochMs: all host and filter lines, then the last 300 others. */
     static java.util.List<String> emdloggerLog(long epochMs) {
         java.util.List<String> out = new java.util.ArrayList<>();
         try {
             String t = String.format(java.util.Locale.ROOT, "%d.%03d", epochMs / 1000, epochMs % 1000);
-            String text = su("logcat -d -s EMDLOGGER1 -T " + t + " 2>/dev/null | grep -v 'MDL rate\\|ReadFromLogPort: Call count\\|ReadFromLogPort: max latency' | tail -400", 20, 120000);
+            String log = "logcat -d -s EMDLOGGER1 -T " + t + " 2>/dev/null";
+            String host = "-e ccb -e TMC -e HOST -e WriteToLogPort -e ELT -e ilter -e SendFilter -e dhl -e Compare";
+            String text = su(log + " | grep " + host + " | head -800; echo '-- other'; "
+                + log + " | grep -v " + host + " -e 'MDL rate' -e 'Call count' -e 'max latency' | tail -300", 25, 200000);
             for (String l : text.split("\n")) if (!l.trim().isEmpty()) out.add(l);
         } catch (Exception e) { out.add("logcat: " + e.getMessage()); }
         return out;

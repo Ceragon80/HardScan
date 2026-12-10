@@ -130,9 +130,21 @@ public final class RadioActivity extends Activity {
     private void moreFilter(){
         android.content.SharedPreferences sp=getSharedPreferences(ModemFilter.PREFS,0);
         boolean on=sp.getBoolean(ModemFilter.ICD_PLUS,false);
+        boolean verbose=sp.getBoolean(ModemFilter.EMD_VERBOSE,false);
         new android.app.AlertDialog.Builder(this).setTitle("Фильтр модема")
-            .setItems(new String[]{"Диагностика",(on?"Выключить":"Включить")+" ICD+ (TA, RACH, мощность) в замерах"},(d,w)->{
+            .setItems(new String[]{"Диагностика",(on?"Выключить":"Включить")+" ICD+ (TA, RACH, мощность) в замерах",
+                    (verbose?"Выключить":"Включить")+" подробный журнал emdlogger"},(d,w)->{
                 if(w==0){diagnose();return;}
+                if(w==2){
+                    sp.edit().putBoolean(ModemFilter.EMD_VERBOSE,!verbose).apply();
+                    state.setText("Перезапуск emdlogger…");
+                    new Thread(()->{
+                        String msg;
+                        try{msg=ModemFilter.setVerbose(!verbose);}catch(Exception e){msg="emdlogger: "+e.getMessage();}
+                        String m=msg;runOnUiThread(()->state.setText(m));
+                    }).start();
+                    return;
+                }
                 sp.edit().putBoolean(ModemFilter.ICD_PLUS,!on).apply();
                 state.setText(on?"ICD+ выключен для следующих замеров. Уже включённые в модеме сообщения остаются до перезагрузки телефона."
                     :"ICD+ включён: в начале замера модему отправляются команды ICD пресета Default, как это делает NSG (TA 0x7588, RACH 0x7006/0x7581, мощность 0x7019, физ. конфигурация 0x7018). "
