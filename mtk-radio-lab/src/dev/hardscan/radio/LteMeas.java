@@ -354,7 +354,7 @@ final class LteMeas {
                 for (int i = 0; i < k; i++) {
                     boolean e = b.flag(), idP = b.flag(), common = b.flag(), ded = b.flag();
                     int id = b.read(3) + 1;
-                    String cell = scells.getOrDefault(id, "?");
+                    String cell = scells.getOrDefault(id, "(изменение)");
                     if (idP) { int pci = b.read(9), f = b.read(16); cell = f + "/" + pci; }
                     scells.put(id, cell);
                     t.append(t.length() == 0 ? "" : " ").append("+SCell").append(id).append(' ').append(cell);
