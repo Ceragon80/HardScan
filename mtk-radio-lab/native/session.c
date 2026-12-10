@@ -167,9 +167,11 @@ static int idle(const char *reply){
 
 /* Capture length in ms: argv[1] in seconds, 10..600, 30 by default. */
 static long long captureMs=30000;
-/* Optional argv[2]: file with modem filter commands (ICD range blocks) written to the PTY once, 1 s after the start,
-   the way a PC logging tool or NSG sends them. */
+/* Optional argv[2]: file with modem filter commands (ICD range blocks) written to the PTY the way a PC logging tool
+   or NSG sends them. emdlogger opens /dev/ttyGS3 (twice) and calls tcflush on it only when its USB mode is up, which
+   drops anything written earlier; so the commands go 1.5 s after the first modem data arrives, and again 5 s later. */
 static const char *injectPath=NULL;
+static long long startedAt=0;
 static void inject(int master){
     int fd=open(injectPath,O_RDONLY|O_CLOEXEC);
     if(fd<0){fprintf(stderr,"icd_inject_error=open:%d\n",errno);return;}
@@ -180,18 +182,19 @@ static void inject(int master){
         ssize_t w=write(master,b+done,(size_t)(n-done));
         if(w>0)done+=w;else if(w<0&&errno!=EINTR&&errno!=EAGAIN){fprintf(stderr,"icd_inject_error=write:%d\n",errno);return;}
     }
-    fprintf(stderr,"icd_inject=%zd/%zd\n",done,n);fflush(stderr);
+    fprintf(stderr,"icd_inject=%zd/%zd at_ms=%lld\n",done,n,now()-startedAt);fflush(stderr);
 }
 static int capture(int master){
-    long long end=now()+captureMs, injectAt=now()+1000;
-    int injected=injectPath==NULL;
+    long long end=now()+captureMs, firstData=-1;
+    int injected=injectPath==NULL?2:0;
+    startedAt=now();
     unsigned char buf[16384];
     long long bytes=0, maxOutputWait=0, waitStarted=-1;
     unsigned outputStalls=0;
     const char *reason="timer";
     int error=0, rc=0;
     while(!cancelled && now()<end){
-        if(!injected && now()>=injectAt){injected=1;inject(master);}
+        if(injected<2 && firstData>=0 && now()>=firstData+(injected?6500:1500)){injected++;inject(master);}
         struct pollfd p[2]={{.fd=master,.events=POLLIN},{.fd=STDIN_FILENO,.events=POLLIN}};
         int res=poll(p,2,200);
         if(res<0){
@@ -206,6 +209,7 @@ static int capture(int master){
         ssize_t n=read(master,buf,sizeof(buf));
         if(n<0 && errno==EINTR)continue;
         if(n<=0){reason=n==0?"pty_eof":"pty_read_error";error=n<0?errno:0;rc=4;break;}
+        if(firstData<0){firstData=now();fprintf(stderr,"first_data_ms=%lld\n",firstData-startedAt);fflush(stderr);}
         size_t done=0;
         waitStarted=now();
         while(done<(size_t)n && !cancelled){

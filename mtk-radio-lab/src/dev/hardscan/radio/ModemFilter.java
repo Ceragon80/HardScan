@@ -186,6 +186,11 @@ final class ModemFilter {
             + " (emdlogger перезапущен: " + out.trim() + ")";
     }
 
+    /** A system property read as root, "?" when it cannot be read. */
+    static String prop(String name) {
+        try { return su("getprop " + name, 5, 400).trim(); } catch (Exception e) { return "?"; }
+    }
+
     /** emdlogger's own log (tag EMDLOGGER1) since epochMs: all host and filter lines, then the last 300 others. */
     static java.util.List<String> emdloggerLog(long epochMs) {
         java.util.List<String> out = new java.util.ArrayList<>();

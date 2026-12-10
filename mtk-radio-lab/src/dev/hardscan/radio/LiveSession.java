@@ -63,7 +63,7 @@ final class LiveSession {
                     log.write(new JSONObject().put("source","mtk.live.icd_plus").put("file",f==null?"нет блоков ICD":f.getName()).put("bytes",f==null?0:f.length()).toString()+"\n");
                 }
                 synchronized(report){report.append("icd_plus=").append(icdArg.isEmpty()?"off":"on").append('\n');}
-                synchronized(report){report.append("emd_verbose=").append(context.getSharedPreferences(ModemFilter.PREFS,0).getBoolean(ModemFilter.EMD_VERBOSE,false)?"on":"off").append('\n');}
+                synchronized(report){report.append("emd_verbose=").append(context.getSharedPreferences(ModemFilter.PREFS,0).getBoolean(ModemFilter.EMD_VERBOSE,false)?"on":"off").append(" logmuch=").append(ModemFilter.prop("persist.vendor.mdlog1.logmuch")).append('\n');}
                 synchronized(report){report.append("modem_filter=").append(filter.mode()).append("\ncapture_seconds=").append(seconds).append('\n');}
                 Process p;
                 synchronized(this){
