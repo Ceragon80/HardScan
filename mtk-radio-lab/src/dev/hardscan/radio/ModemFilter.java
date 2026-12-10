@@ -120,12 +120,30 @@ final class ModemFilter {
      * the Default preset from the full filter asset, the same commands NSG builds in DialogMediatek::setFilterRange and
      * writes into the emdlogger PTY. Returns null when the asset has none.
      */
+    /** ICD filter ranges the MT6897 modem reports (answers to command 5 in capture 1796942236231); -1 when unknown. */
+    private static int modemHi(int kind, int lo) {
+        int[] r = kind == 0 ? new int[]{0x2200, 0x2260, 0x7500, 0x7712, 0x9500, 0x9694, 0xf500, 0xf700}
+                            : new int[]{0x2000, 0x2001, 0x2300, 0x2302, 0x7000, 0x7202, 0x9000, 0x9180, 0xf000, 0xf200};
+        for (int i = 0; i < r.length; i += 2) if (r[i] == lo) return r[i + 1];
+        return -1;
+    }
+
     static File icdPlusFile(android.content.Context c) throws IOException {
         byte[] a;
         try (java.io.InputStream in = c.getAssets().open(ASSET)) {
             java.io.ByteArrayOutputStream o = new java.io.ByteArrayOutputStream(); byte[] b = new byte[8192]; int n;
             while ((n = in.read(b)) > 0) o.write(b, 0, n); a = o.toByteArray();
         }
+        byte[] cmds = icdPlusBytes(a);
+        if (cmds == null) return null;
+        File f = new File(c.getFilesDir(), "icd_plus.bin");
+        try (FileOutputStream w = new FileOutputStream(f)) { w.write(cmds); }
+        f.setReadable(true, false);
+        return f;
+    }
+
+    /** Host commands built from the ICD blocks of a filter file; null when it has none. */
+    static byte[] icdPlusBytes(byte[] a) throws IOException {
         java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
         int seq = 1, lastKind = -1;
         // Order of libqtrun_arch_jni.so (NSG, 0x234ae20): command 1 (version strings), then per kind (0 ICD events,
@@ -146,16 +164,24 @@ final class ModemFilter {
                 if (any && (kind == 0 || kind == 1)) {
                     if (kind != lastKind) { out.write(frame(new byte[]{1, (byte) kind, 0}, 5, seq++)); lastKind = kind; }
                     pl[0] = 0x0f;
+                    // upper bound as the modem reports it (code 9 answer on MT6897), not rounded up to the bitmap byte
+                    int lo = (pl[3] & 0xff) | (pl[4] & 0xff) << 8, hi = modemHi(kind, lo);
+                    if (hi >= lo && 7 + (hi - lo) / 8 + 1 <= pl.length) {
+                        pl[5] = (byte) hi; pl[6] = (byte) (hi >> 8);
+                        int bits = hi - lo + 1, bytes = (bits + 7) / 8;
+                        pl = java.util.Arrays.copyOf(pl, 7 + bytes);
+                        if (bits % 8 != 0) pl[7 + bytes - 1] &= (byte) ((1 << (bits % 8)) - 1);
+                    }
                     out.write(frame(pl, 7, seq++));
                 }
             }
             i += 16 + len;
         }
         if (out.size() == 0) return null;
-        File f = new File(c.getFilesDir(), "icd_plus.bin");
-        try (FileOutputStream w = new FileOutputStream(f)) { w.write(out.toByteArray()); }
-        f.setReadable(true, false);
-        return f;
+        // NSG ends its set-up (0x234ae64) with command 3, one byte 0, before the logging runs: without it the modem
+        // answers every range command (code 8) but keeps its ICD set (1.27).
+        out.write(frame(new byte[]{0}, 3, seq++));
+        return out.toByteArray();
     }
 
     /**

@@ -44,6 +44,7 @@ final class L1CellScan {
     final NeighborScan meas = new NeighborScan(mipc);
     final IcdScan icd = new IcdScan(events);
     final GsmRrScan gsm = new GsmRrScan(events);
+    final HostReply host = new HostReply();
     final GsmIdleScan gsmIdle = new GsmIdleScan(events);
     final OtaScan ota = new OtaScan(events);
     final RatTransitions rat = new RatTransitions(events);
@@ -81,7 +82,7 @@ final class L1CellScan {
         }
         if (blockLeft > 0) {
             blockLeft--;
-            if (stream == 0) record(c, nowMs, sink);
+            if (stream == 0) { host.accept(c, nowMs); record(c, nowMs, sink); }
             else if (stream == 0x96) dsp.accept(c, nowMs);
             return;
         }
