@@ -86,6 +86,8 @@ final class IcdScan {
         else if (base == PHR && n >= 4) phr(r, body, slot, nowMs);
         else if ((base == PDSCH0 || base == PDSCH1) && n >= 12) pdsch(r, body, base == PDSCH0 ? 0 : 1, slot, nowMs);
         else if (base == UL_TPUT && n >= 12) ulTput(r, body, slot, nowMs);
+        else if (base == TA_EVENT && n >= 5) taEvent(r, body, slot, nowMs);
+        else if (base == RACH_INFO && n >= 33) rachInfo(r, body, n, slot, nowMs);
     }
 
     /** ICD records from the MDDB ICD document (stream code = (0x10000 + document code) << 2 | 1, SIM2 = +1):
@@ -94,6 +96,72 @@ final class IcdScan {
      *  the u8 version (v3 seen): SFN 10, SF 4, cell index 3, total CC 4, reserved 3, throughput 32, BLER 7, iBLER 7,
      *  TB number 10 (DL). Checked on 1796910299934: DL sum 56.4 Mbit/s against 54.7 Mbit/s of the IP rate. */
     static final int PDSCH0 = 0x5c01d, PDSCH1 = 0x5c021, UL_TPUT = 0x5c00d;
+    /** ICD only with ICD+: EL2_MAC_Timing_Advance_Event 0x7588 and EL1_RACH_Information 0x7006 (MDDB layouts). */
+    static final int TA_EVENT = 0x1d621, RACH_INFO = 0x5c019;
+    /** [slot] N_TA in 16·Ts units from the RAR, then corrected by the MAC CE commands (cmd − 31); −1 unknown. */
+    private final int[] taAbs = {-1, -1}, taCmds = new int[2], taLastCmd = {-1, -1}, taTimer = new int[2];
+    private final long[] taMs = new long[2];
+    private String[] rachText = new String[2];
+    private final long[] rachMs = new long[2];
+
+    /** 0x7588 v1: timer 14 (subframes, 0 = infinity) | TA command 6 | SF 4 | SFN 10. */
+    private void taEvent(byte[] r, int b, int slot, long nowMs) {
+        if ((r[b] & 0xff) != 1) return;
+        int timer = (int) bits(r, b, 8, 14), cmd = (int) bits(r, b, 22, 6);
+        decoded++;
+        taCmds[slot]++; taLastCmd[slot] = cmd; taTimer[slot] = timer; taMs[slot] = nowMs;
+        if (taAbs[slot] >= 0) taAbs[slot] = Math.max(0, Math.min(1282, taAbs[slot] + cmd - 31));
+        pending.append("{\"source\":\"%SRC%.lte_ta_command\",\"sim\":").append(slot + 1).append(",\"taCommand\":").append(cmd)
+            .append(",\"adjust\":").append(cmd - 31).append(",\"timerSf\":").append(timer)
+            .append(taAbs[slot] >= 0 ? ",\"taEstimate\":" + taAbs[slot] : "").append(",\"elapsedMs\":").append(nowMs).append("}\n");
+    }
+
+    /** 0x7006 v1/v2: SFN 10 | SF 4 | res 10 | MSG1 (64/96) | MSG2 64 | MSG3 64 | MSG4 32; bit offsets after the u8 version. */
+    private void rachInfo(byte[] r, int b, int n, int slot, long nowMs) {
+        int ver = r[b] & 0xff;
+        if (ver != 1 && ver != 2) return;
+        int m1 = 8 + 24, m2 = m1 + (ver == 2 ? 96 : 64), m3 = m2 + 64, m4 = m3 + 64;
+        if ((m4 + 32) / 8 > n) return;
+        decoded++;
+        boolean v1 = bits(r, b, m1, 1) != 0, v2 = bits(r, b, m2, 1) != 0, v3 = bits(r, b, m3, 1) != 0, v4 = bits(r, b, m4, 1) != 0;
+        int power = (short) bits(r, b, m1 + 32, 16), prachCfg = (int) bits(r, b, m1 + 48, 6), format = (int) bits(r, b, m1 + 54, 3);
+        boolean contentionFree = bits(r, b, m2 + 1, 1) != 0, taValid = bits(r, b, m2 + 19, 1) != 0;
+        int ta = (int) bits(r, b, m2 + 20, 11);
+        int mcs = (int) bits(r, b, m3 + 1, 5), nrb = (int) bits(r, b, m3 + 15, 7);
+        int tpc = (byte) bits(r, b, m3 + 56, 8);
+        boolean cr = bits(r, b, m4 + 1, 1) != 0;
+        StringBuilder j = new StringBuilder("{\"source\":\"%SRC%.lte_rach\",\"sim\":").append(slot + 1).append(",\"version\":").append(ver);
+        StringBuilder t = new StringBuilder();
+        if (v1) { j.append(",\"prachPowerDbm\":").append(power).append(",\"prachConfig\":").append(prachCfg).append(",\"preambleFormat\":").append(format);
+            t.append("MSG1 ").append(power).append(" дБм (PRACH cfg ").append(prachCfg).append(')'); }
+        if (v2) { j.append(",\"contentionFree\":").append(contentionFree);
+            t.append(" · RAR").append(contentionFree ? " (бесконфликтный)" : "");
+            if (taValid) { j.append(",\"ta\":").append(ta).append(",\"taMeters\":").append(Math.round(ta * 78.12));
+                t.append(String.format(Locale.ROOT, " TA %d (≈ %.2f км)", ta, ta * 0.07812));
+                taAbs[slot] = ta; taCmds[slot] = 0; taMs[slot] = nowMs; } }
+        else if (v1) t.append(" · RAR нет");
+        if (v3) { j.append(",\"msg3Mcs\":").append(mcs).append(",\"msg3Rb\":").append(nrb).append(",\"msg3Tpc\":").append(tpc);
+            t.append(" · MSG3 MCS ").append(mcs).append(", ").append(nrb).append(" RB"); }
+        if (v4) { j.append(",\"contention\":\"").append(cr ? "success" : "fail").append('"'); t.append(" · MSG4 ").append(cr ? "успех" : "неудача"); }
+        rachText[slot] = t.toString(); rachMs[slot] = nowMs;
+        pending.append(j).append(",\"elapsedMs\":").append(nowMs).append("}\n");
+        if (v2 && taValid) events.add(nowMs, slot, "RACH: " + t);
+    }
+
+    /** TA and RACH lines (ICD+ only); false when the modem sent none. */
+    boolean taText(StringBuilder t, int slot, long nowMs) {
+        int len = t.length();
+        if (taAbs[slot] >= 0 || taMs[slot] != 0) {
+            t.append("  TA");
+            if (taAbs[slot] >= 0) t.append(String.format(Locale.ROOT, " ≈ %d (%.2f км; RAR + %d команд MAC)", taAbs[slot], taAbs[slot] * 0.07812, taCmds[slot]));
+            else t.append(": команд MAC ").append(taCmds[slot]).append(", RAR не было (абсолютный TA неизвестен)");
+            if (taLastCmd[slot] >= 0) t.append(" · последняя команда ").append(taLastCmd[slot] - 31 >= 0 ? "+" : "").append(taLastCmd[slot] - 31)
+                .append(" · таймер ").append(taTimer[slot] == 0 ? "∞" : taTimer[slot] + " мс");
+            t.append('\n');
+        }
+        if (rachText[slot] != null) t.append("  RACH: ").append(rachText[slot]).append('\n');
+        return t.length() > len;
+    }
     /** [slot][cell index][codeword] = {bps, bler, ibler, tb}; ms of the last value. */
     private final long[][][][] dlStat = new long[2][8][2][];
     private final long[][] dlStatMs = new long[2][8];

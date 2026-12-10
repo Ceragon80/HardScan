@@ -167,14 +167,31 @@ static int idle(const char *reply){
 
 /* Capture length in ms: argv[1] in seconds, 10..600, 30 by default. */
 static long long captureMs=30000;
+/* Optional argv[2]: file with modem filter commands (ICD range blocks) written to the PTY once, 1 s after the start,
+   the way a PC logging tool or NSG sends them. */
+static const char *injectPath=NULL;
+static void inject(int master){
+    int fd=open(injectPath,O_RDONLY|O_CLOEXEC);
+    if(fd<0){fprintf(stderr,"icd_inject_error=open:%d\n",errno);return;}
+    unsigned char b[65536];ssize_t n=read(fd,b,sizeof(b));close(fd);
+    if(n<=0){fprintf(stderr,"icd_inject_error=read:%d\n",n<0?errno:0);return;}
+    ssize_t done=0;long long until=now()+1000;
+    while(done<n && now()<until){
+        ssize_t w=write(master,b+done,(size_t)(n-done));
+        if(w>0)done+=w;else if(w<0&&errno!=EINTR&&errno!=EAGAIN){fprintf(stderr,"icd_inject_error=write:%d\n",errno);return;}
+    }
+    fprintf(stderr,"icd_inject=%zd/%zd\n",done,n);fflush(stderr);
+}
 static int capture(int master){
-    long long end=now()+captureMs;
+    long long end=now()+captureMs, injectAt=now()+1000;
+    int injected=injectPath==NULL;
     unsigned char buf[16384];
     long long bytes=0, maxOutputWait=0, waitStarted=-1;
     unsigned outputStalls=0;
     const char *reason="timer";
     int error=0, rc=0;
     while(!cancelled && now()<end){
+        if(!injected && now()>=injectAt){injected=1;inject(master);}
         struct pollfd p[2]={{.fd=master,.events=POLLIN},{.fd=STDIN_FILENO,.events=POLLIN}};
         int res=poll(p,2,200);
         if(res<0){
@@ -235,6 +252,7 @@ finish:
 }
 int main(int argc,char **argv){
     if(argc>1){long v=strtol(argv[1],NULL,10);if(v>=10&&v<=600)captureMs=v*1000LL;}
+    if(argc>2&&argv[2][0]=='/')injectPath=argv[2];
     signal(SIGPIPE,SIG_IGN);signal(SIGTERM,cancel);signal(SIGINT,cancel);
 #ifndef HOST_TEST
     char platform[PROP_VALUE_MAX]={0};__system_property_get("ro.board.platform",platform);

@@ -37,3 +37,11 @@
 SFN/подкадр), EL1_RACH_Information 0x7006, EL2_MAC_RACH_Attempt_Event 0x7581, EL2_MAC_DL/UL_Transport_Block 0x7083/0x7084
 (MCS/PRB по TB), EL1_TX_PDpower_Report 0x7019, EL1_Physical_Configuration 0x7018. Полный фильтр (PLS_PS_ONLY) набор ICD
 не меняет. Включаются битовой картой ICD в фильтре (см. `tools/mddb_tool.py filters`): бит n группы g → код (g << 8) | n.
+
+## Как включить (1.22, ICD+)
+
+NSG пишет команды ICD в PTY emdlogger во время записи (`DialogMediatek::setFilterRange`). Полезная нагрузка:
+`03 00 <kind> <lo u16 LE> <hi u16 LE> <битовая карта ceil((hi-lo+1)/8) байт, бит i = код lo+i>` внутри кадра
+`ac ca ef 10 | len u32 | 10 a0 00 00 | (0x10ef6abc ^ len) | 17 08 00 00 ac db cf e5 | 12 <len-8> 00 00 00 00 07 00 | 12 <len-8> 07 00`.
+Radio Lab с ICD+ отправляет блоки ICD пресета Default из полного фильтра. Команда задаёт весь диапазон: коды, которых нет
+в карте, выключаются, поэтому карта должна включать и штатный набор.

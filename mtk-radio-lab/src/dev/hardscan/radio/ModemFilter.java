@@ -113,6 +113,35 @@ final class ModemFilter {
      * Collects what other diagnostic apps (NSG) change in the modem logging set-up: filter files, emdlogger and debuglogger
      * properties, logger processes and the device nodes they hold open. Run it while NSG is logging. Saved to Download.
      */
+    static final String PREFS = "radiolab", ICD_PLUS = "icdPlus";
+
+    /**
+     * ICD+ command file: the ICD range blocks (payload 0x12 ... 07 00 03 00 kind 00 lo16 hi16 bitmap, bit = code - lo) of
+     * the Default preset from the full filter asset, the same commands NSG builds in DialogMediatek::setFilterRange and
+     * writes into the emdlogger PTY. Returns null when the asset has none.
+     */
+    static File icdPlusFile(android.content.Context c) throws IOException {
+        byte[] a;
+        try (java.io.InputStream in = c.getAssets().open(ASSET)) {
+            java.io.ByteArrayOutputStream o = new java.io.ByteArrayOutputStream(); byte[] b = new byte[8192]; int n;
+            while ((n = in.read(b)) > 0) o.write(b, 0, n); a = o.toByteArray();
+        }
+        java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+        for (int i = 0; i + 16 <= a.length; ) {
+            if ((a[i] & 0xff) != 0xac || (a[i + 1] & 0xff) != 0xca || (a[i + 2] & 0xff) != 0xef || a[i + 3] != 0x10) { i++; continue; }
+            int len = (a[i + 4] & 0xff) | (a[i + 5] & 0xff) << 8 | (a[i + 6] & 0xff) << 16;
+            if (len < 0 || i + 16 + len > a.length) break;
+            int c0 = i + 16 + 8;
+            if (len >= 28 && a[c0] == 0x12 && a[c0 + 6] == 7 && a[c0 + 7] == 0) out.write(a, i, 16 + len);
+            i += 16 + len;
+        }
+        if (out.size() == 0) return null;
+        File f = new File(c.getFilesDir(), "icd_plus.bin");
+        try (FileOutputStream w = new FileOutputStream(f)) { w.write(out.toByteArray()); }
+        f.setReadable(true, false);
+        return f;
+    }
+
     static String diagnose() throws IOException {
         long t = System.currentTimeMillis();
         String dir = "/sdcard/Download/radiolab_diag_" + t;
@@ -135,7 +164,7 @@ final class ModemFilter {
             + "ls -la \"$f\"; md5sum \"$f\"; cp \"$f\" " + dir + "/nsg/$(echo $f | tr '/' '_'); done; "
             + "echo '## NSG bridge'; ps -A -o PID,PPID,USER,ARGS 2>/dev/null | grep -i qtrun | grep -v grep; "
             + "for d in /data/user/0/com.qtrun.QuickTest /data_mirror/data_ce/null/0/com.qtrun.QuickTest; do ls -laR $d 2>&1 | grep -vE 'osmdroid|code_cache|app_webview' | head -150; "
-            + "for f in $d/files/*.log $d/files/*.txt $d/files/*.json $d/files/*.cfg $d/shared_prefs/*.xml; do [ -f \"$f\" ] && cp \"$f\" " + dir + "/nsg/ ; done; done; "
+            + "for f in $d/files/*.log $d/files/*.txt $d/files/*.json $d/files/*.cfg $d/files/*.bin $d/files/*.xml $d/files/*.sh $d/shared_prefs/*.xml; do [ -f \"$f\" ] && cp \"$f\" " + dir + "/nsg/ ; done; done; "
             + "cp /sdcard/Android/data/com.qtrun.QuickTest/files/debug/trace.log " + dir + "/nsg/ 2>/dev/null; "
             + "apk=$(pm path com.qtrun.QuickTest 2>/dev/null | head -1 | cut -d: -f2); echo apk $apk; "
             + "if [ -n \"$apk\" ]; then cp \"$apk\" " + dir + "/nsg/nsg_base.apk; ls -laR $(dirname $apk)/lib 2>&1 | head -40; "

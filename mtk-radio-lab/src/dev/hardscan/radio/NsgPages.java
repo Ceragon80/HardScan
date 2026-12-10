@@ -86,6 +86,10 @@ final class NsgPages {
             if (cells.icd.blerText(b, slot, nowMs)) t.append("SIM").append(slot + 1).append(" · BLER/iBLER по несущим (ICD)\n").append(b);
         }
         for (int slot = 0; slot < 2; slot++) {
+            StringBuilder b = new StringBuilder();
+            if (cells.icd.taText(b, slot, nowMs)) t.append("SIM").append(slot + 1).append(" · TA / RACH (ICD+)\n").append(b);
+        }
+        for (int slot = 0; slot < 2; slot++) {
             if (slot == dataSlot) continue;
             String o = cells.icd.phr(slot, nowMs);
             if (o != null) t.append("━━ SIM").append(slot + 1).append(" ━━\n  PHR ").append(o).append('\n');

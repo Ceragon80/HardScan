@@ -54,11 +54,18 @@ final class LiveSession {
                 ModemFilter.State filter=ModemFilter.status();
                 log.write(filter.json()+"\n");
                 String inst=ModemFilter.lastInstall;if(inst!=null)log.write(inst+"\n");
+                String icdArg="";
+                if(context.getSharedPreferences(ModemFilter.PREFS,0).getBoolean(ModemFilter.ICD_PLUS,false)){
+                    File f=ModemFilter.icdPlusFile(context);
+                    if(f!=null&&f.getPath().matches("[a-zA-Z0-9_./-]+"))icdArg=" '"+f.getPath()+"'";
+                    log.write(new JSONObject().put("source","mtk.live.icd_plus").put("file",f==null?"нет блоков ICD":f.getName()).put("bytes",f==null?0:f.length()).toString()+"\n");
+                }
+                synchronized(report){report.append("icd_plus=").append(icdArg.isEmpty()?"off":"on").append('\n');}
                 synchronized(report){report.append("modem_filter=").append(filter.mode()).append("\ncapture_seconds=").append(seconds).append('\n');}
                 Process p;
                 synchronized(this){
                     if(stopRequestedBy!=null)throw new IOException("Замер отменён");
-                    helper=new ProcessBuilder("su","-c","exec '"+executable+"' "+seconds).start();p=helper;
+                    helper=new ProcessBuilder("su","-c","exec '"+executable+"' "+seconds+icdArg).start();p=helper;
                 }
                 Thread watchdog=new Thread(()->{
                     try{Thread.sleep(seconds*1000L+25000);requestStop("watchdog");

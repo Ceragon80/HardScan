@@ -171,6 +171,26 @@ Measurement Report, NAS (без идентификаторов), затем эк
 `RadioActivity`: ряд кнопок-вкладок, `livePage`, `showPage()`. Офлайн-харнесс печатает страницы (`=== PAGE …`).
 Дальше: physicalConfigDedicated (CQI/SR/SRS), SCell r10, MCS/RB/мощность PUSCH, графики.
 
+### 1.22 · ICD+ (как у NSG): TA и RACH
+
+- **Как NSG получает TA.** Разбор `libqtrun_arch_jni.so` (NSG): он, как и Radio Lab, подменяет `/dev/ttyGS3` на PTY и
+  запускает `deep_start,1` у emdlogger (`setlogsize,1000`, `setauto,1`, `deep_start,1`, `deep_pause`), а потом сам
+  пишет в PTY команды фильтра ICD (`DialogMediatek::setFilterRange`). Формат полезной нагрузки по дизассемблеру:
+  `03 00 <kind 0 события / 1 записи> <lo u16> <hi u16> <битовая карта, бит = код − lo>` — ровно блоки ICD из файла
+  фильтра (рамка `ac ca ef 10`). NSG разбирает «EL2 MAC Timing Advance Event» (0x7588). Блоки ICD в файле фильтра
+  emdlogger не применяет, а команды в PTY — путь, которым пользуется NSG.
+- **ICD+**: «Фильтр модема» → «Ещё…» → «Включить ICD+». В начале замера помощник через 1 с один раз пишет в PTY
+  блоки ICD пресета Default из `assets/catcher_filter_PLS_ICD.bin` (надмножество штатного набора ICD; включает 0x7588
+  TA, 0x7006 RACH, 0x7581, 0x7018, 0x7019). Итог в сводке: `icd_plus=on`, `icd_inject=N/N`. Набор в модеме
+  остаётся до перезагрузки телефона.
+- **Разбор TA и RACH** (по описанию MDDB):
+  - 0x1d621 EL2_MAC_Timing_Advance_Event: таймер TA, команда TA MAC CE (0..63, поправка = cmd − 31). Строка `lte_ta_command`.
+  - 0x5c019 EL1_RACH_Information v1/v2: мощность PRACH, конфигурация, RAR (бесконфликтный, **TA 0..1282** ≈ 78 м на
+    единицу), MSG3 MCS/RB/TPC, MSG4 (разрешение конфликта). Строка `lte_rach`, событие.
+  - TA ≈ RAR + сумма команд MAC — вкладка «Мощность/MCS», блок «TA / RACH (ICD+)».
+- «Диагностика» копирует ещё `*.bin`, `*.xml`, `*.sh` из `files/` NSG (там `md1_filter.bin`, `configuration.xml`, `up.sh`).
+- Не проверено на телефоне: принимает ли модем команды из PTY от Radio Lab.
+
 ### 1.21 · Диагностика собирает данные NSG
 
 - Проверка «своего фильтра»: набор ICD в потоке одинаковый со штатным (300 байт, без блоков ICD) и с полным фильтром

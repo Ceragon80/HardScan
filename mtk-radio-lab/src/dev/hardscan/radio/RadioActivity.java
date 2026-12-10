@@ -122,9 +122,22 @@ public final class RadioActivity extends Activity {
                         +"при перезапуске и после перезагрузки телефона он сам ставит штатный фильтр из образа модема. Фильтр читается в начале замера.")
                     .setPositiveButton("Установить полный",(d,w)->filterAction(true))
                     .setNeutralButton("Вернуть штатный",(d,w)->filterAction(false))
-                    .setNegativeButton("Диагностика",(d,w)->diagnose()).show();
+                    .setNegativeButton("Ещё…",(d,w)->moreFilter()).show();
             });
         }).start();
+    }
+    /** Second menu: diagnostics and the ICD+ switch (filter commands sent into the stream at the start of a capture). */
+    private void moreFilter(){
+        android.content.SharedPreferences sp=getSharedPreferences(ModemFilter.PREFS,0);
+        boolean on=sp.getBoolean(ModemFilter.ICD_PLUS,false);
+        new android.app.AlertDialog.Builder(this).setTitle("Фильтр модема")
+            .setItems(new String[]{"Диагностика",(on?"Выключить":"Включить")+" ICD+ (TA, RACH, мощность) в замерах"},(d,w)->{
+                if(w==0){diagnose();return;}
+                sp.edit().putBoolean(ModemFilter.ICD_PLUS,!on).apply();
+                state.setText(on?"ICD+ выключен для следующих замеров. Уже включённые в модеме сообщения остаются до перезагрузки телефона."
+                    :"ICD+ включён: в начале замера модему отправляются команды ICD пресета Default, как это делает NSG (TA 0x7588, RACH 0x7006/0x7581, мощность 0x7019, физ. конфигурация 0x7018). "
+                    +"Поток станет больше. Набор в модеме сохраняется до перезагрузки телефона.");
+            }).show();
     }
     /** Snapshot of the logging set-up for comparing with NSG: run it while NSG is recording. */
     private void diagnose(){
