@@ -25,6 +25,16 @@ public final class RadioActivity extends Activity {
     private TextView state, cells, debug;
     private Button toggle, export, exportRaw, openTrace, liveButton;
     private LiveSession liveSession;
+    /** Live page shown (NsgPages.NAMES), and the last dashboard text for page 0. */
+    private int livePage;
+    private CharSequence dashboard="";
+
+    private void showPage(){
+        if(livePage==0){cells.setTypeface(Typeface.DEFAULT);cells.setTextSize(16);cells.setText(dashboard);return;}
+        String[] p=NsgPages.latest;String t=p==null?null:p[livePage];
+        cells.setTypeface(Typeface.MONOSPACE);cells.setTextSize(12);
+        cells.setText(NsgPages.NAMES[livePage]+"\n\n"+(t==null?"данных пока нет: страница заполняется во время живого замера MTK":t));
+    }
     private FrameLayout screens;
     private LinearLayout radioPage;
     private SpeedTestPage speedTest;
@@ -80,6 +90,8 @@ public final class RadioActivity extends Activity {
         speedTestButton.setOnClickListener(v->showSpeedTest());
         page.addView(speedTestButton);
         state=label(page,"Готов к замеру",16);
+        HorizontalScrollView tabScroll=new HorizontalScrollView(this);LinearLayout tabs=new LinearLayout(this);tabScroll.addView(tabs);page.addView(tabScroll);
+        for(int i=0;i<NsgPages.NAMES.length;i++){int n=i;Button b=new Button(this);b.setText(NsgPages.NAMES[i]);b.setAllCaps(false);b.setOnClickListener(v->{livePage=n;showPage();});tabs.addView(b);}
         ScrollView scroll=new ScrollView(this);page.addView(scroll);
         LinearLayout details=new LinearLayout(this);details.setOrientation(1);scroll.addView(details);
         cells=label(details,"LTE / NR",16);debug=label(details,"",14);debug.setTextIsSelectable(true);
@@ -325,7 +337,8 @@ public final class RadioActivity extends Activity {
         LiveSession session=new LiveSession();session.seconds=seconds;liveSession=session;
         toggle.setEnabled(false);openTrace.setEnabled(false);export.setEnabled(false);exportRaw.setEnabled(false);root.setEnabled(false);
         liveButton.setText("Остановить живой MTK");state.setText("Запрос root и состояния emdlogger… · замер "+(seconds<60?seconds+" с":seconds/60+" мин"));
-        cells.setText(LteDashboard.render(Collections.emptyMap(),"","","—","","—",null,null,null,null,null,"",""));debug.setText("");
+        NsgPages.latest=new String[NsgPages.NAMES.length];
+        dashboard=LteDashboard.render(Collections.emptyMap(),"","","—","","—",null,null,null,null,null,"","");showPage();debug.setText("");
         if(android.os.Build.VERSION.SDK_INT>=33&&checkSelfPermission("android.permission.POST_NOTIFICATIONS")!=PackageManager.PERMISSION_GRANTED)
             requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"},NOTIFY);
         CaptureService.start(this);
@@ -334,7 +347,7 @@ public final class RadioActivity extends Activity {
             public void radio(long bytes,long count,Map<String,Integer> last,String changes,String carriers,String averageMcs,String carrierMcs,String mobileRate,LteUplinkReport.Sample ulReport,Integer androidBandwidthKHz,LteCellConfiguration.Sample cellConfig,PeriodicLteIdentity.Sample servingIdentity,RegistryLteBandwidth.Sample registryBandwidth,String dataCell,String dataCellHistory){
                 ui.post(()->{if(isDestroyed())return;
                     state.setText("Получено байт: "+bytes+" · значений: "+count);
-                    cells.setText(LteDashboard.render(last,changes,carriers,averageMcs,carrierMcs,mobileRate,ulReport,androidBandwidthKHz,cellConfig,servingIdentity,registryBandwidth,dataCell,dataCellHistory));});
+                    dashboard=LteDashboard.render(last,changes,carriers,averageMcs,carrierMcs,mobileRate,ulReport,androidBandwidthKHz,cellConfig,servingIdentity,registryBandwidth,dataCell,dataCellHistory);showPage();});
             }
             public void done(String message){
                 CaptureService.stop(getApplicationContext());

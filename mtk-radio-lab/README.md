@@ -1277,6 +1277,23 @@ SIM берётся по MIPC (та, что зарегистрирована в G
 - SIM, которая с начала записи в 2G, теперь тоже даёт строку перехода (MIPC сообщает технологию только при
   смене; берётся по соте 2G из сообщений модема).
 
+### 1.06 · Вкладки в стиле NSG
+
+Над живым окном — ряд вкладок (`NsgPages.java`), страницы пересобираются при каждом обновлении живого замера:
+- **Сводка** — прежний экран.
+- **LTE соты** — таблица по SIM: PCell/SCell/соседи (своя и другие частоты), B, EARFCN, PCI, RSRP, RSRQ, SINR, RSSI (ICD 0x415f + 0x5c405).
+- **Сота LTE** — SIB1–SIB7 последней соты SIM и правило LTE→2G.
+- **RACH/RRC** — счётчики RRC (установления, неудачи, HO, разрывы, перевыборы), RACH из SIB2 и последние процедуры:
+  RRC Connection Request с establishmentCause (mo-Data, mo-Signalling, mt-Access…), Setup с временем от запроса, Reject с waitTime,
+  Reestablishment Request с причиной и PCI источника, Release.
+- **Измерения** — конфигурация измерений (measId: объект — событие с порогами), DRX, последние 12 Measurement Report.
+- **CA/MIMO** — по несущим TM, RI, CQI, RSRP/RSSI/SINR по антеннам Rx0–Rx3, CA, скорости, UL HARQ, PHR.
+- **Сигнализация** — последние 60 сообщений LTE (RRC+NAS) с содержимым и 30 GSM.
+- **События**, **GSM** (только SIM, которая сейчас в 2G или в разговоре в 2G).
+
+Проверено офлайн на 1796876468626 и 1796837839202. Пример: SIM2 в 1796876468626 — 6 RRC Connection Request mo-Signalling на 6338/447 без Setup,
+это и есть «неудач 6 в 1 серии» из ICD.
+
 ### 1.05 · RRC Connection Reconfiguration и Measurement Report
 
 `LteMeas.java` (36.331 r8, дополнения r9/r10 пропускаются по длине):

@@ -40,6 +40,61 @@ final class OtaScan {
     /** Measurement configuration per SIM, kept across reconfigurations, cleared on release. */
     final LteMeas[] meas = {new LteMeas(), new LteMeas()};
     final String[] lastReport = new String[2];
+    private static final int HISTORY = 80;
+    @SuppressWarnings("unchecked")
+    private final ArrayDeque<String>[] reportHistory = new ArrayDeque[]{new ArrayDeque<String>(), new ArrayDeque<String>()},
+        rrcHistory = new ArrayDeque[]{new ArrayDeque<String>(), new ArrayDeque<String>()};
+    private final long[] requestMs = {-1, -1};
+    private String rrcLine;
+
+    private static void addLimited(ArrayDeque<String> q, String s, int max) {
+        q.addLast(s);
+        while (q.size() > max) q.removeFirst();
+    }
+
+    private static final String[] EST_CAUSE = {"emergency", "highPriorityAccess", "mt-Access", "mo-Signalling", "mo-Data", "delayTolerantAccess", "mo-VoiceCall", "spare"};
+    private static final String[] REEST_CAUSE = {"reconfigurationFailure", "handoverFailure", "otherFailure", "spare"};
+
+    /** RRC establishment procedure fields (36.331 UL-CCCH / DL-CCCH), and the line for the RRC page; identities are skipped. */
+    private String rrcProcedure(int type, String name, byte[] r, int d, int n, int slot, long nowMs) {
+        rrcLine = null;
+        try {
+            Bits b = new Bits(r, d, n);
+            if (type == 0x2c1 && name.equals("RRC Connection Request")) {
+                b.skip(3);
+                b.skip(1 + 40);                         // ue-Identity (S-TMSI or random value)
+                String c = EST_CAUSE[b.read(3)];
+                requestMs[slot] = nowMs;
+                rrcLine = c;
+                return ",\"establishmentCause\":\"" + c + "\"";
+            }
+            if (type == 0x2c1 && name.equals("RRC Connection Reestablishment Request")) {
+                b.skip(3);
+                b.skip(16);                             // C-RNTI
+                int pci = b.read(9);
+                b.skip(16);
+                String c = REEST_CAUSE[b.read(2)];
+                requestMs[slot] = nowMs;
+                rrcLine = c;
+                return ",\"reestablishmentCause\":\"" + c + "\",\"sourcePci\":" + pci;
+            }
+            if (type == 0x2be && name.equals("RRC Connection Reject")) {
+                b.skip(1 + 2 + 1 + 2 + 1);
+                int wait = b.read(4) + 1;
+                rrcLine = "ожидание " + wait + " с";
+                return ",\"waitTimeS\":" + wait;
+            }
+            if (type == 0x2be && (name.equals("RRC Connection Setup") || name.equals("RRC Connection Reestablishment"))) {
+                rrcLine = "";
+                if (requestMs[slot] >= 0 && nowMs - requestMs[slot] < 5000) { long dt = nowMs - requestMs[slot]; requestMs[slot] = -1; rrcLine = "через " + dt + " мс после запроса"; return ",\"sinceRequestMs\":" + dt; }
+                return "";
+            }
+            if (type == 0x2bf && name.equals("RRC Connection Release")) rrcLine = "";
+        } catch (IndexOutOfBoundsException e) {
+            return null;
+        }
+        return null;
+    }
     long reports;
     final long[] lastReleaseMs = new long[2];
     private final RadioEvents events;
@@ -148,9 +203,12 @@ final class OtaScan {
                 detail = mr[1].substring(3);
                 reports++;
                 lastReport[slot] = mr[1];
+                synchronized (recent) { addLimited(reportHistory[slot], String.format(Locale.ROOT, "%6.1f с %s", (nowMs - (firstMs < 0 ? nowMs : firstMs)) / 1000.0, mr[1]), 12); }
                 if (mr[0].contains("\"event\":\"B") || mr[0].contains("\"event\":\"A3") || mr[0].contains("\"event\":\"A5")) eventText = mr[1];
             }
         }
+        String rrc = rrcProcedure(type, name, r, d, n, slot, nowMs);
+        if (rrc != null) { extra += rrc; if (rrc.contains("waitTime")) eventText = "RRC Connection Reject · " + rrc.replaceAll("[^0-9]", "") + " с ожидания"; }
         String cause = nasCause(type, r, d, n, name);
         if (cause != null) { extra += ",\"cause\":\"" + cause + "\""; eventText = name + ": " + cause; }
         if (eventText != null && events != null) events.add(nowMs, slot, eventText);
@@ -165,10 +223,12 @@ final class OtaScan {
         if (type == 0xc8 || type == 0xc9) return;   // L2 frames: in the log only, the L3 inside comes again as its own message
         if (firstMs < 0) firstMs = nowMs;
         String line = String.format(Locale.ROOT, "%6.1f с SIM%d %s %s %s%s", (nowMs - firstMs) / 1000.0, slot + 1, ul ? "↑" : "↓",
-            lte || type == 0x321 ? "LTE" : "GSM", name, earfcn >= 0 ? " " + earfcn + "/" + pci : "") + (detail != null ? " · " + detail : "");
+            lte || type == 0x321 ? "LTE" : "GSM", name, earfcn >= 0 ? " " + earfcn + "/" + pci : "") + (detail != null ? " · " + detail : "")
+            + (rrcLine != null && !rrcLine.isEmpty() ? " · " + rrcLine : "") + (cause != null ? " · " + cause : "");
         synchronized (recent) {
             recent.addLast(line);
-            while (recent.size() > KEEP) recent.removeFirst();
+            while (recent.size() > HISTORY) recent.removeFirst();
+            if (rrcLine != null) addLimited(rrcHistory[slot], line, 14);
         }
     }
 
@@ -187,13 +247,13 @@ final class OtaScan {
             for (String x : sibs[s]) if (x != null) t.append("SIM").append(s + 1).append(" ").append(x).append('\n');
             String g = lteToGeranText(s);
             if (g != null) t.append("SIM").append(s + 1).append(" ").append(g).append('\n');
-            meas[s].overview(t, "SIM" + (s + 1) + " ");
             if (lastReport[s] != null) t.append("SIM").append(s + 1).append(" последний ").append(lastReport[s]).append('\n');
         }
         synchronized (recent) {
             if (recent.isEmpty()) return;
-            t.append("Сигнализация (последние ").append(recent.size()).append(")\n");
-            for (String l : recent) t.append("  ").append(l).append('\n');
+            int skip = Math.max(0, recent.size() - KEEP), i = 0;
+            t.append("Сигнализация (последние ").append(recent.size() - skip).append(")\n");
+            for (String l : recent) if (i++ >= skip) t.append("  ").append(l).append('\n');
         }
     }
 
@@ -219,6 +279,55 @@ final class OtaScan {
         if (k == null) return null;
         if (k[0] == Integer.MIN_VALUE) return "LTE→2G: приоритет 2G (" + k[2] + ") выше LTE (" + k[3] + ")";
         return "LTE→2G: RSRP < " + k[0] + " дБм и GSM > " + k[1] + " дБм (P" + k[2] + " < P" + k[3] + ")";
+    }
+
+    /** NSG «LTE cell configuration» page of one SIM: MIB/SIB1–SIB7 of its last cell. */
+    boolean configPage(StringBuilder t, int s) {
+        boolean any = false;
+        if (sib1[s] != null) { t.append(sib1[s]).append('\n'); any = true; }
+        for (String x : sibs[s]) if (x != null) { t.append(x).append('\n'); any = true; }
+        String g = lteToGeranText(s);
+        if (g != null) t.append(g).append('\n');
+        return any;
+    }
+
+    /** NSG «Dedicated / measurements» page of one SIM. */
+    boolean measPage(StringBuilder t, int s) {
+        int len = t.length();
+        meas[s].overview(t, "");
+        synchronized (recent) {
+            if (!reportHistory[s].isEmpty()) {
+                t.append("Отчёты измерений\n");
+                for (String l : reportHistory[s]) t.append("  ").append(l).append('\n');
+            }
+        }
+        return t.length() > len;
+    }
+
+    /** NSG «RACH / RRC» page of one SIM: SIB2 RACH parameters and the recent establishment procedures. */
+    boolean rrcPage(StringBuilder t, int s) {
+        int len = t.length();
+        if (sibs[s][0] != null) {
+            String sib2 = sibs[s][0];
+            int nl = sib2.indexOf('\n');
+            t.append(nl > 0 ? sib2.substring(0, nl) : sib2).append('\n');
+        }
+        synchronized (recent) {
+            if (!rrcHistory[s].isEmpty()) {
+                t.append("Процедуры RRC\n");
+                for (String l : rrcHistory[s]) t.append("  ").append(l).append('\n');
+            }
+        }
+        return t.length() > len;
+    }
+
+    /** Signalling list, filtered: LTE (RRC + NAS) or GSM. */
+    void signalling(StringBuilder t, boolean lte, int max) {
+        synchronized (recent) {
+            java.util.List<String> l = new java.util.ArrayList<>();
+            for (String x : recent) if (x.contains(" LTE ") == lte) l.add(x);
+            for (int i = Math.max(0, l.size() - max); i < l.size(); i++) t.append(l.get(i)).append('\n');
+        }
     }
 
     void flush(Writer out, String prefix) throws IOException {

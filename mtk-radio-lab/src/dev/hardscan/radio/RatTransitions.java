@@ -34,6 +34,9 @@ final class RatTransitions {
 
     RatTransitions(RadioEvents events) { this.events = events; }
 
+    /** Current RAT of a SIM as followed here: 0 = 2G, 1 = LTE, -1 = unknown. */
+    int rat(int slot) { return rat[slot]; }
+
     void update(MipcScan mipc, GsmIdleScan gsm, IcdScan icd, OtaScan ota, long nowMs) {
         this.ota = ota;
         for (int slot = 0; slot < 2; slot++) {

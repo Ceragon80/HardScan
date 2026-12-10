@@ -1,6 +1,6 @@
 # Radio Lab 2 (MTK Radio Lab) — текущее состояние и как продолжить
 
-Состояние на версию **1.05** (ветка `ccr-3f116f09-h69jpk`). Файл нужен, чтобы продолжить работу
+Состояние на версию **1.06** (ветка `ccr-3f116f09-h69jpk`). Файл нужен, чтобы продолжить работу
 в новом чате без потери контекста. Подробная история находок по версиям — в `README.md` (разделы 0.5x–0.84),
 таблица «что декодируется / что осталось» — в `docs/Radio_Lab_decoding_status.xlsx`.
 
@@ -165,3 +165,8 @@ Measurement Report, NAS (без идентификаторов), затем эк
 `LteMeas.java`: measConfig (A1–A6, B1/B2), хэндовер, SRB/DRB, DRX/MAC; Measurement Report с событием по measId.
 Не разобрано: SPS, physicalConfigDedicated, SCell-лист r10 (в nonCriticalExtension), SIB8+, CDMA. Офлайн hex: `-Dota.debug=1`.
 Дальше: экраны в стиле NSG (docs/NSG_parity_plan.md, шаг 3).
+
+## Вкладки NSG (1.06)
+`NsgPages.java` собирает страницы из IcdScan (cellPage, mimoPage, rrcStats), OtaScan (configPage, rrcPage, measPage, signalling), событий и GSM.
+`RadioActivity`: ряд кнопок-вкладок, `livePage`, `showPage()`. Офлайн-харнесс печатает страницы (`=== PAGE …`).
+Дальше: physicalConfigDedicated (CQI/SR/SRS), SCell r10, MCS/RB/мощность PUSCH, графики.

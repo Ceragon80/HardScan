@@ -807,6 +807,71 @@ final class IcdScan {
         pending.setLength(0);
     }
 
+    /** NSG «LTE cells» table for one SIM: serving, SCells and neighbours from the measurement report; false when nothing is fresh. */
+    boolean cellPage(StringBuilder t, int slot, long nowMs) {
+        boolean meas = ms[slot] != 0 && nowMs - ms[slot] <= FRESH_MS;
+        boolean rep = reportMs[slot] != 0 && nowMs - reportMs[slot] <= FRESH_MS;
+        if (!meas && !rep) return false;
+        t.append("Тип    B   EARFCN  PCI   RSRP   RSRQ   SINR   RSSI\n");
+        if (meas) for (Cc c : carriers[slot]) {
+            CellId ci = cellIds[slot].get(c.index);
+            int rssi = -255;
+            for (int v : c.rssi4) rssi = Math.max(rssi, v);
+            String band = ci != null && ci.earfcn == c.earfcn ? "" + ci.band : "";
+            if (c.measured) t.append(String.format(Locale.ROOT, "%-6s %-3s %6d  %3d   %4d   %4d   %4d   %s\n", c.index == 0 ? "PCell" : "SCell" + c.index,
+                band, c.earfcn, c.pci, c.rsrp, c.rsrq, c.sinr, rssi > -255 ? "" + rssi : "—"));
+            else t.append(String.format(Locale.ROOT, "%-6s %-3s %6d  %3d   не измеряется\n", "SCell" + c.index, band, c.earfcn, c.pci));
+        }
+        if (rep) {
+            List<MeasCell> all = new ArrayList<>();
+            java.util.Set<String> seen = new java.util.HashSet<>();
+            for (List<MeasCell> l : reports[slot].values()) for (MeasCell c : l)
+                if (!c.kind.equals("serving") && seen.add(c.earfcn + "/" + c.pci)) all.add(c);
+            java.util.Collections.sort(all, (x, y) -> x.kind.equals(y.kind) ? y.rsrp - x.rsrp : x.kind.equals("intra") ? -1 : 1);
+            for (int i = 0; i < Math.min(16, all.size()); i++) {
+                MeasCell c = all.get(i);
+                t.append(String.format(Locale.ROOT, "%-6s %-3s %6d  %3d   %4d  %5s  %5s\n", c.kind.equals("intra") ? "Intra" : "Inter", "",
+                    c.earfcn, c.pci, c.rsrp, q2(c.rsrq), c.q3 > 0 && c.q3 <= 127 ? q2(c.q3 - 47) : "—"));
+            }
+            if (all.size() > 16) t.append("… ещё ").append(all.size() - 16).append('\n');
+        }
+        return true;
+    }
+
+    /** NSG «MIMO / CA» page for one SIM: per carrier CQI, RI, TM and per-antenna RSRP/RSSI/SINR, then CA, rates, HARQ, PHR. */
+    boolean mimoPage(StringBuilder t, int slot, long nowMs) {
+        boolean meas = ms[slot] != 0 && nowMs - ms[slot] <= FRESH_MS;
+        if (!meas) return false;
+        for (Cc c : carriers[slot]) {
+            t.append(c.index == 0 ? "PCell " : "SCell" + c.index + " ").append(c.earfcn).append('/').append(c.pci);
+            if (!c.measured) { t.append(" · не измеряется\n"); continue; }
+            t.append(String.format(Locale.ROOT, " · RSRP %d RSRQ %d SINR %d\n", c.rsrp, c.rsrq, c.sinr));
+            if (c.raw[1] >= 0) t.append("  TM").append(c.raw[0]).append("  RI ").append(c.raw[3]).append("  CQI ").append(c.raw[1]).append(c.raw[2] >= 0 ? " / " + c.raw[2] : "").append('\n');
+            t.append("  Ant   RSRP   RSSI   SINR\n");
+            for (int a = 0; a < 4; a++) {
+                if (c.rsrp4[a] <= -255 && c.rssi4[a] <= -255) continue;
+                t.append(String.format(Locale.ROOT, "  Rx%d  %5s  %5s  %5s\n", a, c.rsrp4[a] > -255 ? "" + c.rsrp4[a] : "—", c.rssi4[a] > -255 ? "" + c.rssi4[a] : "—", c.sinr4[a] > -255 ? "" + c.sinr4[a] : "—"));
+            }
+        }
+        if (caMs[slot] != 0 && nowMs - caMs[slot] <= FRESH_MS * 6 && caText[slot].length() > 0) t.append("CA: ").append(caText[slot]).append('\n');
+        if (rateMs[slot] != 0 && nowMs - rateMs[slot] <= FRESH_MS)
+            t.append(String.format(Locale.ROOT, "DL %.2f  UL %.2f Мбит/с\n", Math.max(0, dlBps[slot]) / 1e6, Math.max(0, ulBps[slot]) / 1e6));
+        if (harqMs[slot] != 0 && nowMs - harqMs[slot] <= FRESH_MS && harqTb[slot] > 0)
+            t.append(String.format(Locale.ROOT, "UL HARQ %d TB/с · NACK %.1f %% · буфер до %d КБ\n", harqTb[slot], 100.0 * harqNack[slot] / harqTb[slot], bufShown[slot] / 1024));
+        if (phText[slot] != null && nowMs - phMs[slot] <= FRESH_MS) t.append("PHR ").append(phText[slot]).append('\n');
+        return true;
+    }
+
+    /** RRC counters for the RRC page. */
+    void rrcStats(StringBuilder t, int slot) {
+        if (rrc[slot] < 0 && setups[slot] == 0) return;
+        t.append("RRC ").append(rrc[slot] >= 0 ? RRC_NAMES[rrc[slot]] : "?");
+        if (setups[slot] > 0) t.append(String.format(Locale.ROOT, " · установлений %d, среднее %d мс", setups[slot], setupSumMs[slot] / setups[slot]));
+        if (setupFails[slot] > 0) t.append(" · неудач ").append(setupFails[slot]).append(" в ").append(failSeries[slot]).append(" сер.");
+        t.append("\nHO ").append(hoCount[slot]).append(pingPong[slot] > 0 ? " (пинг-понг " + pingPong[slot] + ")" : "").append(" · разрывов ").append(releaseCount[slot])
+            .append(" · перевыборов ").append(reselections[slot]).append(reest[slot] > 0 ? " · восстановлений " + reest[slot] : "").append('\n');
+    }
+
     /** Compact NSG-style lines for one SIM; false when the SIM has nothing fresh. */
     boolean overview(StringBuilder t, int slot, long nowMs) {
         boolean meas = ms[slot] != 0 && nowMs - ms[slot] <= FRESH_MS;

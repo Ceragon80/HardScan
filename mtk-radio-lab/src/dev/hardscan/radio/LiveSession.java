@@ -128,6 +128,7 @@ final class LiveSession {
     }
     private static String overview(DmfTrace reader,AndroidGsmCell gsm,long nowMs,Writer log) throws IOException {
         gsm.update(nowMs,log);
+        NsgPages.update(reader.cells,gsm,reader.dataPs,nowMs);
         return RadioOverview.render(reader.cells,gsm,reader.dataPs,nowMs);
     }
     private static String cellTable(DmfTrace reader,PeriodicLteIdentity.Sample serving,long nowMs){

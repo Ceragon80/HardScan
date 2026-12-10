@@ -86,3 +86,6 @@ BS_PA_MFRMS 2, Max Retrans 2 и Tx-integer 32. NSG показывает 9, 1 и 
 ## Обновление 1.04–1.05
 Шаг 2 выполнен: RRC Release (перенаправление, приоритеты), Reconfiguration (measConfig, хэндовер, DRX), Measurement Report.
 Осталось из RRC: physicalConfigDedicated (CQI/SR/SRS), список SCell r10. Следующий шаг — 3 (экраны в стиле NSG).
+
+## Обновление 1.06
+Шаг 3, первая версия: вкладки LTE соты, Сота LTE, RACH/RRC, Измерения, CA/MIMO, Сигнализация, События, GSM (текстом). Графиков пока нет.
