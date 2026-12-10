@@ -82,3 +82,7 @@ BS_PA_MFRMS 2, Max Retrans 2 и Tx-integer 32. NSG показывает 9, 1 и 
 
 ## Обновление 1.03
 Шаг 2, первая часть: SIB2 (RACH, мощность, таймеры), SIB3–SIB7 (перевыбор, соседи, 3G, 2G) разобраны. Осталось: RRC Reconfiguration, Measurement Report.
+
+## Обновление 1.04–1.05
+Шаг 2 выполнен: RRC Release (перенаправление, приоритеты), Reconfiguration (measConfig, хэндовер, DRX), Measurement Report.
+Осталось из RRC: physicalConfigDedicated (CQI/SR/SRS), список SCell r10. Следующий шаг — 3 (экраны в стиле NSG).

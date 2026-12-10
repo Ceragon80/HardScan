@@ -1,6 +1,6 @@
 # Radio Lab 2 (MTK Radio Lab) — текущее состояние и как продолжить
 
-Состояние на версию **1.04** (ветка `ccr-3f116f09-h69jpk`). Файл нужен, чтобы продолжить работу
+Состояние на версию **1.05** (ветка `ccr-3f116f09-h69jpk`). Файл нужен, чтобы продолжить работу
 в новом чате без потери контекста. Подробная история находок по версиям — в `README.md` (разделы 0.5x–0.84),
 таблица «что декодируется / что осталось» — в `docs/Radio_Lab_decoding_status.xlsx`.
 
@@ -160,3 +160,8 @@ Measurement Report, NAS (без идентификаторов), затем эк
 ## RRC Release (1.04)
 `LteRrc.java`: RRC Connection Release (перенаправление, приоритеты, соты v920). Уход LTE→2G в 1796876468626 — перенаправление сети.
 Причины NAS Reject в строках `ota`. Дальше: RRC Reconfiguration (measConfig, SCell, DRX) и Measurement Report.
+
+## Reconfiguration / Measurement Report (1.05)
+`LteMeas.java`: measConfig (A1–A6, B1/B2), хэндовер, SRB/DRB, DRX/MAC; Measurement Report с событием по measId.
+Не разобрано: SPS, physicalConfigDedicated, SCell-лист r10 (в nonCriticalExtension), SIB8+, CDMA. Офлайн hex: `-Dota.debug=1`.
+Дальше: экраны в стиле NSG (docs/NSG_parity_plan.md, шаг 3).

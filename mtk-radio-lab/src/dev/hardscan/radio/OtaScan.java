@@ -24,6 +24,8 @@ final class OtaScan {
     private final StringBuilder pending = new StringBuilder();
     private final ArrayDeque<String> recent = new ArrayDeque<>();
     private long firstMs = -1;
+    /** Offline analysis only (-Dota.debug): hex of every message. Never set in the app. */
+    private static final boolean DEBUG = System.getProperty("ota.debug") != null;
     long messages, duplicates;
     private final int[] seenHash = new int[8], seenLen = new int[8];
     private final long[] seenMs = new long[8];
@@ -35,6 +37,10 @@ final class OtaScan {
     private final String[] sibCell = new String[2];
     /** Last RRC Connection Release per SIM, for LTE→2G transitions (redirect versus reselection). */
     final LteRrc.Release[] lastRelease = new LteRrc.Release[2];
+    /** Measurement configuration per SIM, kept across reconfigurations, cleared on release. */
+    final LteMeas[] meas = {new LteMeas(), new LteMeas()};
+    final String[] lastReport = new String[2];
+    long reports;
     final long[] lastReleaseMs = new long[2];
     private final RadioEvents events;
     OtaScan(RadioEvents events) { this.events = events; }
@@ -123,9 +129,27 @@ final class OtaScan {
             default: { String[] g = gsmNas(r, d, n); name = g[0]; ul = g[1] != null; }
         }
         String eventText = null;
+        String detail = null;
         if (type == 0x2bf && name.equals("RRC Connection Release")) {
             LteRrc.Release rel = LteRrc.release(r, d, n);
             if (rel != null) { extra = rel.json(); eventText = rel.text(); lastRelease[slot] = rel; lastReleaseMs[slot] = nowMs; }
+            meas[slot].clear();
+        } else if (type == 0x2bf && name.equals("RRC Connection Reconfiguration")) {
+            LteMeas.Reconf rc = meas[slot].reconfiguration(r, d, n);
+            if (rc != null) {
+                extra = rc.json.toString();
+                if (rc.text.length() > 0) detail = rc.text.toString();
+                if (rc.handover != null) eventText = "RRC: хэндовер → " + rc.handover;
+            }
+        } else if (type == 0x2c2 && name.equals("Measurement Report")) {
+            String[] mr = meas[slot].report(r, d, n);
+            if (mr != null) {
+                extra = mr[0];
+                detail = mr[1].substring(3);
+                reports++;
+                lastReport[slot] = mr[1];
+                if (mr[0].contains("\"event\":\"B") || mr[0].contains("\"event\":\"A3") || mr[0].contains("\"event\":\"A5")) eventText = mr[1];
+            }
         }
         String cause = nasCause(type, r, d, n, name);
         if (cause != null) { extra += ",\"cause\":\"" + cause + "\""; eventText = name + ": " + cause; }
@@ -136,12 +160,12 @@ final class OtaScan {
             .append("\",\"module\":\"0x").append(Integer.toHexString(module)).append('"');
         if (earfcn >= 0) pending.append(",\"earfcn\":").append(earfcn).append(",\"pci\":").append(pci);
         pending.append(",\"len\":").append(n).append(extra);
-        if (broadcast) pending.append(",\"hex\":\"").append(hex(r, d, Math.min(n, 400))).append('"');
+        if (broadcast || DEBUG) pending.append(",\"hex\":\"").append(hex(r, d, Math.min(n, 400))).append('"');
         pending.append(",\"elapsedMs\":").append(nowMs).append("}\n");
         if (type == 0xc8 || type == 0xc9) return;   // L2 frames: in the log only, the L3 inside comes again as its own message
         if (firstMs < 0) firstMs = nowMs;
         String line = String.format(Locale.ROOT, "%6.1f с SIM%d %s %s %s%s", (nowMs - firstMs) / 1000.0, slot + 1, ul ? "↑" : "↓",
-            lte || type == 0x321 ? "LTE" : "GSM", name, earfcn >= 0 ? " " + earfcn + "/" + pci : "");
+            lte || type == 0x321 ? "LTE" : "GSM", name, earfcn >= 0 ? " " + earfcn + "/" + pci : "") + (detail != null ? " · " + detail : "");
         synchronized (recent) {
             recent.addLast(line);
             while (recent.size() > KEEP) recent.removeFirst();
@@ -163,6 +187,8 @@ final class OtaScan {
             for (String x : sibs[s]) if (x != null) t.append("SIM").append(s + 1).append(" ").append(x).append('\n');
             String g = lteToGeranText(s);
             if (g != null) t.append("SIM").append(s + 1).append(" ").append(g).append('\n');
+            meas[s].overview(t, "SIM" + (s + 1) + " ");
+            if (lastReport[s] != null) t.append("SIM").append(s + 1).append(" последний ").append(lastReport[s]).append('\n');
         }
         synchronized (recent) {
             if (recent.isEmpty()) return;

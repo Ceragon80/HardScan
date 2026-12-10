@@ -1277,6 +1277,30 @@ SIM берётся по MIPC (та, что зарегистрирована в G
 - SIM, которая с начала записи в 2G, теперь тоже даёт строку перехода (MIPC сообщает технологию только при
   смене; берётся по соте 2G из сообщений модема).
 
+### 1.05 · RRC Connection Reconfiguration и Measurement Report
+
+`LteMeas.java` (36.331 r8, дополнения r9/r10 пропускаются по длине):
+- **measConfig**: объекты измерений (LTE: частота, offsetFreq, CIO по сотам, чёрный список; 3G: UARFCN, PSC; 2G: группы ARFCN),
+  события A1–A5 (A6 из расширения), B1/B2 с порогами (RSRP/RSRQ, RSCP/Ec/N0, RSSI GERAN), гистерезис, TTT, интервал и число отчётов,
+  measId → объект/событие, фильтр L3, measGap, s-Measure. Конфигурация накапливается по SIM (добавление/удаление), сбрасывается на RRC Release.
+- **mobilityControlInfo**: цель хэндовера (EARFCN/PCI) и T304; C-RNTI не читается.
+- **radioResourceConfigDedicated** до mac-MainConfig: SRB/DRB (EBI, режим RLC, приоритет, LCG), maxHARQ-Tx, TTI bundling,
+  **DRX** (длинный/короткий цикл, onDuration, inactivity, retx), TAT, PHR. Дальше (SPS, physicalConfigDedicated, список SCell r10) не разбирается.
+- **Measurement Report**: measId → событие и объект, PCell RSRP/RSRQ, соседи LTE (PCI RSRP/RSRQ), 3G (PSC RSCP/Ec/N0), 2G (ARFCN/BSIC RSSI),
+  SCell из measResultServFreqList-r10.
+
+Строки `ota`: `measObjects`, `reportConfigs`, `measIds`, `measGap`, `handoverTo`, `t304Ms`, `bearers`, `mac`; у отчёта `measId`, `event`, `object`,
+`pcellRsrp/Rsrq`, `neighbours`, `servFreq`. В сводке — «Конфигурация измерений» (measId: объект — событие) и последний отчёт;
+в событиях — отчёты A3/A5/B1/B2 и команды хэндовера.
+
+Проверка на 8 записях: 160 Reconfiguration и 223 Measurement Report разобраны без ошибок, у всех отчётов найдено событие.
+**B2 из RRC совпали с найденными ранее по ICD (0.94):** RSRP < −126 и GSM > −107 (900) / > −97 (1800), гист. 2 дБ, TTT 640 мс;
+к 3G 10762: RSRP < −120 и RSCP > −108, TTT 512 мс (МТС/Билайн, 1425/3250/38100).
+В 1796876468626 (3623/467, Билайн): A3 +3 дБ TTT 480 мс, A2 −110, A5 по RSRP (−107/−113) и RSRQ (−11.5/−18.5), measGap gp1;
+DRX 40 мс (короткий 20 мс) на 3623 и 320 мс (короткий 80 мс) на 1724. B2 в этой соте сеть не задала — поэтому уход в 2G шёл через Release с перенаправлением.
+
+Для анализа офлайн: `-Dota.debug=1` пишет hex всех сообщений (в приложении не включается).
+
 ### 1.04 · RRC Connection Release, причины отказов NAS
 
 Запись 1796876468626 (1.02, «авто», LTE→2G→LTE на SIM1):
