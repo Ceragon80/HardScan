@@ -14,7 +14,7 @@ import java.util.Locale;
  * Message types (u32) seen, with the trace module (pairs: SIM1 module, SIM2 = SIM1 module + 1):
  *   0x2bc MIB, 0x2bd BCCH-DL-SCH, 0x2be DL-CCCH, 0x2bf DL-DCCH, 0x2c0 PCCH?, 0x2c1 UL-CCCH, 0x2c2 UL-DCCH,
  *   0x2c4 UE capability container (ERRC 0x2d6..0x2df); 0x321 NAS EPS (EMM 0x14f/0x150);
- *   0x1f4 GSM SACCH L3, 0x1f5 GSM BCCH (pseudo length), 0x1f7 GSM CCCH (and 2-byte RACH), 0xc8/0xc9 GSM L2 DL/UL
+ *   0x1f4 GSM SACCH L3, 0x1f5 GSM BCCH (pseudo length), 0x1f7 GSM CCCH (and 2-byte RACH), 0xc8/0xc9 GPRS RLC/MAC DL/UL
  *   (RR 0x111/0x112); 0x191..0x194 GSM MM and GMM (0x161/0x162); 0x1a2 GSM SM (0x133/0x134).
  * Only broadcast messages (MIB, BCCH, GSM BCCH) are logged as hex: the others may carry subscriber identities.
  */
@@ -200,8 +200,8 @@ final class OtaScan {
             case 0x321: { String[] e = emm(r, d, n); name = e[0]; ul = e[1] != null; break; }
             case 0x1f5: name = gsmRr(r[d + 2] & 255); break;
             case 0x1f7: name = n <= 2 ? "Channel Request" : gsmRr(r[d + 2] & 255); ul = n <= 2; break;
-            case 0x1f4: name = gsmRr(r[d + 1] & 255); ul = (r[d + 1] & 255) == 0x15 || (r[d + 1] & 255) == 0x16; break;
-            case 0xc8: case 0xc9: name = "LAPDm"; break;
+            case 0x1f4: name = gsmRr(r[d + 1] & 255); ul = ",21,22,50,52,41,23,44,40,47,39,".contains("," + (r[d + 1] & 255) + ","); break;
+            case 0xc8: case 0xc9: name = rlcMac(r, d, n, type == 0xc9); break;
             default: { String[] g = gsmNas(r, d, n); name = g[0]; ul = g[1] != null; }
         }
         String eventText = null;
@@ -236,6 +236,15 @@ final class OtaScan {
                 }
             }
         }
+        if (type == 0x1f7 || type == 0x1f4) {
+            String[] g = GsmDed.decode(name, r, d, n, type);
+            if (g != null) {
+                extra += g[0];
+                detail = g[1];
+                if (name.equals("Ciphering Mode Command") || name.equals("Assignment Command") || name.equals("GPRS Suspension Request"))
+                    eventText = "2G " + name + ": " + g[1];
+            }
+        }
         if (type == 0x321 && (name.equals("TAU Accept") || name.equals("EMM Information"))) {
             String[] nas = LteNas.decode(name, r, d, n);
             if (nas != null) {
@@ -259,7 +268,7 @@ final class OtaScan {
         pending.append(",\"len\":").append(n).append(extra);
         if (broadcast || DEBUG) pending.append(",\"hex\":\"").append(hex(r, d, Math.min(n, 400))).append('"');
         pending.append(",\"elapsedMs\":").append(nowMs).append("}\n");
-        if (type == 0xc8 || type == 0xc9) return;   // L2 frames: in the log only, the L3 inside comes again as its own message
+        if (type == 0xc8 || type == 0xc9) return;   // GPRS RLC/MAC blocks (Ack/Nack every 20–100 ms): in the log only
         if (firstMs < 0) firstMs = nowMs;
         String line = String.format(Locale.ROOT, "%6.1f с SIM%d %s %s %s%s", (nowMs - firstMs) / 1000.0, slot + 1, ul ? "↑" : "↓",
             lte || type == 0x321 ? "LTE" : "GSM", name, earfcn >= 0 ? " " + earfcn + "/" + pci : "") + (detail != null ? " · " + detail : "")
@@ -397,8 +406,8 @@ final class OtaScan {
             case 0x1f4: return "GSM-SACCH";
             case 0x1f5: return "GSM-BCCH";
             case 0x1f7: return "GSM-CCCH";
-            case 0xc8: return "GSM-L2-DL";
-            case 0xc9: return "GSM-L2-UL";
+            case 0xc8: return "GSM-RLC/MAC-DL";
+            case 0xc9: return "GSM-RLC/MAC-UL";
             case 0x191: case 0x192: case 0x193: case 0x194: return "GSM-MM";
             case 0x1a2: return "GSM-SM";
             default: return null;
@@ -636,8 +645,31 @@ final class OtaScan {
         0x1d, "System Information Type 5", 0x05, "System Information Type 5bis", 0x06, "System Information Type 5ter",
         0x1e, "System Information Type 6", 0x00, "System Information Type 13", 0x15, "Measurement Report", 0x16, "Classmark Change",
         0x2e, "Assignment Command", 0x29, "Assignment Complete", 0x2b, "Handover Command", 0x2c, "Handover Complete", 0x0d, "Channel Release",
-        0x35, "Ciphering Mode Command", 0x32, "Ciphering Mode Complete", 0x10, "Channel Mode Modify", 0x17, "Channel Mode Modify Acknowledge",
+        0x35, "Ciphering Mode Command", 0x34, "GPRS Suspension Request", 0x32, "Ciphering Mode Complete", 0x10, "Channel Mode Modify", 0x17, "Channel Mode Modify Acknowledge",
         0x12, "RR Status", 0x27, "Paging Response", 0x13, "Classmark Enquiry", 0x2d, "Physical Information");
+
+    /** GPRS/EGPRS RLC/MAC block (TS 44.060 10.3–10.4, 11.2.0): MAC payload type in bits 8–7 of octet 1; control blocks
+     *  carry the 6-bit message type in octet 2. Only seen in recordings with packet access (Channel Request 11 bit / TBF). */
+    private static String rlcMac(byte[] r, int d, int n, boolean ul) {
+        if (n < 2) return "RLC/MAC";
+        int pt = (r[d] & 255) >> 6;
+        if (pt == 0) return ul ? "RLC data (вверх)" : "RLC data (вниз)";
+        if (pt != 1) return "RLC/MAC управл.";
+        int t = (r[d + 1] & 255) >> 2;
+        String[] names = ul ? RLC_UL : RLC_DL;
+        if (t < names.length && names[t] != null) return names[t];
+        return String.format(Locale.ROOT, "RLC/MAC 0x%02x", t);
+    }
+
+    private static final String[] RLC_DL = {null, "Packet Cell Change Order", "Packet Downlink Assignment", "Packet Measurement Order",
+        "Packet Polling Request", "Packet Power Control/Timing Advance", "Packet Queueing Notification", "Packet Timeslot Reconfigure",
+        "Packet TBF Release", "Packet Uplink Ack/Nack", "Packet Uplink Assignment", "Packet Cell Change Continue", "Packet Neighbour Cell Data",
+        "Packet Serving Cell Data", null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null, null,
+        "Packet Access Reject", "Packet Paging Request", "Packet PDCH Release", "Packet PRACH Parameters", "Packet Downlink Dummy Control Block"};
+    private static final String[] RLC_UL = {"Packet Cell Change Failure", "Packet Control Acknowledgement", "Packet Downlink Ack/Nack",
+        "Packet Uplink Dummy Control Block", "Packet Measurement Report", "Packet Resource Request", "Packet Mobile TBF Status",
+        "Packet PSI Status", "EGPRS Packet Downlink Ack/Nack", "Packet Pause", "Packet Enhanced Measurement Report",
+        "Additional MS Radio Access Capabilities", "Packet Cell Change Notification", "Packet SI Status"};
 
     private static String hex(byte[] r, int o, int n) {
         StringBuilder s = new StringBuilder(2 * n);

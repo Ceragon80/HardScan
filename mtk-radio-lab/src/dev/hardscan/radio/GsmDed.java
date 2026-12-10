@@ -1,0 +1,165 @@
+package dev.hardscan.radio;
+
+import java.util.Locale;
+
+/**
+ * GSM RR access and dedicated-channel messages from the OTA trace (type 0x1f7 CCCH, 0x1f4 SACCH/main DCCH):
+ * Channel Request (establishment cause), Immediate Assignment (channel or TBF, page mode, TA),
+ * Ciphering Mode Command (A5/n), Assignment Command (channel and mode), GPRS Suspension Request (cause).
+ * Identities (TLLI, request reference random bits) are never put in the output.
+ *
+ * Channel Request record: 2 bytes. Byte 1 = 0 → 8-bit RA (TS 44.018 table 9.9); byte 1 ≠ 0 → 11-bit EGPRS
+ * Packet Channel Request (TS 44.060 11.2.5a), RA11 = (byte1 & 7) << 8 | byte0. Checked on 8 recordings:
+ * location updating 0x05–0x0f, paging response 0x8b/0x8c, MO speech 0x42/0x4c (TCH/H sufficient, NECI 1),
+ * packet signalling 0x6xx (110011 + random), one-phase access 0x16a/0x16d/0x16e (multislot class 11).
+ */
+final class GsmDed {
+    private GsmDed() {}
+
+    /** {json fields starting with a comma, short text} or null. o = offset of the RR protocol discriminator (0x06). */
+    static String[] decode(String name, byte[] r, int d, int n, int type) {
+        try {
+            if (type == 0x1f7 && n <= 2 && n >= 1) return channelRequest(r[d] & 255, n >= 2 ? r[d + 1] & 255 : 0);
+            if (type == 0x1f7 && name.equals("Immediate Assignment")) return immediateAssignment(r, d + 1, d + n);
+            if (type != 0x1f4) return null;
+            int o = d, end = d + n;
+            switch (name) {
+                case "Ciphering Mode Command": return ciphering(r[o + 2] & 255);
+                case "Assignment Command": return assignment(r, o + 2, end);
+                case "GPRS Suspension Request": return suspension(r, o + 2, end);
+                default: return null;
+            }
+        } catch (ArrayIndexOutOfBoundsException e) {
+            return null;
+        }
+    }
+
+    static String[] channelRequest(int b0, int b1) {
+        if (b1 != 0) {
+            int ra = (b1 & 7) << 8 | b0;
+            String t;
+            if ((ra & 0x400) == 0) t = "EGPRS однофазный доступ, мультислот-класс " + (ra >> 5 & 31) + ", приоритет " + (ra >> 3 & 3);
+            else if ((ra >> 8) == 4) t = "EGPRS короткий доступ, блоков " + ((ra >> 5 & 7) + 1);
+            else if ((ra >> 5) == 0x30) t = "EGPRS двухфазный доступ, приоритет " + (ra >> 3 & 3);
+            else if ((ra >> 5) == 0x33) t = "EGPRS сигнализация";
+            else t = String.format(Locale.ROOT, "EGPRS тип 0x%03x", ra & 0x7e0);
+            return new String[]{",\"ra\":\"11 бит\",\"cause\":\"" + t + "\"", t};
+        }
+        String t;
+        if ((b0 >> 5) == 5) t = "экстренный вызов";
+        else if ((b0 >> 5) == 6) t = "восстановление вызова, TCH/F";
+        else if ((b0 >> 2) == 0x1a) t = "восстановление вызова, TCH/H";
+        else if ((b0 >> 2) == 0x1b) t = "восстановление вызова, 2×TCH/H";
+        else if ((b0 >> 5) == 4) t = "ответ на пейджинг";
+        else if ((b0 >> 4) == 2 || (b0 >> 4) == 3) t = "ответ на пейджинг";
+        else if ((b0 >> 5) == 7) t = "исходящий вызов, TCH/F";
+        else if ((b0 >> 4) == 4) t = "исходящий голосовой вызов, TCH/H достаточно";
+        else if ((b0 >> 4) == 5) t = "исходящий вызов данных, TCH/H достаточно";
+        else if ((b0 >> 4) == 0) t = "обновление местоположения";
+        else if ((b0 >> 4) == 1) t = "другая процедура на SDCCH (SMS, доп. услуги)";
+        else if ((b0 >> 3) == 0xe) t = "GPRS одиночный блок";
+        else if (b0 == 0x67) t = "LMU";
+        else if ((b0 >> 3) == 0xf && b0 != 0x7f) t = "GPRS однофазный доступ";
+        else t = String.format(Locale.ROOT, "RA 0x%02x (резерв)", b0);
+        return new String[]{",\"ra\":\"8 бит\",\"cause\":\"" + t + "\"", t};
+    }
+
+    /** Channel Description (10.5.2.5) / Packet Channel Description (10.5.2.25a): 3 octets. */
+    static String channel(byte[] r, int o, StringBuilder j) { return channel(r, o, j, false); }
+
+    static String channel(byte[] r, int o, StringBuilder j, boolean packet) {
+        int a = r[o] & 255, b = r[o + 1] & 255, c = r[o + 2] & 255;
+        int ct = a >> 3, tn = a & 7;
+        String type;
+        if (packet) type = "PDCH";
+        else if (ct == 1) type = "TCH/F";
+        else if ((ct >> 1) == 1) type = "TCH/H" + (ct & 1);
+        else if ((ct >> 2) == 1) type = "SDCCH/4." + (ct & 3);
+        else if ((ct >> 3) == 1) type = "SDCCH/8." + (ct & 7);
+        else type = "канал " + ct;
+        int tsc = b >> 5;
+        StringBuilder t = new StringBuilder(type).append(" TS").append(tn).append(" TSC ").append(tsc);
+        j.append(",\"channel\":\"").append(type).append("\",\"tn\":").append(tn).append(",\"tsc\":").append(tsc);
+        if ((b & 16) != 0) {
+            int maio = (b & 15) << 2 | c >> 6, hsn = c & 63;
+            t.append(" · прыжки MAIO ").append(maio).append(" HSN ").append(hsn);
+            j.append(",\"hopping\":true,\"maio\":").append(maio).append(",\"hsn\":").append(hsn);
+        } else {
+            int arfcn = (b & 3) << 8 | c;
+            t.append(" · ARFCN ").append(arfcn);
+            j.append(",\"hopping\":false,\"arfcn\":").append(arfcn);
+        }
+        return t.toString();
+    }
+
+    /** o = protocol discriminator; 06 3f, page mode + dedicated/TBF, channel (3), request reference (3), TA. */
+    static String[] immediateAssignment(byte[] r, int o, int end) {
+        if ((r[o] & 255) != 6 || (r[o + 1] & 255) != 0x3f || o + 10 > end) return null;
+        int pm = r[o + 2] & 3, td = r[o + 2] >> 4 & 15;
+        boolean tbf = (td & 1) != 0, downlink = (td & 2) != 0;
+        StringBuilder j = new StringBuilder();
+        String ch = channel(r, o + 3, j, tbf);
+        int ra = r[o + 6] & 255, ta = r[o + 9] & 63;
+        String what = tbf ? (downlink ? "TBF вниз" : "TBF вверх") : "выделенный канал";
+        String[] pmName = {"обычный", "расширенный", "перегруппировка", "как прежде"};
+        j.append(",\"assign\":\"").append(what).append("\",\"pageMode\":\"").append(pmName[pm]).append("\",\"ta\":").append(ta);
+        if (ra == 0x7f) j.append(",\"forRa\":\"11 бит\"");
+        else j.append(",\"forRa\":\"").append(channelRequest(ra, 0)[1]).append('"');
+        return new String[]{j.toString(), what + " " + ch + " · TA " + ta + (pm != 0 ? " · пейджинг " + pmName[pm] : "")};
+    }
+
+    static String[] ciphering(int v) {
+        boolean on = (v & 1) != 0;
+        int alg = v >> 1 & 7;
+        boolean imeisv = (v >> 4 & 1) != 0;
+        String a = on ? "A5/" + (alg + 1) : "без шифрования";
+        return new String[]{",\"cipher\":\"" + a + "\",\"imeisvRequested\":" + imeisv, a + (imeisv ? " · запрошен IMEISV" : "")};
+    }
+
+    /** Channel Description 2 (3), Power Command (1), then optional IEs (TS 44.018 9.1.2). */
+    static String[] assignment(byte[] r, int o, int end) {
+        if (o + 4 > end) return null;
+        StringBuilder j = new StringBuilder();
+        String ch = channel(r, o, j);
+        int p = o + 4, mode = -1;
+        while (p < end) {
+            int iei = r[p] & 255;
+            if (iei == 0x2b) break;                             // padding
+            if ((iei & 0xf0) == 0x90 || (iei & 0xf0) == 0xa0 || (iei & 0xf0) == 0x80) { p++; continue; }  // half-octet TV
+            if (iei == 0x63) { mode = r[p + 1] & 255; p += 2; continue; }
+            if (iei >= 0x11 && iei <= 0x18 && iei != 0x13) { p += 2; continue; }   // channel set modes
+            if (iei == 0x62) { p += 17; continue; }
+            if (iei == 0x1c || iei == 0x1d) { p += 4; continue; }
+            if (iei == 0x1e) { p += 10; continue; }
+            if (iei == 0x7c) { p += 3; continue; }
+            if (iei == 0x05 || iei == 0x10 || iei == 0x13 || iei == 0x19 || iei == 0x21 || iei == 0x03 || iei == 0x04 || iei == 0x01) {
+                p += 2 + (r[p + 1] & 255); continue;
+            }
+            break;
+        }
+        String m = null;
+        if (mode >= 0) {
+            switch (mode) {
+                case 0x00: m = "сигнализация"; break;
+                case 0x01: m = "речь FR/HR"; break;
+                case 0x21: m = "речь EFR"; break;
+                case 0x41: m = "речь AMR"; break;
+                case 0x82: m = "речь AMR-WB"; break;
+                default: m = String.format(Locale.ROOT, "режим 0x%02x", mode);
+            }
+            j.append(",\"channelMode\":\"").append(m).append('"');
+        }
+        return new String[]{j.toString(), ch + (m != null ? " · " + m : "")};
+    }
+
+    /** GPRS Suspension Request (9.1.13b): TLLI (4, not output), RAI (6), suspension cause (10.5.2.47). */
+    static String[] suspension(byte[] r, int o, int end) {
+        if (o + 11 > end) return null;
+        int lac = (r[o + 7] & 255) << 8 | r[o + 8] & 255, rac = r[o + 9] & 255, c = r[o + 10] & 255;
+        String[] names = {"исходящий вызов", "обновление LA", "SMS", "другая процедура на SDCCH", "доп. услуги",
+            "входящий вызов", "исходящий CS (не вызов)"};
+        String cause = c < names.length ? names[c] : "причина " + c;
+        return new String[]{",\"suspendCause\":\"" + cause + "\",\"lac\":" + lac + ",\"rac\":" + rac,
+            "GPRS приостановлен: " + cause};
+    }
+}

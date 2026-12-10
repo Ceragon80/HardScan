@@ -171,6 +171,28 @@ Measurement Report, NAS (без идентификаторов), затем эк
 `RadioActivity`: ряд кнопок-вкладок, `livePage`, `showPage()`. Офлайн-харнесс печатает страницы (`=== PAGE …`).
 Дальше: physicalConfigDedicated (CQI/SR/SRS), SCell r10, MCS/RB/мощность PUSCH, графики.
 
+### 1.15 · GSM: доступ, назначение канала, шифрование (по записи 1796933420564 и прежним)
+
+`GsmDed.java` разбирает сообщения RR из OTA-трассы (0x1f7 CCCH, 0x1f4 SACCH/DCCH):
+- **Channel Request**: запись 2 байта. Байт 2 = 0 → 8-битный RA (TS 44.018 табл. 9.9); иначе 11-битный EGPRS Packet Channel
+  Request (TS 44.060 11.2.5a), RA11 = (байт2 & 7) << 8 | байт1. Проверено на 8 записях: обновление местоположения 0x05–0x0f,
+  ответ на пейджинг 0x8b/0x8c, исходящий голосовой 0x42/0x4c (TCH/H достаточно), EGPRS сигнализация 0x6xx (110011 + случайные),
+  однофазный доступ 0x16a/0x16d/0x16e (мультислот-класс 11).
+- **Immediate Assignment**: выделенный канал или TBF вверх/вниз, тип канала (TCH/F, SDCCH/8.n, PDCH), TS, TSC, ARFCN или
+  MAIO/HSN, TA, Page Mode. RA в Request Reference совпал с Channel Request (0x7f для 11-битного).
+- **Ciphering Mode Command**: A5/n и запрос IMEISV. МегаФон A5/3, Билайн A5/1. Событие.
+- **Assignment Command**: канал разговора и режим (AMR, AMR-WB …). Событие.
+- **GPRS Suspension Request** (RR 0x34, раньше без имени): причина (0 исходящий вызов, 1 обновление LA, 5 входящий вызов —
+  сошлось с процедурами), LAC/RAC. TLLI не пишется.
+- Кадры 0xc8/0xc9 — **не LAPDm, а блоки RLC/MAC GPRS** (есть только в записях с пакетным доступом). Канал переименован в
+  `GSM-RLC/MAC-DL/UL`, управляющие блоки получают имя по типу (Packet Uplink Ack/Nack, EGPRS Packet Downlink Ack/Nack,
+  Packet Uplink Assignment …). В «Сигнализацию» не попадают (идут каждые 20–100 мс), только в журнал.
+- Направление RR на SACCH исправлено: вверх — Measurement Report, Classmark Change, Ciphering/Assignment/Handover Complete,
+  Assignment/Handover Failure, Paging Response, GPRS Suspension Request, Channel Mode Modify Ack.
+
+Запись 1796933420564: звонок CS с SIM2 (МегаФон) в 2G, канал TCH/F TS2 ARFCN 574, AMR, A5/3; после отбоя — пакетный доступ
+EGPRS на 512 (TBF вверх). Сообщения CC/MM самого звонка в трассу не попали (звонок начат до записи).
+
 ### 1.14 · Новые параметры и уточнения (по записи 1796910299934 и прежним)
 
 - **256QAM**: признак altCQI-Table-r12 из PhysicalConfigDedicated (группа расширений v1250, cqi-ReportConfigPCell-v1250).
