@@ -79,3 +79,6 @@ BS_PA_MFRMS 2, Max Retrans 2 и Tx-integer 32. NSG показывает 9, 1 и 
 ## Обновление 1.02
 Шаг 1 (доступ к OTA) выполнен: сообщения эфира есть со штатным фильтром в трассах типа 1. SIB1/MIB разбираются.
 Следующий шаг — шаг 2 (декодер LTE RRC: SIB2/3/5/7, Reconfiguration, Measurement Report).
+
+## Обновление 1.03
+Шаг 2, первая часть: SIB2 (RACH, мощность, таймеры), SIB3–SIB7 (перевыбор, соседи, 3G, 2G) разобраны. Осталось: RRC Reconfiguration, Measurement Report.

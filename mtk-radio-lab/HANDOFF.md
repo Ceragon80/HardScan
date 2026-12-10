@@ -1,6 +1,6 @@
 # Radio Lab 2 (MTK Radio Lab) — текущее состояние и как продолжить
 
-Состояние на версию **1.02** (ветка `ccr-3f116f09-h69jpk`). Файл нужен, чтобы продолжить работу
+Состояние на версию **1.03** (ветка `ccr-3f116f09-h69jpk`). Файл нужен, чтобы продолжить работу
 в новом чате без потери контекста. Подробная история находок по версиям — в `README.md` (разделы 0.5x–0.84),
 таблица «что декодируется / что осталось» — в `docs/Radio_Lab_decoding_status.xlsx`.
 
@@ -152,3 +152,7 @@ ANDROID_ALL=/path/android-all.jar sh tools/offline/run.sh raw-XXXX.bin.gz out.js
 Сделано: имена сообщений, MIB (полоса), SIB1 (PLMN/MOCN, TAC, cellId, q-RxLevMin, P-Max, band, schedulingInfo).
 Дальше: SIB2 (RACH, мощность), SIB3/5/6/7 (пороги перевыбора, в т.ч. LTE→2G), RRC Reconfiguration (measConfig, SCell),
 Measurement Report, NAS (без идентификаторов), затем экраны в стиле NSG (docs/NSG_parity_plan.md).
+
+## SIB2–SIB7 (1.03)
+`LteSib.java`: SIB2–SIB7 разобраны полностью (см. README «1.03»). Правило LTE→2G по SIB1/SIB3/SIB7 хранится по соте и попадает в `rat_transition`.
+Дальше: RRC Reconfiguration (measConfig, SCell, DRX), Measurement Report, затем экраны в стиле NSG.

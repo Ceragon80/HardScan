@@ -34,7 +34,8 @@ final class RatTransitions {
 
     RatTransitions(RadioEvents events) { this.events = events; }
 
-    void update(MipcScan mipc, GsmIdleScan gsm, IcdScan icd, long nowMs) {
+    void update(MipcScan mipc, GsmIdleScan gsm, IcdScan icd, OtaScan ota, long nowMs) {
+        this.ota = ota;
         for (int slot = 0; slot < 2; slot++) {
             int a = mipc.registeredAct(slot);
             int reg = a >= 1 && a <= 4 ? 0 : a == 0x1000 || a == 0x2000 ? 1 : -1;
@@ -139,8 +140,20 @@ final class RatTransitions {
         fromPlmn[slot] = plmn;
     }
 
+    private OtaScan ota;
+
     private void toGsm(int slot, MipcScan mipc, GsmIdleScan gsm, boolean mipcGsm, long nowMs) {
         StringBuilder b = new StringBuilder(",\"direction\":\"LTE->2G\"");
+        // Idle reselection rule of the cell left, from its SIB1 (q-RxLevMin), SIB3 (priority, threshServingLow) and SIB7
+        int[] sib = ota != null && lEarfcn[slot] >= 0 ? ota.lteToGeran(slot, lEarfcn[slot], lPci[slot]) : null;
+        String sibText = "";
+        if (sib != null && sib[0] != Integer.MIN_VALUE) {
+            b.append(",\"sibLeaveRsrpBelow\":").append(sib[0]).append(",\"sibGeranAbove\":").append(sib[1]).append(",\"sibMet\":").append(lRsrp[slot] < sib[0]);
+            sibText = " · SIB3/7: нужно RSRP < " + sib[0] + (lRsrp[slot] < sib[0] ? " → выполнено" : " → не выполнено");
+        } else if (sib != null) {
+            b.append(",\"sibGeranHigherPriority\":true");
+            sibText = " · SIB7: у 2G приоритет выше";
+        }
         if (lEarfcn[slot] >= 0)
             b.append(",\"fromEarfcn\":").append(lEarfcn[slot]).append(",\"fromPci\":").append(lPci[slot])
                 .append(",\"rsrp\":").append(lRsrp[slot]).append(",\"rsrq\":").append(lRsrq[slot]).append(",\"sinr\":").append(lSinr[slot]);
@@ -157,7 +170,7 @@ final class RatTransitions {
         row(slot, b, nowMs);
         events.add(nowMs, slot, (lEarfcn[slot] >= 0 ? String.format(Locale.ROOT, "LTE %d/%d RSRP %d RSRQ %d", lEarfcn[slot], lPci[slot], lRsrp[slot], lRsrq[slot]) : "LTE")
             + " → 2G " + (plmn.isEmpty() ? "" : MipcScan.operator(plmn) + " ") + (gsm.servingArfcn(slot) >= 0 ? "ARFCN " + gsm.servingArfcn(slot) : "") + (cid >= 0 ? " CID " + cid : "")
-            + (b2[slot] != Integer.MIN_VALUE && lEarfcn[slot] >= 0 ? " · порог B2 " + b2[slot] + (lRsrp[slot] < b2[slot] ? " достигнут" : " не достигнут") : ""));
+            + (b2[slot] != Integer.MIN_VALUE && lEarfcn[slot] >= 0 ? " · порог B2 " + b2[slot] + (lRsrp[slot] < b2[slot] ? " достигнут" : " не достигнут") : "") + sibText);
         fromPlmn[slot] = plmn;
     }
 

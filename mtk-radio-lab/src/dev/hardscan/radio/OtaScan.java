@@ -27,6 +27,19 @@ final class OtaScan {
     long messages;
     /** SIB1 of the last cell per SIM, for the overview. */
     private final String[] sib1 = new String[2];
+    /** SIB2–SIB7 texts of the SIM's last cell (cleared when the cell changes), and what LTE→2G reselection needs. */
+    private final String[][] sibs = new String[2][6];
+    private final String[] sibCell = new String[2];
+    /** Per SIM and cell "EARFCN/PCI": what LTE→2G reselection needs, kept for the whole session. */
+    static final class CellSi { int qRxLevMin = Integer.MIN_VALUE, prio = -1, threshLow = -1; String geran; }
+    @SuppressWarnings("unchecked")
+    private final java.util.Map<String, CellSi>[] cellSi = new java.util.Map[]{new java.util.HashMap<>(), new java.util.HashMap<>()};
+
+    private CellSi cellSi(int slot, String cell) {
+        CellSi c = cellSi[slot].get(cell);
+        if (c == null) cellSi[slot].put(cell, c = new CellSi());
+        return c;
+    }
 
     void record(byte[] r, int len, long nowMs) {
         int m = -1;
@@ -54,7 +67,30 @@ final class OtaScan {
         String extra = "";
         switch (type) {
             case 0x2bc: name = "MIB"; extra = mib(r, d, n); break;
-            case 0x2bd: name = bcch(r, d, n); if (name.equals("SIB1")) { extra = sib1Json(r, d, n); if (!extra.isEmpty()) sib1[slot] = sib1Text(r, d, n, earfcn, pci); } break;
+            case 0x2bd:
+                name = bcch(r, d, n);
+                if (name.equals("SIB1")) {
+                    extra = sib1Json(r, d, n);
+                    Sib1 s1 = sib1(r, d, n);
+                    if (s1 != null) {
+                        String cell = earfcn + "/" + pci;
+                        if (!cell.equals(sibCell[slot])) java.util.Arrays.fill(sibs[slot], null);
+                        sibCell[slot] = cell;
+                        cellSi(slot, cell).qRxLevMin = s1.qRxLevMin;
+                        sib1[slot] = sib1Text(r, d, n, earfcn, pci);
+                    }
+                } else if (name.startsWith("System Information:")) {
+                    LteSib.Result si = LteSib.decode(r, d, n);
+                    extra = si.json.toString();
+                    String cell = earfcn + "/" + pci;
+                    if (!cell.equals(sibCell[slot])) { java.util.Arrays.fill(sibs[slot], null); sib1[slot] = null; }
+                    sibCell[slot] = cell;
+                    for (int i = 0; i < si.text.length; i++) if (si.text[i] != null) sibs[slot][i] = si.text[i];
+                    CellSi c = cellSi(slot, cell);
+                    if (si.servingPriority >= 0) { c.prio = si.servingPriority; c.threshLow = si.threshServingLowDb; }
+                    if (si.geran.length() > 0) c.geran = si.geran.toString();
+                }
+                break;
             case 0x2be: name = pick(r, d, 2, "RRC Connection Reestablishment", "RRC Connection Reestablishment Reject", "RRC Connection Reject", "RRC Connection Setup"); break;
             case 0x2bf: name = pick(r, d, 4, "CSFB Parameters Response CDMA2000", "DL Information Transfer", "Handover From EUTRA Preparation Request",
                 "Mobility From EUTRA Command", "RRC Connection Reconfiguration", "RRC Connection Release", "Security Mode Command", "UE Capability Enquiry",
@@ -101,12 +137,41 @@ final class OtaScan {
     }
 
     void overview(StringBuilder t) {
-        for (int s = 0; s < 2; s++) if (sib1[s] != null) t.append("SIM").append(s + 1).append(" ").append(sib1[s]).append('\n');
+        for (int s = 0; s < 2; s++) {
+            if (sib1[s] != null) t.append("SIM").append(s + 1).append(" ").append(sib1[s]).append('\n');
+            for (String x : sibs[s]) if (x != null) t.append("SIM").append(s + 1).append(" ").append(x).append('\n');
+            String g = lteToGeranText(s);
+            if (g != null) t.append("SIM").append(s + 1).append(" ").append(g).append('\n');
+        }
         synchronized (recent) {
             if (recent.isEmpty()) return;
             t.append("Сигнализация (последние ").append(recent.size()).append(")\n");
             for (String l : recent) t.append("  ").append(l).append('\n');
         }
+    }
+
+    /** LTE→2G reselection to a lower-priority GERAN layer (36.304 5.2.4.5): serving Srxlev < ThreshServingLow and GERAN Srxlev > ThreshX-Low.
+     *  {leave LTE below RSRP dBm, GSM above dBm, GERAN priority, serving priority}; leave = MIN_VALUE when 2G has the higher priority;
+     *  null when the cell's SIB1/SIB3/SIB7 were not all read. */
+    int[] lteToGeran(int slot, int earfcn, int pci) {
+        CellSi c = cellSi[slot].get(earfcn + "/" + pci);
+        if (c == null || c.geran == null || c.prio < 0 || c.qRxLevMin == Integer.MIN_VALUE) return null;
+        for (String g : c.geran.split(";")) {
+            String[] f = g.split(":");
+            int prio = Integer.parseInt(f[0]), low = Integer.parseInt(f[1]), min = Integer.parseInt(f[2]);
+            if (prio >= 0 && prio < c.prio) return new int[]{c.qRxLevMin + c.threshLow, min + low, prio, c.prio};
+            if (prio > c.prio) return new int[]{Integer.MIN_VALUE, min, prio, c.prio};
+        }
+        return null;
+    }
+
+    private String lteToGeranText(int slot) {
+        if (sibCell[slot] == null) return null;
+        String[] cell = sibCell[slot].split("/");
+        int[] k = lteToGeran(slot, Integer.parseInt(cell[0]), Integer.parseInt(cell[1]));
+        if (k == null) return null;
+        if (k[0] == Integer.MIN_VALUE) return "LTE→2G: приоритет 2G (" + k[2] + ") выше LTE (" + k[3] + ")";
+        return "LTE→2G: RSRP < " + k[0] + " дБм и GSM > " + k[1] + " дБм (P" + k[2] + " < P" + k[3] + ")";
     }
 
     void flush(Writer out, String prefix) throws IOException {
@@ -168,7 +233,11 @@ final class OtaScan {
         if (n < 3) return "";
         int bw = (r[d] & 255) >> 5;
         int[] rb = {6, 15, 25, 50, 75, 100};
-        return bw < rb.length ? ",\"dlBandwidthRb\":" + rb[bw] : "";
+        if (bw >= rb.length) return "";
+        int phich = (r[d] >> 4) & 1, res = (r[d] >> 2) & 3;
+        int sfn = ((r[d] & 3) << 6 | (r[d + 1] & 255) >> 2) << 2;
+        return ",\"dlBandwidthRb\":" + rb[bw] + ",\"phichDuration\":\"" + (phich == 1 ? "extended" : "normal") + "\",\"phichResource\":\""
+            + new String[]{"1/6", "1/2", "1", "2"}[res] + "\",\"sfn\":" + sfn;
     }
 
     static final class Sib1 {
@@ -357,6 +426,27 @@ final class OtaScan {
         private final int end;
         private int bit;
         Bits(byte[] r, int o, int n) { this.r = r; this.bit = 8 * o; this.end = 8 * (o + n); }
+        private Bits(byte[] r, int bit, int end, boolean bits) { this.r = r; this.bit = bit; this.end = end; }
+        void skip(int n) { if (bit + n > end) throw new IndexOutOfBoundsException(); bit += n; }
+        boolean flag() { return read(1) == 1; }
+        /** Unconstrained PER length determinant (unaligned). */
+        int length() {
+            if (read(1) == 0) return read(7);
+            if (read(1) == 0) return read(14);
+            throw new IndexOutOfBoundsException();
+        }
+        /** Reader over the next {@code bits} bits; this reader moves past them. */
+        Bits sub(int bits) { Bits s = new Bits(r, bit, bit + bits, true); skip(bits); return s; }
+        /** Extension additions after the root of a SEQUENCE whose extension bit was set: one reader per present addition (null if absent). */
+        Bits[] extensions() {
+            if (read(1) != 0) throw new IndexOutOfBoundsException();
+            int n = read(6) + 1;
+            boolean[] present = new boolean[n];
+            for (int i = 0; i < n; i++) present[i] = flag();
+            Bits[] out = new Bits[n];
+            for (int i = 0; i < n; i++) if (present[i]) out[i] = sub(8 * length());
+            return out;
+        }
         int read(int n) {
             int v = 0;
             for (int i = 0; i < n; i++, bit++) {

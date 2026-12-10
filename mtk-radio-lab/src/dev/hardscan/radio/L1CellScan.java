@@ -152,7 +152,7 @@ final class L1CellScan {
                 gsmIdle.dedicated = gsm.dedicated;
                 gsmIdle.mrCount = gsm.mrCount;
                 gsmIdle.record(rec, recLength, nowMs);
-                rat.update(mipc, gsmIdle, icd, nowMs);
+                rat.update(mipc, gsmIdle, icd, ota, nowMs);
                 if (gsm.decoded != before) mipc.gsmSeen(gsm.slot);
             }
         }
