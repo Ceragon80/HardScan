@@ -163,7 +163,7 @@ final class ModemFilter {
 
     private static String su(String command, int seconds) throws IOException { return su(command, seconds, 8192); }
 
-    private static String su(String command, int seconds, int maxChars) throws IOException {
+    static String su(String command, int seconds, int maxChars) throws IOException {
         Process p = new ProcessBuilder("su", "-c", command).redirectErrorStream(true).start();
         StringBuilder text = new StringBuilder();
         // Read on a side thread: a command that blocks without printing must still time out.

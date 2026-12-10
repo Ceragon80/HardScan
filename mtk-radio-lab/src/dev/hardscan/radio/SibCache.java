@@ -29,6 +29,9 @@ final class SibCache {
 
     static final Map<String, Lte> LTE = new ConcurrentHashMap<>();
     private static final String FILE = "radiolab_sib_cache.bin";
+    /** Copy outside the app's data: a CI build signed with a new key cannot update the app, it is removed and
+     *  reinstalled, which deletes getFilesDir(). Copied with root, as the app already uses it for the modem log. */
+    static final String SHARED = "/sdcard/Download/RadioLab/radiolab_sib_cache.bin";
     private static boolean loaded;
     /** Result of the last load and save, for the session log. */
     static volatile String loadStatus = "не загружался", saveStatus = "не сохранялся";
@@ -56,13 +59,20 @@ final class SibCache {
         if (loaded) return;
         loaded = true;
         File f = new File(dir, FILE);
-        if (!f.isFile()) { loadStatus = "файла нет: " + f; return; }
+        String restored = "";
+        if (!f.isFile()) {
+            try {
+                ModemFilter.su("[ -f " + SHARED + " ] && cp " + SHARED + " '" + f + "' && chmod 644 '" + f + "'", 10, 512);
+            } catch (Exception ignored) { }
+            if (!f.isFile()) { loadStatus = "файла нет ни в приложении, ни в " + SHARED; return; }
+            restored = " (восстановлен из " + SHARED + ")";
+        }
         try (ObjectInputStream in = new ObjectInputStream(new FileInputStream(f))) {
             Map<String, Lte> lte = (Map<String, Lte>) in.readObject();
             Map<String, TreeMap<Integer, GsmSysInfo.Si2quater>> si2q = (Map<String, TreeMap<Integer, GsmSysInfo.Si2quater>>) in.readObject();
             for (Map.Entry<String, Lte> e : lte.entrySet()) LTE.putIfAbsent(e.getKey(), e.getValue());
             for (Map.Entry<String, TreeMap<Integer, GsmSysInfo.Si2quater>> e : si2q.entrySet()) GsmIdleScan.SI2Q_CACHE.putIfAbsent(e.getKey(), e.getValue());
-            loadStatus = "загружен " + f.length() + " байт";
+            loadStatus = "загружен " + f.length() + " байт" + restored;
         } catch (Exception | LinkageError e) {
             loadStatus = "ошибка чтения: " + e;            // an old or damaged file: start afresh
         }
@@ -82,7 +92,12 @@ final class SibCache {
         }
         if (!tmp.renameTo(f)) { tmp.delete(); saveStatus = "не переименован: " + f; return; }
         savedMs = System.currentTimeMillis();
-        saveStatus = "сохранено " + LTE.size() + " LTE, " + GsmIdleScan.SI2Q_CACHE.size() + " 2G, " + f.length() + " байт";
+        String copy;
+        try {
+            String out = ModemFilter.su("mkdir -p /sdcard/Download/RadioLab && cp '" + f + "' " + SHARED + " && echo ok", 10, 512);
+            copy = out.contains("ok") ? ", копия в Download/RadioLab" : ", копия не записана: " + out.trim();
+        } catch (Exception e) { copy = ", копия не записана: " + e; }
+        saveStatus = "сохранено " + LTE.size() + " LTE, " + GsmIdleScan.SI2Q_CACHE.size() + " 2G, " + f.length() + " байт" + copy;
     }
 
     static int lteCells() { return LTE.size(); }
