@@ -213,7 +213,12 @@ final class OtaScan {
                 reports++;
                 lastReport[slot] = mr[1];
                 synchronized (recent) { addLimited(reportHistory[slot], String.format(Locale.ROOT, "%6.1f с %s", (nowMs - (firstMs < 0 ? nowMs : firstMs)) / 1000.0, mr[1]), 12); }
-                if (mr[0].contains("\"event\":\"B") || mr[0].contains("\"event\":\"A3") || mr[0].contains("\"event\":\"A5")) eventText = mr[1];
+                if (mr[0].contains("\"event\":\"B") || mr[0].contains("\"event\":\"A3") || mr[0].contains("\"event\":\"A5")) {
+                    // Periodic A3/A5 reports of the same measId come every 0.2–5 s: one event per measId per 10 s
+                    String key = slot + ":" + mr[0].replaceAll("^.*?\"measId\":(\\d+).*$", "$1");
+                    Long prev = mrEventMs.get(key);
+                    if (prev == null || nowMs - prev >= 10000) { eventText = mr[1]; mrEventMs.put(key, nowMs); }
+                }
             }
         }
         String rrc = rrcProcedure(type, name, r, d, n, slot, nowMs);
@@ -291,6 +296,11 @@ final class OtaScan {
     }
 
     /** NSG «LTE cell configuration» page of one SIM: MIB/SIB1–SIB7 of its last cell. */
+    private final java.util.Map<String, Long> mrEventMs = new java.util.HashMap<>();
+
+    /** "earfcn/pci" of the cell whose SIBs are shown for this SIM, or null. */
+    String sibCell(int s) { return sibCell[s]; }
+
     boolean configPage(StringBuilder t, int s) {
         boolean any = false;
         if (sib1[s] != null) { t.append(sib1[s]).append('\n'); any = true; }

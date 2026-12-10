@@ -160,7 +160,10 @@ final class LteMeas {
     }
 
     private static String thresholdEutra(OtaScan.Bits b) {
-        return b.flag() ? "RSRQ " + fmtHalf(b.read(6) - 40) : "RSRP " + (b.read(7) - 140);
+        if (b.flag()) return "RSRQ " + fmtHalf(b.read(6) - 40);
+        int v = b.read(7);
+        // Range 97 (−43 dBm) is the top of the RSRP scale: as A2/A5 threshold-1 it always holds, as A1 never
+        return "RSRP " + (v - 140) + (v == 97 ? " (макс. шкалы)" : "");
     }
 
     private static String fmtHalf(int halves) {
@@ -383,7 +386,7 @@ final class LteMeas {
             if (ev != null) j.append(",\"event\":\"").append(ev).append('"');
             if (obj != null) j.append(",\"object\":\"").append(obj.length() > 60 ? obj.substring(0, 60) : obj).append('"');
             j.append(",\"pcellRsrp\":").append(rsrp).append(",\"pcellRsrq\":").append(fmtHalf(rsrq));
-            StringBuilder t = new StringBuilder("MR ").append(ev != null ? ev : "measId " + measId).append(" · PCell ").append(rsrp).append('/').append(fmtHalf(rsrq));
+            StringBuilder t = new StringBuilder("MR ").append(ev != null ? ev + " #" + measId : "measId " + measId).append(" · PCell ").append(rsrp).append('/').append(fmtHalf(rsrq));
             StringBuilder cells = new StringBuilder();
             if (neigh) {
                 if (b.flag()) throw new IndexOutOfBoundsException();

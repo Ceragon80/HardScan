@@ -13,7 +13,14 @@ final class NsgPages {
     static void update(L1CellScan cells, AndroidGsmCell gsm, int dataSlot, LtePowerMcs power, long nowMs) {
         String[] p = new String[NAMES.length];
         p[1] = perSim(cells, dataSlot, (t, s) -> cells.icd.cellPage(t, s, nowMs), "нет свежих измерений LTE");
-        p[2] = perSim(cells, dataSlot, (t, s) -> cells.ota.configPage(t, s), "SIB соты ещё не прочитаны (появляются при выборе соты)");
+        p[2] = perSim(cells, dataSlot, (t, s) -> {
+            String sc = cells.ota.sibCell(s);
+            IcdScan.Cc pc = cells.icd.pcell(s);
+            if (sc != null && pc != null && !sc.equals(pc.earfcn + "/" + pc.pci))
+                t.append("Сейчас PCell ").append(pc.earfcn).append('/').append(pc.pci).append(": её SIB не читались в этой записи; ниже SIB соты ")
+                    .append(sc).append(" (прочитаны при выборе соты, поиске или по запросу CGI)\n");
+            return cells.ota.configPage(t, s);
+        }, "SIB соты ещё не прочитаны (появляются при выборе соты)");
         p[3] = perSim(cells, dataSlot, (t, s) -> { int len = t.length(); cells.icd.rrcStats(t, s); cells.ota.rrcPage(t, s); return t.length() > len; }, "нет данных RRC");
         p[4] = perSim(cells, dataSlot, (t, s) -> cells.ota.measPage(t, s), "конфигурация измерений приходит в RRC Reconfiguration в соединении");
         p[5] = perSim(cells, dataSlot, (t, s) -> cells.icd.mimoPage(t, s, nowMs), "нет свежих измерений несущих");
