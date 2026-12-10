@@ -78,6 +78,9 @@ final class GsmAccess {
                 boolean egprs = b.flag();
                 int code;
                 if (egprs) { if (b.read(2) != 0) return null; code = b.read(4); } else code = b.read(2);
+                // PACCH is shared: GPRS-format Ack/Nack for other mobiles' TBFs (other TFI, bitmap all ones) come on the same PDCH.
+                // This phone asked for EGPRS (11-bit RA), so a GPRS-format one is not ours (1796935294978: 17 "CS-4" among MCS-5…8).
+                if (!egprs && x.pktCause != null && x.pktCause.startsWith("EGPRS")) return ",\"otherMs\":true";
                 x.ulMcs.addLast(new long[]{nowMs, code, egprs ? 1 : 0});
                 x.acks.addLast(new long[]{nowMs, 1});
                 out = ",\"ulCoding\":\"" + mcs(code, egprs) + "\"";
