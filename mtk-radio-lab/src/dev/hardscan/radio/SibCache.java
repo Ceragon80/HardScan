@@ -30,6 +30,9 @@ final class SibCache {
     static final Map<String, Lte> LTE = new ConcurrentHashMap<>();
     private static final String FILE = "radiolab_sib_cache.bin";
     private static boolean loaded;
+    /** Result of the last load and save, for the session log. */
+    static volatile String loadStatus = "не загружался", saveStatus = "не сохранялся";
+    private static volatile long changedMs, savedMs;
 
     static void put(String cell, OtaScan.CellSi si, String sib1, String[] sibs) {
         Lte e = LTE.get(cell);
@@ -38,6 +41,12 @@ final class SibCache {
         if (sib1 != null) e.sib1 = sib1;
         for (int i = 0; i < sibs.length; i++) if (sibs[i] != null) e.sibs[i] = sibs[i];
         e.wallMs = System.currentTimeMillis();
+        changedMs = e.wallMs;
+    }
+
+    /** Saves at most every 30 s while recording when something changed, so a killed app loses little. */
+    static void saveIfDue(File dir) {
+        if (changedMs > savedMs && System.currentTimeMillis() - savedMs >= 30000) save(dir);
     }
 
     static Lte get(String cell) { return LTE.get(cell); }
@@ -47,14 +56,15 @@ final class SibCache {
         if (loaded) return;
         loaded = true;
         File f = new File(dir, FILE);
-        if (!f.isFile()) return;
+        if (!f.isFile()) { loadStatus = "файла нет: " + f; return; }
         try (ObjectInputStream in = new ObjectInputStream(new FileInputStream(f))) {
             Map<String, Lte> lte = (Map<String, Lte>) in.readObject();
             Map<String, TreeMap<Integer, GsmSysInfo.Si2quater>> si2q = (Map<String, TreeMap<Integer, GsmSysInfo.Si2quater>>) in.readObject();
             for (Map.Entry<String, Lte> e : lte.entrySet()) LTE.putIfAbsent(e.getKey(), e.getValue());
             for (Map.Entry<String, TreeMap<Integer, GsmSysInfo.Si2quater>> e : si2q.entrySet()) GsmIdleScan.SI2Q_CACHE.putIfAbsent(e.getKey(), e.getValue());
-        } catch (Exception | LinkageError ignored) {
-            // an old or damaged file: start afresh
+            loadStatus = "загружен " + f.length() + " байт";
+        } catch (Exception | LinkageError e) {
+            loadStatus = "ошибка чтения: " + e;            // an old or damaged file: start afresh
         }
     }
 
@@ -65,11 +75,14 @@ final class SibCache {
             Map<String, TreeMap<Integer, GsmSysInfo.Si2quater>> si2q = new HashMap<>();
             for (Map.Entry<String, TreeMap<Integer, GsmSysInfo.Si2quater>> e : GsmIdleScan.SI2Q_CACHE.entrySet()) si2q.put(e.getKey(), new TreeMap<>(e.getValue()));
             out.writeObject(si2q);
-        } catch (Exception e) {
+        } catch (Exception | LinkageError e) {
             tmp.delete();
+            saveStatus = "ошибка записи: " + e;
             return;
         }
-        if (!tmp.renameTo(f)) tmp.delete();
+        if (!tmp.renameTo(f)) { tmp.delete(); saveStatus = "не переименован: " + f; return; }
+        savedMs = System.currentTimeMillis();
+        saveStatus = "сохранено " + LTE.size() + " LTE, " + GsmIdleScan.SI2Q_CACHE.size() + " 2G, " + f.length() + " байт";
     }
 
     static int lteCells() { return LTE.size(); }

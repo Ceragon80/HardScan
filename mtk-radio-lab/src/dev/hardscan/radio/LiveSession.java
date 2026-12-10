@@ -40,8 +40,10 @@ final class LiveSession {
     void run(Context context,String executable,File file,Observer observer){
         StringBuilder report=new StringBuilder();
         try(Writer log=new BufferedWriter(new OutputStreamWriter(new FileOutputStream(file),StandardCharsets.UTF_8))){
-            SibCache.load(context.getFilesDir());
-            log.write("{\"source\":\"mtk.live.sib_cache\",\"lteCells\":"+SibCache.lteCells()+",\"gsmCells\":"+SibCache.gsmCells()+"}\n");
+            filesDir=context.getFilesDir();
+            SibCache.load(filesDir);
+            log.write(new JSONObject().put("source","mtk.live.sib_cache").put("lteCells",SibCache.lteCells()).put("gsmCells",SibCache.gsmCells())
+                .put("load",SibCache.loadStatus).put("dir",context.getFilesDir().getPath()).toString()+"\n");
             try{
                 if(!new File(executable).canExecute())throw new IOException("Нет ARM64-компонента");
                 if(!executable.matches("[a-zA-Z0-9_./~=+:-]+"))throw new IOException("Путь APK не распознан");
@@ -124,15 +126,18 @@ final class LiveSession {
             }
             speedTestEvents.close();
             speedTestEvents.writeTo(log);
-            log.write(summary.toString()+"\n");
             SibCache.save(context.getFilesDir());
+            log.write(new JSONObject().put("source","mtk.live.sib_cache_saved").put("save",SibCache.saveStatus).toString()+"\n");
+            log.write(summary.toString()+"\n");
             log.flush();observer.done(result);
         }catch(Exception e){observer.done("Ошибка журнала: "+e.getMessage());}
     }
     private static long lastPowerLog;
+    private static volatile File filesDir;
     private static String overview(DmfTrace reader,AndroidGsmCell gsm,long nowMs,Writer log) throws IOException {
         gsm.update(nowMs,log);
         NsgPages.update(reader.cells,gsm,reader.dataPs,reader.powerMcs,nowMs);
+        if(filesDir!=null)SibCache.saveIfDue(filesDir);
         if(nowMs-lastPowerLog>=5000){
             String j=reader.powerMcs.json();
             if(!j.isEmpty()){
