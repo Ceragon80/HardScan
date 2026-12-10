@@ -36,7 +36,13 @@ final class NsgPages {
         }, "SIB соты ещё не прочитаны (появляются при выборе соты)");
         p[3] = perSim(cells, dataSlot, (t, s) -> { int len = t.length(); cells.icd.rrcStats(t, s); cells.ota.rrcPage(t, s); return t.length() > len; }, "нет данных RRC");
         p[4] = perSim(cells, dataSlot, (t, s) -> cells.ota.measPage(t, s), "конфигурация измерений приходит в RRC Reconfiguration в соединении");
-        p[5] = perSim(cells, dataSlot, (t, s) -> cells.icd.mimoPage(t, s, nowMs), "нет свежих измерений несущих");
+        p[5] = perSim(cells, dataSlot, (t, s) -> {
+            boolean any = cells.icd.mimoPage(t, s, nowMs);
+            int l = t.length();
+            t.append("BLER по несущим и кодовым словам (ICD, за 1 с)\n");
+            if (!cells.icd.blerText(t, s, nowMs)) { t.setLength(l); return any; }
+            return true;
+        }, "нет свежих измерений несущих");
         p[6] = powerPage(cells, dataSlot, power, nowMs);
         StringBuilder sig = new StringBuilder("LTE (RRC, NAS)\n");
         cells.ota.signalling(sig, true, 60);
@@ -75,6 +81,10 @@ final class NsgPages {
         }
         if (power != null && power.page(s, rsrp, si, phr, q256))
             t.append("━━ ").append(dataSlot >= 0 ? "SIM" + (dataSlot + 1) + " · данные" : "SIM данных не определена").append(" ━━\n").append(s).append('\n');
+        for (int slot = 0; slot < 2; slot++) {
+            StringBuilder b = new StringBuilder();
+            if (cells.icd.blerText(b, slot, nowMs)) t.append("SIM").append(slot + 1).append(" · BLER/iBLER по несущим (ICD)\n").append(b);
+        }
         for (int slot = 0; slot < 2; slot++) {
             if (slot == dataSlot) continue;
             String o = cells.icd.phr(slot, nowMs);

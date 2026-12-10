@@ -84,6 +84,72 @@ final class IcdScan {
         else if (base == BEARERS && n >= 8) bearers(r, body, n, slot, nowMs);
         else if (base == RRC_STATE && n >= 3) rrcState(r, body, slot, nowMs);
         else if (base == PHR && n >= 4) phr(r, body, slot, nowMs);
+        else if ((base == PDSCH0 || base == PDSCH1) && n >= 12) pdsch(r, body, base == PDSCH0 ? 0 : 1, slot, nowMs);
+        else if (base == UL_TPUT && n >= 12) ulTput(r, body, slot, nowMs);
+    }
+
+    /** ICD records from the MDDB ICD document (stream code = (0x10000 + document code) << 2 | 1, SIM2 = +1):
+     *  0x5c01d / 0x5c021 = EL1_MIMO_PDSCH_Throughput0 / 1 (0x7007 / 0x7008), 0x5c00d = EL1_UL_Throughput (0x7003).
+     *  Once per second per serving cell index: bits/s, BLER and iBLER %, TB count (DL). Bit fields LSB first after
+     *  the u8 version (v3 seen): SFN 10, SF 4, cell index 3, total CC 4, reserved 3, throughput 32, BLER 7, iBLER 7,
+     *  TB number 10 (DL). Checked on 1796910299934: DL sum 56.4 Mbit/s against 54.7 Mbit/s of the IP rate. */
+    static final int PDSCH0 = 0x5c01d, PDSCH1 = 0x5c021, UL_TPUT = 0x5c00d;
+    /** [slot][cell index][codeword] = {bps, bler, ibler, tb}; ms of the last value. */
+    private final long[][][][] dlStat = new long[2][8][2][];
+    private final long[][] dlStatMs = new long[2][8];
+    private final long[][] ulStat = new long[2][];
+    private final long[] ulStatMs = new long[2];
+
+    private static long bits(byte[] r, int b, int off, int n) {
+        long v = 0;
+        for (int i = 0; i < n; i++) {
+            int bit = off + i;
+            if ((r[b + (bit >> 3)] >> (bit & 7) & 1) != 0) v |= 1L << i;
+        }
+        return v;
+    }
+
+    private void pdsch(byte[] r, int b, int cw, int slot, long nowMs) {
+        int o = 8, cell = (int) bits(r, b, o + 14, 3);
+        long bps = bits(r, b, o + 24, 32), bler = bits(r, b, o + 56, 7), ibler = bits(r, b, o + 63, 7), tb = bits(r, b, o + 70, 10);
+        if (bler > 100 || ibler > 100) return;
+        decoded++;
+        if (bps == 0 && tb == 0) return;
+        dlStat[slot][cell][cw] = new long[]{bps, bler, ibler, tb};
+        dlStatMs[slot][cell] = nowMs;
+        pending.append("{\"source\":\"%SRC%.lte_pdsch_stats\",\"sim\":").append(slot + 1).append(",\"cellIndex\":").append(cell)
+            .append(",\"codeword\":").append(cw).append(",\"bps\":").append(bps).append(",\"blerPct\":").append(bler)
+            .append(",\"iblerPct\":").append(ibler).append(",\"tb\":").append(tb).append(",\"elapsedMs\":").append(nowMs).append("}\n");
+    }
+
+    private void ulTput(byte[] r, int b, int slot, long nowMs) {
+        int o = 8;
+        long bps = bits(r, b, o + 24, 32), bler = bits(r, b, o + 56, 7), ibler = bits(r, b, o + 63, 7);
+        if (bler > 100 || ibler > 100) return;
+        decoded++;
+        if (bps == 0) return;
+        ulStat[slot] = new long[]{bps, bler, ibler};
+        ulStatMs[slot] = nowMs;
+        pending.append("{\"source\":\"%SRC%.lte_ul_stats\",\"sim\":").append(slot + 1).append(",\"bps\":").append(bps)
+            .append(",\"blerPct\":").append(bler).append(",\"iblerPct\":").append(ibler).append(",\"elapsedMs\":").append(nowMs).append("}\n");
+    }
+
+    /** BLER/iBLER by serving cell and codeword for the last second (ICD), or false when none is fresh. */
+    boolean blerText(StringBuilder t, int slot, long nowMs) {
+        int len = t.length();
+        for (int c = 0; c < 8; c++) {
+            if (dlStatMs[slot][c] == 0 || nowMs - dlStatMs[slot][c] > FRESH_MS) continue;
+            t.append(c == 0 ? "  PCell" : "  SCell" + c).append(" DL:");
+            for (int cw = 0; cw < 2; cw++) {
+                long[] v = dlStat[slot][c][cw];
+                if (v == null) continue;
+                t.append(String.format(Locale.ROOT, " CW%d BLER %d %% (iBLER %d %%, %d TB/с, %.1f Мбит/с)", cw, v[1], v[2], v[3], v[0] / 1e6));
+            }
+            t.append('\n');
+        }
+        if (ulStat[slot] != null && nowMs - ulStatMs[slot] <= FRESH_MS)
+            t.append(String.format(Locale.ROOT, "  UL: BLER %d %% (iBLER %d %%), %.2f Мбит/с%n", ulStat[slot][1], ulStat[slot][2], ulStat[slot][0] / 1e6));
+        return t.length() > len;
     }
 
     static final int RRC_STATE = 0x1d809, PHR = 0x1d401;
