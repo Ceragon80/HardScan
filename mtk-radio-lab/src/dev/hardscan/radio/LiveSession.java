@@ -41,6 +41,10 @@ final class LiveSession {
         StringBuilder report=new StringBuilder();
         try(Writer log=new BufferedWriter(new OutputStreamWriter(new FileOutputStream(file),StandardCharsets.UTF_8))){
             filesDir=context.getFilesDir();
+            String appVersion;
+            try { appVersion=context.getPackageManager().getPackageInfo(context.getPackageName(),0).versionName; }
+            catch (Exception e) { appVersion="?"; }
+            log.write(new JSONObject().put("source","mtk.live.app").put("version",appVersion).put("package",context.getPackageName()).toString()+"\n");
             SibCache.load(filesDir);
             log.write(new JSONObject().put("source","mtk.live.sib_cache").put("lteCells",SibCache.lteCells()).put("gsmCells",SibCache.gsmCells())
                 .put("load",SibCache.loadStatus).put("dir",context.getFilesDir().getPath()).toString()+"\n");
