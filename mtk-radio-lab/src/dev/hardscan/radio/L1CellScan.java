@@ -45,7 +45,7 @@ final class L1CellScan {
     final IcdScan icd = new IcdScan(events);
     final GsmRrScan gsm = new GsmRrScan(events);
     final GsmIdleScan gsmIdle = new GsmIdleScan(events);
-    final OtaScan ota = new OtaScan();
+    final OtaScan ota = new OtaScan(events);
     final RatTransitions rat = new RatTransitions(events);
     private final Map<Long, Cell> cells = new HashMap<>();
 

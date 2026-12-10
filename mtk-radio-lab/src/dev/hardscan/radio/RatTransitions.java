@@ -147,6 +147,13 @@ final class RatTransitions {
         // Idle reselection rule of the cell left, from its SIB1 (q-RxLevMin), SIB3 (priority, threshServingLow) and SIB7
         int[] sib = ota != null && lEarfcn[slot] >= 0 ? ota.lteToGeran(slot, lEarfcn[slot], lPci[slot]) : null;
         String sibText = "";
+        // A release just before the move: redirection by the network rather than an idle reselection
+        LteRrc.Release rel = ota != null ? ota.lastRelease[slot] : null;
+        if (rel != null && nowMs - ota.lastReleaseMs[slot] < 5000 && nowMs >= ota.lastReleaseMs[slot]) {
+            b.append(",\"releaseCause\":\"").append(rel.cause).append('"');
+            if (rel.redirect != null) b.append(",\"redirect\":\"").append(rel.redirect).append('"');
+            sibText += rel.redirect != null ? " · по перенаправлению сети (RRC Release → " + rel.redirect + ")" : " · после RRC Release (" + rel.cause + ")";
+        }
         if (sib != null && sib[0] != Integer.MIN_VALUE) {
             b.append(",\"sibLeaveRsrpBelow\":").append(sib[0]).append(",\"sibGeranAbove\":").append(sib[1]).append(",\"sibMet\":").append(lRsrp[slot] < sib[0]);
             sibText = " · SIB3/7: нужно RSRP < " + sib[0] + (lRsrp[slot] < sib[0] ? " → выполнено" : " → не выполнено");

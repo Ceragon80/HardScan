@@ -336,6 +336,25 @@ final class LteSib {
         out.text[4] = t.append(" · Tresel ").append(tResel).append(" с").toString();
     }
 
+    /** CarrierFreqsGERAN: comma-separated ARFCNs; pcs[0] = PCS1900 band indicator. */
+    static String carrierFreqsGeran(OtaScan.Bits b, boolean[] pcs) {
+        int start = b.read(10);
+        pcs[0] = b.flag();
+        StringBuilder arfcns = new StringBuilder().append(start);
+        int choice = b.read(2);
+        if (choice == 0) {
+            int m = b.read(5);
+            for (int a = 0; a < m; a++) arfcns.append(',').append(b.read(10));
+        } else if (choice == 1) {
+            int spacing = b.read(3) + 1, m = b.read(5);
+            for (int a = 1; a <= m; a++) arfcns.append(',').append(start + a * spacing);
+        } else if (choice == 2) {
+            int bytes = b.read(4) + 1;
+            for (int a = 0; a < 8 * bytes; a++) if (b.flag()) arfcns.append(',').append(start + 1 + a);
+        } else throw new IndexOutOfBoundsException();
+        return arfcns.toString();
+    }
+
     private static void sib7(OtaScan.Bits b, Result out) {
         boolean ext = b.flag(), sfP = b.flag(), listP = b.flag();
         int tResel = b.read(3);
@@ -346,20 +365,9 @@ final class LteSib {
             int k = b.read(4) + 1;
             for (int i = 0; i < k; i++) {
                 boolean e = b.flag();
-                int start = b.read(10);
-                boolean pcs = b.flag();
-                StringBuilder arfcns = new StringBuilder().append(start);
-                int choice = b.read(2);
-                if (choice == 0) {
-                    int m = b.read(5);
-                    for (int a = 0; a < m; a++) arfcns.append(',').append(b.read(10));
-                } else if (choice == 1) {
-                    int spacing = b.read(3) + 1, m = b.read(5);
-                    for (int a = 1; a <= m; a++) arfcns.append(',').append(start + a * spacing);
-                } else if (choice == 2) {
-                    int bytes = b.read(4) + 1;
-                    for (int a = 0; a < 8 * bytes; a++) if (b.flag()) arfcns.append(',').append(start + 1 + a);
-                } else throw new IndexOutOfBoundsException();
+                boolean[] pcsOut = new boolean[1];
+                String arfcns = carrierFreqsGeran(b, pcsOut);
+                boolean pcs = pcsOut[0];
                 boolean prioP = b.flag(), pMaxP = b.flag();
                 int prio = prioP ? b.read(3) : -1;
                 int ncc = b.read(8);

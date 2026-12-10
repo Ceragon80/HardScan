@@ -24,12 +24,20 @@ final class OtaScan {
     private final StringBuilder pending = new StringBuilder();
     private final ArrayDeque<String> recent = new ArrayDeque<>();
     private long firstMs = -1;
-    long messages;
+    long messages, duplicates;
+    private final int[] seenHash = new int[8], seenLen = new int[8];
+    private final long[] seenMs = new long[8];
+    private int seenNext;
     /** SIB1 of the last cell per SIM, for the overview. */
     private final String[] sib1 = new String[2];
     /** SIB2–SIB7 texts of the SIM's last cell (cleared when the cell changes), and what LTE→2G reselection needs. */
     private final String[][] sibs = new String[2][6];
     private final String[] sibCell = new String[2];
+    /** Last RRC Connection Release per SIM, for LTE→2G transitions (redirect versus reselection). */
+    final LteRrc.Release[] lastRelease = new LteRrc.Release[2];
+    final long[] lastReleaseMs = new long[2];
+    private final RadioEvents events;
+    OtaScan(RadioEvents events) { this.events = events; }
     /** Per SIM and cell "EARFCN/PCI": what LTE→2G reselection needs, kept for the whole session. */
     static final class CellSi { int qRxLevMin = Integer.MIN_VALUE, prio = -1, threshLow = -1; String geran; }
     @SuppressWarnings("unchecked")
@@ -51,6 +59,11 @@ final class OtaScan {
         int module = u16(r, 14);
         String ch = channel(type);
         if (ch == null) return;
+        // The same message is often traced twice in a row by two trace points: keep one
+        int hash = java.util.Arrays.hashCode(java.util.Arrays.copyOfRange(r, d, d + n)) * 31 + type * 7 + module;
+        for (int i = 0; i < seenHash.length; i++)
+            if (seenHash[i] == hash && seenLen[i] == n && Math.abs(nowMs - seenMs[i]) <= 50) { duplicates++; return; }
+        seenHash[seenNext] = hash; seenLen[seenNext] = n; seenMs[seenNext] = nowMs; seenNext = (seenNext + 1) % seenHash.length;
         messages++;
         int slot = slot(module);
         boolean lte = type >= 0x2bc && type <= 0x2c4;
@@ -109,6 +122,14 @@ final class OtaScan {
             case 0xc8: case 0xc9: name = "LAPDm"; break;
             default: { String[] g = gsmNas(r, d, n); name = g[0]; ul = g[1] != null; }
         }
+        String eventText = null;
+        if (type == 0x2bf && name.equals("RRC Connection Release")) {
+            LteRrc.Release rel = LteRrc.release(r, d, n);
+            if (rel != null) { extra = rel.json(); eventText = rel.text(); lastRelease[slot] = rel; lastReleaseMs[slot] = nowMs; }
+        }
+        String cause = nasCause(type, r, d, n, name);
+        if (cause != null) { extra += ",\"cause\":\"" + cause + "\""; eventText = name + ": " + cause; }
+        if (eventText != null && events != null) events.add(nowMs, slot, eventText);
         boolean broadcast = type == 0x2bc || type == 0x2bd || type == 0x1f5;
         pending.append("{\"source\":\"%SRC%.ota\",\"sim\":").append(slot + 1).append(",\"ch\":\"").append(ch).append("\",\"dir\":\"")
             .append(ul ? "ul" : "dl").append("\",\"msg\":\"").append(name).append("\",\"type\":\"0x").append(Integer.toHexString(type))
@@ -341,6 +362,31 @@ final class OtaScan {
             return new String[]{ESM.getOrDefault(t, String.format(Locale.ROOT, "ESM 0x%02x", t)), ESM_UL.indexOf("," + t + ",") >= 0 ? "ul" : null};
         }
         return new String[]{"NAS PD " + pd, null};
+    }
+
+    /** Reject cause of EMM/GMM/MM reject messages (24.301 9.9.3.9, 24.008 10.5.3.6 / 10.5.5.14), with its name. */
+    private static String nasCause(int type, byte[] r, int d, int n, String name) {
+        if (!name.contains("Reject") || name.startsWith("RRC")) return null;
+        int o;
+        if (type == 0x321) {
+            int h = (r[d] & 255) >> 4;
+            o = d + (h >= 1 && h <= 4 ? 6 : 0) + 2;
+        } else o = d + 2;
+        if (o >= d + n) return null;
+        int c = r[o] & 255;
+        String t = NAS_CAUSE.get(c);
+        return "#" + c + (t != null ? " " + t : "");
+    }
+
+    private static final java.util.Map<Integer, String> NAS_CAUSE = new java.util.HashMap<>();
+    static {
+        Object[] c = {2, "IMSI неизвестен в HLR", 3, "недопустимый абонент", 6, "недопустимое устройство", 7, "услуги EPS/GPRS не разрешены",
+            8, "EPS и не-EPS не разрешены", 9, "идентификатор не выводится сетью", 10, "неявно отключён", 11, "сеть не разрешена",
+            12, "зона не разрешена", 13, "роуминг в зоне не разрешён", 14, "EPS/GPRS не разрешены в этой сети", 15, "нет подходящих сот в зоне",
+            16, "MSC недоступен", 17, "сбой сети", 18, "CS-домен недоступен", 19, "сбой ESM", 22, "перегрузка", 25, "не авторизован для CSG",
+            35, "запрошенная услуга не разрешена", 39, "CS временно недоступен", 40, "нет активного EPS-канала", 95, "семантическая ошибка",
+            96, "неверный обязательный элемент", 97, "тип сообщения не существует", 98, "сообщение несовместимо с состоянием", 111, "ошибка протокола"};
+        for (int i = 0; i < c.length; i += 2) NAS_CAUSE.put((Integer) c[i], (String) c[i + 1]);
     }
 
     private static String[] gsmNas(byte[] r, int d, int n) {
