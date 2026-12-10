@@ -65,13 +65,14 @@ final class NsgPages {
     private static String powerPage(L1CellScan cells, int dataSlot, LtePowerMcs power, long nowMs) {
         StringBuilder t = new StringBuilder();
         StringBuilder s = new StringBuilder();
-        int rsrp = Integer.MIN_VALUE; OtaScan.CellSi si = null; String phr = null;
+        int rsrp = Integer.MIN_VALUE; OtaScan.CellSi si = null; String phr = null; Boolean q256 = null;
         if (dataSlot >= 0 && dataSlot < 2) {
             IcdScan.Cc pc = cells.icd.pcell(dataSlot);
             if (pc != null) { rsrp = pc.rsrp; si = cells.ota.cellInfo(dataSlot, pc.earfcn, pc.pci); }
             phr = cells.icd.phr(dataSlot, nowMs);
+            q256 = cells.ota.meas[dataSlot].qam256;
         }
-        if (power != null && power.page(s, rsrp, si, phr))
+        if (power != null && power.page(s, rsrp, si, phr, q256))
             t.append("━━ ").append(dataSlot >= 0 ? "SIM" + (dataSlot + 1) + " · данные" : "SIM данных не определена").append(" ━━\n").append(s).append('\n');
         for (int slot = 0; slot < 2; slot++) {
             if (slot == dataSlot) continue;
@@ -79,7 +80,7 @@ final class NsgPages {
             if (o != null) t.append("━━ SIM").append(slot + 1).append(" ━━\n  PHR ").append(o).append('\n');
         }
         if (t.length() > 0) t.append("Мощность и MCS по каналам модем отдаёт только для SIM данных (трасса DMF).\n"
-            + "MCS → модуляция по таблице 64QAM: включена ли сетью таблица 256QAM, из журнала не видно.");
+            + "Таблица MCS (64QAM или 256QAM) берётся из RRC: altCQI-Table-r12 в настройках физического уровня.");
         return t.length() == 0 ? "нет данных мощности и MCS (появляются при передаче данных)" : t.toString();
     }
 

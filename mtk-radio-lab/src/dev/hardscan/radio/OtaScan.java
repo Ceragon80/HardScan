@@ -236,6 +236,16 @@ final class OtaScan {
                 }
             }
         }
+        if (type == 0x321 && (name.equals("TAU Accept") || name.equals("EMM Information"))) {
+            String[] nas = LteNas.decode(name, r, d, n);
+            if (nas != null) {
+                extra += nas[0];
+                if (!nas[1].isEmpty()) {
+                    detail = nas[1];
+                    synchronized (recent) { nasInfo[slot] = name + ": " + nas[1]; }
+                }
+            }
+        }
         String rrc = rrcProcedure(type, name, r, d, n, slot, nowMs);
         if (rrc != null) { extra += rrc; if (rrc.contains("waitTime")) eventText = "RRC Connection Reject · " + rrc.replaceAll("[^0-9]", "") + " с ожидания"; }
         String cause = nasCause(type, r, d, n, name);
@@ -312,6 +322,8 @@ final class OtaScan {
 
     /** NSG «LTE cell configuration» page of one SIM: MIB/SIB1–SIB7 of its last cell. */
     private final java.util.Map<String, Long> mrEventMs = new java.util.HashMap<>();
+    /** Last decoded TAU Accept / EMM Information line per SIM. */
+    private final String[] nasInfo = new String[2];
 
     /** "earfcn/pci" of the cell whose SIBs are shown for this SIM, or null. */
     String sibCell(int s) { return sibCell[s]; }
@@ -347,6 +359,7 @@ final class OtaScan {
             t.append(nl > 0 ? sib2.substring(0, nl) : sib2).append('\n');
         }
         synchronized (recent) {
+            if (nasInfo[s] != null) t.append("NAS ").append(nasInfo[s]).append('\n');
             if (!rrcHistory[s].isEmpty()) {
                 t.append("Процедуры RRC\n");
                 for (String l : rrcHistory[s]) t.append("  ").append(l).append('\n');

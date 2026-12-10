@@ -424,8 +424,10 @@ final class GsmIdleScan {
         String g = s.gprs.get(s.arfcn);
         if (g != null) {
             java.util.regex.Matcher m = java.util.regex.Pattern.compile("\"rac\":(\\d+).*\"nmo\":\"([^\"]+)\".*\"egprs\":(\\w+),\"dtm\":(\\w+)").matcher(g);
+            java.util.regex.Matcher tm = java.util.regex.Pattern.compile("\"t3168Ms\":(\\d+),\"t3192Ms\":(\\d+)").matcher(g);
+            String timers = tm.find() ? " · T3168 " + tm.group(1) + " мс, T3192 " + tm.group(2) + " мс" : "";
             if (m.find()) t.append("  GPRS: RAC ").append(m.group(1)).append(" · NMO ").append(m.group(2)).append(m.group(3).equals("true") ? " · EDGE" : "")
-                .append(m.group(4).equals("true") ? " · DTM" : "").append('\n');
+                .append(m.group(4).equals("true") ? " · DTM" : "").append(timers).append('\n');
         }
         if (s.emServing != null && nowMs - s.emMs <= FRESH_MS) {
             EmCell sv = s.emServing;

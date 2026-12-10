@@ -56,7 +56,7 @@ final class SibCache {
 
     @SuppressWarnings("unchecked")
     static synchronized void load(File dir) {
-        if (loaded) return;
+        if (loaded) { loadStatus = "в памяти с прошлой записи: " + LTE.size() + " LTE, " + GsmIdleScan.SI2Q_CACHE.size() + " 2G"; return; }
         loaded = true;
         File f = new File(dir, FILE);
         String restored = "";

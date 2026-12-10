@@ -18,7 +18,7 @@ import java.util.Map;
 final class LtePowerMcs {
     static final long WINDOW_MS = Long.getLong("power.window", 5000);
     private static final String[] KEYS = {"lte_power[0]", "lte_pathloss[0]", "pwr_lte", "lte_dl_mcs", "cqi_codeword_0",
-        "rank_indicator", "dl_bler", "ul_bler", "ul_grant", "tx_antenna"};
+        "rank_indicator", "dl_bler", "ul_bler", "ul_grant", "tx_antenna", "rsrq_rx0", "rsrq_rx1", "rsrp_rx0", "rsrp_rx1"};
     private final Map<String, ArrayDeque<long[]>> series = new HashMap<>();
     private long lastMs;
 
@@ -48,13 +48,21 @@ final class LtePowerMcs {
         return String.format(Locale.ROOT, "%d%s (5 с: %d…%d, ср %.1f, n %d)", s[0], unit, s[1], s[3], s[2] / 10.0, s[4]);
     }
 
-    /** Modulation of a PDSCH MCS in the 64QAM table (36.213 table 7.1.7.1-1); the 256QAM table is not known here. */
-    static String modulation(int mcs) { return mcs <= 9 ? "QPSK" : mcs <= 16 ? "16QAM" : mcs <= 28 ? "64QAM" : "повтор"; }
+    /** Modulation of a PDSCH MCS: 64QAM table 36.213 7.1.7.1-1, or the 256QAM table 7.1.7.1-1A when RRC set altCQI-Table-r12. */
+    static String modulation(int mcs, boolean qam256) {
+        if (qam256) return mcs <= 4 ? "QPSK" : mcs <= 10 ? "16QAM" : mcs <= 19 ? "64QAM" : mcs <= 27 ? "256QAM" : "повтор";
+        return mcs <= 9 ? "QPSK" : mcs <= 16 ? "16QAM" : mcs <= 28 ? "64QAM" : "повтор";
+    }
+    private static int bucket(int mcs, boolean qam256) {
+        String m = modulation(mcs, qam256);
+        return m.equals("QPSK") ? 0 : m.equals("16QAM") ? 1 : m.equals("64QAM") ? 2 : m.equals("256QAM") ? 3 : 4;
+    }
 
     /**
      * Page section; rsrp of the data SIM's PCell (dBm, or MIN_VALUE), its SIB1/SIB2 (may be null) and the ICD PHR line.
      */
-    synchronized boolean page(StringBuilder t, int rsrp, OtaScan.CellSi si, String phr) {
+    synchronized boolean page(StringBuilder t, int rsrp, OtaScan.CellSi si, String phr, Boolean qam256) {
+        boolean q256 = Boolean.TRUE.equals(qam256);
         int len = t.length();
         int[] ptx = stats("lte_power[0]"), pl = stats("lte_pathloss[0]"), pw = stats("pwr_lte");
         if (ptx != null || pl != null || pw != null || phr != null) {
@@ -80,22 +88,28 @@ final class LtePowerMcs {
         }
         int[] mcs = stats("lte_dl_mcs"), cqi = stats("cqi_codeword_0"), ri = stats("rank_indicator"), tx = stats("tx_antenna");
         int[] dlb = stats("dl_bler"), ulb = stats("ul_bler"), grant = stats("ul_grant");
-        if (mcs != null || cqi != null || dlb != null) {
+        if (mcs != null || cqi != null || dlb != null || ri != null) {
             t.append("Приём (DL)\n");
             if (mcs != null) {
-                t.append("  MCS DL ").append(fmt(mcs, "")).append(' ').append(modulation(mcs[0])).append('\n');
-                int[] m = new int[4]; int n = 0, zero = 0;
+                t.append("  MCS DL ").append(fmt(mcs, "")).append(' ').append(modulation(mcs[0], q256)).append('\n');
+                int[] m = new int[5]; int n = 0, zero = 0;
                 for (long[] s : series.get("lte_dl_mcs")) {
                     int v = (int) s[1];
-                    m[v <= 9 ? 0 : v <= 16 ? 1 : v <= 28 ? 2 : 3]++; n++;
+                    m[bucket(v, q256)]++; n++;
                     if (v == 0) zero++;
                 }
-                t.append(String.format(Locale.ROOT, "  Модуляция (табл. 64QAM): QPSK %d%% · 16QAM %d%% · 64QAM %d%% · 29–31 %d%%\n",
-                    100 * m[0] / n, 100 * m[1] / n, 100 * m[2] / n, 100 * m[3] / n));
+                String table = qam256 == null ? "таблица 64QAM (256QAM не известен: RRC Setup не попал в запись)"
+                    : q256 ? "таблица 256QAM по RRC" : "таблица 64QAM по RRC";
+                t.append(String.format(Locale.ROOT, "  Модуляция (%s): QPSK %d%% · 16QAM %d%% · 64QAM %d%%%s · повтор %d%%\n", table,
+                    100 * m[0] / n, 100 * m[1] / n, 100 * m[2] / n, q256 ? String.format(Locale.ROOT, " · 256QAM %d%%", 100 * m[3] / n) : "", 100 * m[4] / n));
                 t.append("  из них MCS 0: ").append(100 * zero / n).append("% (может означать отсутствие назначения)\n");
             }
             if (cqi != null) t.append("  CQI CW0 ").append(fmt(cqi, "")).append('\n');
-            if (ri != null) t.append("  RI (код) ").append(ri[0]).append('\n');
+            // DMF rank_indicator is rank − 1: its shares matched the ICD 0x415f rank (2/3/4) in recording 1796910299934
+            if (ri != null) t.append(String.format(Locale.ROOT, "  Rank %d (5 с: %d…%d, ср %.1f)\n", ri[0] + 1, ri[1] + 1, ri[3] + 1, ri[2] / 10.0 + 1));
+            int[] q0 = stats("rsrq_rx0"), q1 = stats("rsrq_rx1"), p0 = stats("rsrp_rx0"), p1 = stats("rsrp_rx1");
+            if (p0 != null && p1 != null) t.append(String.format(Locale.ROOT, "  RSRP Rx0 / Rx1 %d / %d дБм (ср %.1f / %.1f)\n", p0[0], p1[0], p0[2] / 10.0, p1[2] / 10.0));
+            if (q0 != null && q1 != null) t.append(String.format(Locale.ROOT, "  RSRQ Rx0 / Rx1 %d / %d дБ (ср %.1f / %.1f)\n", q0[0], q1[0], q0[2] / 10.0, q1[2] / 10.0));
             if (dlb != null) t.append("  BLER DL (код ≈ %) ").append(fmt(dlb, "")).append('\n');
         }
         if (ulb != null || grant != null || tx != null) {

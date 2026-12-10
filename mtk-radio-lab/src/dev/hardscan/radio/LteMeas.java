@@ -18,7 +18,7 @@ final class LteMeas {
 
     void clear() {
         objects.clear(); reports.clear(); reportEvent.clear(); ids.clear(); gap = null; sMeasure = null;
-        tm = cqi = sr = srs = ulPower = pdschPa = null; scells.clear();
+        tm = cqi = sr = srs = ulPower = pdschPa = altCqi = null; qam256 = null; scells.clear();
     }
 
     /** SCells added by RRC (sCellToAddModList-r10): index → "earfcn/pci" (+ DL bandwidth), kept until RRC release. */
@@ -48,7 +48,8 @@ final class LteMeas {
             if (b.read(1) != 0 || b.read(3) != 0) return null;
             b.flag();                                               // nonCriticalExtension
             clear();
-            radioResource(b, out);
+            phySetup = true;
+            try { radioResource(b, out); } finally { phySetup = false; }
         } catch (IndexOutOfBoundsException e) {
             out.json.append(",\"partial\":true");
         }
@@ -417,7 +418,11 @@ final class LteMeas {
     }
 
     /** Last PhysicalConfigDedicated parts of this SIM, kept until RRC release; shown on the measurement page. */
-    String tm, cqi, sr, srs, ulPower, pdschPa;
+    String tm, cqi, sr, srs, ulPower, pdschPa, altCqi;
+    /** PDSCH MCS table of the PCell: TRUE 256QAM (altCQI-Table-r12), FALSE 64QAM (full setup without it), null unknown. */
+    Boolean qam256;
+    /** Set while the radioResourceConfigDedicated of an RRC Connection Setup is walked: it is a full configuration. */
+    private boolean phySetup;
 
     /** PhysicalConfigDedicated (36.331 Rel-8 root, v920 and r10 antenna info from the extensions). */
     private String physical(OtaScan.Bits b) {
@@ -493,8 +498,34 @@ final class LteMeas {
             } else sr = "SR выкл";
             t.append(" · ").append(sr);
         }
+        boolean setupPhy = phySetup;
+        if (setupPhy) qam256 = Boolean.FALSE;                       // a full configuration without altCQI-Table: 64QAM table
         if (ext) {
             OtaScan.Bits[] e = b.extensions();
+            // Groups: [0] v920, [1] r10, [2] additionalSpectrumEmissionCA-r10, [3] r11, [4] v1250 (cqi-ReportConfigPCell-v1250)
+            if (e.length > 4 && e[4] != null) {
+                try {
+                    OtaScan.Bits g = e[4];
+                    boolean ant = g.flag(), eimta = g.flag(), eimtaP = g.flag(), pucch = g.flag(), cqiP = g.flag();
+                    g.skip(3);
+                    if (ant) g.read(1);
+                    if (eimta || eimtaP) throw new IndexOutOfBoundsException();
+                    if (pucch && g.flag()) g.read(11);
+                    if (cqiP) {
+                        boolean pat = g.flag(), both = g.flag(), ap = g.flag(), alt = g.flag();
+                        if (pat && g.flag()) g.skip(10);
+                        if (both || ap) throw new IndexOutOfBoundsException();
+                        if (alt) {
+                            int v = g.read(2);
+                            qam256 = Boolean.TRUE;
+                            altCqi = new String[]{"все подкадры", "набор CSI 1", "набор CSI 2", "?"}[v];
+                            t.append(" · 256QAM (altCQI-Table ").append(altCqi).append(')');
+                        }
+                    }
+                } catch (IndexOutOfBoundsException ignored) {
+                    // a v1250 part this decoder does not walk: 256QAM stays as known before
+                }
+            }
             if (e.length > 1 && e[1] != null) {                     // r10 group: antennaInfo-r10 first
                 OtaScan.Bits g = e[1];
                 boolean ant = g.flag();
@@ -675,8 +706,9 @@ final class LteMeas {
     /** Overview lines of the configuration: measId → object and event. */
     /** Dedicated physical layer and SCells of the connection (NSG «PHY config» / «CA»). */
     void phyOverview(StringBuilder t, String prefix) {
-        if (tm == null && cqi == null && sr == null && srs == null && ulPower == null && pdschPa == null && scells.isEmpty()) return;
+        if (tm == null && cqi == null && sr == null && srs == null && ulPower == null && pdschPa == null && qam256 == null && scells.isEmpty()) return;
         t.append(prefix).append("Физический уровень (RRC)\n");
+        if (qam256 != null) t.append("    Таблица MCS DL: ").append(qam256 ? "256QAM (altCQI " + altCqi + ")" : "64QAM").append('\n');
         if (tm != null || pdschPa != null) t.append("    ").append(tm != null ? tm : "").append(tm != null && pdschPa != null ? " · " : "").append(pdschPa != null ? pdschPa : "").append('\n');
         if (cqi != null) t.append("    ").append(cqi).append('\n');
         if (sr != null) t.append("    ").append(sr).append('\n');

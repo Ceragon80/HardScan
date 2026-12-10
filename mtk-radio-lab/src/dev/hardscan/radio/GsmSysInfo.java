@@ -202,9 +202,10 @@ final class GsmSysInfo {
             int rac = b.get(8);
             b.get(1);
             int prio = b.get(3), nco = b.get(2), nmo = b.get(2);
-            b.get(3);
+            int t3168 = b.get(3);
             int t3192 = b.get(3);
-            b.get(9);
+            int drxMax = b.get(3); b.get(2);
+            int bsCvMax = b.get(4);
             if (b.opt()) b.get(9);
             boolean egprs = false, dtm = false;
             if (b.opt()) {
@@ -217,7 +218,8 @@ final class GsmSysInfo {
             }
             int[] t3192ms = { 500, 1000, 1500, 0, 80, 120, 160, 200 };
             return ",\"bcchChangeMark\":" + mark + ",\"rac\":" + rac + ",\"nmo\":\"" + (nmo == 0 ? "I" : nmo == 1 ? "II" : nmo == 2 ? "III" : "?")
-                + "\",\"priorityAccessThr\":" + prio + ",\"networkControlOrder\":" + nco + ",\"t3192Ms\":" + t3192ms[t3192]
+                + "\",\"priorityAccessThr\":" + prio + ",\"networkControlOrder\":" + nco + ",\"t3168Ms\":" + (t3168 + 1) * 500 + ",\"t3192Ms\":" + t3192ms[t3192]
+                + ",\"drxTimerMaxS\":" + (drxMax == 0 ? 0 : 1 << (drxMax - 1)) + ",\"bsCvMax\":" + bsCvMax
                 + ",\"egprs\":" + egprs + ",\"dtm\":" + dtm;
         } catch (IndexOutOfBoundsException e) {
             return null;

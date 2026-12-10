@@ -1,0 +1,158 @@
+package dev.hardscan.radio;
+
+import java.util.Locale;
+
+/**
+ * Plain EPS NAS messages from the modem trace (24.301): TAU Accept and EMM Information. The trace carries them
+ * deciphered. Identities (GUTI, MS identity) are skipped and never logged.
+ */
+final class LteNas {
+    private LteNas() {}
+
+    /** {json fields, text} or null. */
+    static String[] decode(String name, byte[] r, int d, int n) {
+        try {
+            int h = (r[d] & 255) >> 4;
+            int o = d + (h >= 1 && h <= 4 ? 6 : 0);                 // security-protected header: skip MAC and SQN
+            int end = d + n;
+            if (o + 2 > end) return null;
+            int type = r[o + 1] & 255;
+            if (type == 0x49) return tauAccept(r, o + 2, end);
+            if (type == 0x61) return emmInformation(r, o + 2, end);
+            return null;
+        } catch (IndexOutOfBoundsException e) {
+            return null;
+        }
+    }
+
+    /** GPRS timer (10.5.7.3): T3412, T3423, T3402. */
+    static String timer(int v) {
+        int u = v >> 5, x = v & 31;
+        switch (u) {
+            case 0: return x * 2 + " с";
+            case 1: return x + " мин";
+            case 2: return x * 6 + " мин";
+            default: return "выкл";
+        }
+    }
+
+    /** GPRS timer 3 (10.5.7.4a): T3412 extended. */
+    static String timer3(int v) {
+        int u = v >> 5, x = v & 31;
+        switch (u) {
+            case 0: return x * 10 + " мин";
+            case 1: return x + " ч";
+            case 2: return x * 10 + " ч";
+            case 3: return x * 2 + " с";
+            case 4: return x * 30 + " с";
+            case 5: return x + " мин";
+            case 6: return x * 320 + " ч";
+            default: return "выкл";
+        }
+    }
+
+    private static final String[] RESULT = {"TA обновлена", "TA и LA обновлены (combined)", "?", "?",
+        "TA обновлена, ISR активен", "TA и LA обновлены, ISR активен", "?", "?"};
+
+    private static String[] tauAccept(byte[] r, int o, int end) {
+        StringBuilder j = new StringBuilder(), t = new StringBuilder();
+        int result = r[o++] & 7;
+        j.append(",\"epsUpdateResult\":\"").append(RESULT[result]).append('"');
+        t.append(RESULT[result]);
+        while (o < end) {
+            int iei = r[o] & 255;
+            if (iei >= 0x80) {                                      // type 1 (half-octet) IE
+                int hi = iei >> 4, v = iei & 15;
+                if (hi == 0xF) { j.append(",\"additionalUpdateResult\":").append(v & 3); if ((v & 3) == 2) t.append(" · только SMS"); }
+                o++;
+                continue;
+            }
+            switch (iei) {
+                case 0x5A: { String v = timer(r[o + 1] & 255); j.append(",\"t3412\":\"").append(v).append('"'); t.append(" · T3412 ").append(v); o += 2; break; }
+                case 0x59: { String v = timer(r[o + 1] & 255); j.append(",\"t3423\":\"").append(v).append('"'); t.append(" · T3423 ").append(v); o += 2; break; }
+                case 0x17: { String v = timer(r[o + 1] & 255); j.append(",\"t3402\":\"").append(v).append('"'); t.append(" · T3402 ").append(v); o += 2; break; }
+                case 0x53: { int c = r[o + 1] & 255; j.append(",\"emmCause\":").append(c); t.append(" · причина #").append(c); o += 2; break; }
+                case 0x13: {                                        // LAI: PLMN + LAC
+                    int lac = (r[o + 4] & 255) << 8 | (r[o + 5] & 255);
+                    j.append(",\"lac\":").append(lac); t.append(" · LAC ").append(lac); o += 6; break;
+                }
+                case 0x54: {                                        // TAI list
+                    int len = r[o + 1] & 255, p = o + 2, stop = p + len;
+                    StringBuilder tacs = new StringBuilder();
+                    while (p < stop) {
+                        int type = (r[p] >> 5) & 3, k = (r[p] & 31) + 1;
+                        p++;
+                        if (type == 0) { p += 3; for (int i = 0; i < k; i++, p += 2) tacs.append(tacs.length() == 0 ? "" : ",").append((r[p] & 255) << 8 | (r[p + 1] & 255)); }
+                        else if (type == 1) { p += 3; int tac = (r[p] & 255) << 8 | (r[p + 1] & 255); p += 2; tacs.append(tacs.length() == 0 ? "" : ",").append(tac); if (k > 1) tacs.append('…').append(tac + k - 1); }
+                        else { for (int i = 0; i < k; i++, p += 5) tacs.append(tacs.length() == 0 ? "" : ",").append((r[p + 3] & 255) << 8 | (r[p + 4] & 255)); }
+                    }
+                    j.append(",\"taiList\":\"").append(tacs).append('"'); t.append(" · TAC ").append(tacs);
+                    o = stop; break;
+                }
+                case 0x64: {                                        // EPS network feature support
+                    int len = r[o + 1] & 255, v = r[o + 2] & 255;
+                    boolean vops = (v & 1) != 0, emc = (v & 2) != 0;
+                    j.append(",\"imsVoPs\":").append(vops).append(",\"emergencyBearer\":").append(emc);
+                    t.append(" · VoLTE (IMS VoPS) ").append(vops ? "да" : "нет");
+                    o += 2 + len; break;
+                }
+                case 0x5E: {
+                    int len = r[o + 1] & 255; String v = timer3(r[o + 2] & 255);
+                    j.append(",\"t3412ext\":\"").append(v).append('"'); t.append(" · T3412 ext ").append(v); o += 2 + len; break;
+                }
+                case 0x7A: case 0x7C: { int len = (r[o + 1] & 255) << 8 | (r[o + 2] & 255); o += 3 + len; break; }   // TLV-E
+                default: o += 2 + (r[o + 1] & 255);                 // GUTI, MS identity and other TLV: skipped
+            }
+        }
+        return new String[]{j.toString(), t.toString()};
+    }
+
+    private static String[] emmInformation(byte[] r, int o, int end) {
+        StringBuilder j = new StringBuilder(), t = new StringBuilder();
+        while (o < end) {
+            int iei = r[o] & 255;
+            if (iei >= 0x80) { o++; continue; }
+            if (iei == 0x47) {                                      // universal time and local time zone, BCD swapped
+                int[] v = new int[7];
+                for (int i = 0; i < 6; i++) { int b = r[o + 1 + i] & 255; v[i] = (b & 15) * 10 + (b >> 4 & 15); }
+                int tzb = r[o + 7] & 255, q = (tzb & 15) * 10 + (tzb >> 4 & 7);
+                boolean neg = (tzb & 8) != 0;
+                String time = String.format(Locale.ROOT, "20%02d-%02d-%02d %02d:%02d:%02d UTC, пояс %s%.2f ч", v[0], v[1], v[2], v[3], v[4], v[5], neg ? "−" : "+", q / 4.0);
+                j.append(",\"networkTime\":\"").append(time).append('"'); t.append(t.length() == 0 ? "" : " · ").append("время сети ").append(time);
+                o += 8;
+            } else if (iei == 0x46) {                               // local time zone
+                o += 2;
+            } else if (iei == 0x43 || iei == 0x45) {
+                int len = r[o + 1] & 255;
+                String nm = name(r, o + 2, len);
+                String key = iei == 0x43 ? "fullName" : "shortName";
+                j.append(",\"").append(key).append("\":\"").append(nm.replace("\"", "'")).append('"');
+                if (iei == 0x43 || t.indexOf("сеть ") < 0) t.append(t.length() == 0 ? "" : " · ").append("сеть «").append(nm).append('»');
+                o += 2 + len;
+            } else if (iei == 0x49) {                               // network daylight saving time
+                o += 3;
+            } else o += 2 + (r[o + 1] & 255);
+        }
+        return new String[]{j.toString(), t.toString()};
+    }
+
+    /** Network name (10.5.3.5a): GSM 7-bit packed or UCS2. */
+    static String name(byte[] r, int o, int len) {
+        int first = r[o] & 255, scheme = first >> 4 & 7, spare = first & 7;
+        if (scheme == 1) {
+            StringBuilder s = new StringBuilder();
+            for (int i = o + 1; i + 1 < o + len; i += 2) s.append((char) ((r[i] & 255) << 8 | (r[i + 1] & 255)));
+            return s.toString();
+        }
+        int bits = (len - 1) * 8 - spare, chars = bits / 7;
+        StringBuilder s = new StringBuilder();
+        for (int c = 0; c < chars; c++) {
+            int bit = c * 7, b = o + 1 + bit / 8, sh = bit % 8;
+            int v = (r[b] & 255) >> sh;
+            if (sh > 1 && b + 1 < o + len) v |= (r[b + 1] & 255) << (8 - sh);
+            v &= 0x7f;
+            s.append(v >= 32 && v < 127 && v != 0x40 && v != 0x24 ? (char) v : v == 0 ? '@' : '?');
+        }
+        return s.toString().trim();
+    }
+}
