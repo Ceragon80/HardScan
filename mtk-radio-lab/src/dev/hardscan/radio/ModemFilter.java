@@ -151,6 +151,9 @@ final class ModemFilter {
         // command 7 per range "0f 00 kind lo16 hi16 bitmap" (setFilterRange, first byte 0x0f where the filter file has 0x03).
         // Ranges with an empty bitmap are not sent: they would switch the whole range off.
         out.write(frame(new byte[0], 1, seq++));
+        // NSG also switches kind 3 off as a whole ("set filter 3") and sets kind 4 (OTA); here only ask the modem
+        // which ranges those kinds have, so the next step knows what they are.
+        for (int k : new int[]{2, 3, 4}) out.write(frame(new byte[]{1, (byte) k, 0}, 5, seq++));
         for (int i = 0; i + 16 <= a.length; ) {
             if ((a[i] & 0xff) != 0xac || (a[i + 1] & 0xff) != 0xca || (a[i + 2] & 0xff) != 0xef || a[i + 3] != 0x10) { i++; continue; }
             int len = (a[i + 4] & 0xff) | (a[i + 5] & 0xff) << 8 | (a[i + 6] & 0xff) << 16;
