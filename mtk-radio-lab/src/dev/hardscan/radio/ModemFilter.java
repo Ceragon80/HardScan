@@ -127,17 +127,28 @@ final class ModemFilter {
             while ((n = in.read(b)) > 0) o.write(b, 0, n); a = o.toByteArray();
         }
         java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
-        int seq = 1;
-        // Command 1 without payload first (NSG sends it with a 500 ms wait and reads two 64-byte strings from the answer):
-        // an answer frame in the stream shows that host commands written into the PTY reach the modem at all.
+        int seq = 1, lastKind = -1;
+        // Order of libqtrun_arch_jni.so (NSG, 0x234ae20): command 1 (version strings), then per kind (0 ICD events,
+        // 1 ICD records) command 5 "01 kind 00" (queryFilterRange: the modem answers with its u16 lo/hi ranges) and
+        // command 7 per range "0f 00 kind lo16 hi16 bitmap" (setFilterRange, first byte 0x0f where the filter file has 0x03).
+        // Ranges with an empty bitmap are not sent: they would switch the whole range off.
         out.write(frame(new byte[0], 1, seq++));
         for (int i = 0; i + 16 <= a.length; ) {
             if ((a[i] & 0xff) != 0xac || (a[i + 1] & 0xff) != 0xca || (a[i + 2] & 0xff) != 0xef || a[i + 3] != 0x10) { i++; continue; }
             int len = (a[i + 4] & 0xff) | (a[i + 5] & 0xff) << 8 | (a[i + 6] & 0xff) << 16;
             if (len < 0 || i + 16 + len > a.length) break;
             int c0 = i + 16 + 8;
-            if (len >= 28 && a[c0] == 0x12 && a[c0 + 6] == 7 && a[c0 + 7] == 0)
-                out.write(frame(java.util.Arrays.copyOfRange(a, c0 + 12, i + 16 + len), 7, seq++));
+            if (len >= 28 && a[c0] == 0x12 && a[c0 + 6] == 7 && a[c0 + 7] == 0) {
+                byte[] pl = java.util.Arrays.copyOfRange(a, c0 + 12, i + 16 + len);
+                boolean any = false;
+                for (int k = 7; k < pl.length; k++) any |= pl[k] != 0;
+                int kind = pl[2] & 0xff;
+                if (any && (kind == 0 || kind == 1)) {
+                    if (kind != lastKind) { out.write(frame(new byte[]{1, (byte) kind, 0}, 5, seq++)); lastKind = kind; }
+                    pl[0] = 0x0f;
+                    out.write(frame(pl, 7, seq++));
+                }
+            }
             i += 16 + len;
         }
         if (out.size() == 0) return null;
@@ -158,6 +169,17 @@ final class ModemFilter {
         f.putInt(0x10efcaac).putInt(outer).putInt(0xa010).putInt(0x10ef6abc ^ outer)
             .putInt(0x817).putInt(0xe5cfdbac).putInt(w0).putInt(w1).putInt(w0 + w1).put(payload);
         return f.array();
+    }
+
+    /** emdlogger's own log (tag EMDLOGGER1) since epochMs, last 400 lines: shows what it did with host commands. */
+    static java.util.List<String> emdloggerLog(long epochMs) {
+        java.util.List<String> out = new java.util.ArrayList<>();
+        try {
+            String t = String.format(java.util.Locale.ROOT, "%d.%03d", epochMs / 1000, epochMs % 1000);
+            String text = su("logcat -d -s EMDLOGGER1 -T " + t + " 2>/dev/null | grep -v 'MDL rate\\|ReadFromLogPort: Call count\\|ReadFromLogPort: max latency' | tail -400", 20, 120000);
+            for (String l : text.split("\n")) if (!l.trim().isEmpty()) out.add(l);
+        } catch (Exception e) { out.add("logcat: " + e.getMessage()); }
+        return out;
     }
 
     static String diagnose() throws IOException {
@@ -191,6 +213,7 @@ final class ModemFilter {
             + "echo \"-- pid $p $(cat /proc/$p/cmdline | tr '\\0' ' ')\"; for i in $(ls -l /proc/$p/fd 2>/dev/null | grep -o 'socket:\\[[0-9]*' | cut -d[ -f2); do "
             + "grep \" $i \" /proc/net/unix; done | head -20; ls -l /proc/$p/fd 2>/dev/null | grep -E 'dev/|data/' | grep -vE 'ashmem|binder|mali|pmsg|null|resource-cache'; done; "
             + "echo '## /dev/socket'; ls -la /dev/socket; "
+            + "echo '## logcat EMDLOGGER1'; timeout 20 logcat -d -s EMDLOGGER1 2>/dev/null | tail -1500; "
             + "echo '## logcat emdlogger'; timeout 20 logcat -d -b all 2>/dev/null | grep -iE 'emdlogger|mdlogger|catcher|filter|qtrun' | tail -400; "
             + "true ) > " + dir + "/report.txt 2>&1; echo done", 90, 2000);
         return "Диагностика сохранена: Download/radiolab_diag_" + t + "/ (report.txt и копии файлов)" + (out.contains("done") ? "" : " · " + out.trim());

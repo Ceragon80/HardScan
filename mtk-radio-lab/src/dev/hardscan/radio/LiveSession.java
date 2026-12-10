@@ -37,6 +37,7 @@ final class LiveSession {
     }
     /** Capture length in seconds, passed to the native helper (10..600). */
     int seconds=30;
+    private long startEpochMs;
     void run(Context context,String executable,File file,Observer observer){
         StringBuilder report=new StringBuilder();
         try(Writer log=new BufferedWriter(new OutputStreamWriter(new FileOutputStream(file),StandardCharsets.UTF_8))){
@@ -54,6 +55,7 @@ final class LiveSession {
                 ModemFilter.State filter=ModemFilter.status();
                 log.write(filter.json()+"\n");
                 String inst=ModemFilter.lastInstall;if(inst!=null)log.write(inst+"\n");
+                startEpochMs=System.currentTimeMillis()-2000;
                 String icdArg="";
                 if(context.getSharedPreferences(ModemFilter.PREFS,0).getBoolean(ModemFilter.ICD_PLUS,false)){
                     File f=ModemFilter.icdPlusFile(context);
@@ -139,6 +141,8 @@ final class LiveSession {
             speedTestEvents.writeTo(log);
             SibCache.save(context.getFilesDir());
             log.write(new JSONObject().put("source","mtk.live.sib_cache_saved").put("save",SibCache.saveStatus).toString()+"\n");
+            if(startEpochMs!=0)for(String l:ModemFilter.emdloggerLog(startEpochMs))
+                log.write(new JSONObject().put("source","mtk.live.emdlogger_log").put("line",l).toString()+"\n");
             log.write(summary.toString()+"\n");
             log.flush();observer.done(result);
         }catch(Exception e){observer.done("Ошибка журнала: "+e.getMessage());}
