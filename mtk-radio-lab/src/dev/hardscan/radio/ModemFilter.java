@@ -180,10 +180,15 @@ final class ModemFilter {
      * Restarting emdlogger puts the stock filter back, which is what it is anyway.
      */
     static String setVerbose(boolean on) throws IOException {
-        String out = su("setprop persist.vendor.mdlog1.logmuch " + (on ? "true" : "false")
-            + "; stop emdlogger; sleep 1; start emdlogger; sleep 2; echo prop=$(getprop persist.vendor.mdlog1.logmuch) pid=$(pidof emdlogger)", 20, 4000);
+        String out = su("old=$(pidof emdlogger); setprop persist.vendor.mdlog1.logmuch " + (on ? "true" : "false")
+            + "; stop emdlogger; sleep 1; start emdlogger; sleep 3; echo prop=$(getprop persist.vendor.mdlog1.logmuch) pid=$old→$(pidof emdlogger); "
+            + "logcat -d -s EMDLOGGER1 2>/dev/null | grep PROP_ENABLE | tail -1", 25, 4000);
         return (on ? "Подробный журнал emdlogger включён" : "Подробный журнал emdlogger выключен")
             + " (emdlogger перезапущен: " + out.trim() + ")";
+    }
+
+    static String pid(String name) {
+        try { return su("pidof " + name, 5, 200).trim(); } catch (Exception e) { return "?"; }
     }
 
     /** A system property read as root, "?" when it cannot be read. */

@@ -172,6 +172,14 @@ static long long captureMs=30000;
    drops anything written earlier; so the commands go 1.5 s after the first modem data arrives, and again 5 s later. */
 static const char *injectPath=NULL;
 static long long startedAt=0;
+/* 203 zero bytes: emdlogger's host reader compares any read of exactly 203 bytes with its TMC switch packet and logs
+   "ccb Compare fail index=0 ..." at INFO level whatever its debug setting, then forwards the bytes to the modem.
+   So the line in its logcat proves it reads what we write into the PTY. */
+static void probe(int master){
+    unsigned char z[203];memset(z,0,sizeof(z));
+    ssize_t w=write(master,z,sizeof(z));
+    fprintf(stderr,"host_probe=%zd at_ms=%lld\n",w,now()-startedAt);fflush(stderr);
+}
 static void inject(int master){
     int fd=open(injectPath,O_RDONLY|O_CLOEXEC);
     if(fd<0){fprintf(stderr,"icd_inject_error=open:%d\n",errno);return;}
@@ -186,7 +194,7 @@ static void inject(int master){
 }
 static int capture(int master){
     long long end=now()+captureMs, firstData=-1;
-    int injected=injectPath==NULL?2:0;
+    int injected=injectPath==NULL?3:0;
     startedAt=now();
     unsigned char buf[16384];
     long long bytes=0, maxOutputWait=0, waitStarted=-1;
@@ -194,7 +202,10 @@ static int capture(int master){
     const char *reason="timer";
     int error=0, rc=0;
     while(!cancelled && now()<end){
-        if(injected<2 && firstData>=0 && now()>=firstData+(injected?6500:1500)){injected++;inject(master);}
+        if(injected<3 && firstData>=0 && now()>=firstData+(injected==0?1500:injected==1?2000:7000)){
+            if(injected==0)probe(master);else inject(master);
+            injected++;
+        }
         struct pollfd p[2]={{.fd=master,.events=POLLIN},{.fd=STDIN_FILENO,.events=POLLIN}};
         int res=poll(p,2,200);
         if(res<0){
