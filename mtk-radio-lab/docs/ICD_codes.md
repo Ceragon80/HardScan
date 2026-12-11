@@ -12,7 +12,7 @@
 | Поток | Документ | Имя | В приложении |
 |---|---|---|---|
 | 0x1d401 | 0x7500 | EL1_txPower_Headroom_Event (каждые 20 мс) | PHR |
-| 0x1d631 | 0x758c | EL2_PDCP_Configuration_Event | радиоканалы |
+| 0x1d631 | 0x758c | EL2_PDCP_Configuration_Event | радиоканалы: SN, EEA/EIA, discard, ROHC (1.42) |
 | 0x1d64d | 0x7593 | EL2_MAC_BSR_MAC_CE_Event | — (это и был «0x1d64d 44/с») |
 | 0x1d802 | 0x7600 | ERRC_RLF_Event | RLF |
 | 0x1d809 | 0x7602 | ERRC_State_Change_Event | состояние RRC |
@@ -24,7 +24,7 @@
 | 0x5c01d | 0x17007 | EL1_MIMO_PDSCH_Throughput0 (1 с, по несущей): бит/с, BLER, iBLER, TB | 1.20 |
 | 0x5c021 | 0x17008 | EL1_MIMO_PDSCH_Throughput1 (кодовое слово 1) | 1.20 |
 | 0x5c215 | 0x17085 | EL2_MAC_UL_TX_Statistics (100 мс): гранты, BSR, байты гранта, ожидающие данные | — |
-| 0x5c229 | 0x1708a | EL2_RLC_UL_Stats | — |
+| 0x5c229 | 0x1708a | EL2_RLC_UL_Stats | RLC на передаче: повторы, NACK, STATUS (1.42; до этого считалось HARQ) |
 | 0x5c239 | 0x1708e | EL2_PDCP_UL_Stats | исходящие пакеты по каналам |
 | 0x5c241/0x5c245 | 0x17090/0x17091 | EL2_IP_Throughput_DL/UL | скорость |
 | 0x5c401 | 0x17100 | ERRC_Serving_Cell_Info | сота |

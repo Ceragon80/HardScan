@@ -377,14 +377,24 @@ final class IcdScan {
         phMin[slot] = 99; phMax[slot] = -99; phSum[slot] = 0; phN[slot] = 0; phTick[slot] = tick;
     }
 
+    /** "RB Cfg Idx" of the EL2 records (MDDB ICD): 0..31 DRB1..DRB32, 32 SRB0, 33 SRB1, 34 SRB2. Until 1.41 the
+     *  index was shown as the DRB id, one too low (DRB3 for the DRB4 of the RRC configuration). */
+    static String rbName(int cfg) {
+        return cfg == 32 ? "SRB0" : cfg == 33 ? "SRB1" : cfg == 34 ? "SRB2" : cfg < 32 ? "DRB" + (cfg + 1) : "RB" + cfg;
+    }
+
+    private static final String[] CIPHER = {"EEA0", "EEA1", "EEA2", "EEA3"};
+
     static final int BEARERS = 0x1d631;
     private final String[] lastBearers = new String[2];
     @SuppressWarnings("unchecked")
     private final java.util.Map<String, String>[] bearerSet = new java.util.Map[]{new java.util.TreeMap<String, String>(), new java.util.TreeMap<String, String>()};
 
-    /** 0x1d631: radio bearers. u32 version | u32 count | entries of 32 bytes: u8 id (0x21 SRB1, 0x22 SRB2,
-     *  otherwise DRB id) | u8 | 30 bytes not decoded yet. Each record lists only the bearers set up or changed
-     *  (RRC setup, reconfiguration, handover); the full set is kept here until the RRC release. */
+    /** 0x1d631 = EL2_PDCP_Configuration_Event (MDDB ICD): u32 version | u32 count | entries of 32 bytes: u8 RB cfg
+     *  index | u8 PDCP re-establishment | u8 UL SN bits | u8 DL SN bits | u8 cipher (0 EEA0 … 3 EEA3) | u8 integrity
+     *  (0 EIA0 … 3 EIA3) | u16 discardTimer ms (0xffff infinity) | u8 ROHC (0 off) | …. Each record lists only the
+     *  bearers set up or changed (RRC setup, reconfiguration, handover); the full set is kept here until the RRC
+     *  release. Checked: DRB4/DRB5 of the RRC configuration, SN 15/5 bits for DRB/SRB, EEA2, discard 300 ms. */
     private void bearers(byte[] r, int b, int n, int slot, long nowMs) {
         long count = u32(r, b + 4);
         if (count == 0 || count > 16 || 8 + 32 * count > n) return;
@@ -393,12 +403,16 @@ final class IcdScan {
             .append(",\"icd\":\"0x1d631\",\"bearers\":[");
         for (int k = 0; k < count; k++) {
             int o = b + 8 + 32 * k, id = r[o] & 255;
-            String name = id == 0x21 ? "SRB1" : id == 0x22 ? "SRB2" : "DRB" + id;
+            String name = rbName(id);
             if (k > 0) row.append(',');
-            StringBuilder raw = new StringBuilder();
-            for (int i = 1; i < 16; i++) raw.append(String.format(Locale.ROOT, "%02x", r[o + i] & 255));
-            row.append("{\"rb\":\"").append(name).append("\",\"raw\":\"").append(raw).append("\"}");
-            bearerSet[slot].put(name, raw.toString());
+            int ulSn = r[o + 2] & 255, dlSn = r[o + 3] & 255, ci = r[o + 4] & 255, in = r[o + 5] & 255, discard = (r[o + 6] & 255) | (r[o + 7] & 255) << 8, rohc = r[o + 8] & 255;
+            String sec = (ci < 4 ? CIPHER[ci] : "EEA?" + ci) + "/EIA" + in;
+            String desc = "SN " + (ulSn == dlSn ? "" + ulSn : ulSn + "/" + dlSn) + " бит · " + sec
+                + (id < 32 ? " · discard " + (discard == 0xffff ? "∞" : discard + " мс") : "") + (rohc != 0 ? " · ROHC" : "");
+            row.append("{\"rb\":\"").append(name).append("\",\"reestablish\":").append(r[o + 1] & 255).append(",\"ulSnBits\":").append(ulSn)
+                .append(",\"dlSnBits\":").append(dlSn).append(",\"cipher\":\"").append(ci < 4 ? CIPHER[ci] : "" + ci).append("\",\"integrity\":\"EIA").append(in)
+                .append("\",\"discardMs\":").append(discard).append(",\"rohc\":").append(rohc).append('}');
+            bearerSet[slot].put(name, desc);
         }
         row.append("],\"all\":\"").append(String.join(" ", bearerSet[slot].keySet())).append('"');
         String s = row.toString();
@@ -735,39 +749,54 @@ final class IcdScan {
     private final long[] harqMs = new long[2];
     private final int[] harqTb = new int[2], harqNack = new int[2];
 
-    /** 0x5c229: uplink HARQ statistics of the last period. u8 version | u8 | u16 | u32 blocks | u32 period ms, then
-     *  blocks of 132 bytes from @12; in a block from +8: u32 TBs | u32 ACK | u32 bytes | u32 | u32 ACKed bytes |
-     *  u32 NACK | u32 | u32 DTX (TBs = ACK + NACK + DTX), then the same counters since the session start.
-     *  Bytes per second follow the UL rate (0x5c245), not the DL rate: checked in a download-then-upload test. */
+    /** 0x5c229 = EL2_RLC_UL_Stats, version 3 (MDDB ICD), once a second: u8 version | u24 unrecoverable errors (AM PDUs
+     *  dropped after maxRetxThreshold, since attach) | u32 RBs | u32 period ms, then per RB 132 bytes: u8 cfg index |
+     *  u8 mode (0 AM, 1 UM) | u8 RB id | u8 EBI | u8 LCID | u8 re-establishments | u16 | u32 PDUs | u32 new data PDUs |
+     *  u32 their bytes | u32 SDUs | u32 SDU bytes | u32 STATUS PDUs sent (our ACK/NACK of the DL) | u32 their bytes |
+     *  u32 retransmitted PDUs | u32 their bytes | u32 STATUS received | u32 NACK PDUs | u32 NACK segments | u32 invalid |
+     *  u32 polls | u32 t-PollRetransmit expiries, then totals since the RLC re-establishment. PDUs = new + STATUS +
+     *  retransmissions in every record. Until 1.41 these were shown as UL HARQ (ACK/NACK/DTX). */
     private void ulHarq(byte[] r, int b, int n, int slot, long nowMs) {
         long blocks = u32(r, b + 4), period = u32(r, b + 8);
         if (blocks < 1 || blocks > 8 || 12 + 132 * blocks > n || period == 0 || period > 60000) return;
         decoded++;
-        StringBuilder row = new StringBuilder("{\"source\":\"%SRC%.lte_ul_harq\",\"sim\":").append(slot + 1)
-            .append(",\"icd\":\"0x5c229\",\"periodMs\":").append(period).append(",\"blocks\":[");
-        long tb = 0, nack = 0;
+        long unrec = u32(r, b) >>> 8;
+        StringBuilder row = new StringBuilder("{\"source\":\"%SRC%.lte_rlc_ul\",\"sim\":").append(slot + 1)
+            .append(",\"icd\":\"0x5c229\",\"periodMs\":").append(period).append(",\"unrecoverable\":").append(unrec).append(",\"rbs\":[");
+        long pdus = 0, retx = 0, nacks = 0, status = 0, expiries = 0;
         StringBuilder per = new StringBuilder();
         for (int k = 0; k < blocks; k++) {
             int o = b + 12 + 132 * k;
-            long t = u32(r, o + 8), ack = u32(r, o + 12), bytes = u32(r, o + 16), acked = u32(r, o + 24), nk = u32(r, o + 28), dtx = u32(r, o + 36);
-            int id = r[o] & 255;
-            String rb = id == 0x21 ? "SRB1" : id == 0x22 ? "SRB2" : "DRB" + id;
-            if (t > 0) per.append(per.length() == 0 ? "" : ", ").append(rb).append(' ').append(t).append(" TB ")
-                .append(bytes).append(" Б").append(nk > 0 ? " NACK " + nk : "");
-            tb += t;
-            nack += nk;
-            if (t > 0 && id != 0x21 && id != 0x22) voiceCheck(slot, rb, t, bytes, nk, nowMs);
-            if (rb.equals(voiceRb[slot])) { voiceTb[slot] += t; voiceBytes[slot] += bytes; voicePeriodTb[slot] = t * 1000 / period; voicePeriodBytes[slot] = bytes * 1000 / period; }
+            int cfg = r[o] & 255, mode = r[o + 1] & 255;
+            long t = u32(r, o + 8), fresh = u32(r, o + 12), bytes = u32(r, o + 16), st = u32(r, o + 28), rt = u32(r, o + 36),
+                rtBytes = u32(r, o + 40), stRx = u32(r, o + 44), nk = u32(r, o + 48) + u32(r, o + 52), tpoll = u32(r, o + 64);
+            String rb = rbName(cfg);
+            if (t > 0) per.append(per.length() == 0 ? "" : ", ").append(rb).append(' ').append(fresh).append(" PDU ").append(bytes).append(" Б")
+                .append(rt > 0 ? " повт. " + rt : "").append(nk > 0 ? " NACK " + nk : "").append(st > 0 ? " STATUS↓ " + st : "");
+            pdus += t;
+            retx += rt;
+            nacks += nk;
+            status += st;
+            expiries += tpoll;
+            if (t > 0 && cfg < 32) voiceCheck(slot, rb, fresh, bytes, st + rt, nowMs);
+            if (rb.equals(voiceRb[slot])) { voiceTb[slot] += fresh; voiceBytes[slot] += bytes; voicePeriodTb[slot] = fresh * 1000 / period; voicePeriodBytes[slot] = bytes * 1000 / period; }
             if (k > 0) row.append(',');
-            row.append("{\"id\":").append(id).append(",\"rb\":\"").append(rb).append("\",\"tb\":").append(t).append(",\"ack\":").append(ack)
-                .append(",\"nack\":").append(nk).append(",\"dtx\":").append(dtx).append(",\"bytes\":").append(bytes)
-                .append(",\"ackedBytes\":").append(acked).append('}');
+            row.append("{\"rb\":\"").append(rb).append("\",\"mode\":\"").append(mode == 0 ? "AM" : "UM").append("\",\"ebi\":").append(r[o + 3] & 255)
+                .append(",\"lcid\":").append(r[o + 4] & 255).append(",\"pdus\":").append(t).append(",\"newPdus\":").append(fresh)
+                .append(",\"newBytes\":").append(bytes).append(",\"sdus\":").append(u32(r, o + 20)).append(",\"statusSent\":").append(st)
+                .append(",\"retx\":").append(rt).append(",\"retxBytes\":").append(rtBytes).append(",\"statusRx\":").append(stRx)
+                .append(",\"nackRx\":").append(nk).append(",\"polls\":").append(u32(r, o + 60)).append(",\"pollRetxExpiry\":").append(tpoll).append('}');
         }
         row.append(']');
         if (voiceRb[slot] != null) row.append(",\"voiceRb\":\"").append(voiceRb[slot]).append('"');
-        if (tb > 0) row.append(",\"nackPct\":").append(String.format(Locale.ROOT, "%.1f", 100.0 * nack / tb));
-        harqTb[slot] = (int) Math.min(Integer.MAX_VALUE, tb * 1000 / period);
-        harqNack[slot] = (int) nack;
+        long data = pdus - status;
+        if (data > 0) row.append(",\"retxPct\":").append(String.format(Locale.ROOT, "%.1f", 100.0 * retx / data));
+        harqTb[slot] = (int) Math.min(Integer.MAX_VALUE, data * 1000 / period);
+        harqNack[slot] = (int) retx;
+        harqData[slot] = data;
+        rlcNack[slot] = nacks;
+        rlcStatus[slot] = status * 1000 / period;
+        rlcUnrec[slot] = unrec;
         harqPer[slot] = per.toString();
         if (schedN[slot] > 0) {
             row.append(",\"grants\":").append(schedTb[slot]).append(",\"grantBytes\":").append(schedGrant[slot])
@@ -778,6 +807,18 @@ final class IcdScan {
         }
         harqMs[slot] = nowMs;
         pending.append(row).append(",\"elapsedMs\":").append(nowMs).append("}\n");
+    }
+
+    private final long[] harqData = new long[2], rlcNack = new long[2], rlcStatus = new long[2], rlcUnrec = new long[2];
+
+    /** "RLC UL 412 PDU/с · повторы 3.9 % · NACK от сети 8 · STATUS↓ 12/с" for the pages. */
+    private String rlcLine(int slot) {
+        StringBuilder t = new StringBuilder(String.format(Locale.ROOT, "RLC UL %d PDU/с · повторы %.1f %%", harqTb[slot],
+            harqData[slot] > 0 ? 100.0 * harqNack[slot] / harqData[slot] : 0.0));
+        if (rlcNack[slot] > 0) t.append(" · NACK от сети ").append(rlcNack[slot]);
+        if (rlcStatus[slot] > 0) t.append(" · STATUS↓ ").append(rlcStatus[slot]).append("/с");
+        if (rlcUnrec[slot] > 0) t.append(" · потеряно AM всего ").append(rlcUnrec[slot]);
+        return t.toString();
     }
 
     @SuppressWarnings("unchecked")
@@ -829,7 +870,7 @@ final class IcdScan {
         for (int k = 0; k < blocks; k++) {
             int o = b + 8 + 112 * k, id = (int) u32(r, o);
             long bytes = u32(r, o + 4), packets = u32(r, o + 28);
-            String rb = id == 0x21 ? "SRB1" : id == 0x22 ? "SRB2" : "DRB" + id;
+            String rb = rbName(id);
             if (k > 0) row.append(',');
             row.append("{\"rb\":\"").append(rb).append("\",\"bytes\":").append(bytes).append(",\"packets\":").append(packets).append('}');
             if (packets > 0) text.append(text.length() == 0 ? "" : ", ").append(rb).append(' ').append(packets).append(" пак. по ").append(bytes / packets).append(" Б");
@@ -994,7 +1035,7 @@ final class IcdScan {
         if (rateMs[slot] != 0 && nowMs - rateMs[slot] <= FRESH_MS)
             t.append(String.format(Locale.ROOT, "DL %.2f  UL %.2f Мбит/с\n", Math.max(0, dlBps[slot]) / 1e6, Math.max(0, ulBps[slot]) / 1e6));
         if (harqMs[slot] != 0 && nowMs - harqMs[slot] <= FRESH_MS && harqTb[slot] > 0)
-            t.append(String.format(Locale.ROOT, "UL HARQ %d TB/с · NACK %.1f %% · буфер до %d КБ\n", harqTb[slot], 100.0 * harqNack[slot] / harqTb[slot], bufShown[slot] / 1024));
+            t.append(rlcLine(slot)).append(String.format(Locale.ROOT, " · буфер до %d КБ\n", bufShown[slot] / 1024));
         if (phText[slot] != null && nowMs - phMs[slot] <= FRESH_MS) t.append("PHR ").append(phText[slot]).append('\n');
         return true;
     }
@@ -1049,7 +1090,7 @@ final class IcdScan {
         if (rate && (dlBps[slot] > 0 || ulBps[slot] > 0 || rrc[slot] == 4)) {
             t.append(String.format(Locale.ROOT, "  DL %.2f  UL %.2f Мбит/с", Math.max(0, dlBps[slot]) / 1e6, Math.max(0, ulBps[slot]) / 1e6));
             if (harqMs[slot] != 0 && nowMs - harqMs[slot] <= FRESH_MS && harqTb[slot] >= 20)
-                t.append(String.format(Locale.ROOT, " · UL BLER %.0f %%", 100.0 * harqNack[slot] / harqTb[slot]));
+                t.append(String.format(Locale.ROOT, " · повторы RLC UL %.0f %%", 100.0 * harqNack[slot] / Math.max(1, harqData[slot])));
             t.append('\n');
         }
         if (volte[slot] && voiceRb[slot] != null) voiceConfirmed[slot] = true;
@@ -1091,8 +1132,7 @@ final class IcdScan {
             if (caMs[slot] != 0 && nowMs - caMs[slot] <= FRESH_MS * 6 && caText[slot].length() > 0) t.append("  CA: ").append(caText[slot]).append('\n');
             if (rate) t.append(String.format(Locale.ROOT, "  DL %.2f Мбит/с  UL %.2f Мбит/с\n", Math.max(0, dlBps[slot]) / 1e6, Math.max(0, ulBps[slot]) / 1e6));
             if (harqMs[slot] != 0 && nowMs - harqMs[slot] <= FRESH_MS && harqTb[slot] > 0)
-                t.append(String.format(Locale.ROOT, "  UL HARQ %d TB/с  NACK %.1f %%  буфер до %d КБ\n", harqTb[slot],
-                    100.0 * harqNack[slot] / harqTb[slot], bufShown[slot] / 1024));
+                t.append("  ").append(rlcLine(slot)).append(String.format(Locale.ROOT, " · буфер до %d КБ\n", bufShown[slot] / 1024));
             if (harqMs[slot] != 0 && nowMs - harqMs[slot] <= FRESH_MS && harqPer[slot] != null && !harqPer[slot].isEmpty())
                 t.append("    по каналам: ").append(harqPer[slot]).append('\n');
             if (pdcpMs[slot] != 0 && nowMs - pdcpMs[slot] <= FRESH_MS && pdcpText[slot] != null && !pdcpText[slot].isEmpty())
@@ -1126,8 +1166,12 @@ final class IcdScan {
                 t.append('\n');
             }
             if (phText[slot] != null && nowMs - phMs[slot] <= FRESH_MS) t.append("  Запас мощности PHR ").append(phText[slot]).append('\n');
-            if (!bearerSet[slot].isEmpty()) t.append("  Радиоканалы: ").append(String.join(" ", bearerSet[slot].keySet()))
-                .append(voiceRb[slot] != null ? " · голос " + voiceRb[slot] : "").append('\n');
+            if (!bearerSet[slot].isEmpty()) {
+                t.append("  Радиоканалы: ").append(String.join(" ", bearerSet[slot].keySet()))
+                    .append(voiceRb[slot] != null ? " · голос " + voiceRb[slot] : "").append('\n');
+                for (java.util.Map.Entry<String, String> e : bearerSet[slot].entrySet())
+                    if (e.getValue() != null && !e.getValue().isEmpty()) t.append("    ").append(e.getKey()).append(": PDCP ").append(e.getValue()).append('\n');
+            }
             if (hoCount[slot] > 0 || releaseCount[slot] > 0) {
                 t.append("  Хэндоверов ").append(hoCount[slot]).append(pingPong[slot] > 0 ? " (пинг-понг " + pingPong[slot] + ")" : "").append(", разрывов соединения ").append(releaseCount[slot]).append('\n');
                 if (hoText[slot] != null) t.append("  Последний хэндовер: ").append(hoText[slot]).append('\n');
