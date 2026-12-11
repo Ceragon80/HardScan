@@ -48,6 +48,7 @@ final class L1CellScan {
     final GsmIdleScan gsmIdle = new GsmIdleScan(events);
     final OtaScan ota = new OtaScan(events);
     final RatTransitions rat = new RatTransitions(events);
+    final SipScan sip = new SipScan(events);
     private final Map<Long, Cell> cells = new HashMap<>();
 
     static final class Cell {
@@ -82,7 +83,12 @@ final class L1CellScan {
         }
         if (blockLeft > 0) {
             blockLeft--;
-            if (stream == 0) { host.accept(c, nowMs); record(c, nowMs, sink); }
+            if (stream == 0) {
+                host.accept(c, nowMs);
+                record(c, nowMs, sink);
+                sip.slot = mipc.volteCall(1) ? 1 : mipc.volteCall(0) ? 0 : mipc.callActive(1) != mipc.callActive(0) ? (mipc.callActive(1) ? 1 : 0) : sip.slot;
+                sip.accept(c, nowMs);
+            }
             else if (stream == 0x96) dsp.accept(c, nowMs);
             return;
         }

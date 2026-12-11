@@ -92,6 +92,12 @@ final class MipcScan {
         if (cs[slot] != null) cs[slot].gsm = true;
     }
 
+    /** A call of this SIM is being set up or in progress (any domain; mode not known before ALERTING). */
+    boolean callActive(int slot) {
+        CallState c = cs[slot];
+        return c != null && !c.gsm && c.mode != 0;
+    }
+
     /** A VoLTE call (mode 20) of this SIM is set up or in progress. */
     boolean volteCall(int slot) {
         CallState c = cs[slot];

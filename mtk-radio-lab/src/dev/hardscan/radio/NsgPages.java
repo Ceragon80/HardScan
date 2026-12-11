@@ -49,7 +49,9 @@ final class NsgPages {
             return true;
         }, "нет свежих измерений несущих");
         p[6] = powerPage(cells, dataSlot, power, nowMs);
-        StringBuilder sig = new StringBuilder("LTE (RRC, NAS)\n");
+        StringBuilder sig = new StringBuilder();
+        if (cells.sip.page(sig.append("VoLTE (IMS SIP)\n"))) sig.append('\n'); else sig.setLength(0);
+        sig.append("LTE (RRC, NAS)\n");
         cells.ota.signalling(sig, true, 60);
         sig.append("\nGSM\n");
         cells.ota.signalling(sig, false, 30);
