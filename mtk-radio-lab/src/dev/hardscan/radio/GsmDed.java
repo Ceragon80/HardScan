@@ -29,9 +29,9 @@ final class GsmDed {
 
     static synchronized void serving(int slot, int arfcn) { if (slot >= 0 && slot < 2) SERVING[slot] = arfcn; }
 
-    /** The CA of the cell that sent the assignment: the camped cell when its known BCC equals the TSC and its CA is long
-     *  enough, otherwise the only cell with that BCC and a long enough CA (the OTA record has no ARFCN; in 1796847398830
-     *  a reselection between SI1 and the assignment picked the wrong list before this check). Ordered as in
+    /** The CA of the cell that sent the assignment: the camped cell when its CA is long
+     *  enough (a list shorter than the highest MA index belongs to another cell, as after a reselection in
+     *  1796847398830), otherwise the only cell with BCC = TSC and a long enough CA. Ordered as in
      *  TS 44.018 10.5.2.21: increasing ARFCN, ARFCN 0 last. */
     /** CA of the last SI1 seen on each SIM's BCCH in the OTA trace, which carries no ARFCN: the camped cell's CA
      *  when the modem's own BCCH record (with ARFCN) did not come, as right after a CSFB redirect. */
@@ -52,9 +52,9 @@ final class GsmDed {
             int sv = slot >= 0 && slot < 2 ? SERVING[slot] : -1;
             java.util.TreeSet<Integer> own = CA.get(sv);
             if (own == null && slot >= 0 && slot < 2) own = LAST_SI1[slot];
-            Integer b = BSIC.get(sv);
-            if (own != null && own.size() >= need && b != null && (b & 7) == tsc) ca = own;
-            else if (own != null && own.size() >= need && b == null) { ca = own; unchecked = true; }   // e.g. just after CSFB
+            // An assignment always concerns the cell whose CCCH/SACCH carried it, the camped cell. Hopping channels
+            // may use any TSC (only the BCCH carrier must use TSC = BCC), so the TSC selects a cell only as a fallback.
+            if (own != null && own.size() >= need) ca = own;
             else {
                 for (java.util.Map.Entry<Integer, java.util.TreeSet<Integer>> e : CA.entrySet()) {
                     Integer bb = BSIC.get(e.getKey());
