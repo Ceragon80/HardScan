@@ -66,7 +66,8 @@ final class AndroidLteTa {
                 CellIdentityLte id = pick.getCellIdentity();
                 CellSignalStrengthLte s = pick.getCellSignalStrength();
                 int ta = s.getTimingAdvance();
-                if (!ok(ta) || ta < 0 || ta > 1282) continue;
+                // 1282 (the top of the range) is what the RIL reports for a SIM without a connection: no real TA
+                if (!ok(ta) || ta < 0 || ta >= 1282) continue;
                 text[slot] = String.format(Locale.ROOT, "TA %d ≈ %.0f м · %d/%d", ta, ta * METERS_PER_UNIT, id.getEarfcn(), id.getPci());
                 atMs[slot] = nowMs;
                 String row = "{\"source\":\"android.live.lte_ta\",\"sim\":" + (slot + 1) + ",\"earfcn\":" + id.getEarfcn() + ",\"pci\":" + id.getPci()
