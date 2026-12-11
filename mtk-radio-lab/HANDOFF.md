@@ -171,6 +171,13 @@ Measurement Report, NAS (без идентификаторов), затем эк
 `RadioActivity`: ряд кнопок-вкладок, `livePage`, `showPage()`. Офлайн-харнесс печатает страницы (`=== PAGE …`).
 Дальше: physicalConfigDedicated (CQI/SR/SRS), SCell r10, MCS/RB/мощность PUSCH, графики.
 
+### 1.34 · Подробный журнал emdlogger включается значением false
+
+1.33 на телефоне: emdlogger перезапущен (17201→17035, контекст su `u:r:ksu:s0`, SELinux Enforcing), но
+`PROP_ENABLE_DEBUG_LOG persist.vendor.mdlog1.logmuch = 0`. Функция 0x3ce40(имя, сравнить, по умолчанию) сравнивает
+значение с первой строкой: вызов из 0x29e00 — ("persist.vendor.mdlog1.logmuch", "false", "true"). Значит, отладка
+включается при `logmuch=false`, а без свойства (по умолчанию "true") выключена. 1.34 ставит false/true соответственно.
+
 ### 1.33 · Перезапуск emdlogger через kill -9
 
 На телефоне 1.32 показала `pid=17201→17201`: обычный `kill` emdlogger не завершил (видимо, перехватывает SIGTERM).

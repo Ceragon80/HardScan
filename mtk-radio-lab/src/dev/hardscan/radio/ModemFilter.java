@@ -212,14 +212,15 @@ final class ModemFilter {
     static final String EMD_VERBOSE = "emdVerbose";
 
     /**
-     * emdlogger's verbose log: debug lines are on when ro.build.type is eng or persist.vendor.mdlog1.logmuch is "true",
+     * emdlogger's verbose log: debug lines are on when ro.build.type is eng or persist.vendor.mdlog1.logmuch is "false"
+     * (0x3ce40 compares the value with "false", default "true"; seen on the phone: "true" gives PROP_ENABLE_DEBUG_LOG 0),
      * read once when emdlogger starts. With it the host reader logs "MAL_ccb_WriteToLogPort: write N bytes" and dumps
      * the host data it reads ("ccb READ ELT data"), so a capture shows whether ICD+ commands reach the modem.
      * Restarting emdlogger puts the stock filter back, which is what it is anyway.
      */
     static String setVerbose(boolean on) throws IOException {
         // "stop emdlogger" and plain kill did nothing in 1.25-1.32 (same PID): stop, then kill -9; init restarts the service.
-        String out = su("old=$(pidof emdlogger); setprop persist.vendor.mdlog1.logmuch " + (on ? "true" : "false")
+        String out = su("old=$(pidof emdlogger); setprop persist.vendor.mdlog1.logmuch " + (on ? "false" : "true")
             + "; svc=$(getprop | grep -o 'init.svc.[A-Za-z0-9_]*mdlog[A-Za-z0-9_]*\\]: \\[[a-z]*' | tr '\\n' ' '); "
             + "e1=$(stop emdlogger 2>&1); sleep 1; [ \"$(pidof emdlogger)\" = \"$old\" ] && e2=$(kill -9 $old 2>&1); for i in 1 2 3 4 5 6 7 8; do sleep 1; new=$(pidof emdlogger); [ -n \"$new\" ] && [ \"$new\" != \"$old\" ] && break; done; "
             + "[ -z \"$(pidof emdlogger)\" ] && start emdlogger && sleep 2; "
