@@ -78,8 +78,8 @@ final class GsmIdleScan {
         final Map<Integer, String> gprs = new HashMap<>();
         /** When each neighbour ARFCN entered the modem's list of strongest cells: the T of the C2 penalty timer. */
         final Map<Integer, Long> seenMs = new HashMap<>();
-        /** 0x1524 in dedicated mode: ordered power control level, maximum power (dBm), two quality bytes, time. */
-        int l1Level = -1, l1MaxDbm = -1, l1Q = -1, l1S = -1;
+        /** 0x1524 in dedicated mode: C/I (dB), maximum MS power (dBm), two unnamed quality bytes, time. */
+        int l1Ci = -1, l1MaxDbm = -1, l1Q = -1, l1S = -1;
         long l1Ms = -1;
     }
 
@@ -91,20 +91,19 @@ final class GsmIdleScan {
         int slot = dst - 0x111, b = 32;
         Sim s = sims[slot];
         if (msg == 0x1524 && len >= b + 32) {
-            // GSM L1 → RR, ≈ 1–2 per second (TS 45.008 measurement period), 32-byte body: @4/@6 RxLev full/sub (int16,
-            // 1/4 dBm) @8/@9 RxQual full/sub @12 u16 maximum MS power (dBm) @20 quality 0..24 @21 1 = dedicated
-            // @24 ordered power control level @30 second quality. Checked on call 1797016025611: power level follows
-            // the signal (13 → 3-5 as RxQual went to 7, 18 after the handover to a stronger cell with TA 1); @20 and @30
-            // fall with RxQual (r = −0.94 and −0.43) — shown raw until compared with NSG (C/I? radio link counter?).
+            // GSM L1 → RR in dedicated mode, 32-byte body: @4/@6 RxLev full/sub (int16, 1/4 dBm) @8/@9 RxQual full/sub
+            // @12 u16 maximum MS power (dBm, NSG "MS TxPower 33 dBm") @20 0..24 @21 1 = dedicated @24 C/I (dB) @30 15..29.
+            // C/I checked against NSG on cell 47 (Beeline, RxLev −85, RxQual 0): NSG 5.8–6.2 dB, here 5–9 dB on the
+            // same cell and level; 3–6 when RxQual is 7, 13–19 after a handover to a near cell. @20 and @30 still unnamed.
             if ((r[b + 21] & 255) != 1 || (r[b + 8] & 255) > 7) return;
-            s.l1Level = r[b + 24] & 255;
+            s.l1Ci = r[b + 24] & 255;
             s.l1MaxDbm = u16(r, b + 12);
             s.l1Q = r[b + 20] & 255;
             s.l1S = r[b + 30] & 255;
             s.l1Ms = nowMs;
             decoded++;
             row(slot, "gsm_l1_dedicated", ",\"rxlevFullDbm\":" + ((short) u16(r, b + 4)) / 4.0 + ",\"rxlevSubDbm\":" + ((short) u16(r, b + 6)) / 4.0
-                + ",\"rxqualFull\":" + (r[b + 8] & 255) + ",\"powerLevel\":" + s.l1Level + ",\"txDbm\":" + msTx(s) + ",\"txMaxDbm\":" + s.l1MaxDbm
+                + ",\"rxqualFull\":" + (r[b + 8] & 255) + ",\"ciDb\":" + s.l1Ci + ",\"txMaxDbm\":" + s.l1MaxDbm
                 + ",\"q20\":" + s.l1Q + ",\"q30\":" + s.l1S, nowMs);
         } else if (msg == 0x1523 && len >= b + 6) {
             int v = (short) u16(r, b + 4);
@@ -370,13 +369,6 @@ final class GsmIdleScan {
         return (int) Math.round(s.rxlev - (c.accessMin - 110) - Math.max(txDbm(s.arfcn, c.txMax) - p, 0));
     }
 
-    /** Ordered MS power (TS 45.005 4.1.1) capped by the MS maximum, dBm; -1 when unknown. */
-    private static int msTx(Sim s) {
-        if (s.l1Level < 0) return -1;
-        int v = txDbm(s.arfcn, s.l1Level);
-        return s.l1MaxDbm > 0 && v > s.l1MaxDbm ? s.l1MaxDbm : v;
-    }
-
     private static boolean dcs(int arfcn) { return arfcn >= 512 && arfcn <= 885; }
 
     /** MS_TXPWR_MAX_CCH power control level to dBm, TS 45.005 §4.1.1. */
@@ -459,8 +451,8 @@ final class GsmIdleScan {
                 .append(" · RACH: повторов ").append(c.maxRetrans).append(", Tx-integer ").append(c.txInteger)
                 .append(c.barred ? " · сота закрыта (CBA)" : " · доступ открыт").append(c.neci ? " · NECI" : "").append(c.reNotAllowed ? " · без восстановления" : "").append('\n');
         if (s.l1Ms >= 0 && nowMs - s.l1Ms <= FRESH_MS)
-            t.append("  Передача: ").append(msTx(s)).append(" дБм (уровень ").append(s.l1Level).append(", макс. ").append(s.l1MaxDbm)
-                .append(" дБм) · L1 q ").append(s.l1Q).append("/24, s ").append(s.l1S).append(" (предварительно)\n");
+            t.append("  Разговор: C/I ").append(s.l1Ci).append(" дБ · мощность телефона макс. ").append(s.l1MaxDbm)
+                .append(" дБм · L1 q ").append(s.l1Q).append("/24, s ").append(s.l1S).append(" (q и s — без названия)\n");
         java.util.TreeMap<Integer, GsmSysInfo.Si2quater> q = s.si2q.get(s.arfcn);
         if (q != null) {
             StringBuilder e = new StringBuilder();

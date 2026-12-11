@@ -212,21 +212,27 @@ final class GsmRrScan {
         return "range" + range;
     }
 
-    /** SI6: cell identity and location area of the serving cell. */
+    /** RADIO_LINK_TIMEOUT of SI6 (SACCH blocks), the value used in dedicated mode; -1 unknown. */
+    int rltSacch = -1;
+
+    /** SI6: cell identity, location area and SACCH cell options (radio link timeout) of the serving cell. */
     private void si6(byte[] r, int b, long nowMs) {
         int c = u16be(r, b);
         int m = (r[b + 2] & 15) * 100 + (r[b + 2] >> 4 & 15) * 10 + (r[b + 3] & 15);
         int d3 = r[b + 3] >> 4 & 15, n = (r[b + 4] & 15) * 10 + (r[b + 4] >> 4 & 15);
         if (d3 != 15) n = n * 10 + d3;
         int l = u16be(r, b + 5);
+        int opt = b + 7 < r.length ? r[b + 7] & 255 : -1;          // Cell Options (SACCH), 10.5.2.3a
+        int rl = opt < 0 ? -1 : 4 * ((opt & 15) + 1);
         decoded++;
         if (idle != null && lockedSlot < 0) {
             boolean s0 = idle.servingCid(0) == c, s1 = idle.servingCid(1) == c;
             if (s0 != s1) { lockedSlot = s1 ? 1 : 0; slot = lockedSlot; }
         }
-        if (c == cid && l == lac) return;
-        cid = c; lac = l; mcc = m; mnc = n;
-        row("gsm_si6", ",\"cid\":" + c + ",\"lac\":" + l + ",\"mcc\":" + m + ",\"mnc\":" + n, nowMs);
+        if (c == cid && l == lac && rl == rltSacch) return;
+        cid = c; lac = l; mcc = m; mnc = n; rltSacch = rl;
+        row("gsm_si6", ",\"cid\":" + c + ",\"lac\":" + l + ",\"mcc\":" + m + ",\"mnc\":" + n
+            + (opt < 0 ? "" : ",\"radioLinkTimeout\":" + rl + ",\"pwrc\":" + ((opt & 0x40) != 0) + ",\"dtxCode\":" + ((opt >> 4 & 3) | (opt >> 5 & 4))), nowMs);
     }
 
     /** Handover command: cell description (BCCH ARFCN, NCC, BCC), first channel, reference, power, optional IEs. */
@@ -636,6 +642,7 @@ final class GsmRrScan {
             dtx ? "  DTX" : ""));
         else t.append("  измерения ещё не готовы");
         if (ta >= 0) t.append("  TA ").append(ta);
+        if (rltSacch > 0) t.append("  RLT ").append(rltSacch);
         t.append('\n');
         if (codec != null) t.append("  ").append(chanType != null ? chanType + " · " : "").append("кодек ").append(codec).append(hoCount > 0 ? " · хэндоверов " + hoCount : "").append('\n');
         if (ccText != null && nowMs - ccMs < 60000) t.append("  Вызов (CC): ").append(ccText).append('\n');
