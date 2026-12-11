@@ -26,6 +26,10 @@ Android-приложение для POCO X6 Pro (MediaTek Dimensity 8300, root �
   `https://github.com/ceragon80/hardscan/actions/runs/<run_id>/artifacts/<artifact_id>`.
 - Перед релизом: поднять `versionCode`/`versionName` в `mtk-radio-lab/AndroidManifest.xml`, дописать раздел версии
   в `README.md` и `HANDOFF.md`, проверить декодеры офлайн на записях, commit + push, дождаться CI.
+- **Передача дел — после каждого изменения**, чтобы новый чат мог сразу продолжить: в `mtk-radio-lab/HANDOFF.md`
+  обновить номер версии в шапке, раздел версии и раздел 6 «Что делать дальше»; в `README.md` — раздел версии;
+  в `docs/Radio_Lab_decoding_status.xlsx` — статусы параметров. Скрипты и находки, нужные для продолжения,
+  класть в репозиторий (`mtk-radio-lab/tools/offline/`, `docs/`), а не только во временную папку. Всё — commit + push.
 - Папка `signing/` — ключи подписи: никогда не коммитить, не читать вслух, не показывать. Секреты подписи уже лежат
   в GitHub Actions, сборки ставятся поверх.
 - Декомпиляция прошивки модема и сторонних приложений (NSG и т. п.) разрешена владельцем.
