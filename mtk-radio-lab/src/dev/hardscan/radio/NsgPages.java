@@ -12,7 +12,12 @@ final class NsgPages {
 
     static void update(L1CellScan cells, AndroidGsmCell gsm, int dataSlot, LtePowerMcs power, long nowMs) {
         String[] p = new String[NAMES.length];
-        p[1] = perSim(cells, dataSlot, (t, s) -> cells.icd.cellPage(t, s, nowMs), "нет свежих измерений LTE");
+        p[1] = perSim(cells, dataSlot, (t, s) -> {
+            boolean any = cells.icd.cellPage(t, s, nowMs);
+            String ta = AndroidLteTa.line(s, nowMs);
+            if (ta != null) { t.append("Timing Advance (Android): ").append(ta).append('\n'); any = true; }
+            return any;
+        }, "нет свежих измерений LTE");
         p[2] = perSim(cells, dataSlot, (t, s) -> {
             String sc = cells.ota.sibCell(s);
             IcdScan.Cc pc = cells.icd.pcell(s);
@@ -84,6 +89,10 @@ final class NsgPages {
         for (int slot = 0; slot < 2; slot++) {
             StringBuilder b = new StringBuilder();
             if (cells.icd.blerText(b, slot, nowMs)) t.append("SIM").append(slot + 1).append(" · BLER/iBLER по несущим (ICD)\n").append(b);
+        }
+        for (int slot = 0; slot < 2; slot++) {
+            String ta = AndroidLteTa.line(slot, nowMs);
+            if (ta != null) t.append("SIM").append(slot + 1).append(" · Timing Advance (Android): ").append(ta).append('\n');
         }
         for (int slot = 0; slot < 2; slot++) {
             StringBuilder b = new StringBuilder();

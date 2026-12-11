@@ -171,6 +171,13 @@ Measurement Report, NAS (без идентификаторов), затем эк
 `RadioActivity`: ряд кнопок-вкладок, `livePage`, `showPage()`. Офлайн-харнесс печатает страницы (`=== PAGE …`).
 Дальше: physicalConfigDedicated (CQI/SR/SRS), SCell r10, MCS/RB/мощность PUSCH, графики.
 
+### 1.36 · Timing Advance LTE из Android
+
+NSG и программы без root показывают TA LTE (скриншот: Билайн 1724/52, TA 8). Модем ICD TA/RACH не выдаёт (1.35),
+поэтому TA берётся так же, как у программ без root: `CellSignalStrengthLte.getTimingAdvance()` раз в 2 с для каждой SIM.
+Своя сота SIM — из её регистрации PS (EARFCN/PCI), потому что `getAllCellInfo` одной SIM может вернуть соты обеих.
+1 единица ≈ 78 м. Вывод: вкладки «Сота LTE» и «Мощность/MCS»; журнал — строки `android.live.lte_ta` при изменении.
+
 ### Итог по ICD+ (запись 1.35, 1796968161574)
 
 Последовательность NSG ушла полностью (`icd_inject=1785/1785 chunks=18`), модем ответил на все 17 команд, но набор ICD

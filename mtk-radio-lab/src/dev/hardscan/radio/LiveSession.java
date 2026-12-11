@@ -93,12 +93,14 @@ final class LiveSession {
                     AndroidLteBandwidth bandwidth=new AndroidLteBandwidth(context);
                     AndroidDataCell dataCell=new AndroidDataCell(context);
                     AndroidGsmCell gsmCell=new AndroidGsmCell(context);
+                    AndroidLteTa lteTa=new AndroidLteTa(context);
                     AndroidLteBandwidth.Sample[] loggedBandwidth={null};
                     selectDataPs(reader,log);
                     reader.live(in,SystemClock::elapsedRealtime,(bytes,fields,last,changes,carriers,averageMcs,carrierMcs,ulReport,primary,cellConfig,servingIdentity,secondary)->{
                         speedTestEvents.writeTo(log);
                         selectDataPs(reader,log);
                         long elapsedMs=SystemClock.elapsedRealtime();
+                        lteTa.update(elapsedMs,log);
                         if(traffic.due(elapsedMs)){
                             MobileTraffic.Sample trafficSample=traffic.accept(elapsedMs,
                                 TrafficStats.getMobileRxBytes(),TrafficStats.getMobileTxBytes());
