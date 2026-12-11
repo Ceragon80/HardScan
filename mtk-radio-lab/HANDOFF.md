@@ -14,7 +14,7 @@
 
 ## 2. Правила работы (от владельца)
 
-- Работать только в ветке `radio-lab` (прежняя `ccr-3f116f09-h69jpk` больше не используется). Ветку `mtk-radio-lab` не трогать (в ней работает другой ИИ).
+- Работать только в ветке `radio-lab` — единственная ветка репозитория; новые ветки не создавать.
 - APK собирает GitHub Actions (workflow «MTK Radio Lab APK») на каждый push; локально не собирать.
   Ссылка на APK: `https://github.com/ceragon80/hardscan/actions/runs/<run_id>/artifacts/<artifact_id>`
   На каждый push идут ДВА workflow: «MTK Radio Lab APK» (нужный, артефакт `MTK-Radio-Lab`) и «Android» (другое
