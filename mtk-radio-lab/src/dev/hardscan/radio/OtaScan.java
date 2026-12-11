@@ -255,7 +255,7 @@ final class OtaScan {
             }
         }
         if (type == 0x1f7 || type == 0x1f4) {
-            String[] g = GsmDed.decode(name, r, d, n, type);
+            String[] g = GsmDed.decode(name, r, d, n, type, slot);
             if (g != null) {
                 extra += g[0];
                 detail = g[1];

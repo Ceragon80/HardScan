@@ -158,6 +158,7 @@ final class GsmIdleScan {
             c.bsic = r[o + 2] & 255;
             c.rxlev = r[o + 3] & 255;
             if (c.arfcn > 1023 || c.rxlev > 63) return;
+            if (c.bsic != 0xff) GsmDed.bsic(c.arfcn, c.bsic);
             l.add(c);
         }
         for (int i = -1; i < n; i++) {
@@ -228,6 +229,7 @@ final class GsmIdleScan {
             String fmt = GsmRrScan.frequencies(r, p, type == 0x03, set);
             if (fmt == null) return;
             name = type == 0x19 ? "si1" : type == 0x1a ? "si2" : type == 0x02 ? "si2bis" : "si2ter";
+            if (type == 0x19) GsmDed.cellAllocation(arfcn, set);
             body = ",\"" + (type == 0x19 ? "cellAllocation" : "ba") + "\":" + GsmSysInfo.list(set) + ",\"format\":\"" + fmt + "\"";
             if (type == 0x1a && p + 17 <= end) body += ",\"nccPermitted\":" + (r[p + 16] & 255);
         } else if (type == 0x07 && p + 3 <= end) {
@@ -282,6 +284,7 @@ final class GsmIdleScan {
         s.candidate = -1;
         int old = s.arfcn;
         s.arfcn = arfcn;
+        GsmDed.serving(slot, arfcn);
         camps[slot]++;
         Cell c = s.cells.get(arfcn);
         events.add(nowMs, slot, "2G: " + (old < 0 ? "сота" : "перевыбор " + old + " →") + " ARFCN " + arfcn + (c != null && c.ci >= 0 ? " CID " + c.ci : ""));

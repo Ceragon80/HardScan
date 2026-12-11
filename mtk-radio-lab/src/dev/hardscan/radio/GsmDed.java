@@ -16,16 +16,80 @@ import java.util.Locale;
 final class GsmDed {
     private GsmDed() {}
 
+    /** Cell Allocation (SI1) by BCCH ARFCN, BSIC by ARFCN and the camped cell per SIM, set by GsmIdleScan. */
+    private static final java.util.Map<Integer, java.util.TreeSet<Integer>> CA = new java.util.HashMap<>();
+    private static final java.util.Map<Integer, Integer> BSIC = new java.util.HashMap<>();
+    private static final int[] SERVING = {-1, -1};
+
+    static synchronized void cellAllocation(int arfcn, java.util.Set<Integer> set) {
+        if (CA.size() < 256 || CA.containsKey(arfcn)) CA.put(arfcn, new java.util.TreeSet<>(set));
+    }
+
+    static synchronized void bsic(int arfcn, int bsic) { if (BSIC.size() < 1024) BSIC.put(arfcn, bsic); }
+
+    static synchronized void serving(int slot, int arfcn) { if (slot >= 0 && slot < 2) SERVING[slot] = arfcn; }
+
+    /** The CA of the cell that sent the assignment: the camped cell when its known BCC equals the TSC and its CA is long
+     *  enough, otherwise the only cell with that BCC and a long enough CA (the OTA record has no ARFCN; in 1796847398830
+     *  a reselection between SI1 and the assignment picked the wrong list before this check). Ordered as in
+     *  TS 44.018 10.5.2.21: increasing ARFCN, ARFCN 0 last. */
+    private static synchronized java.util.List<Integer> caList(int slot, int tsc, int need, java.util.TreeSet<Integer> override) {
+        java.util.TreeSet<Integer> ca = override;
+        if (ca == null) {
+            int sv = slot >= 0 && slot < 2 ? SERVING[slot] : -1;
+            java.util.TreeSet<Integer> own = CA.get(sv);
+            Integer b = BSIC.get(sv);
+            if (own != null && own.size() >= need && b != null && (b & 7) == tsc) ca = own;
+            else {
+                for (java.util.Map.Entry<Integer, java.util.TreeSet<Integer>> e : CA.entrySet()) {
+                    Integer bb = BSIC.get(e.getKey());
+                    if (bb == null || (bb & 7) != tsc || e.getValue().size() < need) continue;
+                    if (ca != null && !ca.equals(e.getValue())) return null;   // ambiguous
+                    ca = e.getValue();
+                }
+            }
+        }
+        if (ca == null || ca.size() < need) return null;
+        java.util.List<Integer> l = new java.util.ArrayList<>();
+        for (int a : ca) if (a != 0) l.add(a);
+        if (ca.contains(0)) l.add(0);
+        return l;
+    }
+
+    /** Mobile Allocation (10.5.2.21): bit 1 of the last octet = first CA frequency. Appends "MA …" to t and j. */
+    static void mobileAllocation(byte[] r, int o, int len, int slot, int tsc, java.util.TreeSet<Integer> override, StringBuilder t, StringBuilder j) {
+        if (len <= 0) return;
+        StringBuilder idx = new StringBuilder();
+        int count = 0, max = 0;
+        for (int i = 0; i < 8 * len; i++) {
+            if ((r[o + len - 1 - i / 8] >> (i % 8) & 1) == 0) continue;
+            count++;
+            max = i + 1;
+            idx.append(idx.length() == 0 ? "" : ",").append(i + 1);
+        }
+        if (count == 0) return;
+        java.util.List<Integer> ca = caList(slot, tsc, max, override);
+        StringBuilder ma = new StringBuilder();
+        if (ca != null) for (String k : idx.toString().split(",")) ma.append(ma.length() == 0 ? "" : ",").append(ca.get(Integer.parseInt(k) - 1));
+        j.append(",\"maIndex\":[").append(idx).append(']');
+        if (ca != null && ma.length() > 0) {
+            j.append(",\"ma\":[").append(ma).append(']');
+            t.append(" · MA ").append(ma).append(" (").append(count).append(" част.)");
+        } else t.append(" · MA ").append(count).append(" част. (список частот соты не прочитан)");
+    }
+
     /** {json fields starting with a comma, short text} or null. o = offset of the RR protocol discriminator (0x06). */
-    static String[] decode(String name, byte[] r, int d, int n, int type) {
+    static String[] decode(String name, byte[] r, int d, int n, int type) { return decode(name, r, d, n, type, -1); }
+
+    static String[] decode(String name, byte[] r, int d, int n, int type, int slot) {
         try {
             if (type == 0x1f7 && n <= 2 && n >= 1) return channelRequest(r[d] & 255, n >= 2 ? r[d + 1] & 255 : 0);
-            if (type == 0x1f7 && name.equals("Immediate Assignment")) return immediateAssignment(r, d + 1, d + n);
+            if (type == 0x1f7 && name.equals("Immediate Assignment")) return immediateAssignment(r, d + 1, d + n, slot);
             if (type != 0x1f4) return null;
             int o = d, end = d + n;
             switch (name) {
                 case "Ciphering Mode Command": return ciphering(r[o + 2] & 255);
-                case "Assignment Command": return assignment(r, o + 2, end);
+                case "Assignment Command": return assignment(r, o + 2, end, slot);
                 case "GPRS Suspension Request": return suspension(r, o + 2, end);
                 default: return null;
             }
@@ -93,7 +157,9 @@ final class GsmDed {
     }
 
     /** o = protocol discriminator; 06 3f, page mode + dedicated/TBF, channel (3), request reference (3), TA. */
-    static String[] immediateAssignment(byte[] r, int o, int end) {
+    static String[] immediateAssignment(byte[] r, int o, int end) { return immediateAssignment(r, o, end, -1); }
+
+    static String[] immediateAssignment(byte[] r, int o, int end, int slot) {
         if ((r[o] & 255) != 6 || (r[o + 1] & 255) != 0x3f || o + 10 > end) return null;
         int pm = r[o + 2] & 3, td = r[o + 2] >> 4 & 15;
         boolean tbf = (td & 1) != 0, downlink = (td & 2) != 0;
@@ -102,6 +168,12 @@ final class GsmDed {
         int ra = r[o + 6] & 255, ta = r[o + 9] & 63;
         String what = tbf ? (downlink ? "TBF вниз" : "TBF вверх") : "выделенный канал";
         String[] pmName = {"обычный", "расширенный", "перегруппировка", "как прежде"};
+        StringBuilder hop = new StringBuilder();
+        if ((r[o + 4] & 16) != 0 && o + 11 <= end) {
+            int ml = r[o + 10] & 255;
+            if (ml <= 8 && o + 11 + ml <= end) mobileAllocation(r, o + 11, ml, slot, (r[o + 4] & 255) >> 5, null, hop, j);
+        }
+        ch += hop;
         j.append(",\"assign\":\"").append(what).append("\",\"pageMode\":\"").append(pmName[pm]).append("\",\"ta\":").append(ta);
         if (ra == 0x7f) j.append(",\"forRa\":\"11 бит\"");
         else j.append(",\"forRa\":\"").append(channelRequest(ra, 0)[1]).append('"');
@@ -117,10 +189,15 @@ final class GsmDed {
     }
 
     /** Channel Description 2 (3), Power Command (1), then optional IEs (TS 44.018 9.1.2). */
-    static String[] assignment(byte[] r, int o, int end) {
+    static String[] assignment(byte[] r, int o, int end) { return assignment(r, o, end, -1); }
+
+    static String[] assignment(byte[] r, int o, int end, int slot) {
         if (o + 4 > end) return null;
         StringBuilder j = new StringBuilder();
         String ch = channel(r, o, j);
+        boolean hopping = (r[o + 1] & 16) != 0;
+        java.util.TreeSet<Integer> cellChannels = null;
+        int maAt = -1, maLen = 0;
         int p = o + 4, mode = -1;
         while (p < end) {
             int iei = r[p] & 255;
@@ -128,7 +205,11 @@ final class GsmDed {
             if ((iei & 0xf0) == 0x90 || (iei & 0xf0) == 0xa0 || (iei & 0xf0) == 0x80) { p++; continue; }  // half-octet TV
             if (iei == 0x63) { mode = r[p + 1] & 255; p += 2; continue; }
             if (iei >= 0x11 && iei <= 0x18 && iei != 0x13) { p += 2; continue; }   // channel set modes
-            if (iei == 0x62) { p += 17; continue; }
+            if (iei == 0x62) {                                  // Cell Channel Description: the CA for this assignment
+                if (p + 17 <= end) { cellChannels = new java.util.TreeSet<>(); if (GsmRrScan.frequencies(r, p + 1, false, cellChannels) == null) cellChannels = null; }
+                p += 17; continue;
+            }
+            if (iei == 0x72) { maAt = p + 2; maLen = r[p + 1] & 255; p += 2 + maLen; continue; }   // Mobile Allocation, after time
             if (iei == 0x1c || iei == 0x1d) { p += 4; continue; }
             if (iei == 0x1e) { p += 10; continue; }
             if (iei == 0x7c) { p += 3; continue; }
@@ -148,6 +229,11 @@ final class GsmDed {
                 default: m = String.format(Locale.ROOT, "режим 0x%02x", mode);
             }
             j.append(",\"channelMode\":\"").append(m).append('"');
+        }
+        if (hopping && maAt > 0 && maLen <= 8 && maAt + maLen <= end) {
+            StringBuilder h = new StringBuilder();
+            mobileAllocation(r, maAt, maLen, slot, (r[o + 1] & 255) >> 5, cellChannels, h, j);
+            ch += h;
         }
         return new String[]{j.toString(), ch + (m != null ? " · " + m : "")};
     }
