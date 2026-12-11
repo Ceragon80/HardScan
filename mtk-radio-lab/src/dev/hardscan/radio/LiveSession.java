@@ -97,12 +97,14 @@ final class LiveSession {
                     AndroidLteBandwidth.Sample[] loggedBandwidth={null};
                     AndroidPoller android=new AndroidPoller(lteTa,gsmCell,dataCell,bandwidth);
                     android.start();
+                    LiveTrack track=new LiveTrack(context);
                     try{
                     reader.live(in,SystemClock::elapsedRealtime,(bytes,fields,last,changes,carriers,averageMcs,carrierMcs,ulReport,primary,cellConfig,servingIdentity,secondary)->{
                         speedTestEvents.writeTo(log);
                         android.drain(log);
                         selectDataPs(reader,android.dataSlot,log);
                         long elapsedMs=SystemClock.elapsedRealtime();
+                        track.drain(reader.cells,reader.dataPs,elapsedMs,log);
                         if(traffic.due(elapsedMs)){
                             MobileTraffic.Sample trafficSample=traffic.accept(elapsedMs,
                                 TrafficStats.getMobileRxBytes(),TrafficStats.getMobileTxBytes());
@@ -121,13 +123,15 @@ final class LiveSession {
                             observer.radio(bytes,fields,last,changes,carriers+registry.secondarySummary(secondary),averageMcs,carrierMcs,lastRate[0],ulReport,
                                 sample==null?null:sample.bandwidthKHz,cellConfig,servingIdentity,
                                 registry.update(primary,cellConfig==null,secondary,log),
-                                overview(reader,gsmCell,elapsedMs,log)+psSummary(reader)+android.dataText+android.gsmText+cellTable(reader,servingIdentity,elapsedMs),android.dataHistory);
+                                overview(reader,gsmCell,elapsedMs,log)+track.status+"\n\n"+psSummary(reader)+android.dataText+android.gsmText+cellTable(reader,servingIdentity,elapsedMs),android.dataHistory);
                         } catch(InterruptedException stopped) {
                             Thread.currentThread().interrupt();
                             throw new InterruptedIOException();
                         }
                     });
-                    }finally{android.finish();}
+                    }finally{android.finish();track.stop();}
+                    try{track.save(file);}catch(IOException e){synchronized(report){report.append("track_error=").append(e.getMessage()).append('\n');}}
+                    synchronized(report){report.append("gps_points=").append(track.points.size()).append('\n');}
                     android.drain(log);
                     synchronized(report){report.append("android_poller_slowest_ms=").append(android.slowestMs).append('\n');}
                     int exit=p.waitFor();diagnostic.join(2500);

@@ -23,7 +23,7 @@ public final class RadioActivity extends Activity {
     private ScheduledFuture<?> loop;
     private File log;
     private TextView state, cells, debug;
-    private Button toggle, export, exportRaw, openTrace, liveButton;
+    private Button toggle, export, exportRaw, exportTrack, openTrace, liveButton;
     private LiveSession liveSession;
     /** Live page shown (NsgPages.NAMES), and the last dashboard text for page 0. */
     private int livePage;
@@ -57,7 +57,7 @@ public final class RadioActivity extends Activity {
             }
         });
     }
-    private static final int PERMS=1, SAVE=2, TRACE=3, SAVE_RAW=4, AUTO_PERMS=5, NOTIFY=6;
+    private static final int PERMS=1, SAVE=2, TRACE=3, SAVE_RAW=4, AUTO_PERMS=5, NOTIFY=6, SAVE_KML=7, SAVE_CSV=8;
     private static final String[] NEEDED={Manifest.permission.ACCESS_FINE_LOCATION,Manifest.permission.ACCESS_COARSE_LOCATION,Manifest.permission.READ_PHONE_STATE};
 
     @Override public void onCreate(Bundle saved){
@@ -73,6 +73,12 @@ public final class RadioActivity extends Activity {
         export=new Button(this);export.setText("Сохранить последний журнал (.jsonl)");page.addView(export);
         exportRaw=new Button(this);exportRaw.setText("Сохранить сырой поток модема (.bin.gz)");page.addView(exportRaw);
         exportRaw.setOnClickListener(v->{File raw=rawFile();if(raw==null)return;Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/octet-stream").addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE,raw.getName());startActivityForResult(i,SAVE_RAW);});
+        exportTrack=new Button(this);exportTrack.setText("Сохранить трек GPS (.kml / .csv)");page.addView(exportTrack);
+        exportTrack.setOnClickListener(v->{File k=trackFile(true);if(k==null){state.setText("Трека нет: в последнем замере не было координат GPS");return;}
+            new android.app.AlertDialog.Builder(this).setTitle("Трек GPS").setItems(new String[]{"KML (Google Earth, карты)","CSV (таблица)"},(d,w)->{
+                File f=trackFile(w==0);if(f==null)return;
+                Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT).setType(w==0?"application/vnd.google-earth.kml+xml":"text/csv").addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE,f.getName());
+                startActivityForResult(i,w==0?SAVE_KML:SAVE_CSV);}).show();});
         openTrace=new Button(this);openTrace.setText("Разобрать трассу NSG");page.addView(openTrace);
         openTrace.setOnClickListener(v->startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE),TRACE));
         liveButton=new Button(this);liveButton.setText("Живой MTK · выбрать длительность");page.addView(liveButton);
@@ -200,6 +206,10 @@ public final class RadioActivity extends Activity {
             .setNeutralButton("Запросить снова",(d,w)->requestPermissions(NEEDED,AUTO_PERMS))
             .setPositiveButton("Настройки",(d,w)->startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
                 android.net.Uri.fromParts("package",getPackageName(),null)))).show();
+    }
+    private File trackFile(boolean kml){
+        if(log==null||!log.getName().startsWith("live-"))return null;
+        File f=kml?LiveTrack.kmlFor(log):LiveTrack.csvFor(log);return f.isFile()?f:null;
     }
     private File rawFile(){
         if(log==null||!log.getName().startsWith("live-"))return null;
@@ -408,8 +418,8 @@ public final class RadioActivity extends Activity {
         super.onActivityResult(code,result,intent);
         if(result!=RESULT_OK || intent==null || intent.getData()==null)return;
         if(code==TRACE){importTrace(intent.getData());return;}
-        if(code!=SAVE && code!=SAVE_RAW)return;
-        File source=code==SAVE_RAW?rawFile():log;
+        if(code!=SAVE && code!=SAVE_RAW && code!=SAVE_KML && code!=SAVE_CSV)return;
+        File source=code==SAVE_RAW?rawFile():code==SAVE_KML?trackFile(true):code==SAVE_CSV?trackFile(false):log;
         if(source==null)return;
         worker.execute(()->{try(OutputStream out=getContentResolver().openOutputStream(intent.getData(),"wt")){
             if(out==null)throw new IOException("Файл недоступен");Files.copy(source.toPath(),out);
