@@ -218,12 +218,12 @@ final class ModemFilter {
      * Restarting emdlogger puts the stock filter back, which is what it is anyway.
      */
     static String setVerbose(boolean on) throws IOException {
-        // "stop emdlogger" did nothing in 1.25-1.31 (same PID): kill the process, init restarts the service.
+        // "stop emdlogger" and plain kill did nothing in 1.25-1.32 (same PID): stop, then kill -9; init restarts the service.
         String out = su("old=$(pidof emdlogger); setprop persist.vendor.mdlog1.logmuch " + (on ? "true" : "false")
             + "; svc=$(getprop | grep -o 'init.svc.[A-Za-z0-9_]*mdlog[A-Za-z0-9_]*\\]: \\[[a-z]*' | tr '\\n' ' '); "
-            + "kill $old; for i in 1 2 3 4 5 6 7 8; do sleep 1; new=$(pidof emdlogger); [ -n \"$new\" ] && [ \"$new\" != \"$old\" ] && break; done; "
+            + "e1=$(stop emdlogger 2>&1); sleep 1; [ \"$(pidof emdlogger)\" = \"$old\" ] && e2=$(kill -9 $old 2>&1); for i in 1 2 3 4 5 6 7 8; do sleep 1; new=$(pidof emdlogger); [ -n \"$new\" ] && [ \"$new\" != \"$old\" ] && break; done; "
             + "[ -z \"$(pidof emdlogger)\" ] && start emdlogger && sleep 2; "
-            + "echo prop=$(getprop persist.vendor.mdlog1.logmuch) pid=$old→$(pidof emdlogger) svc=$svc; "
+            + "echo prop=$(getprop persist.vendor.mdlog1.logmuch) pid=$old→$(pidof emdlogger) svc=$svc stop:$e1 kill:$e2 $(id -Z 2>/dev/null) $(getenforce 2>/dev/null); "
             + "logcat -d -s EMDLOGGER1 2>/dev/null | grep -e PROP_ENABLE -e logmuch | tail -2", 30, 4000);
         return (on ? "Подробный журнал emdlogger включён" : "Подробный журнал emdlogger выключен")
             + " (emdlogger перезапущен: " + out.trim() + ")";
