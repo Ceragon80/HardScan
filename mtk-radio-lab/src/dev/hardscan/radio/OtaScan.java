@@ -258,6 +258,16 @@ final class OtaScan {
             java.util.TreeSet<Integer> ca = new java.util.TreeSet<>();
             if (GsmRrScan.frequencies(r, d + 3, false, ca) != null && !ca.isEmpty()) GsmDed.lastSi1(slot, ca);
         }
+        if (type >= 0x191 && type <= 0x194) {
+            String[] g = GsmMm.decode(r, d, n);
+            if (g != null) {
+                extra += g[0];
+                detail = g[1];
+                if (name.contains("Accept") || name.contains("Reject") || name.endsWith("Information"))
+                    eventText = "2G " + name + ": " + g[1];
+                if (name.endsWith("Information") && !g[1].isEmpty() && slot >= 0 && slot < 2) synchronized (recent) { nasInfo[slot] = name + ": " + g[1]; }
+            }
+        }
         if (type == 0x1f7 || type == 0x1f4) {
             String[] g = GsmDed.decode(name, r, d, n, type, slot);
             if (g != null) {

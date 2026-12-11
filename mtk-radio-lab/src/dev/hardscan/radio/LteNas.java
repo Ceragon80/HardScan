@@ -162,7 +162,7 @@ final class LteNas {
         return new String[]{j.toString(), t.toString()};
     }
 
-    private static String[] emmInformation(byte[] r, int o, int end) {
+    static String[] emmInformation(byte[] r, int o, int end) {
         StringBuilder j = new StringBuilder(), t = new StringBuilder();
         while (o < end) {
             int iei = r[o] & 255;

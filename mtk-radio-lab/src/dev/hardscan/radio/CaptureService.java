@@ -18,11 +18,16 @@ import android.os.IBinder;
 public final class CaptureService extends Service {
     private static final String CHANNEL = "capture";
     private static final int ID = 1;
+    /** For the session report: whether the service went to the foreground and the CPU wake lock was taken. */
+    static volatile String state = "не запускался";
+    private android.os.PowerManager.WakeLock wake;
 
     static void start(Context context) {
         try {
+            state = "запуск";
             context.startForegroundService(new Intent(context, CaptureService.class));
         } catch (RuntimeException e) {
+            state = "не разрешён: " + e.getClass().getSimpleName();
             // Not allowed from the background: the capture goes on without it.
         }
     }
@@ -47,10 +52,30 @@ public final class CaptureService extends Service {
         try {
             if (android.os.Build.VERSION.SDK_INT >= 34) startForeground(ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
             else startForeground(ID, n);
+            state = "foreground";
         } catch (RuntimeException e) {
+            state = "startForeground: " + e.getClass().getSimpleName();
             stopSelf();
+            return START_NOT_STICKY;
+        }
+        // With the screen off the CPU may sleep and the capture stalls (output_timeout): hold it awake, at most 2 h.
+        try {
+            if (wake == null) {
+                wake = getSystemService(android.os.PowerManager.class).newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "RadioLab:capture");
+                wake.setReferenceCounted(false);
+            }
+            wake.acquire(2 * 3600 * 1000L);
+            state = "foreground, wakelock";
+        } catch (RuntimeException e) {
+            state = "foreground, wakelock: " + e.getClass().getSimpleName();
         }
         return START_NOT_STICKY;
+    }
+
+    @Override
+    public void onDestroy() {
+        if (wake != null && wake.isHeld()) wake.release();
+        super.onDestroy();
     }
 
     @Override
