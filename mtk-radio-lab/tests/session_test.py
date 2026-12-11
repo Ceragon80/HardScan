@@ -56,7 +56,7 @@ with tempfile.TemporaryDirectory() as tmp:
             except BaseException as error: faults.append(error)
         control,f1=socket.socketpair()
         stop_peer,f2=socket.socketpair()
-        control.settimeout(6);stop_peer.settimeout(6)
+        control.settimeout(11);stop_peer.settimeout(11)
         if blocked:
             pipe_read, pipe_write = os.pipe()
             pipe_size = fcntl.fcntl(pipe_write, fcntl.F_GETPIPE_SZ)
@@ -85,7 +85,7 @@ with tempfile.TemporaryDirectory() as tmp:
             assert os.read(proc.stdout.fileno(),len(payload))==payload
             proc.stdin.close()
         expected = {"normal": 0, "delayed_output": 0, "killed": 3, "stalled_output": 4}
-        assert proc.wait(timeout=9) == expected.get(scenario, 2)
+        rc = proc.wait(timeout=14); assert rc == expected.get(scenario, 2), (scenario, rc, faults)
         diagnostics = proc.stderr.read().decode()
         if scenario == "delayed_output":
             assert "output_stalls=1" in diagnostics and "capture_end=app_stop" in diagnostics
@@ -95,7 +95,7 @@ with tempfile.TemporaryDirectory() as tmp:
             assert "capture_end=app_stop" in diagnostics
         if blocked:
             os.close(pipe_read)
-        thread.join(8)
+        thread.join(13)
         assert not thread.is_alive() and not faults,(scenario,faults)
         assert node.lstat().st_ino==original and os.readlink(node)=="/dev/pts/98765"
         for conn in (control,stop_peer,f1,f2): conn.close()

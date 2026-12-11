@@ -162,7 +162,7 @@ static int request(int fd,const char *command,char *reply,size_t cap){
 static int idle(const char *reply){
     const char *s=strchr(reply,',');return s && (!strcasecmp(s+1,"idle")||!strcasecmp(s+1,"stopped")||!strcasecmp(s+1,"inactive"));
 }
-#define OUTPUT_STALL_LIMIT_MS 3000
+#define OUTPUT_STALL_LIMIT_MS 8000
 #define OUTPUT_STALL_LOG_MS 500
 
 /* Capture length in ms: argv[1] in seconds, 10..600, 30 by default. */

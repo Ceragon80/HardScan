@@ -95,12 +95,14 @@ final class LiveSession {
                     AndroidGsmCell gsmCell=new AndroidGsmCell(context);
                     AndroidLteTa lteTa=new AndroidLteTa(context);
                     AndroidLteBandwidth.Sample[] loggedBandwidth={null};
-                    selectDataPs(reader,log);
+                    AndroidPoller android=new AndroidPoller(lteTa,gsmCell,dataCell,bandwidth);
+                    android.start();
+                    try{
                     reader.live(in,SystemClock::elapsedRealtime,(bytes,fields,last,changes,carriers,averageMcs,carrierMcs,ulReport,primary,cellConfig,servingIdentity,secondary)->{
                         speedTestEvents.writeTo(log);
-                        selectDataPs(reader,log);
+                        android.drain(log);
+                        selectDataPs(reader,android.dataSlot,log);
                         long elapsedMs=SystemClock.elapsedRealtime();
-                        lteTa.update(elapsedMs,log);
                         if(traffic.due(elapsedMs)){
                             MobileTraffic.Sample trafficSample=traffic.accept(elapsedMs,
                                 TrafficStats.getMobileRxBytes(),TrafficStats.getMobileTxBytes());
@@ -109,7 +111,8 @@ final class LiveSession {
                                 writeTrafficSample(log,trafficSample,elapsedMs);
                             }
                         }
-                        AndroidLteBandwidth.Sample sample=bandwidth.get(primary,SystemClock.elapsedRealtime());
+                        android.primary=primary;
+                        AndroidLteBandwidth.Sample sample=android.sample;
                         if(sample!=null && sample!=loggedBandwidth[0]){
                             writeBandwidth(log,sample);
                             loggedBandwidth[0]=sample;
@@ -118,12 +121,15 @@ final class LiveSession {
                             observer.radio(bytes,fields,last,changes,carriers+registry.secondarySummary(secondary),averageMcs,carrierMcs,lastRate[0],ulReport,
                                 sample==null?null:sample.bandwidthKHz,cellConfig,servingIdentity,
                                 registry.update(primary,cellConfig==null,secondary,log),
-                                overview(reader,gsmCell,elapsedMs,log)+psSummary(reader)+dataCell.update(elapsedMs,log)+gsmCell.summaryText()+cellTable(reader,servingIdentity,elapsedMs),dataCell.historySummary());
+                                overview(reader,gsmCell,elapsedMs,log)+psSummary(reader)+android.dataText+android.gsmText+cellTable(reader,servingIdentity,elapsedMs),android.dataHistory);
                         } catch(InterruptedException stopped) {
                             Thread.currentThread().interrupt();
                             throw new InterruptedIOException();
                         }
                     });
+                    }finally{android.finish();}
+                    android.drain(log);
+                    synchronized(report){report.append("android_poller_slowest_ms=").append(android.slowestMs).append('\n');}
                     int exit=p.waitFor();diagnostic.join(2500);
                     synchronized(report){report.append("exit=").append(exit).append("  bytes=").append(reader.scanned).append("  fields=").append(reader.events).append("  carrier_measurements=").append(reader.carrierMeasurements).append("  lte_scheduling_records=").append(reader.scheduling.exported).append("  lte_bandwidth_candidates=").append(reader.bandwidthCandidates).append("  lte_dl_mcs_context=").append(reader.carrierMcs.exported).append("  lte_dl_mcs_window=").append(reader.dlMcsWindow.exported).append("  data_ps=").append(reader.dataPs).append("  ps_headers=").append(reader.psHeaders).append("  foreign_ps_fields=").append(reader.foreignPsFields).append("  raw_bytes=").append(raw.copied).append("  l1_blocks=").append(reader.cells.blocks).append("  l1_records=").append(reader.cells.records).append("  l1_cells=").append(reader.cells.cellRecords).append("  l1_rejected=").append(reader.cells.rejected).append("  dsp_records=").append(reader.cells.dsp.records).append("  dsp_decoded=").append(reader.cells.dsp.decoded).append("  mipc_messages=").append(reader.cells.mipc.messages).append("  mipc_decoded=").append(reader.cells.mipc.decoded).append("  meas_messages=").append(reader.cells.meas.messages).append("  meas_cells=").append(reader.cells.meas.cellsDecoded).append("  icd_messages=").append(reader.cells.icd.messages).append("  icd_cc_meas=").append(reader.cells.icd.decoded).append("  lte_handovers=").append(reader.cells.icd.handovers()).append("  lte_releases=").append(reader.cells.icd.releases()).append("  rrc_setups=").append(reader.cells.icd.rrcSetups()).append("  rrc_setup_failures=").append(reader.cells.icd.rrcFailures()).append("  rrc_failure_series=").append(reader.cells.icd.rrcFailureSeries()).append("  lte_ping_pong=").append(reader.cells.icd.pingPongs()).append("  gsm_rr_decoded=").append(reader.cells.gsm.decoded).append("  gsm_idle_decoded=").append(reader.cells.gsmIdle.decoded).append("  rat_transitions=").append(reader.cells.rat.transitions).append("  ota_messages=").append(reader.cells.ota.messages).append("  ota_duplicates=").append(reader.cells.ota.duplicates).append("  host_replies=").append(reader.cells.host.replies);}
                     raw.finish();
@@ -153,7 +159,6 @@ final class LiveSession {
     private static long lastPowerLog;
     private static volatile File filesDir;
     private static String overview(DmfTrace reader,AndroidGsmCell gsm,long nowMs,Writer log) throws IOException {
-        gsm.update(nowMs,log);
         NsgPages.update(reader.cells,gsm,reader.dataPs,reader.powerMcs,nowMs);
         if(filesDir!=null)SibCache.saveIfDue(filesDir);
         if(nowMs-lastPowerLog>=5000){
@@ -170,8 +175,9 @@ final class LiveSession {
         return reader.cells.summary(nowMs,id==null?-1:id.earfcn,id==null?-1:id.pci)+reader.cells.dsp.summary(nowMs,reader.dataPs)+reader.cells.icd.summary(nowMs,reader.dataPs)+reader.cells.meas.summary(nowMs,reader.dataPs)+reader.cells.mipc.summary(nowMs,reader.dataPs);
     }
     // MTK numbers protocol stacks by SIM slot (ps_id 1 matched slot 1 in field logs): follow the data SIM.
-    private static void selectDataPs(DmfTrace reader,Writer log) throws IOException {
-        int slot=SubscriptionManager.getSlotIndex(SubscriptionManager.getDefaultDataSubscriptionId());
+    /** slot from the Android poller (-2 until its first run). */
+    private static void selectDataPs(DmfTrace reader,int slot,Writer log) throws IOException {
+        if(slot==-2)return;
         int ps=slot>=0?slot:-1;
         if(ps==reader.dataPs)return;
         reader.dataPs=ps;
