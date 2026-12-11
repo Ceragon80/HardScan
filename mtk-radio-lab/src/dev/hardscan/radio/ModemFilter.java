@@ -153,7 +153,13 @@ final class ModemFilter {
         out.write(frame(new byte[0], 1, seq++));
         // NSG also switches kind 3 off as a whole ("set filter 3") and sets kind 4 (OTA); here only ask the modem
         // which ranges those kinds have, so the next step knows what they are.
-        for (int k : new int[]{2, 3, 4}) out.write(frame(new byte[]{1, (byte) k, 0}, 5, seq++));
+        for (int k : new int[]{2, 4}) out.write(frame(new byte[]{1, (byte) k, 0}, 5, seq++));
+        // 1.31: like NSG (0x2349088 -> 0x237f800, flag 0), switch kind 3 (range 0000-0400 on MT6897) off as a whole
+        // first. In 1.30 range commands for kinds 0/1 were answered but not applied (0x7593 kept coming).
+        out.write(frame(new byte[]{1, 3, 0}, 5, seq++));
+        byte[] off3 = new byte[7 + (0x400 + 8) / 8];
+        off3[0] = 0x0f; off3[2] = 3; off3[5] = 0x00; off3[6] = 0x04;
+        out.write(frame(off3, 7, seq++));
         for (int i = 0; i + 16 <= a.length; ) {
             if ((a[i] & 0xff) != 0xac || (a[i + 1] & 0xff) != 0xca || (a[i + 2] & 0xff) != 0xef || a[i + 3] != 0x10) { i++; continue; }
             int len = (a[i + 4] & 0xff) | (a[i + 5] & 0xff) << 8 | (a[i + 6] & 0xff) << 16;
