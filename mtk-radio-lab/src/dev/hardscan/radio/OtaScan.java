@@ -254,6 +254,10 @@ final class OtaScan {
                 }
             }
         }
+        if (type == 0x1f5 && (r[d + 2] & 255) == 0x19 && n >= 19 && slot >= 0 && slot < 2) {   // SI1 seen only here, e.g. after CSFB
+            java.util.TreeSet<Integer> ca = new java.util.TreeSet<>();
+            if (GsmRrScan.frequencies(r, d + 3, false, ca) != null && !ca.isEmpty()) GsmDed.lastSi1(slot, ca);
+        }
         if (type == 0x1f7 || type == 0x1f4) {
             String[] g = GsmDed.decode(name, r, d, n, type, slot);
             if (g != null) {

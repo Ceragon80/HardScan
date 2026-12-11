@@ -33,13 +33,28 @@ final class GsmDed {
      *  enough, otherwise the only cell with that BCC and a long enough CA (the OTA record has no ARFCN; in 1796847398830
      *  a reselection between SI1 and the assignment picked the wrong list before this check). Ordered as in
      *  TS 44.018 10.5.2.21: increasing ARFCN, ARFCN 0 last. */
+    /** CA of the last SI1 seen on each SIM's BCCH in the OTA trace, which carries no ARFCN: the camped cell's CA
+     *  when the modem's own BCCH record (with ARFCN) did not come, as right after a CSFB redirect. */
+    private static final java.util.TreeSet<Integer>[] LAST_SI1 = newSets();
+
+    @SuppressWarnings("unchecked")
+    private static java.util.TreeSet<Integer>[] newSets() { return new java.util.TreeSet[2]; }
+
+    static synchronized void lastSi1(int slot, java.util.TreeSet<Integer> ca) { LAST_SI1[slot] = ca; }
+
+    /** True when the last {@link #caList} answer is the camped cell's CA with its BSIC not yet known. */
+    private static boolean unchecked;
+
     private static synchronized java.util.List<Integer> caList(int slot, int tsc, int need, java.util.TreeSet<Integer> override) {
         java.util.TreeSet<Integer> ca = override;
+        unchecked = false;
         if (ca == null) {
             int sv = slot >= 0 && slot < 2 ? SERVING[slot] : -1;
             java.util.TreeSet<Integer> own = CA.get(sv);
+            if (own == null && slot >= 0 && slot < 2) own = LAST_SI1[slot];
             Integer b = BSIC.get(sv);
             if (own != null && own.size() >= need && b != null && (b & 7) == tsc) ca = own;
+            else if (own != null && own.size() >= need && b == null) { ca = own; unchecked = true; }   // e.g. just after CSFB
             else {
                 for (java.util.Map.Entry<Integer, java.util.TreeSet<Integer>> e : CA.entrySet()) {
                     Integer bb = BSIC.get(e.getKey());
@@ -74,7 +89,8 @@ final class GsmDed {
         j.append(",\"maIndex\":[").append(idx).append(']');
         if (ca != null && ma.length() > 0) {
             j.append(",\"ma\":[").append(ma).append(']');
-            t.append(" · MA ").append(ma).append(" (").append(count).append(" част.)");
+            if (unchecked) j.append(",\"maBsicChecked\":false");
+            t.append(" · MA ").append(ma).append(" (").append(count).append(" част.").append(unchecked ? ", BSIC соты не проверен" : "").append(')');
         } else t.append(" · MA ").append(count).append(" част. (список частот соты не прочитан)");
     }
 
