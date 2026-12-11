@@ -97,6 +97,8 @@ final class OtaScan {
     }
     long reports;
     final long[] lastReleaseMs = new long[2];
+    /** Last UE Information Response (RACH / RLF / connection-failure report) per SIM, for the RACH/RRC page. */
+    final String[] lastUeInfo = new String[2];
     private final RadioEvents events;
     OtaScan(RadioEvents events) { this.events = events; }
     /** Per SIM and cell "EARFCN/PCI": what LTE→2G reselection needs, kept for the whole session. */
@@ -220,6 +222,17 @@ final class OtaScan {
                 if (rc.text.length() > 0) detail = rc.text.toString();
                 if (rc.handover != null) eventText = "RRC: хэндовер → " + rc.handover;
             }
+        } else if (type == 0x2c2 && name.equals("UE Information Response")) {
+            String[] u = LteMeas.ueInfo(r, d, n);
+            if (u != null) {
+                extra = u[0];
+                detail = u[1];
+                if (u[2] != null) eventText = u[2];
+                synchronized (recent) { lastUeInfo[slot] = String.format(Locale.ROOT, "%.1f с: ", (nowMs - (firstMs < 0 ? nowMs : firstMs)) / 1000.0) + u[1]; }
+            }
+        } else if (type == 0x2bf && name.equals("UE Information Request")) {
+            String q = LteMeas.ueInfoRequest(r, d, n);
+            if (q != null) { extra = ",\"requested\":\"" + q + "\""; detail = "запрошено: " + q; }
         } else if (type == 0x2c2 && name.equals("Measurement Report")) {
             String[] mr = meas[slot].report(r, d, n);
             if (mr != null) {
@@ -401,6 +414,7 @@ final class OtaScan {
         synchronized (recent) {
             if (nasInfo[s] != null) t.append("NAS ").append(nasInfo[s]).append('\n');
             for (String b : bearers[s].values()) t.append("Канал EPS ").append(b).append('\n');
+            if (lastUeInfo[s] != null) t.append("Отчёт UE Information ").append(lastUeInfo[s]).append('\n');
             if (!rrcHistory[s].isEmpty()) {
                 t.append("Процедуры RRC\n");
                 for (String l : rrcHistory[s]) t.append("  ").append(l).append('\n');

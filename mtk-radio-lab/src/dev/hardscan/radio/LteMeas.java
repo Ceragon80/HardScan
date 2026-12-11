@@ -823,6 +823,231 @@ final class LteMeas {
         }
     }
 
+    private static final String[] RLF_CAUSE = {"T310 истёк", "проблема RACH", "превышено число повторов RLC", "T312 истёк"};
+
+    /**
+     * UEInformationResponse-r9 (UL-DCCH c1 index 11): the UE's own report of a past failure, asked by the network after
+     * reconnection. RACH report (preambles, contention), RLF report (last serving RSRP/RSRQ, neighbours, failed cell,
+     * RLF or handover failure, cause, time since the failure, whether a QCI-1 voice bearer was up) and the
+     * connection-establishment failure report. Layout checked with pycrate (RRCLTE) on the captures. C-RNTI and the
+     * UE location (locationInfo) are skipped, never written. Returns {json, text, event or null}; null if not this message.
+     */
+    static String[] ueInfo(byte[] r, int d, int n) {
+        OtaScan.Bits b = new OtaScan.Bits(r, d, n);
+        StringBuilder j = new StringBuilder(), t = new StringBuilder();
+        String[] ev = {null};
+        try {
+            if (b.read(1) != 0 || b.read(4) != 11) return null;
+            b.read(2);
+            if (b.read(1) != 0 || b.read(2) != 0) return null;
+            boolean rach = b.flag(), rlf = b.flag(), nce = b.flag();
+            if (rach) {
+                int pre = b.read(8) + 1; boolean cont = b.flag();
+                j.append(",\"rachPreambles\":").append(pre).append(",\"rachContention\":").append(cont);
+                add(t, "RACH: преамбул " + pre + (cont ? ", конфликт" : ""));
+            }
+            if (rlf) rlfReport(b, j, t, ev);
+            if (nce) {
+                boolean late = b.flag(), v1020 = b.flag();
+                if (late) b.skip(8 * b.length());
+                if (v1020) {
+                    boolean log = b.flag(), v1130 = b.flag();
+                    if (log) throw new IndexOutOfBoundsException();     // logged MDT measurements: not walked
+                    if (v1130) {
+                        boolean cef = b.flag();
+                        b.flag();                                       // further nonCriticalExtension (mobility history): not read
+                        if (cef) connEstFail(b, j, t, ev);
+                    }
+                }
+            }
+        } catch (IndexOutOfBoundsException e) {
+            if (j.length() == 0) return null;
+            j.append(",\"partial\":true");
+        }
+        if (t.length() == 0) t.append("пустой отчёт");
+        return new String[]{j.toString(), t.toString(), ev[0]};
+    }
+
+    /** UEInformationRequest-r9 (DL-DCCH c1 index 9): which reports the network asks for. Null if not this message. */
+    static String ueInfoRequest(byte[] r, int d, int n) {
+        OtaScan.Bits b = new OtaScan.Bits(r, d, n);
+        try {
+            if (b.read(1) != 0 || b.read(4) != 9) return null;
+            b.read(2);
+            if (b.read(1) != 0 || b.read(2) != 0) return null;
+            b.flag();
+            boolean rach = b.flag(), rlf = b.flag();
+            return (rach ? "отчёт RACH" : "") + (rach && rlf ? " и " : "") + (rlf ? "отчёт о сбое (RLF)" : "") + (!rach && !rlf ? "без отчётов" : "");
+        } catch (IndexOutOfBoundsException e) {
+            return null;
+        }
+    }
+
+    private static void rlfReport(OtaScan.Bits b, StringBuilder j, StringBuilder t, String[] ev) {
+        boolean ext = b.flag(), neigh = b.flag(), qP = b.flag();
+        int rsrp = b.read(7) - 140; String rsrq = qP ? fmtHalf(b.read(6) - 40) : null;
+        StringBuilder rt = new StringBuilder("сбой связи · последняя сота RSRP ").append(rsrp).append(rsrq != null ? " RSRQ " + rsrq : "");
+        j.append(",\"rlfLastRsrp\":").append(rsrp);
+        if (rsrq != null) j.append(",\"rlfLastRsrq\":").append(rsrq);
+        if (neigh) {
+            String nb = neighbours(b);
+            if (!nb.isEmpty()) {
+                j.append(",\"rlfNeighbours\":\"").append(nb).append('"');
+                rt.append(" · соседи ").append(nb);
+            }
+        }
+        String type = null, cause = null, cell = null, since = null, voice = null;
+        if (ext) {
+            OtaScan.Bits[] x = b.extensions();
+            try {
+                if (x.length > 0 && x[0] != null) {
+                    OtaScan.Bits g = x[0];
+                    boolean loc = g.flag(), failed = g.flag(), reest = g.flag(), tconn = g.flag(), ftype = g.flag(), prev = g.flag();
+                    if (loc) skipLocation(g);
+                    if (failed) cell = g.flag() ? "PCI " + g.read(9) + " EARFCN " + g.read(16) : cgiText(g);
+                    String re = reest ? cgiText(g) : null;
+                    int tc = tconn ? g.read(10) : -1;
+                    if (ftype) type = g.flag() ? "неудачный хэндовер (HOF)" : "потеря радиосвязи (RLF)";
+                    String pv = prev ? cgiText(g) : null;
+                    if (cell != null) j.append(",\"rlfCell\":\"").append(cell).append('"');
+                    if (re != null) { j.append(",\"rlfReestablishCell\":\"").append(re).append('"'); rt.append(" · восстановление на ").append(re); }
+                    if (tc >= 0) { j.append(",\"rlfTimeConnFailureMs\":").append(tc * 100); rt.append(String.format(Locale.ROOT, " · через %.1f с после хэндовера", tc / 10.0)); }
+                    if (pv != null) { j.append(",\"rlfPreviousCell\":\"").append(pv).append('"'); rt.append(" · хэндовер из ").append(pv); }
+                    if (type != null) j.append(",\"rlfType\":\"").append(ftype && type.contains("HOF") ? "hof" : "rlf").append('"');
+                }
+                if (x.length > 1 && x[1] != null && x[1].flag()) {
+                    int f = x[1].read(18) + 65536;
+                    j.append(",\"rlfCellEarfcn\":").append(f);
+                }
+                if (x.length > 2 && x[2] != null) {
+                    OtaScan.Bits g = x[2];
+                    if (g.flag()) {
+                        g.flag(); g.flag();
+                        g.read(16);                                     // C-RNTI: not written
+                        cause = RLF_CAUSE[g.read(2)];
+                        int sec = g.read(18);
+                        since = sec < 120 ? sec + " с" : sec < 7200 ? sec / 60 + " мин" : sec / 3600 + " ч";
+                        j.append(",\"rlfCause\":\"").append(cause).append("\",\"rlfSinceS\":").append(sec);
+                    }
+                }
+                if (x.length > 3 && x[3] != null) {
+                    OtaScan.Bits g = x[3];
+                    boolean tac = g.flag(), q = g.flag();
+                    g.flag(); g.flag();
+                    if (tac) { int v = g.read(16); j.append(",\"rlfCellTac\":").append(v); if (cell != null) cell += " TAC " + v; }
+                    if (q) {                                            // extended RSRQ range (below -19.5 dB)
+                        String v = fmtHalf(g.read(7) - 30 - 40);
+                        j.append(",\"rlfLastRsrqExt\":").append(v);
+                        int at = rt.indexOf(" RSRQ ");
+                        if (at >= 0) { int e = rt.indexOf(" ", at + 6); rt.replace(at, e < 0 ? rt.length() : e, " RSRQ " + v); }
+                    }
+                }
+                if (x.length > 4 && x[4] != null && x[4].flag()) { voice = "шёл голосовой вызов (QCI 1)"; j.append(",\"rlfVoice\":true"); }
+            } catch (IndexOutOfBoundsException e) {
+                j.append(",\"rlfPartial\":true");
+            }
+        }
+        StringBuilder head = new StringBuilder(type != null ? type : "сбой связи");
+        if (cause != null) head.append(", ").append(cause);
+        if (cell != null) head.append(" · сота ").append(cell);
+        if (since != null) head.append(" · ").append(since).append(" назад");
+        if (voice != null) head.append(" · ").append(voice);
+        add(t, "Отчёт RLF: " + head + " · " + rt.substring(rt.indexOf("последняя")));
+        ev[0] = "Отчёт о сбое: " + head + " · RSRP " + rsrp;
+    }
+
+    private static void connEstFail(OtaScan.Bits b, StringBuilder j, StringBuilder t, String[] ev) {
+        boolean ext = b.flag(), loc = b.flag(), neigh = b.flag(), v1130 = b.flag();
+        String cell = cgiText(b);
+        if (loc) skipLocation(b);
+        boolean qP = b.flag();
+        int rsrp = b.read(7) - 140; String rsrq = qP ? fmtHalf(b.read(6) - 40) : null;
+        String nb = neigh ? neighbours(b) : null;
+        int pre = b.read(8) + 1; boolean cont = b.flag(), maxTx = b.flag(); int sec = b.read(18);
+        j.append(",\"cefCell\":\"").append(cell).append("\",\"cefRsrp\":").append(rsrp);
+        if (rsrq != null) j.append(",\"cefRsrq\":").append(rsrq);
+        if (nb != null) j.append(",\"cefNeighbours\":\"").append(nb).append('"');
+        j.append(",\"cefPreambles\":").append(pre).append(",\"cefContention\":").append(cont).append(",\"cefMaxTxPower\":").append(maxTx).append(",\"cefSinceS\":").append(sec);
+        String h = "неудачное установление соединения · сота " + cell + " · RSRP " + rsrp + (rsrq != null ? " RSRQ " + rsrq : "")
+            + " · преамбул " + pre + (cont ? ", конфликт" : "") + (maxTx ? ", мощность на максимуме" : "") + " · " + (sec < 120 ? sec + " с" : sec / 60 + " мин") + " назад";
+        add(t, "Отчёт ConnEstFail: " + h + (nb != null ? " · соседи " + nb : ""));
+        if (ev[0] == null) ev[0] = "Отчёт о сбое: " + h;
+        if (v1130) throw new IndexOutOfBoundsException();
+        if (ext) b.extensions();
+    }
+
+    /** measResultNeighCells-r9/-r11: EUTRA per frequency, UTRA per frequency, GERAN cells. */
+    private static String neighbours(OtaScan.Bits b) {
+        boolean eu = b.flag(), ut = b.flag(), ge = b.flag(), cd = b.flag();
+        StringBuilder s = new StringBuilder();
+        if (eu) {
+            int nf = b.read(3) + 1;
+            for (int f = 0; f < nf; f++) {
+                int earfcn = b.read(16), k = b.read(3) + 1;
+                s.append(s.length() == 0 ? "" : "; ").append(earfcn).append(':');
+                for (int i = 0; i < k; i++) {
+                    boolean cgi = b.flag(); int pci = b.read(9);
+                    if (cgi) cgiEutra(b);
+                    boolean e = b.flag(), pp = b.flag(), qp = b.flag();
+                    String p = pp ? "" + (b.read(7) - 140) : "?", q = qp ? fmtHalf(b.read(6) - 40) : "?";
+                    if (e) b.extensions();
+                    s.append(' ').append(pci).append(' ').append(p).append('/').append(q);
+                }
+            }
+        }
+        if (ut) {
+            int nf = b.read(3) + 1;
+            for (int f = 0; f < nf; f++) {
+                int uarfcn = b.read(14), k = b.read(3) + 1;
+                s.append(s.length() == 0 ? "" : "; ").append("3G ").append(uarfcn).append(':');
+                for (int i = 0; i < k; i++) {
+                    if (b.flag()) throw new IndexOutOfBoundsException();
+                    boolean tdd = b.flag(); int psc = b.read(tdd ? 7 : 9);
+                    boolean e = b.flag(), rp = b.flag(), ep = b.flag();
+                    String rscp = rp ? "" + (b.read(7) - 5 - 116) : "?";
+                    if (ep) b.read(6);
+                    if (e) b.extensions();
+                    s.append(" PSC ").append(psc).append(' ').append(rscp);
+                }
+            }
+        }
+        if (ge) {
+            int k = b.read(3) + 1;
+            s.append(s.length() == 0 ? "" : "; ").append("2G:");
+            for (int i = 0; i < k; i++) {
+                boolean cgi = b.flag(); int arfcn = b.read(10); b.flag();
+                int bsic = 8 * b.read(3) + b.read(3);
+                if (cgi) throw new IndexOutOfBoundsException();
+                boolean e = b.flag(); int rssi = b.read(6) - 110;
+                if (e) b.extensions();
+                s.append(' ').append(arfcn).append('/').append(bsic).append(' ').append(rssi);
+            }
+        }
+        if (cd) throw new IndexOutOfBoundsException();
+        return s.toString();
+    }
+
+    /** LocationInfo-r10 is skipped: it is the UE's position and is never written. */
+    private static void skipLocation(OtaScan.Bits b) {
+        boolean ext = b.flag(), hv = b.flag(), tod = b.flag();
+        if (b.flag()) { b.read(7); b.skip(8 * b.length()); }        // locationCoordinates: extension alternative (open type)
+        else { b.read(1); b.skip(8 * b.length()); }
+        if (hv) b.skip(8 * b.length());
+        if (tod) b.skip(8 * b.length());
+        if (ext) b.extensions();
+    }
+
+    /** CellGlobalIdEUTRA as "250-01 ECI 0x7c45d12 (eNB 509021/18)". */
+    private static String cgiText(OtaScan.Bits b) {
+        String mcc = null;
+        if (b.flag()) mcc = "" + b.read(4) + b.read(4) + b.read(4);
+        int digits = b.read(1) + 2;
+        StringBuilder mnc = new StringBuilder();
+        for (int i = 0; i < digits; i++) mnc.append(b.read(4));
+        int eci = b.read(28);
+        return (mcc != null ? mcc + "-" : "") + mnc + String.format(Locale.ROOT, " ECI %d (eNB %d/%d)", eci, eci >> 8, eci & 255);
+    }
+
     private static void cgiEutra(OtaScan.Bits b) {
         boolean list = b.flag();
         plmn(b); b.read(28); b.read(16);
