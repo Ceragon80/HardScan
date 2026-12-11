@@ -76,6 +76,8 @@ final class GsmIdleScan {
         final Map<String, String> lastSi = new HashMap<>();
         final Map<Integer, java.util.TreeMap<Integer, GsmSysInfo.Si2quater>> si2q = new HashMap<>();
         final Map<Integer, String> gprs = new HashMap<>();
+        /** When each neighbour ARFCN entered the modem's list of strongest cells: the T of the C2 penalty timer. */
+        final Map<Integer, Long> seenMs = new HashMap<>();
     }
 
     void record(byte[] r, int len, long nowMs) {
@@ -174,37 +176,52 @@ final class GsmIdleScan {
         s.emServing = l.get(m - 1);
         s.em = l.subList(0, m - 1);
         s.emMs = nowMs;
+        java.util.Set<Integer> now = new java.util.HashSet<>();
+        for (EmCell c : s.em) { now.add(c.arfcn); if (!s.seenMs.containsKey(c.arfcn)) s.seenMs.put(c.arfcn, nowMs); }
+        s.seenMs.keySet().retainAll(now);
         s.blocksSinceEm = 0;
         if (!dedicated && s.emServing.arfcn >= 0) serving(slot, s, s.emServing.arfcn, true, nowMs);
         decoded++;
         EmCell sv = s.emServing;
-        StringBuilder t = new StringBuilder(",\"serving\":").append(emJson(s, sv)).append(",\"neighbours\":[");
-        for (int i = 0; i < s.em.size(); i++) t.append(i == 0 ? "" : ",").append(emJson(s, s.em.get(i)));
+        StringBuilder t = new StringBuilder(",\"serving\":").append(emJson(s, sv, true, nowMs)).append(",\"neighbours\":[");
+        for (int i = 0; i < s.em.size(); i++) t.append(i == 0 ? "" : ",").append(emJson(s, s.em.get(i), false, nowMs));
         t.append(']');
         if (inCall()) t.append(",\"dedicated\":true");
         row(slot, "gsm_idle_cells", t.toString(), nowMs);
     }
 
-    private String emJson(Sim s, EmCell c) {
+    private String emJson(Sim s, EmCell c, boolean serving, long nowMs) {
         StringBuilder t = new StringBuilder("{\"arfcn\":").append(c.arfcn);
         if (c.bsic != 0xff) t.append(",\"bsic\":").append(c.bsic);
         t.append(",\"rxlevDbm\":").append(c.rxlev - 110);
         if (c.ci >= 0) t.append(",\"lac\":").append(c.lac).append(",\"cid\":").append(c.ci);
-        int[] k = c12(s, c);
-        if (k != null) t.append(",\"c1\":").append(k[0]).append(",\"c2\":").append(k[1]);
+        int[] k = c12(s, c, serving, nowMs);
+        if (k != null) {
+            t.append(",\"c1\":").append(k[0]).append(",\"c2\":").append(k[1]);
+            if (k[2] > 0) t.append(",\"penaltyLeftS\":").append(k[2]);
+        }
         return t.append('}').toString();
     }
 
-    /** C1 and C2 of TS 45.008 §6.4 from the cell's own SI3 (found by CI). C2 assumes the penalty time has run out:
-     *  C2 = C1 + 2·CRO, or C1 − 2·CRO when PENALTY_TIME = 31; without selection parameters C2 = C1. */
-    private int[] c12(Sim s, EmCell e) {
+    /** C1 and C2 of TS 45.008 §6.4 from the cell's own SI3 (found by CI): {C1, C2, seconds of penalty left}.
+     *  C2 = C1 + 2·CRO − 10·TEMPORARY_OFFSET while T < PENALTY_TIME (20·(PT+1) s), T counted from when the neighbour
+     *  entered the modem's list of strongest cells; TEMPORARY_OFFSET 7 is infinity (C2 shown as C1 − 70 then).
+     *  PENALTY_TIME 31: C2 = C1 − 2·CRO with no timer. The serving cell has no penalty. Without parameters C2 = C1. */
+    private int[] c12(Sim s, EmCell e, boolean serving, long nowMs) {
         if (e.ci < 0) return null;
         Cell c = s.byCi.get(e.ci);
         if (c == null || c.accessMin < 0 || c.txMax < 0) return null;
         int p = dcs(e.arfcn) ? 30 : 33;
         int c1 = e.rxlev - c.accessMin - Math.max(txDbm(e.arfcn, c.txMax) - p, 0);
-        int c2 = c.cro < 0 ? c1 : c.penaltyTime == 31 ? c1 - 2 * c.cro : c1 + 2 * c.cro;
-        return new int[] { c1, c2 };
+        if (c.cro < 0) return new int[] { c1, c1, 0 };
+        if (c.penaltyTime == 31) return new int[] { c1, c1 - 2 * c.cro, 0 };
+        int c2 = c1 + 2 * c.cro, left = 0;
+        Long since = serving ? null : s.seenMs.get(e.arfcn);
+        if (since != null && c.tempOffset > 0) {
+            long pt = 20_000L * (c.penaltyTime + 1), t = nowMs - since;
+            if (t < pt) { c2 -= c.tempOffset == 7 ? 70 : 10 * c.tempOffset; left = (int) ((pt - t + 999) / 1000); }
+        }
+        return new int[] { c1, c2, left };
     }
 
     /** SI3 rest octets: L/H bits against the 0x2b padding; H first = optional selection parameters present:
@@ -303,7 +320,7 @@ final class GsmIdleScan {
                 + ",\"radioLinkTimeout\":" + c.rlt : "")
             + (c.maxRetrans >= 0 ? ",\"maxRetrans\":" + c.maxRetrans + ",\"txInteger\":" + c.txInteger
                 + ",\"cellBarred\":" + c.barred + ",\"reestablishAllowed\":" + !c.reNotAllowed : "")
-            + (c.cro >= 0 ? ",\"croDb\":" + 2 * c.cro + ",\"tempOffsetDb\":" + 10 * c.tempOffset + ",\"penaltyTimeS\":" + (20 * c.penaltyTime + 20) : ""), nowMs);
+            + (c.cro >= 0 ? ",\"croDb\":" + 2 * c.cro + ",\"tempOffsetDb\":" + 10 * c.tempOffset + (c.penaltyTime == 31 ? ",\"croNegative\":true" : ",\"penaltyTimeS\":" + (20 * c.penaltyTime + 20)) : ""), nowMs);
     }
 
     /** One row per BA list report: the modem sends it about every 2 s per SIM. */
@@ -406,6 +423,9 @@ final class GsmIdleScan {
         int c1 = c1(s);
         if (c1 != Integer.MIN_VALUE) t.append("  C1 ").append(c1);
         if (c != null && c.crh >= 0) t.append("  CRH ").append(2 * c.crh).append(" дБ  мин. доступ ").append(c.accessMin - 110);
+        if (c != null && c.cro > 0 || c != null && c.tempOffset > 0)
+            t.append("  CRO ").append(c.penaltyTime == 31 ? "−" : "+").append(2 * c.cro).append(" дБ")
+                .append(c.penaltyTime == 31 ? "" : c.tempOffset > 0 ? ", штраф " + (c.tempOffset == 7 ? "∞" : 10 * c.tempOffset + " дБ") + " на " + (20 * c.penaltyTime + 20) + " с" : "");
         t.append("  пейджинг ").append(s.pagings).append('\n');
         if (c != null && c.t3212 >= 0)
             t.append("  T3212 ").append(c.t3212).append(" × 6 мин · BS_AG_BLKS_RES ").append(c.bsAgBlksRes).append(" · BS_PA_MFRMS ")
@@ -423,6 +443,8 @@ final class GsmIdleScan {
                     e.append(" порог ").append(g.threshHigh).append(" дБ");
                 }
             if (e.length() > 0) t.append("  LTE из 2G: ").append(e).append('\n');
+            String u = utranText(q);
+            if (!u.isEmpty()) t.append(u);
         }
         String g = s.gprs.get(s.arfcn);
         if (g != null) {
@@ -434,16 +456,16 @@ final class GsmIdleScan {
         }
         if (s.emServing != null && nowMs - s.emMs <= FRESH_MS) {
             EmCell sv = s.emServing;
-            int[] k = c12(s, sv);
+            int[] k = c12(s, sv, true, nowMs);
             t.append("  BSIC ").append(sv.bsic == 0xff ? "?" : String.valueOf(sv.bsic)).append(k != null ? "  C2 " + k[1] : "").append('\n');
             List<EmCell> l = new ArrayList<>(s.em);
             Collections.sort(l, (x, y) -> y.rxlev - x.rxlev);
             t.append("  Соседи 2G:");
             for (int i = 0; i < l.size() && i < 6; i++) {
                 EmCell n = l.get(i);
-                int[] kn = c12(s, n);
+                int[] kn = c12(s, n, false, nowMs);
                 t.append(i == 0 ? " " : " | ").append(n.arfcn).append('/').append(n.bsic == 0xff ? "?" : String.valueOf(n.bsic)).append(' ').append(n.rxlev - 110);
-                if (kn != null) t.append(" C2 ").append(kn[1]);
+                if (kn != null) t.append(" C2 ").append(kn[1]).append(kn[2] > 0 ? " (штраф ещё " + kn[2] + " с)" : "");
                 if (n.ci >= 0) t.append(" CID ").append(n.ci);
             }
             t.append('\n');
@@ -459,6 +481,57 @@ final class GsmIdleScan {
             }
             t.append('\n');
         }
+    }
+
+    /** 3G neighbours of SI2quater (all instances): UARFCN with PSCs and priority, then the 3G measurement parameters. */
+    static String utranText(java.util.TreeMap<Integer, GsmSysInfo.Si2quater> q) {
+        List<Integer> freqs = new ArrayList<>();
+        Map<Integer, List<Integer>> psc = new java.util.LinkedHashMap<>();
+        java.util.TreeMap<Integer, int[]> prio = new java.util.TreeMap<>();
+        GsmSysInfo.Si2quater meas = null, dflt = null, rel5 = null;
+        for (GsmSysInfo.Si2quater x : q.values()) {
+            for (GsmSysInfo.Utran u : x.utran) {
+                if (!freqs.contains(u.uarfcn)) freqs.add(u.uarfcn);
+                List<Integer> l = psc.get(u.uarfcn);
+                if (l == null) psc.put(u.uarfcn, l = new ArrayList<>());
+                for (int v : u.cells) if (!l.contains(v & 511)) l.add(v & 511);
+            }
+            for (int f : x.utranFdd) if (!freqs.contains(f)) freqs.add(f);
+            prio.putAll(x.utranPrio);
+            if (x.fddQoffset >= 0) meas = x;
+            if (x.qsearchI >= 0 && meas == null) meas = x;
+            if (x.utranPriority >= 0) dflt = x;
+            if (x.fddQminOffset >= 0) rel5 = x;
+        }
+        if (freqs.isEmpty() && dflt == null) return "";
+        StringBuilder t = new StringBuilder("  3G из 2G:");
+        for (int i = 0; i < freqs.size(); i++) {
+            int f = freqs.get(i);
+            t.append(i == 0 ? " " : " | ").append(f);
+            List<Integer> l = psc.get(f);
+            if (l != null && !l.isEmpty()) {
+                Collections.sort(l);
+                t.append(" PSC ");
+                for (int k = 0; k < l.size(); k++) t.append(k == 0 ? "" : ",").append(l.get(k));
+            }
+            int[] v = prio.get(i);
+            if (v != null) {
+                if (v[0] >= 0) t.append(" P").append(v[0]);
+                t.append(" порог ").append(v[1]).append(" дБ");
+                if (v[3] != Integer.MIN_VALUE) t.append(" мин. ").append(v[3]).append(" дБм");
+            }
+        }
+        if (dflt != null) t.append(freqs.isEmpty() ? " " : " · ").append("по умолчанию P").append(dflt.utranPriority).append(" порог ")
+            .append(dflt.utranThresh).append(" дБ, мин. ").append(dflt.utranQrxlevmin).append(" дБм");
+        t.append('\n');
+        if (meas != null) {
+            t.append("  Поиск 3G: Qsearch_I ").append(GsmSysInfo.qsearch(meas.qsearchI));
+            if (meas.fddQoffset >= 0) t.append(" · FDD_Qoffset ").append(GsmSysInfo.fddQoffset(meas.fddQoffset)).append(" · FDD_Qmin ")
+                .append(GsmSysInfo.FDD_QMIN[meas.fddQmin]).append(" дБ · отчёт ").append(meas.fddRepQuant == 0 ? "RSCP" : "Ec/No");
+            if (rel5 != null) t.append(" · FDD_RSCPmin ").append(-114 + 2 * rel5.fddRscpMin).append(" дБм");
+            t.append('\n');
+        }
+        return t.toString();
     }
 
     private void row(int slot, String src, String body, long nowMs) {

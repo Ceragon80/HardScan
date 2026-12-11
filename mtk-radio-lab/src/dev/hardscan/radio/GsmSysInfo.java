@@ -49,6 +49,59 @@ final class GsmSysInfo {
         final List<Eutran> eutran = new ArrayList<>();
         final List<Integer> utranFdd = new ArrayList<>();
         int utranPriority = -1;
+        /** UTRAN FDD neighbours of this instance; index of the first one in the cell's 3G neighbour list. */
+        List<Utran> utran = new ArrayList<>();
+        int indexStart3g;
+        int fddQoffset = -1, fddRepQuant = -1, fddQmin = -1, fddQminOffset = -1, fddRscpMin = -1;
+        int utranThresh = -1, utranQrxlevmin = Integer.MIN_VALUE;
+        /** Repeated UTRAN priority parameters: 3G list index → {priority or -1, THRESH high dB, low dB or -1, QRXLEVMIN dBm or MIN}. */
+        java.util.TreeMap<Integer, int[]> utranPrio = new java.util.TreeMap<>();
+
+        /** A cache file written before 1.47 lacks the 3G fields: give them their "absent" values, not 0/null. */
+        private void readObject(java.io.ObjectInputStream in) throws java.io.IOException, ClassNotFoundException {
+            utran = new ArrayList<>();
+            utranPrio = new java.util.TreeMap<>();
+            fddQoffset = fddRepQuant = fddQmin = fddQminOffset = fddRscpMin = utranThresh = -1;
+            utranQrxlevmin = Integer.MIN_VALUE;
+            in.defaultReadObject();
+        }
+    }
+
+    /** One UTRAN FDD frequency of SI2quater: UARFCN and its cells, each 10-bit value = diversity (bit 10) + PSC. */
+    static final class Utran implements java.io.Serializable {
+        private static final long serialVersionUID = 1L;
+        int uarfcn;
+        final List<Integer> cells = new ArrayList<>();
+    }
+
+    /** FDD_CELL_INFORMATION (TS 44.018 9.1.54): n W fields of 10,9,9,8,8,8,8,7… bits decoded with the range 1024
+     *  tree of Annex J; FDD_Indic0 adds the value 0. Values 1..1023 = (diversity bit << 9) | primary scrambling code. */
+    static List<Integer> fddCells(Csn b, boolean indic0, int n) {
+        List<Integer> out = new ArrayList<>();
+        if (indic0) out.add(0);
+        int[] w = new int[n + 1];
+        for (int k = 1; k <= n; k++) w[k] = b.get(10 - (31 - Integer.numberOfLeadingZeros(k)));
+        for (int k = 1; k <= n && w[k] != 0; k++) {
+            int idx = k, j = Integer.highestOneBit(k), v = w[idx];
+            while (idx > 1) {
+                if (2 * idx < 3 * j) { idx -= j / 2; v = Math.floorMod(v + w[idx] - 1024 / j - 1, 2 * 1024 / j - 1) + 1; }
+                else { idx -= j; v = Math.floorMod(v + w[idx] - 1, 2 * 1024 / j - 1) + 1; }
+                j /= 2;
+            }
+            out.add(v);
+        }
+        return out;
+    }
+
+    /** FDD_Qmin (TS 45.008 9): Ec/No threshold in dB. */
+    static final int[] FDD_QMIN = { -20, -6, -18, -8, -16, -10, -14, -12 };
+
+    /** FDD_Qoffset: 0 = always, else −28…+28 dB in steps of 4. */
+    static String fddQoffset(int v) { return v == 0 ? "всегда" : (-32 + 4 * v) + " дБ"; }
+
+    /** Qsearch_I: search 3G when RxLev is below (0..6) or above (8..14) the level, always (7) or never (15). */
+    static String qsearch(int v) {
+        return v < 7 ? "ниже " + (-98 + 4 * v) + " дБм" : v == 7 ? "всегда" : v < 15 ? "выше " + (-78 + 4 * (v - 8)) + " дБм" : "никогда";
     }
 
     private static final int[] P_FDD = { 0, 10, 19, 28, 36, 44, 52, 60, 67, 74, 81, 88, 95, 102, 109, 116, 122 };
@@ -87,16 +140,22 @@ final class GsmSysInfo {
             if (b.opt()) { b.get(2); if (b.opt()) b.get(9); }   // NC measurement parameters
             if (b.opt()) b.get(b.get(8) + 1);                  // extension
             if (b.opt()) {                                     // 3G neighbour cell description
-                if (b.opt()) b.get(7);
+                if (b.opt()) q.indexStart3g = b.get(7);
                 if (b.opt()) b.get(7);
                 if (b.opt()) {
                     if (b.opt()) b.get(3);
                     while (b.opt()) {
                         if (b.get(1) != 0) return null;
-                        q.utranFdd.add(b.get(14));
-                        b.get(1);
+                        Utran u = new Utran();
+                        u.uarfcn = b.get(14);
+                        q.utranFdd.add(u.uarfcn);
+                        boolean indic0 = b.get(1) == 1;
                         int n = b.get(5);
-                        b.get(n < P_FDD.length ? P_FDD[n] : 0);
+                        if (n > 16) return null;
+                        int at = b.p;
+                        u.cells.addAll(fddCells(b, indic0, n));
+                        b.p = at + P_FDD[n];
+                        q.utran.add(u);
                     }
                 }
                 if (b.opt()) {
@@ -112,7 +171,7 @@ final class GsmSysInfo {
             if (b.opt()) {                                     // 3G measurement parameters
                 q.qsearchI = b.get(4);
                 b.get(1);
-                if (b.opt()) b.get(10);
+                if (b.opt()) { q.fddQoffset = b.get(4); q.fddRepQuant = b.get(1); b.get(2); q.fddQmin = b.get(3); }
                 if (b.opt()) b.get(6);
             }
             if (b.opt()) {                                     // GPRS 3G measurement parameters
@@ -123,7 +182,7 @@ final class GsmSysInfo {
                 if (b.opt()) b.get(6);
             }
             if (!b.high()) return q;                           // Rel-5
-            if (b.opt()) b.get(7);
+            if (b.opt()) { q.fddQminOffset = b.get(3); q.fddRscpMin = b.get(4); }
             if (b.opt()) { if (b.opt()) b.get(6); }
             if (!b.high()) return q;                           // Rel-6
             b.get(1);
@@ -135,13 +194,16 @@ final class GsmSysInfo {
                 if (b.opt()) { q.geranPriority = b.get(3); q.threshPrioSearch = b.get(4); q.threshGsmLow = b.get(4); b.get(4); }
                 if (b.opt()) {                                 // 3G priority parameters
                     b.get(2);
-                    if (b.opt()) { q.utranPriority = b.get(3); b.get(10); }
+                    if (b.opt()) { q.utranPriority = b.get(3); q.utranThresh = 2 * b.get(5); q.utranQrxlevmin = -119 + 2 * b.get(5); }
                     while (b.opt()) {
-                        while (b.opt()) b.get(5);
-                        if (b.opt()) b.get(3);
-                        b.get(5);
-                        if (b.opt()) b.get(5);
-                        if (b.opt()) b.get(5);
+                        List<Integer> idx = new ArrayList<>();
+                        while (b.opt()) idx.add(b.get(5));
+                        int[] v = { -1, 0, -1, Integer.MIN_VALUE };
+                        if (b.opt()) v[0] = b.get(3);
+                        v[1] = 2 * b.get(5);
+                        if (b.opt()) v[2] = 2 * b.get(5);
+                        if (b.opt()) v[3] = -119 + 2 * b.get(5);
+                        for (int x : idx) q.utranPrio.put(x, v);
                     }
                 }
                 if (b.opt()) {                                 // E-UTRAN parameters
@@ -176,7 +238,35 @@ final class GsmSysInfo {
             .append(",\"threshGsmLow\":").append(q.threshGsmLow);
         if (q.qsearchI >= 0) t.append(",\"qsearchI\":").append(q.qsearchI);
         if (!q.utranFdd.isEmpty()) t.append(",\"utranFdd\":").append(q.utranFdd);
-        if (q.utranPriority >= 0) t.append(",\"utranPriority\":").append(q.utranPriority);
+        if (q.utranPriority >= 0) t.append(",\"utranPriority\":").append(q.utranPriority).append(",\"utranThreshDb\":").append(q.utranThresh)
+            .append(",\"utranQrxlevminDbm\":").append(q.utranQrxlevmin);
+        if (!q.utran.isEmpty()) {
+            t.append(",\"utran\":[");
+            for (int i = 0; i < q.utran.size(); i++) {
+                Utran u = q.utran.get(i);
+                t.append(i == 0 ? "" : ",").append("{\"uarfcn\":").append(u.uarfcn).append(",\"psc\":[");
+                for (int k = 0; k < u.cells.size(); k++) t.append(k == 0 ? "" : ",").append(u.cells.get(k) & 511);
+                t.append("]}");
+            }
+            t.append("],\"indexStart3g\":").append(q.indexStart3g);
+        }
+        if (q.fddQoffset >= 0) t.append(",\"fddQoffset\":\"").append(fddQoffset(q.fddQoffset)).append("\",\"fddQminDb\":").append(FDD_QMIN[q.fddQmin])
+            .append(",\"fddRepQuant\":\"").append(q.fddRepQuant == 0 ? "RSCP" : "Ec/No").append('"');
+        if (q.fddQminOffset >= 0) t.append(",\"fddQminOffsetDb\":").append(2 * q.fddQminOffset).append(",\"fddRscpMinDbm\":").append(-114 + 2 * q.fddRscpMin);
+        if (!q.utranPrio.isEmpty()) {
+            t.append(",\"utranPriorities\":[");
+            int i = 0;
+            for (java.util.Map.Entry<Integer, int[]> e : q.utranPrio.entrySet()) {
+                int[] v = e.getValue();
+                t.append(i++ == 0 ? "" : ",").append("{\"index\":").append(e.getKey());
+                if (v[0] >= 0) t.append(",\"priority\":").append(v[0]);
+                t.append(",\"threshHighDb\":").append(v[1]);
+                if (v[2] >= 0) t.append(",\"threshLowDb\":").append(v[2]);
+                if (v[3] != Integer.MIN_VALUE) t.append(",\"qrxlevminDbm\":").append(v[3]);
+                t.append('}');
+            }
+            t.append(']');
+        }
         t.append(",\"eutran\":[");
         for (int i = 0; i < q.eutran.size(); i++) {
             Eutran e = q.eutran.get(i);
