@@ -778,7 +778,9 @@ final class IcdScan {
             nacks += nk;
             status += st;
             expiries += tpoll;
-            if (t > 0 && cfg < 32) voiceCheck(slot, rb, fresh, bytes, st + rt, nowMs);
+            // The VoLTE voice bearer is RLC UM (DRB6 UM in the RRC of both VoLTE recordings); data bearers are AM.
+            // Before 1.45 a data DRB at low traffic could be taken for voice (download test 1797013145215).
+            if (t > 0 && cfg < 32 && mode == 1) voiceCheck(slot, rb, fresh, bytes, st + rt, nowMs);
             if (rb.equals(voiceRb[slot])) { voiceTb[slot] += fresh; voiceBytes[slot] += bytes; voicePeriodTb[slot] = fresh * 1000 / period; voicePeriodBytes[slot] = bytes * 1000 / period; }
             if (k > 0) row.append(',');
             row.append("{\"rb\":\"").append(rb).append("\",\"mode\":\"").append(mode == 0 ? "AM" : "UM").append("\",\"ebi\":").append(r[o + 3] & 255)
@@ -1080,6 +1082,20 @@ final class IcdScan {
                 if (c.raw[1] >= 0) q.append("CQI ").append(c.raw[1]).append(c.raw[2] >= 0 ? "/" + c.raw[2] : "").append("  RI ").append(c.raw[3]).append("  TM").append(c.raw[0]);
                 if (phText[slot] != null && nowMs - phMs[slot] <= FRESH_MS) q.append(q.length() > 0 ? "  " : "").append("PHR ").append(phLast[slot]).append(" дБ").append(phLast[slot] <= -23 ? " (предел)" : "");
                 if (q.length() > 0) t.append("  ").append(q).append('\n');
+                StringBuilder bl = new StringBuilder();
+                long tb = 0, bad = 0;
+                for (int k = 0; k < 8; k++) {
+                    if (dlStatMs[slot][k] == 0 || nowMs - dlStatMs[slot][k] > FRESH_MS) continue;
+                    for (int cw = 0; cw < 2; cw++) {
+                        long[] v = dlStat[slot][k][cw];
+                        if (v == null) continue;
+                        tb += v[3];
+                        bad += v[3] * v[1];
+                    }
+                }
+                if (tb > 0) bl.append(String.format(Locale.ROOT, "BLER DL %.0f %%", (double) bad / tb));
+                if (ulStat[slot] != null && nowMs - ulStatMs[slot] <= FRESH_MS) bl.append(bl.length() > 0 ? " · " : "").append("BLER UL ").append(ulStat[slot][1]).append(" %");
+                if (bl.length() > 0) t.append("  ").append(bl).append('\n');
             } else {
                 t.append("  SCell").append(c.index).append(' ').append(band).append(c.earfcn).append('/').append(c.pci);
                 if (c.measured) t.append(String.format(Locale.ROOT, "  RSRP %d  RSRQ %d  SINR %d", c.rsrp, c.rsrq, c.sinr));

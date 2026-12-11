@@ -99,6 +99,10 @@ final class OtaScan {
     final long[] lastReleaseMs = new long[2];
     /** Last UE Information Response (RACH / RLF / connection-failure report) per SIM, for the RACH/RRC page. */
     final String[] lastUeInfo = new String[2];
+    /** Short text of the last RLF / connection-failure report per SIM (for the summary page). */
+    private final String[] lastFailure = new String[2];
+
+    String lastFailure(int slot) { synchronized (recent) { return lastFailure[slot]; } }
     private final RadioEvents events;
     OtaScan(RadioEvents events) { this.events = events; }
     /** Per SIM and cell "EARFCN/PCI": what LTE→2G reselection needs, kept for the whole session. */
@@ -228,6 +232,7 @@ final class OtaScan {
                 extra = u[0];
                 detail = u[1];
                 if (u[2] != null) eventText = u[2];
+                if (u[2] != null) synchronized (recent) { lastFailure[slot] = String.format(Locale.ROOT, "%.0f с записи · ", (nowMs - (firstMs < 0 ? nowMs : firstMs)) / 1000.0) + u[2].replaceFirst("^Отчёт о сбое: ", ""); }
                 synchronized (recent) { lastUeInfo[slot] = String.format(Locale.ROOT, "%.1f с: ", (nowMs - (firstMs < 0 ? nowMs : firstMs)) / 1000.0) + u[1]; }
             }
         } else if (type == 0x2bf && name.equals("UE Information Request")) {
