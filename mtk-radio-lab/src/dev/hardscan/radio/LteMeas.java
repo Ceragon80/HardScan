@@ -18,7 +18,7 @@ final class LteMeas {
 
     void clear() {
         objects.clear(); reports.clear(); reportEvent.clear(); ids.clear(); gap = null; sMeasure = null;
-        tm = cqi = sr = srs = ulPower = pdschPa = altCqi = null; qam256 = null; scells.clear();
+        tm = cqi = sr = srs = ulPower = pdschPa = altCqi = sps = null; qam256 = null; scells.clear();
     }
 
     /** SCells added by RRC (sCellToAddModList-r10): index → "earfcn/pci" (+ DL bandwidth), kept until RRC release. */
@@ -318,7 +318,14 @@ final class LteMeas {
             out.json.append(",\"mac\":\"").append(m).append('"');
             out.text.append(out.text.length() == 0 ? "" : " · ").append(m);
         }
-        if (sps) throw new IndexOutOfBoundsException();             // SPS (VoLTE semi-persistent scheduling): not walked
+        if (sps) {
+            String v = spsConfig(b);
+            if (!v.isEmpty()) {
+                this.sps = v;
+                out.json.append(",\"sps\":\"").append(v).append('"');
+                out.text.append(out.text.length() == 0 ? "" : " · ").append(v);
+            }
+        }
         if (phy) {
             String p = physical(b);
             if (p.equals("PHY")) p = "PHY (без CQI/SR/SRS/TM)";
@@ -356,6 +363,7 @@ final class LteMeas {
                     boolean e = b.flag(), idP = b.flag(), common = b.flag(), ded = b.flag();
                     int id = b.read(3) + 1;
                     String cell = scells.getOrDefault(id, "(изменение)");
+                    if (cell.contains(" · ")) cell = cell.substring(0, cell.indexOf(" · "));
                     if (idP) { int pci = b.read(9), f = b.read(16); cell = f + "/" + pci; }
                     scells.put(id, cell);
                     t.append(t.length() == 0 ? "" : " ").append("+SCell").append(id).append(' ').append(cell);
@@ -364,7 +372,18 @@ final class LteMeas {
                         scells.put(id, cell + " " + bw);
                         t.append(' ').append(bw);
                     }
-                    if (ded) throw new IndexOutOfBoundsException();     // PhysicalConfigDedicatedSCell-r10: not walked
+                    if (ded) {
+                        String d;
+                        try { d = scellDedicated(b); }
+                        catch (PartialScell ps) {
+                            if (!ps.text.isEmpty()) { scells.put(id, scells.get(id) + " · " + ps.text); t.append(" [").append(ps.text).append(']'); }
+                            throw ps;
+                        }
+                        if (!d.isEmpty()) {
+                            scells.put(id, scells.get(id) + " · " + d);
+                            t.append(" [").append(d).append(']');
+                        }
+                    }
                     if (e) b.extensions();
                 }
             }
@@ -374,6 +393,106 @@ final class LteMeas {
                 out.text.append(out.text.length() == 0 ? "" : " · ").append(t);
             }
         }
+    }
+
+    private static final int[] SPS_SF = {10, 20, 32, 40, 64, 80, 128, 160, 320, 640, -1, -1, -1, -1, -1, -1};
+
+    /**
+     * SPS-Config (36.331): semi-persistent scheduling, the VoLTE voice grant. C-RNTI of SPS is skipped, not logged.
+     * DL: interval, HARQ processes, n1PUCCH list; UL: interval, implicitReleaseAfter, p0-Persistent.
+     */
+    static String spsConfig(OtaScan.Bits b) {
+        boolean rnti = b.flag(), dl = b.flag(), ul = b.flag();
+        if (rnti) b.read(16);
+        StringBuilder t = new StringBuilder();
+        if (dl) {
+            if (b.flag()) {
+                boolean e = b.flag();
+                int iv = SPS_SF[b.read(4)], procs = b.read(3) + 1, n = b.read(2) + 1;
+                for (int i = 0; i < n; i++) b.read(11);
+                if (e) b.extensions();
+                t.append("SPS DL ").append(iv).append(" мс, процессов ").append(procs);
+            } else t.append("SPS DL снят");
+        }
+        if (ul) {
+            if (t.length() > 0) t.append(", ");
+            if (b.flag()) {
+                boolean e = b.flag(), p0 = b.flag(), two = b.flag();
+                int iv = SPS_SF[b.read(4)], rel = new int[]{2, 3, 4, 8}[b.read(2)];
+                t.append("SPS UL ").append(iv).append(" мс, неявное снятие после ").append(rel);
+                if (p0) { int nom = b.read(8) - 126, ue = b.read(4) - 8; t.append(String.format(Locale.ROOT, ", P0 %d/%+d дБм", nom, ue)); }
+                if (two) t.append(", два интервала (TDD)");
+                if (e) b.extensions();
+            } else t.append("SPS UL снят");
+        }
+        return t.toString();
+    }
+
+    /**
+     * RadioResourceConfigDedicatedSCell-r10 → PhysicalConfigDedicatedSCell-r10 (checked with pycrate on 1796793568284):
+     * DL part (TM, cross-carrier scheduling, CSI-RS, P-A), the UL part when it holds only cqi-ReportConfigSCell-r10
+     * (aperiodic CQI mode), and from the extensions altCQI-Table-r12 (256QAM on the SCell).
+     */
+    private static String scellDedicated(OtaScan.Bits b) {
+        boolean we = b.flag(), phy = b.flag();
+        StringBuilder t = new StringBuilder();
+        if (phy) {
+            boolean e = b.flag(), nonUl = b.flag(), ul = b.flag();
+            if (nonUl) {
+                boolean ant = b.flag(), cross = b.flag(), csi = b.flag(), pdsch = b.flag();
+                if (ant) {
+                    boolean cb = b.flag();
+                    int mode = b.read(4) + 1;
+                    if (cb) b.skip(b.length());
+                    if (b.flag()) b.read(1);
+                    add(t, "TM" + mode);
+                }
+                if (cross) {
+                    if (b.flag()) { int cell = b.read(3); int start = b.read(2) + 1; add(t, "планирование с ячейки " + cell + ", PDSCH с символа " + start); }
+                    else if (b.flag()) add(t, "CIF");
+                }
+                if (csi) {
+                    boolean rs = b.flag(), zp = b.flag();
+                    if (rs && b.flag()) { int ports = new int[]{1, 2, 4, 8}[b.read(2)]; b.read(5); b.read(8); b.read(5); add(t, "CSI-RS " + ports + " порт."); }
+                    if (zp && b.flag()) { b.read(16); b.read(8); }
+                }
+                if (pdsch) add(t, "P-A " + P_A[b.read(3)] + " дБ");
+            }
+            if (ul) {
+                boolean[] o = new boolean[7];
+                for (int k = 0; k < 7; k++) o[k] = b.flag();
+                boolean onlyCqi = o[3];
+                for (int k = 0; k < 7; k++) if (k != 3 && o[k]) onlyCqi = false;
+                if (!onlyCqi) { add(t, "UL CA"); throw new PartialScell(t.toString()); }
+                boolean ap = b.flag(), per = b.flag(), pmi = b.flag();
+                if (ap) add(t, "CQI апериод. " + new String[]{"rm12", "rm20", "rm22", "rm30", "rm31", "rm32", "?", "?"}[b.read(3)]);
+                b.read(3);
+                if (per) throw new PartialScell(t.toString());
+            }
+            if (e) {
+                OtaScan.Bits[] x = b.extensions();
+                if (x.length > 1 && x[1] != null) {
+                    OtaScan.Bits g = x[1];
+                    boolean ai = g.flag(), eimta = g.flag(), cqi = g.flag();
+                    g.flag(); g.flag();                             // uplinkPowerControlDedicatedSCell-v1250, csi-RS-Config-v1250
+                    if (ai) g.read(1);
+                    if (!eimta && cqi) {
+                        boolean sp = g.flag(), both = g.flag(), apv = g.flag(), alt = g.flag();
+                        if (!sp && !both && !apv && alt) add(t, g.read(2) == 0 ? "256QAM" : "256QAM (по набору подкадров)");
+                    }
+                }
+            }
+        }
+        if (we) b.extensions();
+        return t.toString();
+    }
+
+    private static void add(StringBuilder t, String s) { t.append(t.length() == 0 ? "" : ", ").append(s); }
+
+    /** Thrown when an SCell entry has an UL part: what was read so far is kept, the rest of the message is not walked. */
+    static final class PartialScell extends IndexOutOfBoundsException {
+        final String text;
+        PartialScell(String text) { this.text = text; }
     }
 
     private static final String[] BW_MHZ = {"1.4", "3", "5", "10", "15", "20"};
@@ -390,7 +509,20 @@ final class LteMeas {
         b.read(1); b.read(2);                                       // phich
         b.read(7); b.read(2);                                       // pdsch-ConfigCommon
         if (tdd) { b.read(3); b.read(4); out += ", TDD"; }
-        if (ul) throw new IndexOutOfBoundsException();              // UL CA: not walked
+        if (ul) {                                                   // ul-Configuration-r10: UL CA on this SCell
+            boolean pmax = b.flag(), prach = b.flag();
+            boolean f = b.flag(), w = b.flag();
+            int ulf = f ? b.read(16) : -1, ulbw = w ? b.read(3) : -1;
+            b.read(5);                                              // additionalSpectrumEmissionSCell
+            out += ", UL CA" + (ulf >= 0 ? " " + ulf : "") + (ulbw >= 0 && ulbw < 6 ? " " + BW_MHZ[ulbw] + " МГц" : "");
+            if (pmax) out += ", P-Max " + (b.read(6) - 30) + " дБм";
+            b.read(8); b.read(3);                                   // p0-NominalPUSCH, alpha
+            if (b.flag()) { boolean up = b.flag(); b.read(3); b.read(4); b.read(1); if (up) b.read(1); }   // SRS common
+            b.read(1);                                              // ul-CyclicPrefixLength
+            if (prach) b.read(6);
+            b.read(2); b.read(1); b.read(7); b.read(1);             // pusch-ConfigBasic
+            b.read(1); b.read(5); b.read(1); b.read(3);             // ul-ReferenceSignalsPUSCH
+        }
         if (e) b.extensions();
         return out;
     }
@@ -418,7 +550,7 @@ final class LteMeas {
     }
 
     /** Last PhysicalConfigDedicated parts of this SIM, kept until RRC release; shown on the measurement page. */
-    String tm, cqi, sr, srs, ulPower, pdschPa, altCqi;
+    String tm, cqi, sr, srs, ulPower, pdschPa, altCqi, sps;
     /** PDSCH MCS table of the PCell: TRUE 256QAM (altCQI-Table-r12), FALSE 64QAM (full setup without it), null unknown. */
     Boolean qam256;
     /** Set while the radioResourceConfigDedicated of an RRC Connection Setup is walked: it is a full configuration. */
@@ -706,7 +838,7 @@ final class LteMeas {
     /** Overview lines of the configuration: measId → object and event. */
     /** Dedicated physical layer and SCells of the connection (NSG «PHY config» / «CA»). */
     void phyOverview(StringBuilder t, String prefix) {
-        if (tm == null && cqi == null && sr == null && srs == null && ulPower == null && pdschPa == null && qam256 == null && scells.isEmpty()) return;
+        if (tm == null && cqi == null && sr == null && srs == null && ulPower == null && pdschPa == null && qam256 == null && sps == null && scells.isEmpty()) return;
         t.append(prefix).append("Физический уровень (RRC)\n");
         if (qam256 != null) t.append("    Таблица MCS DL: ").append(qam256 ? "256QAM (altCQI " + altCqi + ")" : "64QAM").append('\n');
         if (tm != null || pdschPa != null) t.append("    ").append(tm != null ? tm : "").append(tm != null && pdschPa != null ? " · " : "").append(pdschPa != null ? pdschPa : "").append('\n');
@@ -714,6 +846,7 @@ final class LteMeas {
         if (sr != null) t.append("    ").append(sr).append('\n');
         if (srs != null) t.append("    ").append(srs).append('\n');
         if (ulPower != null) t.append("    ").append(ulPower).append('\n');
+        if (sps != null) t.append("    ").append(sps).append(" (VoLTE)\n");
         for (Map.Entry<Integer, String> e : scells.entrySet()) t.append("    SCell").append(e.getKey()).append(' ').append(e.getValue()).append('\n');
     }
 
