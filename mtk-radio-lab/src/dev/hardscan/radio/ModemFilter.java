@@ -175,6 +175,9 @@ final class ModemFilter {
                         pl = java.util.Arrays.copyOf(pl, 7 + bytes);
                         if (bits % 8 != 0) pl[7 + bytes - 1] &= (byte) ((1 << (bits % 8)) - 1);
                     }
+                    // Test (1.30): drop event 0x7593 (about 20 a second in every capture). If it stops after the
+                    // commands, the modem applies them; if it keeps coming, range commands change nothing.
+                    if (kind == 0 && lo == 0x7500) pl[7 + (0x7593 - 0x7500) / 8] &= (byte) ~(1 << ((0x7593 - 0x7500) % 8));
                     out.write(frame(pl, 7, seq++));
                 }
             }
