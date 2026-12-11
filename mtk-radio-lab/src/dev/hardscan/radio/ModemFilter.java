@@ -115,26 +115,18 @@ final class ModemFilter {
      */
     static final String PREFS = "radiolab", ICD_PLUS = "icdPlus";
 
-    /**
-     * ICD+ command file: the ICD range blocks (payload 0x12 ... 07 00 03 00 kind 00 lo16 hi16 bitmap, bit = code - lo) of
-     * the Default preset from the full filter asset, the same commands NSG builds in DialogMediatek::setFilterRange and
-     * writes into the emdlogger PTY. Returns null when the asset has none.
-     */
-    /** ICD filter ranges the MT6897 modem reports (answers to command 5 in capture 1796942236231); -1 when unknown. */
-    private static int modemHi(int kind, int lo) {
-        int[] r = kind == 0 ? new int[]{0x2200, 0x2260, 0x7500, 0x7712, 0x9500, 0x9694, 0xf500, 0xf700}
-                            : new int[]{0x2000, 0x2001, 0x2300, 0x2302, 0x7000, 0x7202, 0x9000, 0x9180, 0xf000, 0xf200};
-        for (int i = 0; i < r.length; i += 2) if (r[i] == lo) return r[i + 1];
-        return -1;
+    static final String NSG_ASSET = "icd_plus_nsg.bin";
+
+    static byte[] asset(android.content.Context c, String name) throws IOException {
+        try (java.io.InputStream in = c.getAssets().open(name)) {
+            java.io.ByteArrayOutputStream o = new java.io.ByteArrayOutputStream(); byte[] b = new byte[8192]; int n;
+            while ((n = in.read(b)) > 0) o.write(b, 0, n); return o.toByteArray();
+        }
     }
 
+    /** Writes the ICD+ command file for the helper: chunks [u16 LE length][bytes], one PTY write each, 50 ms apart. */
     static File icdPlusFile(android.content.Context c) throws IOException {
-        byte[] a;
-        try (java.io.InputStream in = c.getAssets().open(ASSET)) {
-            java.io.ByteArrayOutputStream o = new java.io.ByteArrayOutputStream(); byte[] b = new byte[8192]; int n;
-            while ((n = in.read(b)) > 0) o.write(b, 0, n); a = o.toByteArray();
-        }
-        byte[] cmds = icdPlusBytes(a);
+        byte[] cmds = icdPlusBytes(asset(c, NSG_ASSET), asset(c, ASSET));
         if (cmds == null) return null;
         File f = new File(c.getFilesDir(), "icd_plus.bin");
         try (FileOutputStream w = new FileOutputStream(f)) { w.write(cmds); }
@@ -142,59 +134,66 @@ final class ModemFilter {
         return f;
     }
 
-    /** Host commands built from the ICD blocks of a filter file; null when it has none. */
-    static byte[] icdPlusBytes(byte[] a) throws IOException {
-        java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
-        int seq = 1, lastKind = -1;
-        // Order of libqtrun_arch_jni.so (NSG, 0x234ae20): command 1 (version strings), then per kind (0 ICD events,
-        // 1 ICD records) command 5 "01 kind 00" (queryFilterRange: the modem answers with its u16 lo/hi ranges) and
-        // command 7 per range "0f 00 kind lo16 hi16 bitmap" (setFilterRange, first byte 0x0f where the filter file has 0x03).
-        // Ranges with an empty bitmap are not sent: they would switch the whole range off.
-        out.write(frame(new byte[0], 1, seq++));
-        // NSG also switches kind 3 off as a whole ("set filter 3") and sets kind 4 (OTA); here only ask the modem
-        // which ranges those kinds have, so the next step knows what they are.
-        for (int k : new int[]{2, 4}) out.write(frame(new byte[]{1, (byte) k, 0}, 5, seq++));
-        // 1.31: like NSG (0x2349088 -> 0x237f800, flag 0), switch kind 3 (range 0000-0400 on MT6897) off as a whole
-        // first. In 1.30 range commands for kinds 0/1 were answered but not applied (0x7593 kept coming).
-        out.write(frame(new byte[]{1, 3, 0}, 5, seq++));
-        byte[] off3 = new byte[7 + (0x400 + 8) / 8];
-        off3[0] = 0x0f; off3[2] = 3; off3[5] = 0x00; off3[6] = 0x04;
-        out.write(frame(off3, 7, seq++));
-        for (int i = 0; i + 16 <= a.length; ) {
-            if ((a[i] & 0xff) != 0xac || (a[i + 1] & 0xff) != 0xca || (a[i + 2] & 0xff) != 0xef || a[i + 3] != 0x10) { i++; continue; }
-            int len = (a[i + 4] & 0xff) | (a[i + 5] & 0xff) << 8 | (a[i + 6] & 0xff) << 16;
-            if (len < 0 || i + 16 + len > a.length) break;
-            int c0 = i + 16 + 8;
-            if (len >= 28 && a[c0] == 0x12 && a[c0 + 6] == 7 && a[c0 + 7] == 0) {
-                byte[] pl = java.util.Arrays.copyOfRange(a, c0 + 12, i + 16 + len);
-                boolean any = false;
-                for (int k = 7; k < pl.length; k++) any |= pl[k] != 0;
-                int kind = pl[2] & 0xff;
-                if (any && (kind == 0 || kind == 1)) {
-                    if (kind != lastKind) { out.write(frame(new byte[]{1, (byte) kind, 0}, 5, seq++)); lastKind = kind; }
-                    pl[0] = 0x0f;
-                    // upper bound as the modem reports it (code 9 answer on MT6897), not rounded up to the bitmap byte
-                    int lo = (pl[3] & 0xff) | (pl[4] & 0xff) << 8, hi = modemHi(kind, lo);
-                    if (hi >= lo && 7 + (hi - lo) / 8 + 1 <= pl.length) {
-                        pl[5] = (byte) hi; pl[6] = (byte) (hi >> 8);
-                        int bits = hi - lo + 1, bytes = (bits + 7) / 8;
-                        pl = java.util.Arrays.copyOf(pl, 7 + bytes);
-                        if (bits % 8 != 0) pl[7 + bytes - 1] &= (byte) ((1 << (bits % 8)) - 1);
-                    }
-                    // Test (1.30): drop event 0x7593 (about 20 a second in every capture). If it stops after the
-                    // commands, the modem applies them; if it keeps coming, range commands change nothing.
-                    if (kind == 0 && lo == 0x7500) pl[7 + (0x7593 - 0x7500) / 8] &= (byte) ~(1 << ((0x7593 - 0x7500) % 8));
-                    out.write(frame(pl, 7, seq++));
-                }
+    /**
+     * 1.35: the host writes NSG makes, as emdlogger's debug log dumped them ("ccb READ ELT data", diag 1796967585918):
+     * first one write of ac db cf e5 + a type 0x16 frame naming the filter "Default" + an empty frame, then one command
+     * frame per write about 50 ms apart, seq from 0: version, kind 3 off, kind 4 (OTA) bitmap, kind 0 (ICD events) and
+     * kind 1 (ICD records) bitmaps per modem range, command 3. NSG's ICD sets hold TA 0x7588 and RACH 0x7006; the stock
+     * filter's ICD bits are OR-ed in so nothing the app decodes now is lost. 1.27-1.31 sent the same command frames
+     * (byte-identical builder) but without the 0x16 frame, seq from 1, all in one write: answered, never applied.
+     * Returns chunks [u16 LE length][bytes]; null when the NSG file is not usable.
+     */
+    static byte[] icdPlusBytes(byte[] nsg, byte[] stock) throws IOException {
+        java.util.Map<Integer, java.util.BitSet> add = new java.util.HashMap<>();
+        if (stock != null) for (int i = 0; i + 16 <= stock.length; ) {
+            if (!hdr(stock, i)) { i++; continue; }
+            int len = u32(stock, i + 4);
+            if (len < 0 || i + 16 + len > stock.length) break;
+            int c0 = i + 24;
+            if (len >= 28 && stock[c0] == 0x12 && stock[c0 + 6] == 7) {
+                int p = c0 + 12, kind = stock[p + 2] & 0xff, lo = u16(stock, p + 3);
+                java.util.BitSet b = add.computeIfAbsent(kind, k -> new java.util.BitSet());
+                for (int k = 0; p + 7 + k / 8 < i + 16 + len; k++) if ((stock[p + 7 + k / 8] >> (k % 8) & 1) != 0) b.set(lo + k);
             }
             i += 16 + len;
         }
-        if (out.size() == 0) return null;
-        // NSG ends its set-up (0x234ae64) with command 3, one byte 0, before the logging runs: without it the modem
-        // answers every range command (code 8) but keeps its ICD set (1.27).
-        out.write(frame(new byte[]{0}, 3, seq++));
-        return out.toByteArray();
+        java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+        int i = 0, chunk = 0;
+        // first chunk: everything up to the first 0x12 command frame (prefix, 0x16 "Default" frame, empty frame)
+        while (i + 16 <= nsg.length) {
+            if (!hdr(nsg, i)) { i++; continue; }
+            int len = u32(nsg, i + 4);
+            if (len < 0 || i + 16 + len > nsg.length) return null;
+            if (len >= 12 && nsg[i + 24] == 0x12) break;
+            i += 16 + len;
+        }
+        if (i == 0 || i + 16 > nsg.length) return null;
+        chunk(out, java.util.Arrays.copyOf(nsg, i)); chunk++;
+        while (i + 16 <= nsg.length) {
+            if (!hdr(nsg, i)) return null;
+            int len = u32(nsg, i + 4);
+            if (len < 20 || i + 16 + len > nsg.length) return null;
+            int c0 = i + 24, w1 = u32(nsg, c0 + 4), cmd = w1 >>> 16, seq = w1 >> 8 & 0xff;
+            byte[] pl = java.util.Arrays.copyOfRange(nsg, c0 + 12, i + 16 + len);
+            if (cmd == 7 && pl.length > 7) {
+                int kind = pl[2] & 0xff, lo = u16(pl, 3), hi = u16(pl, 5);
+                java.util.BitSet b = add.get(kind);
+                if (b != null && (kind == 0 || kind == 1)) for (int c = b.nextSetBit(lo); c >= 0 && c <= hi; c = b.nextSetBit(c + 1)) {
+                    int k = c - lo; if (7 + k / 8 < pl.length) pl[7 + k / 8] |= (byte) (1 << (k % 8));
+                }
+            }
+            chunk(out, frame(pl, cmd, seq)); chunk++;
+            i += 16 + len;
+        }
+        return chunk > 1 ? out.toByteArray() : null;
     }
+
+    private static boolean hdr(byte[] a, int i) {
+        return (a[i] & 0xff) == 0xac && (a[i + 1] & 0xff) == 0xca && (a[i + 2] & 0xff) == 0xef && a[i + 3] == 0x10;
+    }
+    private static int u16(byte[] a, int i) { return (a[i] & 0xff) | (a[i + 1] & 0xff) << 8; }
+    private static int u32(byte[] a, int i) { return u16(a, i) | u16(a, i + 2) << 16; }
+    private static void chunk(java.io.ByteArrayOutputStream o, byte[] b) { o.write(b.length & 0xff); o.write(b.length >> 8 & 0xff); o.write(b, 0, b.length); }
 
     /**
      * Host command frame as NSG builds it (0x237ef64 in libqtrun_arch_jni.so): words 0x12 | len << 8, cmd << 16 | seq << 8

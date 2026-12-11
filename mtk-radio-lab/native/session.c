@@ -167,34 +167,43 @@ static int idle(const char *reply){
 
 /* Capture length in ms: argv[1] in seconds, 10..600, 30 by default. */
 static long long captureMs=30000;
-/* Optional argv[2]: file with modem filter commands (ICD range blocks) written to the PTY the way a PC logging tool
-   or NSG sends them. emdlogger opens /dev/ttyGS3 (twice) and calls tcflush on it only when its USB mode is up, which
-   drops anything written earlier; so the commands go 1.5 s after the first modem data arrives, and again 5 s later. */
+/* Optional argv[2]: file of host writes [u16 LE length][bytes] (ICD+), written into the PTY the way NSG does it: one
+   write per chunk, 50 ms apart, starting 1.5 s after the first modem data (emdlogger opens /dev/ttyGS3 twice and calls
+   tcflush on it, which drops anything written earlier). */
 static const char *injectPath=NULL;
 static long long startedAt=0;
-/* 203 zero bytes: emdlogger's host reader compares any read of exactly 203 bytes with its TMC switch packet and logs
-   "ccb Compare fail index=0 ..." at INFO level whatever its debug setting, then forwards the bytes to the modem.
-   So the line in its logcat proves it reads what we write into the PTY. */
-static void probe(int master){
-    unsigned char z[203];memset(z,0,sizeof(z));
-    ssize_t w=write(master,z,sizeof(z));
-    fprintf(stderr,"host_probe=%zd at_ms=%lld\n",w,now()-startedAt);fflush(stderr);
-}
-static void inject(int master){
+static unsigned char injectBuf[65536];
+static ssize_t injectLen=-1, injectPos=0;
+static int injectChunks=0, injectWritten=0;
+static long long injectFirst=-1;
+static void injectLoad(void){
     int fd=open(injectPath,O_RDONLY|O_CLOEXEC);
-    if(fd<0){fprintf(stderr,"icd_inject_error=open:%d\n",errno);return;}
-    unsigned char b[65536];ssize_t n=read(fd,b,sizeof(b));close(fd);
-    if(n<=0){fprintf(stderr,"icd_inject_error=read:%d\n",n<0?errno:0);return;}
-    ssize_t done=0;long long until=now()+1000;
+    if(fd<0){fprintf(stderr,"icd_inject_error=open:%d\n",errno);injectLen=0;return;}
+    injectLen=read(fd,injectBuf,sizeof(injectBuf));close(fd);
+    if(injectLen<=0){fprintf(stderr,"icd_inject_error=read:%d\n",injectLen<0?errno:0);injectLen=0;}
+}
+/* Writes the next chunk; returns 1 while more remain. */
+static int injectNext(int master){
+    if(injectLen<0)injectLoad();
+    if(injectPos+2>injectLen)return 0;
+    size_t n=injectBuf[injectPos]|injectBuf[injectPos+1]<<8;
+    if(injectPos+2+(ssize_t)n>injectLen){fprintf(stderr,"icd_inject_error=format\n");injectPos=injectLen;return 0;}
+    const unsigned char *b=injectBuf+injectPos+2;size_t done=0;long long until=now()+500;
     while(done<n && now()<until){
-        ssize_t w=write(master,b+done,(size_t)(n-done));
-        if(w>0)done+=w;else if(w<0&&errno!=EINTR&&errno!=EAGAIN){fprintf(stderr,"icd_inject_error=write:%d\n",errno);return;}
+        ssize_t w=write(master,b+done,n-done);
+        if(w>0)done+=(size_t)w;else if(w<0&&errno!=EINTR&&errno!=EAGAIN){fprintf(stderr,"icd_inject_error=write:%d\n",errno);break;}
     }
-    fprintf(stderr,"icd_inject=%zd/%zd at_ms=%lld\n",done,n,now()-startedAt);fflush(stderr);
+    if(injectFirst<0)injectFirst=now()-startedAt;
+    injectChunks++;injectWritten+=(int)done;injectPos+=2+(ssize_t)n;
+    if(injectPos+2>injectLen){
+        fprintf(stderr,"icd_inject=%d/%zd chunks=%d at_ms=%lld..%lld\n",injectWritten,injectLen-2*injectChunks,injectChunks,injectFirst,now()-startedAt);fflush(stderr);
+        return 0;
+    }
+    return 1;
 }
 static int capture(int master){
     long long end=now()+captureMs, firstData=-1;
-    int injected=injectPath==NULL?3:0;
+    int injecting=injectPath!=NULL;long long injectAt=-1;
     startedAt=now();
     unsigned char buf[16384];
     long long bytes=0, maxOutputWait=0, waitStarted=-1;
@@ -202,12 +211,12 @@ static int capture(int master){
     const char *reason="timer";
     int error=0, rc=0;
     while(!cancelled && now()<end){
-        if(injected<3 && firstData>=0 && now()>=firstData+(injected==0?1500:injected==1?2000:7000)){
-            if(injected==0)probe(master);else inject(master);
-            injected++;
+        if(injecting && firstData>=0){
+            if(injectAt<0)injectAt=firstData+1500;
+            if(now()>=injectAt){injecting=injectNext(master);injectAt=now()+50;}
         }
         struct pollfd p[2]={{.fd=master,.events=POLLIN},{.fd=STDIN_FILENO,.events=POLLIN}};
-        int res=poll(p,2,200);
+        int res=poll(p,2,injecting&&firstData>=0?20:200);
         if(res<0){
             if(errno==EINTR)continue;
             reason="capture_poll_error";error=errno;rc=4;break;
