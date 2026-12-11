@@ -218,9 +218,13 @@ final class ModemFilter {
      * Restarting emdlogger puts the stock filter back, which is what it is anyway.
      */
     static String setVerbose(boolean on) throws IOException {
+        // "stop emdlogger" did nothing in 1.25-1.31 (same PID): kill the process, init restarts the service.
         String out = su("old=$(pidof emdlogger); setprop persist.vendor.mdlog1.logmuch " + (on ? "true" : "false")
-            + "; stop emdlogger; sleep 1; start emdlogger; sleep 3; echo prop=$(getprop persist.vendor.mdlog1.logmuch) pid=$old→$(pidof emdlogger); "
-            + "logcat -d -s EMDLOGGER1 2>/dev/null | grep PROP_ENABLE | tail -1", 25, 4000);
+            + "; svc=$(getprop | grep -o 'init.svc.[A-Za-z0-9_]*mdlog[A-Za-z0-9_]*\\]: \\[[a-z]*' | tr '\\n' ' '); "
+            + "kill $old; for i in 1 2 3 4 5 6 7 8; do sleep 1; new=$(pidof emdlogger); [ -n \"$new\" ] && [ \"$new\" != \"$old\" ] && break; done; "
+            + "[ -z \"$(pidof emdlogger)\" ] && start emdlogger && sleep 2; "
+            + "echo prop=$(getprop persist.vendor.mdlog1.logmuch) pid=$old→$(pidof emdlogger) svc=$svc; "
+            + "logcat -d -s EMDLOGGER1 2>/dev/null | grep -e PROP_ENABLE -e logmuch | tail -2", 30, 4000);
         return (on ? "Подробный журнал emdlogger включён" : "Подробный журнал emdlogger выключен")
             + " (emdlogger перезапущен: " + out.trim() + ")";
     }
@@ -279,6 +283,7 @@ final class ModemFilter {
             + "echo \"-- pid $p $(cat /proc/$p/cmdline | tr '\\0' ' ')\"; for i in $(ls -l /proc/$p/fd 2>/dev/null | grep -o 'socket:\\[[0-9]*' | cut -d[ -f2); do "
             + "grep \" $i \" /proc/net/unix; done | head -20; ls -l /proc/$p/fd 2>/dev/null | grep -E 'dev/|data/' | grep -vE 'ashmem|binder|mali|pmsg|null|resource-cache'; done; "
             + "echo '## /dev/socket'; ls -la /dev/socket; "
+            + "echo '## logcat EMDLOGGER1 host data'; timeout 20 logcat -d -s EMDLOGGER1 2>/dev/null | grep -e ELT -e WriteToLogPort -e Compare -e TMC -e PROP_ENABLE -e receive -e 'open dev' | tail -4000; "
             + "echo '## logcat EMDLOGGER1'; timeout 20 logcat -d -s EMDLOGGER1 2>/dev/null | tail -1500; "
             + "echo '## logcat emdlogger'; timeout 20 logcat -d -b all 2>/dev/null | grep -iE 'emdlogger|mdlogger|catcher|filter|qtrun' | tail -400; "
             + "true ) > " + dir + "/report.txt 2>&1; echo done", 90, 2000);
