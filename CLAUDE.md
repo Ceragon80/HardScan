@@ -18,8 +18,9 @@ Android-приложение для POCO X6 Pro (MediaTek Dimensity 8300, root �
 
 ## Правила
 
-- Работать только в ветке `ccr-3f116f09-h69jpk`. Ветку `mtk-radio-lab` не трогать (в ней работает другой ИИ).
-  Если сессия стартовала на другой ветке — переключиться: `git fetch origin ccr-3f116f09-h69jpk && git checkout ccr-3f116f09-h69jpk`.
+- Работать только в ветке `radio-lab` (рабочая ветка Radio Lab; прежняя `ccr-3f116f09-h69jpk` — старая копия, в неё не писать).
+  Ветку `mtk-radio-lab` не трогать (в ней работает другой ИИ).
+  Если сессия стартовала на другой ветке — переключиться: `git fetch origin radio-lab && git checkout radio-lab`.
 - APK собирает GitHub Actions на каждый push. Нужен run с именем **«MTK Radio Lab APK»** и артефакт **`MTK-Radio-Lab`**
   (второй workflow «Android» собирает другое приложение — его ссылку не давать). Ссылка владельцу:
   `https://github.com/ceragon80/hardscan/actions/runs/<run_id>/artifacts/<artifact_id>`.

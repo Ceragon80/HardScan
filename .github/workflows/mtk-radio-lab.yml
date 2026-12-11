@@ -1,7 +1,7 @@
 name: MTK Radio Lab APK
 on:
   push:
-    branches: [mtk-radio-lab, 'ccr-*']
+    branches: [mtk-radio-lab, radio-lab, 'ccr-*']
     paths: ['mtk-radio-lab/**', '.github/workflows/mtk-radio-lab.yml']
   workflow_dispatch:
 permissions:

@@ -1,6 +1,6 @@
 # Radio Lab 2 (MTK Radio Lab) — текущее состояние и как продолжить
 
-Состояние на версию **1.52** (ветка `ccr-3f116f09-h69jpk`). Файл нужен, чтобы продолжить работу
+Состояние на версию **1.52** (ветка `radio-lab`; до 1.52 работа шла в `ccr-3f116f09-h69jpk`). Файл нужен, чтобы продолжить работу
 в новом чате без потери контекста. Подробная история находок по версиям — в `README.md` (разделы 0.5x–0.84),
 таблица «что декодируется / что осталось» — в `docs/Radio_Lab_decoding_status.xlsx`.
 
@@ -14,12 +14,12 @@
 
 ## 2. Правила работы (от владельца)
 
-- Работать только в ветке `ccr-3f116f09-h69jpk`. Ветку `mtk-radio-lab` не трогать (в ней работает другой ИИ).
+- Работать только в ветке `radio-lab` (прежняя `ccr-3f116f09-h69jpk` больше не используется). Ветку `mtk-radio-lab` не трогать (в ней работает другой ИИ).
 - APK собирает GitHub Actions (workflow «MTK Radio Lab APK») на каждый push; локально не собирать.
   Ссылка на APK: `https://github.com/ceragon80/hardscan/actions/runs/<run_id>/artifacts/<artifact_id>`
   На каждый push идут ДВА workflow: «MTK Radio Lab APK» (нужный, артефакт `MTK-Radio-Lab`) и «Android» (другое
   приложение HardScan, артефакт `HardScan-debug`). Брать run только с `name == "MTK Radio Lab APK"`:
-  `gh api "repos/ceragon80/hardscan/actions/runs?branch=ccr-3f116f09-h69jpk&head_sha=<sha>" --jq '.workflow_runs[] | select(.name=="MTK Radio Lab APK") | .id'`,
+  `gh api "repos/ceragon80/hardscan/actions/runs?branch=radio-lab&head_sha=<sha>" --jq '.workflow_runs[] | select(.name=="MTK Radio Lab APK") | .id'`,
   затем `.../runs/<id>/artifacts` и проверить, что артефакт называется `MTK-Radio-Lab`.
   (В 0.83 и 0.84 по ошибке были выданы ссылки на `HardScan-debug`.)
 - Ключи подписи из `/home/user/HardScan/signing/` никогда не коммитить и не показывать.
