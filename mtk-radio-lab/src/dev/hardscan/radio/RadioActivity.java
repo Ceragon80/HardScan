@@ -57,7 +57,8 @@ public final class RadioActivity extends Activity {
             }
         });
     }
-    private static final int PERMS=1, SAVE=2, TRACE=3, SAVE_RAW=4, AUTO_PERMS=5, NOTIFY=6, SAVE_KML=7, SAVE_CSV=8;
+    private static final int PERMS=1, SAVE=2, TRACE=3, SAVE_RAW=4, AUTO_PERMS=5, NOTIFY=6, SAVE_KML=7, SAVE_CSV=8, SAVE_PARTS=9;
+    private File splitSource;
     private static final String[] NEEDED={Manifest.permission.ACCESS_FINE_LOCATION,Manifest.permission.ACCESS_COARSE_LOCATION,Manifest.permission.READ_PHONE_STATE};
 
     @Override public void onCreate(Bundle saved){
@@ -72,7 +73,7 @@ public final class RadioActivity extends Activity {
         toggle=new Button(this);toggle.setText("Начать замер");page.addView(toggle);
         export=new Button(this);export.setText("Сохранить последний журнал (.jsonl)");page.addView(export);
         exportRaw=new Button(this);exportRaw.setText("Сохранить сырой поток модема (.bin.gz)");page.addView(exportRaw);
-        exportRaw.setOnClickListener(v->{File raw=rawFile();if(raw==null)return;Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/octet-stream").addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE,raw.getName());startActivityForResult(i,SAVE_RAW);});
+        exportRaw.setOnClickListener(v->{File raw=rawFile();if(raw==null)return;if(askParts(raw))return;Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/octet-stream").addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE,raw.getName());startActivityForResult(i,SAVE_RAW);});
         exportTrack=new Button(this);exportTrack.setText("Сохранить трек GPS (.kml / .csv)");page.addView(exportTrack);
         exportTrack.setOnClickListener(v->{File k=trackFile(true);if(k==null){state.setText("Трека нет: в последнем замере не было координат GPS");return;}
             new android.app.AlertDialog.Builder(this).setTitle("Трек GPS").setItems(new String[]{"KML (Google Earth, карты)","CSV (таблица)"},(d,w)->{
@@ -110,7 +111,7 @@ public final class RadioActivity extends Activity {
         export.setEnabled(log!=null && log.isFile());
         exportRaw.setEnabled(rawFile()!=null);
         toggle.setOnClickListener(v->{if(loop!=null) stop();else permissions();});
-        export.setOnClickListener(v->{Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/octet-stream").addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE,log.getName());startActivityForResult(i,SAVE);});
+        export.setOnClickListener(v->{if(askParts(log))return;Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/octet-stream").addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE,log.getName());startActivityForResult(i,SAVE);});
         if(saved==null)askPermissions();
     }
     /** Shows which emdlogger filter is installed and offers the full one or the stock one back. */
@@ -414,10 +415,39 @@ public final class RadioActivity extends Activity {
             finally{ui.post(()->{liveButton.setEnabled(true);toggle.setEnabled(true);openTrace.setEnabled(true);export.setEnabled(log!=null && log.isFile());});}
         });
     }
+    /** A file above FileSplit.LIMIT (29 МБ) is saved as parts into a folder the user picks. */
+    private boolean askParts(File f){
+        if(f==null||!f.exists()||f.length()<=FileSplit.LIMIT)return false;
+        splitSource=f;
+        state.setText(String.format(Locale.ROOT,"%s: %.1f МБ — больше 29 МБ, выберите папку: сохраню частями",f.getName(),f.length()/1e6));
+        startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE),SAVE_PARTS);
+        return true;
+    }
+    private void saveParts(android.net.Uri tree){
+        File f=splitSource;
+        if(f==null)return;
+        worker.execute(()->{try{
+            android.net.Uri dir=android.provider.DocumentsContract.buildDocumentUriUsingTree(tree,android.provider.DocumentsContract.getTreeDocumentId(tree));
+            List<long[]> parts=FileSplit.parts(f,FileSplit.LIMIT);
+            StringBuilder names=new StringBuilder();
+            for(int k=0;k<parts.size();k++){
+                String name=FileSplit.partName(f.getName(),k,parts.size());
+                android.net.Uri doc=android.provider.DocumentsContract.createDocument(getContentResolver(),dir,"application/octet-stream",name);
+                if(doc==null)throw new IOException("не удалось создать "+name);
+                try(OutputStream out=getContentResolver().openOutputStream(doc,"wt")){
+                    if(out==null)throw new IOException("Файл недоступен");
+                    FileSplit.copy(f,parts.get(k)[0],parts.get(k)[1],out);
+                }
+                names.append(names.length()==0?"":", ").append(name.substring(name.lastIndexOf(".part")+1));
+            }
+            ui.post(()->state.setText("Сохранено частями ("+parts.size()+"): "+f.getName()+" · "+names));
+        }catch(Exception e){ui.post(()->state.setText("Ошибка экспорта: "+e));}});
+    }
     @Override protected void onActivityResult(int code,int result,Intent intent){
         super.onActivityResult(code,result,intent);
         if(result!=RESULT_OK || intent==null || intent.getData()==null)return;
         if(code==TRACE){importTrace(intent.getData());return;}
+        if(code==SAVE_PARTS){saveParts(intent.getData());return;}
         if(code!=SAVE && code!=SAVE_RAW && code!=SAVE_KML && code!=SAVE_CSV)return;
         File source=code==SAVE_RAW?rawFile():code==SAVE_KML?trackFile(true):code==SAVE_CSV?trackFile(false):log;
         if(source==null)return;
