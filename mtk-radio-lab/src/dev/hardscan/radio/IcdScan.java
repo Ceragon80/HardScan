@@ -652,6 +652,10 @@ final class IcdScan {
     private final String[] apn = new String[2], lastCell = new String[8], lastCa = new String[2];
     private final StringBuilder[] caText = {new StringBuilder(), new StringBuilder()};
     private final long[] caMs = new long[2];
+    /** SCells of the last 0x5c415 per SIM: {index, EARFCN, PCI, band}. */
+    @SuppressWarnings("unchecked")
+    private final int[][] caPcell = new int[2][2];
+    private final java.util.List<int[]>[] caCells = new java.util.List[]{new java.util.ArrayList<int[]>(), new java.util.ArrayList<int[]>()};
 
     /** 0x5c401: one carrier's identity. u8 version | u8 carrier index | u16 band | u32 EARFCN | u16 MCC | u16 MNC |
      *  u8 MNC digits | u8 DL bandwidth (100 kHz) | u8 UL bandwidth | u8 | u16 | u16 TAC | u32 EARFCN | u32 UL EARFCN |
@@ -727,6 +731,14 @@ final class IcdScan {
             text.append(" + B").append(u16(r, o + 6)).append(' ').append(u32(r, o)).append('/').append(u16(r, o + 4));
         }
         row.append(']');
+        java.util.List<int[]> cfg = new java.util.ArrayList<>();
+        for (int k = 0; k < count; k++) {
+            int o = b + 20 + 24 * k;
+            cfg.add(new int[]{(int) u32(r, o + 20), (int) u32(r, o), u16(r, o + 4), u16(r, o + 6)});
+        }
+        caCells[slot] = cfg;
+        caPcell[slot][0] = (int) u32(r, b + 4);
+        caPcell[slot][1] = u16(r, b + 8);
         caText[slot].setLength(0);
         caText[slot].append("B").append(u16(r, b + 10)).append(' ').append(u32(r, b + 4)).append('/').append(u16(r, b + 8)).append(text);
         caMs[slot] = nowMs;
@@ -1102,6 +1114,25 @@ final class IcdScan {
             if (tb > 0) m.blerDl = (int) Math.round((double) bad / tb);
             if (ulStat[slot] != null && nowMs - ulStatMs[slot] <= FRESH_MS) m.blerUl = (int) ulStat[slot][1];
         }
+        // SCells configured by 0x5c415 but missing from the measurements (not activated) still belong to the CA set.
+        // The modem sends 0x5c415 when the set changes: it holds while connected on the same PCell.
+        boolean caHolds = caMs[slot] != 0 && (nowMs - caMs[slot] <= FRESH_MS * 6
+            || rrc[slot] == 4 && pc != null && pc.earfcn == caPcell[slot][0] && pc.pci == caPcell[slot][1]);
+        if (caHolds && !caCells[slot].isEmpty()) {
+            if (m.carriers.isEmpty() && pc != null) {
+                RadioState.Carrier k = new RadioState.Carrier();
+                k.label = "PCell B" + pc.band + " " + pc.earfcn + "/" + pc.pci;
+                m.carriers.add(k);
+            }
+            for (int[] c : caCells[slot]) {
+                boolean have = false;
+                for (Cc x : carriers[slot]) if (x.earfcn == c[1] && x.pci == c[2]) have = true;
+                if (have) continue;
+                RadioState.Carrier k = new RadioState.Carrier();
+                k.label = "SCell" + c[0] + " B" + c[3] + " " + c[1] + "/" + c[2];
+                m.carriers.add(k);
+            }
+        }
         if (m.earfcn == RadioState.NONE && reportMs[slot] != 0 && nowMs - reportMs[slot] <= FRESH_MS) {
             List<MeasCell> rep0 = reports[slot].get(0);
             if (rep0 != null) for (MeasCell c : rep0) if (c.kind.equals("serving")) { m.earfcn = c.earfcn; m.pci = c.pci; break; }
@@ -1116,8 +1147,10 @@ final class IcdScan {
             for (List<MeasCell> l : reports[slot].values()) for (MeasCell c : l)
                 if (!c.kind.equals("serving") && seen.add(c.earfcn + "/" + c.pci)) best.add(c);
             java.util.Collections.sort(best, (x, y) -> y.rsrp - x.rsrp);
-            for (int i = 0; i < Math.min(8, best.size()); i++) {
+            for (int i = 0, shown = 0; i < best.size() && shown < 8; i++) {
                 MeasCell c = best.get(i);
+                if (c.earfcn == m.earfcn && c.pci == m.pci) continue;
+                shown++;
                 RadioState.Neighbour n = new RadioState.Neighbour();
                 n.label = c.earfcn + "/" + c.pci;
                 n.level = c.rsrp;

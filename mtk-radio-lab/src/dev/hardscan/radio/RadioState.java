@@ -26,7 +26,7 @@ final class RadioState {
     static final class Sim {
         int slot;
         boolean data, android;
-        String tech, rrc, plmn, cell, extra;
+        String tech, rrc, plmn, cell, extra, icon;
         int band = NONE, earfcn = NONE, pci = NONE;
         double bwMHz;
         // LTE
@@ -144,10 +144,16 @@ final class RadioState {
                     if (same && r.bwMHz <= 0) r.bwMHz = a.bwMHz;
                     if (same && r.cell == null) r.cell = a.cell;
                     if (r.ta == null) r.ta = a.ta;
+                    if (same && r.rsrp == NONE && r.rxlev == NONE) {
+                        r.rsrp = a.rsrp; r.rsrq = a.rsrq; r.sinr = a.sinr; r.rxlev = a.rxlev; r.rxqual = a.rxqual;
+                        if (r.rssi == NONE) r.rssi = a.rssi;
+                        if (r.cqi == NONE) r.cqi = a.cqi;
+                    }
                     if (same && r.carriers.size() <= 1 && a.carriers.size() > 1) { r.carriers.clear(); r.carriers.addAll(a.carriers); }
                     if (same && r.neighbours.isEmpty()) r.neighbours.addAll(a.neighbours);
                     if (r.dlMbps < 0 && a.dlMbps >= 0) { r.dlMbps = a.dlMbps; r.ulMbps = a.ulMbps; }
                     if (r.extra == null) r.extra = a.extra;
+                    if (r.icon == null) r.icon = a.icon;
                 }
             }
             r.slot = slot;

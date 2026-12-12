@@ -88,10 +88,17 @@ final class RadioGraph {
         String tech = nr ? (sim.band != RadioState.NONE ? "5G n" + sim.band : "5G NR") : g3 ? "3G"
             : lte ? (sim.band != RadioState.NONE ? "LTE B" + sim.band : "LTE") : "2G";
         x += chip(tech, x, base, nr ? CYAN : g3 ? YELLOW : lte ? GREEN : ORANGE, 0xff0e1116) + 6 * d;
+        if (sim.icon != null) x += chip(sim.icon, x, base, LINE, TEXT) + 6 * d;
         if (sim.data) x += chip("данные", x, base, BLUE, 0xff0e1116) + 6 * d;
         if (sim.android && sim.rrc == null) x += chip("Android", x, base, LINE, DIM) + 6 * d;
-        if (sim.rrc != null) chipRight(sim.rrc, x1, base, LINE, TEXT);
+        boolean rrcBelow = false;
+        if (sim.rrc != null) {
+            float rw = p.measure(sim.rrc, 12 * d, false) + 14 * d;
+            if (x + rw <= x1) chipRight(sim.rrc, x1, base, LINE, TEXT);
+            else rrcBelow = true;
+        }
         y = base + 8 * d;
+        if (rrcBelow) chipRight(sim.rrc, x1, y + 18 * d, LINE, TEXT);
         // Cell line.
         StringBuilder c = new StringBuilder();
         if (sim.earfcn != RadioState.NONE) c.append(nr ? "NR-ARFCN " : g3 ? "UARFCN " : lte ? "EARFCN " : "ARFCN ").append(sim.earfcn);
@@ -140,6 +147,14 @@ final class RadioGraph {
             for (RadioState.Carrier k : sim.carriers)
                 if (k.androidOnly) bar(k.label, RadioState.NONE, "уровень — только с root", -140, -44, new int[]{-110, -100, -90, -80}, x0, x1);
                 else bar(k.label, k.active ? k.rsrp : RadioState.NONE, k.active ? "RSRP " + k.rsrp + " · SINR " + k.sinr : "не активна", -140, -44, new int[]{-110, -100, -90, -80}, x0, x1);
+        }
+        else if (sim.carriers.size() <= 1 && sim.icon != null && sim.icon.startsWith("4G+")) {
+            section("Агрегация несущих (CA)", x0);
+            y += 18 * d;
+            p.text("Android показывает 4G+: агрегация включена.", x0, y, 13 * d, false, TEXT, GraphPainter.LEFT);
+            y += 18 * d;
+            p.text("Состав несущих — по данным модема при замере с root.", x0, y, 13 * d, false, DIM, GraphPainter.LEFT);
+            y += 4 * d;
         }
         // Neighbours.
         if (!sim.neighbours.isEmpty()) {

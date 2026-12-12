@@ -21,6 +21,9 @@ final class AndroidRadio {
     private long prevMs = -1, prevRx, prevTx;
     private double dl = -1, ul = -1;
     int dataSlot = -1;
+    /** TelephonyDisplayInfo override per subscription (the "4G+" / "5G" icon): 1 LTE CA, 2 LTE Advanced Pro, 3 NR NSA, 5 NR Advanced. */
+    private final java.util.Map<Integer, Integer> override = new java.util.concurrent.ConcurrentHashMap<>();
+    private final java.util.Map<Integer, Object> listeners = new java.util.HashMap<>();
 
     AndroidRadio(Context c) {
         context = c;
@@ -48,7 +51,11 @@ final class AndroidRadio {
             m.android = true;
             if (info.getSubscriptionId() == dataSub) { m.data = true; dataSlot = slot; }
             try {
-                fill(m, telephony.createForSubscriptionId(info.getSubscriptionId()), subs.size() == 1);
+                TelephonyManager tm = telephony.createForSubscriptionId(info.getSubscriptionId());
+                listen(info.getSubscriptionId(), tm);
+                fill(m, tm, subs.size() == 1);
+                Integer o = override.get(info.getSubscriptionId());
+                if (o != null && !m.empty()) m.icon = o == 1 ? "4G+" : o == 2 ? "4G+ Pro" : o == 3 ? "5G NSA" : o == 4 ? "5G+" : o == 5 ? "5G A" : null;
             } catch (RuntimeException e) {
                 // a SIM going away or a permission change: leave this SIM empty
             }
@@ -56,6 +63,46 @@ final class AndroidRadio {
             if (m.plmn == null && info.getCarrierName() != null && !m.empty()) m.plmn = info.getCarrierName().toString();
         }
         return out;
+    }
+
+    /** Follows the display info of a subscription (needs READ_PHONE_STATE); the first value arrives at once. */
+    private void listen(int sub, TelephonyManager tm) {
+        if (listeners.containsKey(sub)) return;
+        try {
+            if (Build.VERSION.SDK_INT >= 31) {
+                Object cb = new DisplayCallback(sub);
+                tm.registerTelephonyCallback(context.getMainExecutor(), (TelephonyCallback) cb);
+                listeners.put(sub, new Object[]{tm, cb});
+            } else {
+                PhoneStateListener l = new PhoneStateListener(context.getMainExecutor()) {
+                    @Override public void onDisplayInfoChanged(TelephonyDisplayInfo d) { override.put(sub, d.getOverrideNetworkType()); }
+                };
+                tm.listen(l, PhoneStateListener.LISTEN_DISPLAY_INFO_CHANGED);
+                listeners.put(sub, new Object[]{tm, l});
+            }
+        } catch (RuntimeException e) {
+            listeners.put(sub, null);
+        }
+    }
+
+    private final class DisplayCallback extends TelephonyCallback implements TelephonyCallback.DisplayInfoListener {
+        private final int sub;
+        DisplayCallback(int sub) { this.sub = sub; }
+        @Override public void onDisplayInfoChanged(TelephonyDisplayInfo d) { override.put(sub, d.getOverrideNetworkType()); }
+    }
+
+    void release() {
+        for (Object o : listeners.values()) {
+            if (!(o instanceof Object[])) continue;
+            Object[] p = (Object[]) o;
+            try {
+                if (Build.VERSION.SDK_INT >= 31 && p[1] instanceof TelephonyCallback) ((TelephonyManager) p[0]).unregisterTelephonyCallback((TelephonyCallback) p[1]);
+                else if (p[1] instanceof PhoneStateListener) ((TelephonyManager) p[0]).listen((PhoneStateListener) p[1], PhoneStateListener.LISTEN_NONE);
+            } catch (RuntimeException e) {
+                // already gone
+            }
+        }
+        listeners.clear();
     }
 
     private void traffic(long nowMs) {

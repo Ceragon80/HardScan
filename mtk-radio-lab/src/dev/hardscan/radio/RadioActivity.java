@@ -465,6 +465,7 @@ public final class RadioActivity extends Activity {
     }
     @Override protected void onDestroy(){
         ui.removeCallbacks(graphTick);
+        if(androidRadio!=null)androidRadio.release();
         clearSpeedTestBack();
         if(speedTest!=null)speedTest.releaseWebView();
         if(liveSession!=null)liveSession.requestStop("activity_destroyed");
