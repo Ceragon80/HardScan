@@ -125,7 +125,8 @@ public final class RadioActivity extends Activity {
     private LinearLayout devPage, normalPage;
     private RadioGraphView graph;
     private TextView normalStatus, startButton;
-    private boolean devMode;
+    private boolean devMode, resumed;
+    private AndroidRadio androidRadio;
     private final Runnable graphTick=new Runnable(){public void run(){refreshGraph();ui.postDelayed(this,1000);}};
 
     private void buildNormalPage(){
@@ -194,7 +195,7 @@ public final class RadioActivity extends Activity {
         decor.setSystemUiVisibility(f);
         screens.requestApplyInsets();
         ui.removeCallbacks(graphTick);
-        if(!on)ui.post(graphTick);
+        if(!on&&resumed)ui.post(graphTick);
     }
 
     private void refreshGraph(){
@@ -202,7 +203,12 @@ public final class RadioActivity extends Activity {
         boolean running=liveSession!=null;
         setPill(startButton,running?"Стоп":"Старт",running?RadioGraph.RED:RadioGraph.GREEN,liveButton.isEnabled());
         normalStatus.setText(state.getText());
-        graph.show(RadioState.latest,running?"Ждём данные модема…":null);
+        if(androidRadio==null)androidRadio=new AndroidRadio(getApplicationContext());
+        long now=SystemClock.elapsedRealtime();
+        RadioState.Sim[] android=androidRadio.read(now);
+        RadioState.Snap snap=RadioState.merge(running?RadioState.latest:null,android,androidRadio.dataSlot,now);
+        String hint=!missingPermissions().isEmpty()?"Нет разрешений на геолокацию и телефон: Android не сообщает соты":running?"Ждём данные модема…":"Нет данных Android о сети. Нажмите «Старт» для замера с root";
+        graph.show(snap,hint);
     }
     /** Shows which emdlogger filter is installed and offers the full one or the stock one back. */
     private void modemFilter(){
@@ -449,6 +455,14 @@ public final class RadioActivity extends Activity {
         else super.onBackPressed();
     }
 
+    @Override protected void onResume(){
+        super.onResume();resumed=true;
+        ui.removeCallbacks(graphTick);
+        if(!devMode)ui.post(graphTick);
+    }
+    @Override protected void onPause(){
+        resumed=false;ui.removeCallbacks(graphTick);super.onPause();
+    }
     @Override protected void onDestroy(){
         ui.removeCallbacks(graphTick);
         clearSpeedTestBack();

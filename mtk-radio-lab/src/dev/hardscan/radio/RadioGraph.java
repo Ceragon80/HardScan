@@ -78,27 +78,37 @@ final class RadioGraph {
     }
 
     private void simContent(RadioState.Sim sim, List<RadioState.Point> hist, float x0, float x1) {
-        boolean lte = sim.lte();
+        boolean lte = sim.rsrpLike();
+        boolean nr = "NR".equals(sim.tech), g3 = "3G".equals(sim.tech);
         // Header: SIM, operator, technology chip, data chip, state.
         float base = y + 18 * d;
         float x = x0;
         x += p.text("SIM" + (sim.slot + 1), x, base, 18 * d, true, TEXT, GraphPainter.LEFT) + 8 * d;
         if (sim.plmn != null) x += p.text(sim.plmn, x, base, 16 * d, false, TEXT, GraphPainter.LEFT) + 8 * d;
-        String tech = lte ? (sim.band != RadioState.NONE ? "LTE B" + sim.band : "LTE") : "2G";
-        x += chip(tech, x, base, lte ? GREEN : ORANGE, 0xff0e1116) + 6 * d;
+        String tech = nr ? (sim.band != RadioState.NONE ? "5G n" + sim.band : "5G NR") : g3 ? "3G"
+            : lte ? (sim.band != RadioState.NONE ? "LTE B" + sim.band : "LTE") : "2G";
+        x += chip(tech, x, base, nr ? CYAN : g3 ? YELLOW : lte ? GREEN : ORANGE, 0xff0e1116) + 6 * d;
         if (sim.data) x += chip("данные", x, base, BLUE, 0xff0e1116) + 6 * d;
+        if (sim.android && sim.rrc == null) x += chip("Android", x, base, LINE, DIM) + 6 * d;
         if (sim.rrc != null) chipRight(sim.rrc, x1, base, LINE, TEXT);
         y = base + 8 * d;
         // Cell line.
         StringBuilder c = new StringBuilder();
-        if (sim.earfcn != RadioState.NONE) c.append(lte ? "EARFCN " : "ARFCN ").append(sim.earfcn);
-        if (sim.pci != RadioState.NONE) c.append(lte ? " · PCI " : " · BSIC ").append(sim.pci);
+        if (sim.earfcn != RadioState.NONE) c.append(nr ? "NR-ARFCN " : g3 ? "UARFCN " : lte ? "EARFCN " : "ARFCN ").append(sim.earfcn);
+        if (sim.pci != RadioState.NONE) c.append(g3 ? " · PSC " : lte ? " · PCI " : " · BSIC ").append(sim.pci);
         if (sim.bwMHz > 0) c.append(" · ").append(num(sim.bwMHz)).append(" МГц");
         if (c.length() > 0) { y += 16 * d; p.text(c.toString(), x0, y, 13 * d, false, DIM, GraphPainter.LEFT); }
         if (sim.cell != null) { y += 16 * d; p.text(sim.cell, x0, y, 13 * d, false, DIM, GraphPainter.LEFT); }
         y += 10 * d;
         // Level scales.
-        if (lte) {
+        if (g3) {
+            gauge("RSCP", sim.rsrp, "дБм", -120, -25, new int[]{-105, -95, -85, -75}, false, x0, x1);
+            gauge("Ec/No", sim.rsrq, "дБ", -24, 0, new int[]{-18, -14, -10, -6}, false, x0, x1);
+        } else if (nr) {
+            gauge("SS-RSRP", sim.rsrp, "дБм", -140, -44, new int[]{-110, -100, -90, -80}, false, x0, x1);
+            gauge("SS-RSRQ", sim.rsrq, "дБ", -20, -3, new int[]{-18, -15, -12, -10}, false, x0, x1);
+            gauge("SS-SINR", sim.sinr, "дБ", -10, 30, new int[]{0, 5, 13, 20}, false, x0, x1);
+        } else if (lte) {
             gauge("RSRP", sim.rsrp, "дБм", -140, -44, new int[]{-110, -100, -90, -80}, false, x0, x1);
             gauge("RSRQ", sim.rsrq, "дБ", -20, -3, new int[]{-18, -15, -12, -10}, false, x0, x1);
             gauge("SINR", sim.sinr, "дБ", -10, 30, new int[]{0, 5, 13, 20}, false, x0, x1);
@@ -121,14 +131,15 @@ final class RadioGraph {
         if (sim.handovers > 0 || sim.releases > 0) chips.add("HO " + sim.handovers + (lte ? " · разрывов " + sim.releases : ""));
         if (!chips.isEmpty()) chipRows(chips, x0, x1);
         // Throughput.
-        if (lte && (sim.data || sim.dlMbps > 0.01 || sim.ulMbps > 0.01 || hasRate(hist))) throughput(sim, hist, x0, x1);
+        if ((sim.data || sim.dlMbps > 0.01 || sim.ulMbps > 0.01 || hasRate(hist))) throughput(sim, hist, x0, x1);
         // Signal chart.
-        if (hist.size() >= 2) signalChart(hist, lte, x0, x1);
+        if (hist.size() >= 2) signalChart(hist, lte && !g3, x0, x1, g3);
         // Carriers.
         if (sim.carriers.size() > 1) {
             section("Агрегация несущих (CA)", x0);
             for (RadioState.Carrier k : sim.carriers)
-                bar(k.label, k.active ? k.rsrp : RadioState.NONE, k.active ? "RSRP " + k.rsrp + " · SINR " + k.sinr : "не активна", -140, -44, new int[]{-110, -100, -90, -80}, x0, x1);
+                if (k.androidOnly) bar(k.label, RadioState.NONE, "уровень — только с root", -140, -44, new int[]{-110, -100, -90, -80}, x0, x1);
+                else bar(k.label, k.active ? k.rsrp : RadioState.NONE, k.active ? "RSRP " + k.rsrp + " · SINR " + k.sinr : "не активна", -140, -44, new int[]{-110, -100, -90, -80}, x0, x1);
         }
         // Neighbours.
         if (!sim.neighbours.isEmpty()) {
@@ -237,8 +248,8 @@ final class RadioGraph {
         y = cb + 16 * d;
     }
 
-    private void signalChart(List<RadioState.Point> hist, boolean lte, float x0, float x1) {
-        section(lte ? "Сигнал: RSRP и SINR" : "Сигнал: RxLev", x0);
+    private void signalChart(List<RadioState.Point> hist, boolean lte, float x0, float x1, boolean g3) {
+        section(lte ? "Сигнал: RSRP и SINR" : g3 ? "Сигнал: RSCP" : "Сигнал: RxLev", x0);
         y += 4 * d;
         float ct = y + 4 * d, cb = ct + 100 * d;
         int lo = lte ? -140 : -120, hi = lte ? -60 : -40;
@@ -247,11 +258,11 @@ final class RadioGraph {
             // SINR on its own scale (-10..30) drawn in cyan behind RSRP.
             series(hist, x0, x1, ct, cb, -10, 30, 3, CYAN, false);
             series(hist, x0, x1, ct, cb, lo, hi, 2, GREEN, false);
-        } else series(hist, x0, x1, ct, cb, lo, hi, 4, GREEN, false);
+        } else series(hist, x0, x1, ct, cb, lo, hi, g3 ? 2 : 4, GREEN, false);
         float ly = cb + 26 * d;
         float x = x0;
         p.rect(x, ly - 8 * d, x + 14 * d, ly - 5 * d, 1.5f * d, GREEN);
-        x += 18 * d + p.text(lte ? "RSRP, дБм (шкала слева)" : "RxLev, дБм", x + 18 * d, ly, 11 * d, false, DIM, GraphPainter.LEFT) + 12 * d;
+        x += 18 * d + p.text(lte ? "RSRP, дБм (шкала слева)" : g3 ? "RSCP, дБм" : "RxLev, дБм", x + 18 * d, ly, 11 * d, false, DIM, GraphPainter.LEFT) + 12 * d;
         if (lte) {
             p.rect(x, ly - 8 * d, x + 14 * d, ly - 5 * d, 1.5f * d, CYAN);
             p.text("SINR −10…30 дБ", x + 18 * d, ly, 11 * d, false, DIM, GraphPainter.LEFT);

@@ -1,0 +1,219 @@
+package dev.hardscan.radio;
+
+import android.Manifest;
+import android.content.Context;
+import android.content.pm.PackageManager;
+import android.net.TrafficStats;
+import android.os.Build;
+import android.telephony.*;
+import java.util.List;
+
+/**
+ * The graphic screen's values from Android alone (no root): per SIM the registered cell and its signal, LTE carriers
+ * from the cell bandwidths, timing advance, and the mobile throughput of the data SIM from the traffic counters.
+ * The SIM's own cell comes from its registration (ServiceState), its signal from its SignalStrength; neighbours only
+ * while one SIM is active, because getAllCellInfo of one SIM can list the cells of both. Read on the UI thread once a second.
+ */
+final class AndroidRadio {
+    private final Context context;
+    private final TelephonyManager telephony;
+    private final SubscriptionManager subscriptions;
+    private long prevMs = -1, prevRx, prevTx;
+    private double dl = -1, ul = -1;
+    int dataSlot = -1;
+
+    AndroidRadio(Context c) {
+        context = c;
+        telephony = c.getSystemService(TelephonyManager.class);
+        subscriptions = c.getSystemService(SubscriptionManager.class);
+    }
+
+    RadioState.Sim[] read(long nowMs) {
+        RadioState.Sim[] out = {new RadioState.Sim(), new RadioState.Sim()};
+        out[0].slot = 0;
+        out[1].slot = 1;
+        traffic(nowMs);
+        if (telephony == null || subscriptions == null) return out;
+        if (context.checkSelfPermission(Manifest.permission.READ_PHONE_STATE) != PackageManager.PERMISSION_GRANTED
+            || context.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) return out;
+        List<SubscriptionInfo> subs;
+        try { subs = subscriptions.getActiveSubscriptionInfoList(); } catch (RuntimeException e) { return out; }
+        if (subs == null) return out;
+        int dataSub = SubscriptionManager.getDefaultDataSubscriptionId();
+        dataSlot = -1;
+        for (SubscriptionInfo info : subs) {
+            int slot = info.getSimSlotIndex();
+            if (slot < 0 || slot > 1) continue;
+            RadioState.Sim m = out[slot];
+            m.android = true;
+            if (info.getSubscriptionId() == dataSub) { m.data = true; dataSlot = slot; }
+            try {
+                fill(m, telephony.createForSubscriptionId(info.getSubscriptionId()), subs.size() == 1);
+            } catch (RuntimeException e) {
+                // a SIM going away or a permission change: leave this SIM empty
+            }
+            if (m.data && !m.empty()) { m.dlMbps = dl; m.ulMbps = ul; }
+            if (m.plmn == null && info.getCarrierName() != null && !m.empty()) m.plmn = info.getCarrierName().toString();
+        }
+        return out;
+    }
+
+    private void traffic(long nowMs) {
+        long rx = TrafficStats.getMobileRxBytes(), tx = TrafficStats.getMobileTxBytes();
+        if (rx < 0 || tx < 0) { dl = ul = -1; return; }
+        if (prevMs >= 0 && nowMs > prevMs && rx >= prevRx && tx >= prevTx) {
+            double s = (nowMs - prevMs) / 1000.0;
+            dl = (rx - prevRx) * 8 / 1e6 / s;
+            ul = (tx - prevTx) * 8 / 1e6 / s;
+        }
+        prevMs = nowMs;
+        prevRx = rx;
+        prevTx = tx;
+    }
+
+    private static void fill(RadioState.Sim m, TelephonyManager tm, boolean single) {
+        ServiceState ss = Build.VERSION.SDK_INT >= 33 ? tm.getServiceState(2) : tm.getServiceState();
+        CellIdentity ps = null, cs = null;
+        if (ss != null) for (NetworkRegistrationInfo n : ss.getNetworkRegistrationInfoList()) {
+            if (n.getTransportType() != AccessNetworkConstants.TRANSPORT_TYPE_WWAN || n.getCellIdentity() == null) continue;
+            if (n.getDomain() == NetworkRegistrationInfo.DOMAIN_PS || n.getDomain() == 3) { if (ps == null) ps = n.getCellIdentity(); }
+            else if (n.getDomain() == NetworkRegistrationInfo.DOMAIN_CS && cs == null) cs = n.getCellIdentity();
+        }
+        // In a CSFB call the SIM is on GSM for voice while PS may still name the LTE cell.
+        CellIdentity id = cs instanceof CellIdentityGsm && (ps == null || tm.getCallState() != TelephonyManager.CALL_STATE_IDLE) ? cs : ps != null ? ps : cs;
+        if (id == null) return;
+        List<CellInfo> all = tm.getAllCellInfo();
+        CellInfo own = match(all, id);
+        SignalStrength sig = tm.getSignalStrength();
+        if (id instanceof CellIdentityLte) {
+            CellIdentityLte c = (CellIdentityLte) id;
+            m.tech = "LTE";
+            int[] bands = c.getBands();
+            if (bands != null && bands.length > 0) m.band = bands[0];
+            if (ok(c.getEarfcn())) m.earfcn = c.getEarfcn();
+            if (ok(c.getPci())) m.pci = c.getPci();
+            if (ok(c.getBandwidth()) && c.getBandwidth() > 0) m.bwMHz = c.getBandwidth() / 1000.0;
+            m.plmn = plmn(c.getMccString(), c.getMncString());
+            if (ok(c.getCi()) && ok(c.getTac())) m.cell = "eNB " + (c.getCi() >> 8) + "-" + (c.getCi() & 255) + " · TAC " + c.getTac();
+            CellSignalStrengthLte s = own instanceof CellInfoLte ? ((CellInfoLte) own).getCellSignalStrength() : first(sig, CellSignalStrengthLte.class);
+            if (s != null) {
+                if (ok(s.getRsrp())) m.rsrp = s.getRsrp();
+                if (ok(s.getRsrq())) m.rsrq = s.getRsrq();
+                if (ok(s.getRssnr())) m.sinr = s.getRssnr();
+                if (ok(s.getRssi())) m.rssi = s.getRssi();
+                if (ok(s.getCqi())) m.cqi = s.getCqi();
+                int ta = s.getTimingAdvance();
+                if (ok(ta) && ta >= 0 && ta < 1282) m.ta = String.format(java.util.Locale.ROOT, "%d ≈ %.0f м", ta, ta * AndroidLteTa.METERS_PER_UNIT);
+            }
+            CellSignalStrengthNr nr = first(sig, CellSignalStrengthNr.class);
+            if (nr != null && ok(nr.getSsRsrp())) m.extra = "5G NR SS-RSRP " + nr.getSsRsrp() + (ok(nr.getSsSinr()) ? " · SINR " + nr.getSsSinr() : "");
+            carriers(m, ss);
+            if (single) neighboursLte(m, all);
+        } else if (id instanceof CellIdentityNr) {
+            CellIdentityNr c = (CellIdentityNr) id;
+            m.tech = "NR";
+            int[] bands = c.getBands();
+            if (bands != null && bands.length > 0) m.band = bands[0];
+            if (ok(c.getNrarfcn())) m.earfcn = c.getNrarfcn();
+            if (ok(c.getPci())) m.pci = c.getPci();
+            m.plmn = plmn(c.getMccString(), c.getMncString());
+            if (c.getNci() != Long.MAX_VALUE && ok(c.getTac())) m.cell = "NCI " + c.getNci() + " · TAC " + c.getTac();
+            CellSignalStrengthNr s = own instanceof CellInfoNr ? (CellSignalStrengthNr) ((CellInfoNr) own).getCellSignalStrength() : first(sig, CellSignalStrengthNr.class);
+            if (s != null) {
+                if (ok(s.getSsRsrp())) m.rsrp = s.getSsRsrp();
+                if (ok(s.getSsRsrq())) m.rsrq = s.getSsRsrq();
+                if (ok(s.getSsSinr())) m.sinr = s.getSsSinr();
+            }
+        } else if (id instanceof CellIdentityWcdma) {
+            CellIdentityWcdma c = (CellIdentityWcdma) id;
+            m.tech = "3G";
+            if (ok(c.getUarfcn())) m.earfcn = c.getUarfcn();
+            if (ok(c.getPsc())) m.pci = c.getPsc();
+            m.plmn = plmn(c.getMccString(), c.getMncString());
+            if (ok(c.getLac()) && ok(c.getCid())) m.cell = "LAC " + c.getLac() + " · CID " + c.getCid();
+            CellSignalStrengthWcdma s = own instanceof CellInfoWcdma ? ((CellInfoWcdma) own).getCellSignalStrength() : first(sig, CellSignalStrengthWcdma.class);
+            if (s != null) {
+                if (ok(s.getDbm()) && s.getDbm() < 0) m.rsrp = s.getDbm();
+                if (ok(s.getEcNo())) m.rsrq = s.getEcNo();
+            }
+        } else if (id instanceof CellIdentityGsm) {
+            CellIdentityGsm c = (CellIdentityGsm) id;
+            m.tech = "2G";
+            if (ok(c.getArfcn())) m.earfcn = c.getArfcn();
+            if (ok(c.getBsic())) m.pci = c.getBsic();
+            m.plmn = plmn(c.getMccString(), c.getMncString());
+            if (ok(c.getLac()) && ok(c.getCid())) m.cell = "LAC " + c.getLac() + " · CID " + c.getCid();
+            CellSignalStrengthGsm s = own instanceof CellInfoGsm ? ((CellInfoGsm) own).getCellSignalStrength() : first(sig, CellSignalStrengthGsm.class);
+            if (s != null) {
+                if (ok(s.getDbm()) && s.getDbm() < 0) m.rxlev = s.getDbm();
+                if (ok(s.getBitErrorRate()) && s.getBitErrorRate() >= 0 && s.getBitErrorRate() <= 7) m.rxqual = s.getBitErrorRate();
+                if (ok(s.getTimingAdvance()) && s.getTimingAdvance() >= 0 && s.getTimingAdvance() < 64) m.ta = String.valueOf(s.getTimingAdvance());
+            }
+        }
+    }
+
+    /** LTE carriers from the cell bandwidths of the registration: PCell first (levels are not given by Android). */
+    private static void carriers(RadioState.Sim m, ServiceState ss) {
+        if (ss == null) return;
+        int[] bw = ss.getCellBandwidths();
+        if (bw == null || bw.length < 2) return;
+        for (int i = 0; i < bw.length; i++) {
+            RadioState.Carrier k = new RadioState.Carrier();
+            k.label = (i == 0 ? "PCell" : "SCell" + i) + " · " + (bw[i] % 1000 == 0 ? String.valueOf(bw[i] / 1000) : String.valueOf(bw[i] / 1000.0)) + " МГц";
+            k.active = true;
+            k.androidOnly = true;
+            m.carriers.add(k);
+        }
+    }
+
+    private static void neighboursLte(RadioState.Sim m, List<CellInfo> all) {
+        if (all == null) return;
+        java.util.List<CellInfoLte> l = new java.util.ArrayList<>();
+        for (CellInfo c : all) if (c instanceof CellInfoLte && !c.isRegistered() && ok(((CellInfoLte) c).getCellSignalStrength().getRsrp())) l.add((CellInfoLte) c);
+        java.util.Collections.sort(l, (a, b) -> b.getCellSignalStrength().getRsrp() - a.getCellSignalStrength().getRsrp());
+        for (int i = 0; i < Math.min(8, l.size()); i++) {
+            CellInfoLte c = l.get(i);
+            RadioState.Neighbour n = new RadioState.Neighbour();
+            n.label = (ok(c.getCellIdentity().getEarfcn()) ? c.getCellIdentity().getEarfcn() + "/" : "") + c.getCellIdentity().getPci();
+            n.level = c.getCellSignalStrength().getRsrp();
+            if (ok(c.getCellSignalStrength().getRsrq())) n.quality = c.getCellSignalStrength().getRsrq();
+            m.neighbours.add(n);
+        }
+    }
+
+    /** The registered CellInfo with the same identity as the SIM's registration, or null. */
+    private static CellInfo match(List<CellInfo> all, CellIdentity id) {
+        if (all == null) return null;
+        for (CellInfo c : all) {
+            if (!c.isRegistered()) continue;
+            CellIdentity x = c.getCellIdentity();
+            if (x instanceof CellIdentityLte && id instanceof CellIdentityLte) {
+                CellIdentityLte a = (CellIdentityLte) x, b = (CellIdentityLte) id;
+                if (a.getEarfcn() == b.getEarfcn() && a.getPci() == b.getPci()) return c;
+            } else if (x instanceof CellIdentityGsm && id instanceof CellIdentityGsm) {
+                CellIdentityGsm a = (CellIdentityGsm) x, b = (CellIdentityGsm) id;
+                if (a.getArfcn() == b.getArfcn() && a.getBsic() == b.getBsic()) return c;
+            } else if (x instanceof CellIdentityWcdma && id instanceof CellIdentityWcdma) {
+                CellIdentityWcdma a = (CellIdentityWcdma) x, b = (CellIdentityWcdma) id;
+                if (a.getUarfcn() == b.getUarfcn() && a.getPsc() == b.getPsc()) return c;
+            } else if (x instanceof CellIdentityNr && id instanceof CellIdentityNr) {
+                CellIdentityNr a = (CellIdentityNr) x, b = (CellIdentityNr) id;
+                if (a.getNrarfcn() == b.getNrarfcn() && a.getPci() == b.getPci()) return c;
+            }
+        }
+        return null;
+    }
+
+    private static <T extends CellSignalStrength> T first(SignalStrength s, Class<T> type) {
+        if (s == null) return null;
+        List<T> l = s.getCellSignalStrengths(type);
+        return l == null || l.isEmpty() ? null : l.get(0);
+    }
+
+    private static String plmn(String mcc, String mnc) {
+        if (mcc == null || mnc == null) return null;
+        try { return RadioState.operator(Integer.parseInt(mcc), Integer.parseInt(mnc)); } catch (NumberFormatException e) { return null; }
+    }
+
+    private static boolean ok(int v) { return v != CellInfo.UNAVAILABLE && v != Integer.MAX_VALUE; }
+}

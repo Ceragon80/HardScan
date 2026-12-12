@@ -15,7 +15,7 @@ final class RadioState {
     static final class Carrier {
         String label;
         int rsrp = NONE, rsrq = NONE, sinr = NONE;
-        boolean active;
+        boolean active, androidOnly;
     }
 
     static final class Neighbour {
@@ -25,7 +25,7 @@ final class RadioState {
 
     static final class Sim {
         int slot;
-        boolean data;
+        boolean data, android;
         String tech, rrc, plmn, cell, extra;
         int band = NONE, earfcn = NONE, pci = NONE;
         double bwMHz;
@@ -40,6 +40,8 @@ final class RadioState {
         int handovers, releases;
 
         boolean lte() { return "LTE".equals(tech); }
+        /** LTE, NR and 3G share the RSRP/RSRQ/SINR fields (RSCP and Ec/No in 3G). */
+        boolean rsrpLike() { return "LTE".equals(tech) || "NR".equals(tech) || "3G".equals(tech); }
         boolean empty() { return tech == null; }
     }
 
@@ -112,6 +114,65 @@ final class RadioState {
         }
         if (second) lastPointMs = nowMs;
         latest = s;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static final List<Point>[] uiHist = new List[]{new ArrayList<Point>(), new ArrayList<Point>()};
+    private static long uiLastMs = -1;
+
+    /**
+     * Screen snapshot: the modem's values where a SIM has them, Android's values otherwise and for what the modem
+     * lacks (operator, band, bandwidth, cell, TA, carriers, throughput). The chart history is kept here, one point per
+     * call (the UI calls once a second), so it runs with or without a capture.
+     */
+    static synchronized Snap merge(Snap modem, Sim[] android, int androidData, long nowMs) {
+        Snap s = new Snap();
+        s.nowMs = nowMs;
+        s.dataSlot = androidData >= 0 ? androidData : modem != null ? modem.dataSlot : -1;
+        if (modem != null) s.events = modem.events;
+        for (int slot = 0; slot < 2; slot++) {
+            Sim m = modem != null && !modem.sims[slot].empty() ? modem.sims[slot] : null;
+            Sim a = android != null ? android[slot] : null;
+            Sim r;
+            if (m == null) r = a != null ? a : new Sim();
+            else {
+                r = m;
+                if (a != null && !a.empty()) {
+                    boolean same = a.tech != null && a.tech.equals(m.tech);
+                    if (r.plmn == null) r.plmn = a.plmn;
+                    if (same && r.band == NONE) r.band = a.band;
+                    if (same && r.bwMHz <= 0) r.bwMHz = a.bwMHz;
+                    if (same && r.cell == null) r.cell = a.cell;
+                    if (r.ta == null) r.ta = a.ta;
+                    if (same && r.carriers.size() <= 1 && a.carriers.size() > 1) { r.carriers.clear(); r.carriers.addAll(a.carriers); }
+                    if (same && r.neighbours.isEmpty()) r.neighbours.addAll(a.neighbours);
+                    if (r.dlMbps < 0 && a.dlMbps >= 0) { r.dlMbps = a.dlMbps; r.ulMbps = a.ulMbps; }
+                    if (r.extra == null) r.extra = a.extra;
+                }
+            }
+            r.slot = slot;
+            r.data = slot == s.dataSlot;
+            s.sims[slot] = r;
+        }
+        boolean second = uiLastMs < 0 || nowMs - uiLastMs >= 900 || nowMs < uiLastMs;
+        for (int slot = 0; slot < 2; slot++) {
+            List<Point> h = uiHist[slot];
+            Sim m = s.sims[slot];
+            if (second && !m.empty()) {
+                Point p = new Point();
+                p.ms = nowMs;
+                p.rsrp = m.rsrp;
+                p.sinr = m.sinr;
+                p.rxlev = m.rxlev;
+                p.dl = m.dlMbps;
+                p.ul = m.ulMbps;
+                h.add(p);
+                while (h.size() > HISTORY) h.remove(0);
+            }
+            s.history[slot].addAll(h);
+        }
+        if (second) uiLastMs = nowMs;
+        return s;
     }
 
     /** Russian operator names for the PLMNs seen in the recordings; others stay as MCC-MNC. */

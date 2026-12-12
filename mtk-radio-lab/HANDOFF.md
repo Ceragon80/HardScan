@@ -1,6 +1,6 @@
 # Radio Lab 2 (MTK Radio Lab) — текущее состояние и как продолжить
 
-Состояние на версию **1.53** (ветка `radio-lab`; до 1.52 работа шла в `ccr-3f116f09-h69jpk`). Файл нужен, чтобы продолжить работу
+Состояние на версию **1.54** (ветка `radio-lab`; до 1.52 работа шла в `ccr-3f116f09-h69jpk`). Файл нужен, чтобы продолжить работу
 в новом чате без потери контекста. Подробная история находок по версиям — в `README.md` (разделы 0.5x–0.84),
 таблица «что декодируется / что осталось» — в `docs/Radio_Lab_decoding_status.xlsx`.
 
@@ -77,7 +77,7 @@
 | `RatTransitions` | Переходы 2G ↔ LTE в простое (`rat_transition`): уровни, сеть, проверка по SI2quater |
 | `GsmSysInfo` | Разбор SI2quater (CSN.1, соседи LTE/UTRAN, приоритеты) и SI13 (GPRS); списки частот SI1/SI2 — через `GsmRrScan.frequencies` |
 | `RadioOverview`, `RadioEvents` | сводка NSG-стиля и журнал событий |
-| `RadioState`, `RadioGraph`, `RadioGraphView`, `GraphPainter` | графический экран (1.53): снимок чисел и история, рисование, Canvas; предпросмотр PNG — `tools/offline/GraphPreview.java` |
+| `RadioState`, `RadioGraph`, `RadioGraphView`, `GraphPainter`, `AndroidRadio` | графический экран (1.53; данные Android без root — 1.54): снимок чисел и история, рисование, Canvas; предпросмотр PNG — `tools/offline/GraphPreview.java` |
 | `AndroidGsmCell`, `AndroidDataCell`, `AndroidLteBandwidth` | данные Android для сверки |
 | `ModemFilter` | установка/возврат фильтра emdlogger (`assets/catcher_filter_PLS_ICD.bin`) |
 | `RawTee` | запись сырого потока (полностью первые 16/64 МБ, дальше только поток 0x00) |
@@ -114,9 +114,9 @@ ANDROID_ALL=/path/android-all.jar sh tools/offline/run.sh raw-XXXX.bin.gz out.js
 | 1796842013410 | 0.87 на телефоне: 2G в простое, перевыборы SIM1 |
 | 1796842165133 | на ходу (SIM1 — MVNO Т-Мобайл через МТС и Билайн): 9 хэндоверов (пинг-понг B3 ↔ B38), 20 неудач RRC, отказ в регистрации 2G (причина 11) |
 
-## 6. Что делать дальше (по приоритету, на 1.53)
+## 6. Что делать дальше (по приоритету, на 1.54)
 
-1. **Проверить на телефоне 1.38–1.53** (в 1.53 — новый графический экран: как выглядит на телефоне, всё ли читается, что добавить) — на телефоне подтверждены только записи 1.48–1.49. Особенно: вкладка GSM
+1. **Проверить на телефоне 1.38–1.54** (в 1.53–1.54 — новый графический экран, в 1.54 работает и без root по данным Android: как выглядит на телефоне, всё ли читается, что добавить) — на телефоне подтверждены только записи 1.48–1.49. Особенно: вкладка GSM
    в разговоре (C/I, RLT, частоты прыжков), GMM/MM, трек GPS (.kml/.csv), сводка как в NSG, сохранение частями.
 2. **GSM в разговоре:** назвать байты @20 и @30 сообщения 0x1524 (L1 → RR); найти скорость AMR DL/UL
    (у NSG есть, в потоке пока не нашли — вероятно, NSG включает дополнительные трассы L1).
@@ -174,6 +174,19 @@ Measurement Report, NAS (без идентификаторов), затем эк
 `NsgPages.java` собирает страницы из IcdScan (cellPage, mimoPage, rrcStats), OtaScan (configPage, rrcPage, measPage, signalling), событий и GSM.
 `RadioActivity`: ряд кнопок-вкладок, `livePage`, `showPage()`. Офлайн-харнесс печатает страницы (`=== PAGE …`).
 Дальше: physicalConfigDedicated (CQI/SR/SRS), SCell r10, MCS/RB/мощность PUSCH, графики.
+
+### 1.54 · Графический экран без root: данные Android
+
+- Экран работает сразу при открытии приложения и без root: раз в секунду читаются данные Android (`AndroidRadio`):
+  - сота SIM — из её регистрации (ServiceState), сигнал — из её SignalStrength / совпадающей CellInfo;
+  - LTE: диапазон, EARFCN/PCI, полоса, eNB/TAC, RSRP/RSRQ/SINR (RSSNR), RSSI, CQI, TA; при NSA — «таблетка» 5G NR SS-RSRP/SINR;
+  - 5G NR SA (SS-RSRP/RSRQ/SINR), 3G (RSCP, Ec/No), 2G (RxLev, RxQual по BER, TA);
+  - агрегация: число несущих и полосы из `ServiceState.getCellBandwidths()` (уровни несущих Android не даёт — «только с root»);
+  - скорость SIM данных — по счётчикам `TrafficStats`; соседи LTE — только когда активна одна SIM.
+- Во время замера с root данные модема главнее, а Android дополняет то, чего у модема нет (оператор, диапазон, полоса,
+  eNB/TAC, TA, несущие, скорость). Карточка только по Android помечена «Android».
+- История графиков теперь ведётся на экране (`RadioState.merge`), поэтому графики идут и без замера.
+- Пример — `docs/screen_android.png` (тестовые значения).
 
 ### 1.53 · Графический экран как в NSG; текстовые страницы — в режиме разработчика
 
