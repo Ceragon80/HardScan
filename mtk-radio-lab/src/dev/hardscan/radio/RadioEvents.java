@@ -19,6 +19,14 @@ final class RadioEvents {
         while (list.size() > KEEP) list.removeFirst();
     }
 
+    /** The last n events, newest first, for the graphic screen. */
+    synchronized java.util.List<String> recent(int n) {
+        java.util.List<String> r = new java.util.ArrayList<>();
+        java.util.Iterator<String> it = list.descendingIterator();
+        while (it.hasNext() && r.size() < n) r.add(it.next().trim());
+        return r;
+    }
+
     synchronized String text() {
         if (list.isEmpty()) return "";
         StringBuilder t = new StringBuilder("События (время от начала записи)\n");

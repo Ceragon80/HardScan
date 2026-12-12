@@ -631,6 +631,30 @@ final class GsmRrScan {
     long mrCount;
 
     /** Overview lines for the SIM in GSM, or nothing when no measurement report is fresh. */
+    /** The SIM's GSM cell in a call for the graphic screen. */
+    void fill(RadioState.Sim m, int s, long nowMs) {
+        if (s != slot || mrMs == 0 || nowMs - mrMs > FRESH_MS) return;
+        if (m.lte() && m.rsrp != RadioState.NONE) return;
+        m.tech = "2G";
+        m.rrc = "звонок" + (chanType != null ? " · " + chanType : "");
+        if (arfcn >= 0) m.earfcn = arfcn;
+        if (bsic >= 0) m.pci = bsic;
+        if (cid >= 0) m.cell = "LAC " + lac + " · CID " + cid;
+        if (valid) { m.rxlev = rxSub - 110; m.rxqual = qSub; }
+        if (ta >= 0) m.extra = "TA " + ta + (rltSacch > 0 ? " · RLT " + rltSacch : "");
+        if (codec != null) m.codec = codec;
+        m.handovers = hoCount;
+        List<Ncell> l = new ArrayList<>(ncells);
+        java.util.Collections.sort(l, (x, y) -> y.rxlev - x.rxlev);
+        for (int i = 0; i < Math.min(8, l.size()); i++) {
+            Ncell c = l.get(i);
+            RadioState.Neighbour n = new RadioState.Neighbour();
+            n.label = (c.arfcn >= 0 ? String.valueOf(c.arfcn) : "#" + c.index) + "/" + c.bsic;
+            n.level = c.rxlev - 110;
+            m.neighbours.add(n);
+        }
+    }
+
     void overview(StringBuilder t, int s, long nowMs) {
         if (s != slot || mrMs == 0 || nowMs - mrMs > FRESH_MS) return;
         t.append("  2G");

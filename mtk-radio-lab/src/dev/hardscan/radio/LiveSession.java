@@ -164,6 +164,7 @@ final class LiveSession {
     private static volatile File filesDir;
     private static String overview(DmfTrace reader,AndroidGsmCell gsm,long nowMs,Writer log) throws IOException {
         NsgPages.update(reader.cells,gsm,reader.dataPs,reader.powerMcs,nowMs);
+        RadioState.update(reader.cells,gsm,reader.dataPs,nowMs);
         if(filesDir!=null)SibCache.saveIfDue(filesDir);
         if(nowMs-lastPowerLog>=5000){
             String j=reader.powerMcs.json();

@@ -429,6 +429,30 @@ final class GsmIdleScan {
         return s.rxMs != 0 && nowMs - s.rxMs <= FRESH_MS;
     }
 
+    /** C/I of the dedicated channel (0x1524) while fresh, else RadioState.NONE. */
+    int dedicatedCi(int slot, long nowMs) {
+        Sim s = sims[slot];
+        return s.l1Ms >= 0 && nowMs - s.l1Ms <= FRESH_MS ? s.l1Ci : RadioState.NONE;
+    }
+
+    /** The SIM's idle GSM cell for the graphic screen. */
+    void fill(RadioState.Sim m, int slot, long nowMs) {
+        Sim s = sims[slot];
+        if (!active(slot, nowMs)) return;
+        if (m.lte() && m.rsrp != RadioState.NONE) return;
+        m.tech = "2G";
+        m.rrc = s.l1Ms >= 0 && nowMs - s.l1Ms <= FRESH_MS ? "разговор" : "простой";
+        m.earfcn = s.arfcn;
+        Cell c = s.cells.get(s.arfcn);
+        EmCell es = s.emServing != null && s.emServing.arfcn == s.arfcn ? s.emServing : null;
+        if (c != null && c.ci >= 0) { m.plmn = RadioState.operator(c.mcc, c.mnc); m.cell = "LAC " + c.lac + " · CID " + c.ci; }
+        else if (es != null && es.ci >= 0) { m.plmn = RadioState.operator(es.mcc, es.mnc); m.cell = "LAC " + es.lac + " · CID " + es.ci; }
+        if (!Double.isNaN(s.rxlev)) m.rxlev = (int) Math.round(s.rxlev);
+        int c1 = c1(s);
+        if (c1 != Integer.MIN_VALUE) m.c1 = c1;
+        if (s.l1Ms >= 0 && nowMs - s.l1Ms <= FRESH_MS) m.ci = s.l1Ci;
+    }
+
     void overview(StringBuilder t, int slot, long nowMs) {
         Sim s = sims[slot];
         if (!active(slot, nowMs)) return;

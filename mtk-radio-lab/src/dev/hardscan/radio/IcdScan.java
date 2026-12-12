@@ -221,6 +221,7 @@ final class IcdScan {
     }
 
     static final int RRC_STATE = 0x1d809, PHR = 0x1d401;
+    private static final String[] RRC_RU = {"неактивно", "?", "ожидание", "подключение", "соединение", "освобождение"};
     private static final String[] RRC_NAMES = {"INACTIVE", "?1", "IDLE", "CONNECTING", "CONNECTED", "RELEASING"};
     private final int[] rrc = {-1, -1}, rrcCause = new int[2];
     private final long[] rrcTick = {-1, -1}, setupTick = {-1, -1}, lossTick = {-1, -1};
@@ -1053,6 +1054,81 @@ final class IcdScan {
     }
 
     /** Compact NSG-style lines for one SIM; false when the SIM has nothing fresh. */
+    /** Serving LTE cell of the SIM for the graphic screen (same freshness rules as overview). */
+    void fill(RadioState.Sim m, int slot, long nowMs) {
+        boolean meas = ms[slot] != 0 && nowMs - ms[slot] <= FRESH_MS;
+        boolean id = cellMs[slot] != 0 && nowMs - cellMs[slot] <= FRESH_MS * 6;
+        boolean rate = rateMs[slot] != 0 && nowMs - rateMs[slot] <= FRESH_MS;
+        if (!meas && !id && !(rate && (dlBps[slot] > 0 || ulBps[slot] > 0))) return;
+        m.tech = "LTE";
+        if (rrc[slot] >= 0) m.rrc = RRC_RU[rrc[slot]];
+        CellId pc = cellIds[slot].get(0);
+        if (id && pc != null) {
+            m.band = pc.band;
+            m.earfcn = pc.earfcn;
+            m.pci = pc.pci;
+            if (pc.dlBw > 0 && pc.dlBw < 255) m.bwMHz = pc.dlBw / 10.0;
+            if (pc.eci != 0xffffffffL) {
+                m.plmn = RadioState.operator(pc.mcc, pc.mnc);
+                m.cell = "eNB " + (pc.eci >> 8) + "-" + (pc.eci & 255) + " · TAC " + pc.tac;
+            }
+        }
+        if (meas) for (Cc c : carriers[slot]) {
+            CellId ci = cellIds[slot].get(c.index);
+            RadioState.Carrier k = new RadioState.Carrier();
+            k.label = (c.index == 0 ? "PCell" : "SCell" + c.index) + (ci != null && ci.earfcn == c.earfcn ? " B" + ci.band : "") + " " + c.earfcn + "/" + c.pci;
+            k.active = c.measured;
+            if (c.measured) { k.rsrp = c.rsrp; k.rsrq = c.rsrq; k.sinr = c.sinr; }
+            m.carriers.add(k);
+            if (c.index != 0 || !c.measured) continue;
+            if (m.earfcn == RadioState.NONE) { m.earfcn = c.earfcn; m.pci = c.pci; }
+            m.rsrp = c.rsrp;
+            m.rsrq = c.rsrq;
+            m.sinr = c.sinr;
+            int rssi = -255;
+            for (int v : c.rssi4) rssi = Math.max(rssi, v);
+            if (rssi > -255) m.rssi = rssi;
+            if (c.raw[1] >= 0) { m.cqi = c.raw[1]; m.ri = c.raw[3]; }
+            long tb = 0, bad = 0;
+            for (int k2 = 0; k2 < 8; k2++) {
+                if (dlStatMs[slot][k2] == 0 || nowMs - dlStatMs[slot][k2] > FRESH_MS) continue;
+                for (int cw = 0; cw < 2; cw++) {
+                    long[] v = dlStat[slot][k2][cw];
+                    if (v == null) continue;
+                    tb += v[3];
+                    bad += v[3] * v[1];
+                }
+            }
+            if (tb > 0) m.blerDl = (int) Math.round((double) bad / tb);
+            if (ulStat[slot] != null && nowMs - ulStatMs[slot] <= FRESH_MS) m.blerUl = (int) ulStat[slot][1];
+        }
+        if (m.earfcn == RadioState.NONE && reportMs[slot] != 0 && nowMs - reportMs[slot] <= FRESH_MS) {
+            List<MeasCell> rep0 = reports[slot].get(0);
+            if (rep0 != null) for (MeasCell c : rep0) if (c.kind.equals("serving")) { m.earfcn = c.earfcn; m.pci = c.pci; break; }
+        }
+        if (rate) {
+            m.dlMbps = Math.max(0, dlBps[slot]) / 1e6;
+            m.ulMbps = Math.max(0, ulBps[slot]) / 1e6;
+        }
+        if (reportMs[slot] != 0 && nowMs - reportMs[slot] <= FRESH_MS) {
+            List<MeasCell> best = new ArrayList<>();
+            java.util.Set<String> seen = new java.util.HashSet<>();
+            for (List<MeasCell> l : reports[slot].values()) for (MeasCell c : l)
+                if (!c.kind.equals("serving") && seen.add(c.earfcn + "/" + c.pci)) best.add(c);
+            java.util.Collections.sort(best, (x, y) -> y.rsrp - x.rsrp);
+            for (int i = 0; i < Math.min(8, best.size()); i++) {
+                MeasCell c = best.get(i);
+                RadioState.Neighbour n = new RadioState.Neighbour();
+                n.label = c.earfcn + "/" + c.pci;
+                n.level = c.rsrp;
+                n.quality = (int) Math.round(c.rsrq / 2.0);
+                m.neighbours.add(n);
+            }
+        }
+        m.handovers = (int) hoCount[slot];
+        m.releases = (int) releaseCount[slot];
+    }
+
     boolean overview(StringBuilder t, int slot, long nowMs) {
         boolean meas = ms[slot] != 0 && nowMs - ms[slot] <= FRESH_MS;
         boolean id = cellMs[slot] != 0 && nowMs - cellMs[slot] <= FRESH_MS * 6;

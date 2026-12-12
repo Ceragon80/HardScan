@@ -1,0 +1,418 @@
+package dev.hardscan.radio;
+
+import java.util.List;
+import java.util.Locale;
+
+/**
+ * Graphic screen in the style of NSG: one card per SIM with level scales (RSRP/RSRQ/SINR or RxLev/RxQual/C-I),
+ * throughput and signal charts over the last three minutes, carriers and neighbours as bars, then recent events.
+ * Pure drawing on a GraphPainter, so the same code runs on the phone and in the offline preview.
+ */
+final class RadioGraph {
+    static final int BG = 0xff0e1116, CARD = 0xff171b22, LINE = 0xff2a303a, TEXT = 0xffe8ecf1, DIM = 0xff8a94a3;
+    static final int GREEN = 0xff2ecc71, LIME = 0xffa3d94b, YELLOW = 0xfff4d03f, ORANGE = 0xfff39c12, RED = 0xffe74c3c, GRAY = 0xff4a5260;
+    static final int BLUE = 0xff4da3ff, PINK = 0xffff7ab6, CYAN = 0xff3dd6d0;
+    private static final int[] ZONES = {RED, ORANGE, YELLOW, LIME, GREEN};
+
+    private final GraphPainter p;
+    private final float d, width;
+    private float y;
+
+    private RadioGraph(GraphPainter p, float width, float density) {
+        this.p = p;
+        this.width = width;
+        this.d = density;
+    }
+
+    /** Draws the snapshot from the top; returns the height used. A null snap draws the waiting hint. */
+    static float draw(GraphPainter p, RadioState.Snap s, float width, float density, String hint) {
+        RadioGraph g = new RadioGraph(p, width, density);
+        return g.all(s, hint);
+    }
+
+    private float all(RadioState.Snap s, String hint) {
+        float m = 10 * d;
+        y = m;
+        boolean any = false;
+        if (s != null) for (RadioState.Sim sim : s.sims) any |= !sim.empty();
+        if (!any) {
+            float top = y;
+            float h = 120 * d;
+            p.rect(m, top, width - m, top + h, 14 * d, CARD);
+            p.text("Нет данных сети", width / 2, top + 50 * d, 18 * d, true, TEXT, GraphPainter.CENTER);
+            p.text(hint == null ? "Нажмите «Старт», чтобы начать замер" : hint, width / 2, top + 80 * d, 13 * d, false, DIM, GraphPainter.CENTER);
+            y = top + h + m;
+        }
+        if (s != null) {
+            int[] order = s.dataSlot == 1 ? new int[]{1, 0} : new int[]{0, 1};
+            for (int slot : order) {
+                RadioState.Sim sim = s.sims[slot];
+                if (sim.empty()) continue;
+                simCard(sim, s.history[slot], m);
+                y += m;
+            }
+            if (!s.events.isEmpty()) {
+                eventsCard(s.events, m);
+                y += m;
+            }
+        }
+        return y;
+    }
+
+    // ---------- SIM card ----------
+
+    private void simCard(RadioState.Sim sim, List<RadioState.Point> hist, float m) {
+        float top = y, l = m, r = width - m, pad = 12 * d;
+        float x0 = l + pad, x1 = r - pad;
+        // Background is drawn after the height is known: draw content into the painter first would hide it, so
+        // measure in a first pass with a recording painter.
+        Recorder rec = new Recorder(p);
+        RadioGraph inner = new RadioGraph(rec, width, d);
+        inner.y = top + pad;
+        inner.simContent(sim, hist, x0, x1);
+        float bottom = inner.y + pad * 0.5f;
+        p.rect(l, top, r, bottom, 14 * d, CARD);
+        if (sim.data) p.rect(l, top, l + 4 * d, bottom, 2 * d, BLUE);
+        rec.replay();
+        y = bottom;
+    }
+
+    private void simContent(RadioState.Sim sim, List<RadioState.Point> hist, float x0, float x1) {
+        boolean lte = sim.lte();
+        // Header: SIM, operator, technology chip, data chip, state.
+        float base = y + 18 * d;
+        float x = x0;
+        x += p.text("SIM" + (sim.slot + 1), x, base, 18 * d, true, TEXT, GraphPainter.LEFT) + 8 * d;
+        if (sim.plmn != null) x += p.text(sim.plmn, x, base, 16 * d, false, TEXT, GraphPainter.LEFT) + 8 * d;
+        String tech = lte ? (sim.band != RadioState.NONE ? "LTE B" + sim.band : "LTE") : "2G";
+        x += chip(tech, x, base, lte ? GREEN : ORANGE, 0xff0e1116) + 6 * d;
+        if (sim.data) x += chip("данные", x, base, BLUE, 0xff0e1116) + 6 * d;
+        if (sim.rrc != null) chipRight(sim.rrc, x1, base, LINE, TEXT);
+        y = base + 8 * d;
+        // Cell line.
+        StringBuilder c = new StringBuilder();
+        if (sim.earfcn != RadioState.NONE) c.append(lte ? "EARFCN " : "ARFCN ").append(sim.earfcn);
+        if (sim.pci != RadioState.NONE) c.append(lte ? " · PCI " : " · BSIC ").append(sim.pci);
+        if (sim.bwMHz > 0) c.append(" · ").append(num(sim.bwMHz)).append(" МГц");
+        if (c.length() > 0) { y += 16 * d; p.text(c.toString(), x0, y, 13 * d, false, DIM, GraphPainter.LEFT); }
+        if (sim.cell != null) { y += 16 * d; p.text(sim.cell, x0, y, 13 * d, false, DIM, GraphPainter.LEFT); }
+        y += 10 * d;
+        // Level scales.
+        if (lte) {
+            gauge("RSRP", sim.rsrp, "дБм", -140, -44, new int[]{-110, -100, -90, -80}, false, x0, x1);
+            gauge("RSRQ", sim.rsrq, "дБ", -20, -3, new int[]{-18, -15, -12, -10}, false, x0, x1);
+            gauge("SINR", sim.sinr, "дБ", -10, 30, new int[]{0, 5, 13, 20}, false, x0, x1);
+        } else {
+            gauge("RxLev", sim.rxlev, "дБм", -110, -48, new int[]{-100, -90, -80, -70}, false, x0, x1);
+            if (sim.rxqual != RadioState.NONE) gauge("RxQual", sim.rxqual, "", 0, 7, new int[]{6, 5, 4, 2}, true, x0, x1);
+            if (sim.ci != RadioState.NONE) gauge("C/I", sim.ci, "дБ", 0, 25, new int[]{6, 9, 12, 15}, false, x0, x1);
+        }
+        // Small values.
+        java.util.List<String> chips = new java.util.ArrayList<>();
+        if (sim.rssi != RadioState.NONE) chips.add("RSSI " + sim.rssi);
+        if (sim.cqi != RadioState.NONE) chips.add("CQI " + sim.cqi);
+        if (sim.ri != RadioState.NONE) chips.add("RI " + sim.ri);
+        if (sim.blerDl != RadioState.NONE) chips.add("BLER↓ " + sim.blerDl + "%");
+        if (sim.blerUl != RadioState.NONE) chips.add("BLER↑ " + sim.blerUl + "%");
+        if (sim.ta != null) chips.add("TA " + sim.ta);
+        if (sim.c1 != RadioState.NONE) chips.add("C1 " + sim.c1);
+        if (sim.extra != null) chips.add(sim.extra);
+        if (sim.codec != null) chips.add("кодек " + sim.codec);
+        if (sim.handovers > 0 || sim.releases > 0) chips.add("HO " + sim.handovers + (lte ? " · разрывов " + sim.releases : ""));
+        if (!chips.isEmpty()) chipRows(chips, x0, x1);
+        // Throughput.
+        if (lte && (sim.data || sim.dlMbps > 0.01 || sim.ulMbps > 0.01 || hasRate(hist))) throughput(sim, hist, x0, x1);
+        // Signal chart.
+        if (hist.size() >= 2) signalChart(hist, lte, x0, x1);
+        // Carriers.
+        if (sim.carriers.size() > 1) {
+            section("Агрегация несущих (CA)", x0);
+            for (RadioState.Carrier k : sim.carriers)
+                bar(k.label, k.active ? k.rsrp : RadioState.NONE, k.active ? "RSRP " + k.rsrp + " · SINR " + k.sinr : "не активна", -140, -44, new int[]{-110, -100, -90, -80}, x0, x1);
+        }
+        // Neighbours.
+        if (!sim.neighbours.isEmpty()) {
+            section("Соседи (" + sim.neighbours.size() + ")", x0);
+            for (RadioState.Neighbour n : sim.neighbours) {
+                if (lte) bar(n.label, n.level, n.level + " / " + n.quality + " дБ", -140, -44, new int[]{-110, -100, -90, -80}, x0, x1);
+                else bar(n.label, n.level, n.level + " дБм", -110, -48, new int[]{-100, -90, -80, -70}, x0, x1);
+            }
+        }
+    }
+
+    // ---------- pieces ----------
+
+    /** Label, big value and a five-zone scale with the value filled in its zone colour. */
+    private void gauge(String name, int v, String unit, int lo, int hi, int[] th, boolean inverted, float x0, float x1) {
+        float base = y + 20 * d;
+        p.text(name, x0, base, 14 * d, false, DIM, GraphPainter.LEFT);
+        int col = v == RadioState.NONE ? GRAY : zoneColor(v, th, inverted);
+        String val = v == RadioState.NONE ? "—" : String.valueOf(v);
+        float uw = unit.isEmpty() ? 0 : p.measure(" " + unit, 13 * d, false);
+        if (uw > 0) p.text(" " + unit, x1, base, 13 * d, false, DIM, GraphPainter.RIGHT);
+        p.text(val, x1 - uw, base, 22 * d, true, col, GraphPainter.RIGHT);
+        float bt = base + 7 * d, bb = bt + 10 * d;
+        float w = x1 - x0;
+        // Zones (dim), from the bad end on the left.
+        float prev = x0;
+        for (int i = 0; i < 5; i++) {
+            float edge = i < 4 ? x0 + w * frac(th[i], lo, hi, inverted) : x1;
+            p.rect(prev, bt, Math.max(prev, edge), bb, 0, (ZONES[i] & 0x00ffffff) | 0x40000000);
+            prev = edge;
+        }
+        if (v != RadioState.NONE) {
+            float fx = x0 + w * frac(v, lo, hi, inverted);
+            p.rect(x0, bt, Math.max(x0 + 3 * d, fx), bb, 5 * d, col);
+            p.rect(fx - 1.5f * d, bt - 3 * d, fx + 1.5f * d, bb + 3 * d, 1.5f * d, TEXT);
+        }
+        p.text(inverted ? String.valueOf(hi) : String.valueOf(lo), x0, bb + 12 * d, 10 * d, false, DIM, GraphPainter.LEFT);
+        p.text(inverted ? String.valueOf(lo) : String.valueOf(hi), x1, bb + 12 * d, 10 * d, false, DIM, GraphPainter.RIGHT);
+        y = bb + 14 * d;
+    }
+
+    /** A thin labelled bar for a carrier or neighbour. */
+    private void bar(String label, int v, String value, int lo, int hi, int[] th, float x0, float x1) {
+        float base = y + 16 * d;
+        p.text(label, x0, base, 13 * d, false, TEXT, GraphPainter.LEFT);
+        p.text(value, x1, base, 13 * d, false, v == RadioState.NONE ? DIM : zoneColor(v, th, false), GraphPainter.RIGHT);
+        float bt = base + 5 * d, bb = bt + 5 * d;
+        p.rect(x0, bt, x1, bb, 2.5f * d, LINE);
+        if (v != RadioState.NONE) p.rect(x0, bt, Math.max(x0 + 3 * d, x0 + (x1 - x0) * frac(v, lo, hi, false)), bb, 2.5f * d, zoneColor(v, th, false));
+        y = bb + 4 * d;
+    }
+
+    private void section(String title, float x0) {
+        y += 22 * d;
+        p.text(title, x0, y, 14 * d, true, TEXT, GraphPainter.LEFT);
+        y += 2 * d;
+    }
+
+    private void chipRows(List<String> chips, float x0, float x1) {
+        float size = 12 * d, h = 22 * d, gap = 6 * d;
+        float x = x0;
+        y += 6 * d;
+        for (String c : chips) {
+            float w = p.measure(c, size, false) + 16 * d;
+            if (x + w > x1 && x > x0) { x = x0; y += h + gap; }
+            p.rect(x, y, x + w, y + h, h / 2, LINE);
+            p.text(c, x + 8 * d, y + h / 2 + size * 0.36f, size, false, TEXT, GraphPainter.LEFT);
+            x += w + gap;
+        }
+        y += h;
+    }
+
+    private float chip(String s, float x, float base, int bg, int fg) {
+        float size = 12 * d, w = p.measure(s, size, true) + 14 * d, h = 20 * d;
+        float t = base - h + 4 * d;
+        p.rect(x, t, x + w, t + h, h / 2, bg);
+        p.text(s, x + 7 * d, t + h / 2 + size * 0.36f, size, true, fg, GraphPainter.LEFT);
+        return w;
+    }
+
+    private void chipRight(String s, float right, float base, int bg, int fg) {
+        float size = 12 * d, w = p.measure(s, size, false) + 14 * d, h = 20 * d;
+        float t = base - h + 4 * d;
+        p.rect(right - w, t, right, t + h, h / 2, bg);
+        p.text(s, right - w + 7 * d, t + h / 2 + size * 0.36f, size, false, fg, GraphPainter.LEFT);
+    }
+
+    private void throughput(RadioState.Sim sim, List<RadioState.Point> hist, float x0, float x1) {
+        section("Скорость", x0);
+        float base = y + 26 * d;
+        float mid = (x0 + x1) / 2;
+        p.text("↓", x0, base, 18 * d, true, BLUE, GraphPainter.LEFT);
+        float w = p.text(rate(sim.dlMbps), x0 + 16 * d, base, 24 * d, true, TEXT, GraphPainter.LEFT);
+        p.text("Мбит/с", x0 + 20 * d + w, base, 12 * d, false, DIM, GraphPainter.LEFT);
+        p.text("↑", mid, base, 18 * d, true, PINK, GraphPainter.LEFT);
+        w = p.text(rate(sim.ulMbps), mid + 16 * d, base, 24 * d, true, TEXT, GraphPainter.LEFT);
+        p.text("Мбит/с", mid + 20 * d + w, base, 12 * d, false, DIM, GraphPainter.LEFT);
+        y = base + 8 * d;
+        double max = 1;
+        for (RadioState.Point q : hist) max = Math.max(max, Math.max(q.dl, q.ul));
+        max = nice(max);
+        float ct = y + 4 * d, cb = ct + 90 * d;
+        axes(x0, x1, ct, cb, 0, max, "", hist);
+        series(hist, x0, x1, ct, cb, 0, max, 0, BLUE, true);
+        series(hist, x0, x1, ct, cb, 0, max, 1, PINK, false);
+        y = cb + 16 * d;
+    }
+
+    private void signalChart(List<RadioState.Point> hist, boolean lte, float x0, float x1) {
+        section(lte ? "Сигнал: RSRP и SINR" : "Сигнал: RxLev", x0);
+        y += 4 * d;
+        float ct = y + 4 * d, cb = ct + 100 * d;
+        int lo = lte ? -140 : -120, hi = lte ? -60 : -40;
+        axes(x0, x1, ct, cb, lo, hi, "", hist);
+        if (lte) {
+            // SINR on its own scale (-10..30) drawn in cyan behind RSRP.
+            series(hist, x0, x1, ct, cb, -10, 30, 3, CYAN, false);
+            series(hist, x0, x1, ct, cb, lo, hi, 2, GREEN, false);
+        } else series(hist, x0, x1, ct, cb, lo, hi, 4, GREEN, false);
+        float ly = cb + 26 * d;
+        float x = x0;
+        p.rect(x, ly - 8 * d, x + 14 * d, ly - 5 * d, 1.5f * d, GREEN);
+        x += 18 * d + p.text(lte ? "RSRP, дБм (шкала слева)" : "RxLev, дБм", x + 18 * d, ly, 11 * d, false, DIM, GraphPainter.LEFT) + 12 * d;
+        if (lte) {
+            p.rect(x, ly - 8 * d, x + 14 * d, ly - 5 * d, 1.5f * d, CYAN);
+            p.text("SINR −10…30 дБ", x + 18 * d, ly, 11 * d, false, DIM, GraphPainter.LEFT);
+        }
+        y = ly + 2 * d;
+    }
+
+    /** Grid with four value lines and the time span along the bottom. */
+    private void axes(float x0, float x1, float t, float b, double lo, double hi, String unit, List<RadioState.Point> hist) {
+        float lw = 30 * d;
+        for (int i = 0; i <= 4; i++) {
+            float gy = b - (b - t) * i / 4f;
+            p.line(x0 + lw, gy, x1, gy, 1 * d, LINE);
+            double v = lo + (hi - lo) * i / 4.0;
+            p.text(num(v), x0 + lw - 4 * d, gy + 4 * d, 10 * d, false, DIM, GraphPainter.RIGHT);
+        }
+        long span = hist.size() >= 2 ? (hist.get(hist.size() - 1).ms - hist.get(0).ms) / 1000 : 0;
+        p.text(span > 0 ? "−" + span + " с" : "", x0 + lw, b + 13 * d, 10 * d, false, DIM, GraphPainter.LEFT);
+        p.text("сейчас", x1, b + 13 * d, 10 * d, false, DIM, GraphPainter.RIGHT);
+    }
+
+    /** One value series: 0 dl, 1 ul, 2 rsrp, 3 sinr, 4 rxlev; gaps break the line. */
+    private void series(List<RadioState.Point> hist, float x0, float x1, float t, float b, double lo, double hi, int which, int col, boolean area) {
+        int n = hist.size();
+        if (n < 2) return;
+        float lw = 30 * d, cx0 = x0 + lw;
+        long first = hist.get(0).ms, last = hist.get(n - 1).ms;
+        double span = Math.max(1, last - first);
+        float[] xy = new float[2 * n + 4];
+        int k = 0;
+        long lastMs = Long.MIN_VALUE;
+        for (int i = 0; i <= n; i++) {
+            double v = Double.NaN;
+            float px = 0;
+            long at = 0;
+            if (i < n) {
+                RadioState.Point q = hist.get(i);
+                v = value(q, which);
+                at = q.ms;
+                px = (float) (cx0 + (x1 - cx0) * (q.ms - first) / span);
+            }
+            // Missing samples are skipped; the line breaks only after a gap of more than 5 s (or at the end).
+            if (i == n || !Double.isNaN(v) && lastMs != Long.MIN_VALUE && at - lastMs > 5000) {
+                if (k >= 2) flush(xy, k, b, col, area);
+                k = 0;
+                if (i == n) continue;
+            }
+            if (Double.isNaN(v)) continue;
+            lastMs = at;
+            double c = Math.max(lo, Math.min(hi, v));
+            xy[2 * k] = px;
+            xy[2 * k + 1] = (float) (b - (b - t) * (c - lo) / (hi - lo));
+            k++;
+        }
+    }
+
+    private void flush(float[] xy, int k, float b, int col, boolean area) {
+        if (area) {
+            float[] poly = new float[2 * k + 4];
+            System.arraycopy(xy, 0, poly, 0, 2 * k);
+            poly[2 * k] = xy[2 * k - 2];
+            poly[2 * k + 1] = b;
+            poly[2 * k + 2] = xy[0];
+            poly[2 * k + 3] = b;
+            p.polygon(poly, k + 2, (col & 0x00ffffff) | 0x55000000);
+        }
+        p.polyline(xy, k, 2 * d, col);
+    }
+
+    private static double value(RadioState.Point q, int which) {
+        int i;
+        switch (which) {
+            case 0: return q.dl < 0 ? Double.NaN : q.dl;
+            case 1: return q.ul < 0 ? Double.NaN : q.ul;
+            case 2: i = q.rsrp; break;
+            case 3: i = q.sinr; break;
+            default: i = q.rxlev; break;
+        }
+        return i == RadioState.NONE ? Double.NaN : i;
+    }
+
+    private void eventsCard(List<String> events, float m) {
+        float top = y, l = m, r = width - m, pad = 12 * d;
+        Recorder rec = new Recorder(p);
+        RadioGraph inner = new RadioGraph(rec, width, d);
+        inner.y = top + pad;
+        inner.events(events, l + pad, r - pad);
+        float bottom = inner.y + pad;
+        p.rect(l, top, r, bottom, 14 * d, CARD);
+        rec.replay();
+        y = bottom;
+    }
+
+    private void events(List<String> events, float x0, float x1) {
+        y += 16 * d;
+        p.text("События", x0, y, 16 * d, true, TEXT, GraphPainter.LEFT);
+        for (String e : events) {
+            y += 20 * d;
+            String s = e;
+            while (s.length() > 4 && p.measure(s, 12 * d, false) > x1 - x0) s = s.substring(0, s.length() - 2);
+            if (s.length() < e.length()) s = s.trim() + "…";
+            p.text(s, x0, y, 12 * d, false, DIM, GraphPainter.LEFT);
+        }
+    }
+
+    // ---------- helpers ----------
+
+    private static int zoneColor(int v, int[] th, boolean inverted) {
+        if (inverted) {
+            for (int i = 3; i >= 0; i--) if (v <= th[i]) return ZONES[i + 1];
+            return ZONES[0];
+        }
+        for (int i = 3; i >= 0; i--) if (v >= th[i]) return ZONES[i + 1];
+        return ZONES[0];
+    }
+
+    private static float frac(double v, double lo, double hi, boolean inverted) {
+        double f = (v - lo) / (hi - lo);
+        if (inverted) f = 1 - f;
+        return (float) Math.max(0, Math.min(1, f));
+    }
+
+    private static boolean hasRate(List<RadioState.Point> h) {
+        for (RadioState.Point q : h) if (q.dl > 0.01 || q.ul > 0.01) return true;
+        return false;
+    }
+
+    private static double nice(double v) {
+        double[] steps = {1, 2, 4, 8, 20, 40, 80, 100, 200, 400, 800, 1000, 2000};
+        for (double s : steps) if (v <= s) return s;
+        return Math.ceil(v / 1000) * 1000;
+    }
+
+    private static String rate(double v) {
+        if (v < 0) return "—";
+        return v >= 100 ? String.format(Locale.ROOT, "%.0f", v) : v >= 10 ? String.format(Locale.ROOT, "%.1f", v) : String.format(Locale.ROOT, "%.2f", v);
+    }
+
+    private static String num(double v) {
+        if (v == Math.rint(v)) return String.valueOf((long) v);
+        String t = String.format(Locale.ROOT, "%.2f", v);
+        return t.endsWith("0") ? t.substring(0, t.length() - 1) : t;
+    }
+
+    /** Records the drawing of a card's content so the card background can be painted first. */
+    private static final class Recorder implements GraphPainter {
+        private final GraphPainter to;
+        private final java.util.List<Runnable> ops = new java.util.ArrayList<>();
+
+        Recorder(GraphPainter to) { this.to = to; }
+
+        void replay() { for (Runnable r : ops) r.run(); }
+
+        public void rect(float l, float t, float r, float b, float radius, int argb) { ops.add(() -> to.rect(l, t, r, b, radius, argb)); }
+        public void line(float x1, float y1, float x2, float y2, float w, int argb) { ops.add(() -> to.line(x1, y1, x2, y2, w, argb)); }
+        public void polyline(float[] xy, int n, float w, int argb) { float[] c = xy.clone(); ops.add(() -> to.polyline(c, n, w, argb)); }
+        public void polygon(float[] xy, int n, int argb) { float[] c = xy.clone(); ops.add(() -> to.polygon(c, n, argb)); }
+        public float text(String s, float x, float y, float size, boolean bold, int argb, int align) {
+            ops.add(() -> to.text(s, x, y, size, bold, argb, align));
+            return to.measure(s, size, bold);
+        }
+        public float measure(String s, float size, boolean bold) { return to.measure(s, size, bold); }
+    }
+}

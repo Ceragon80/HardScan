@@ -1,0 +1,25 @@
+package dev.hardscan.radio;
+
+/**
+ * Drawing operations the graphic screen needs, in pixels. RadioGraphView implements them on an Android Canvas;
+ * the offline preview (tools/offline/GraphPreview.java) implements them with Java2D to check the layout as PNG.
+ */
+interface GraphPainter {
+    int LEFT = 0, CENTER = 1, RIGHT = 2;
+
+    /** Filled rectangle, corners rounded by radius (0 = square). */
+    void rect(float l, float t, float r, float b, float radius, int argb);
+
+    void line(float x1, float y1, float x2, float y2, float width, int argb);
+
+    /** Open polyline through n points (xy pairs). */
+    void polyline(float[] xy, int n, float width, int argb);
+
+    /** Filled polygon through n points (xy pairs). */
+    void polygon(float[] xy, int n, int argb);
+
+    /** Text with its baseline at y; returns the width drawn. */
+    float text(String s, float x, float y, float size, boolean bold, int argb, int align);
+
+    float measure(String s, float size, boolean bold);
+}

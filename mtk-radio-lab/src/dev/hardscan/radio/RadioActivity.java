@@ -63,12 +63,16 @@ public final class RadioActivity extends Activity {
 
     @Override public void onCreate(Bundle saved){
         super.onCreate(saved);
-        LinearLayout page=new LinearLayout(this); page.setOrientation(1);
-        radioPage=page;
-        radioPage.setBackgroundColor(Color.WHITE);
+        radioPage=new LinearLayout(this);radioPage.setOrientation(1);
         radioPage.setClickable(true);
+        LinearLayout page=new LinearLayout(this); page.setOrientation(1);
+        devPage=page;
+        radioPage.addView(page,new LinearLayout.LayoutParams(-1,-1));
+        buildNormalPage();
         int p=(int)(16*getResources().getDisplayMetrics().density);page.setPadding(p,p,p,p);
         TextView title=label(page,"MTK Radio Lab",25);title.setTypeface(null,Typeface.BOLD);
+        Button normalView=new Button(this);normalView.setText("Обычный вид (графика) · выйти из режима разработчика");normalView.setAllCaps(false);page.addView(normalView);
+        normalView.setOnClickListener(v->setDevMode(false));
         root=new CheckBox(this);root.setText("Root · несущие и диагностика модема");root.setChecked(true);page.addView(root);
         toggle=new Button(this);toggle.setText("Начать замер");page.addView(toggle);
         export=new Button(this);export.setText("Сохранить последний журнал (.jsonl)");page.addView(export);
@@ -105,14 +109,100 @@ public final class RadioActivity extends Activity {
         screens=new FrameLayout(this);
         screens.addView(radioPage,new FrameLayout.LayoutParams(-1,-1));
         setContentView(screens);
-        screens.setOnApplyWindowInsetsListener((v,in)->{v.setPadding(p,p+in.getSystemWindowInsetTop(),p,p+in.getSystemWindowInsetBottom());return in;});
+        screens.setOnApplyWindowInsetsListener((v,in)->{int q=devMode?p:0;v.setPadding(q,q+in.getSystemWindowInsetTop(),q,q+in.getSystemWindowInsetBottom());return in;});
         String last=getPreferences(0).getString("last",null);
         if(last!=null) log=new File(getFilesDir(),last);
         export.setEnabled(log!=null && log.isFile());
         exportRaw.setEnabled(rawFile()!=null);
         toggle.setOnClickListener(v->{if(loop!=null) stop();else permissions();});
         export.setOnClickListener(v->{if(askParts(log))return;Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/octet-stream").addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE,log.getName());startActivityForResult(i,SAVE);});
+        setDevMode(getSharedPreferences(UI_PREFS,0).getBoolean(DEV_MODE,false));
         if(saved==null)askPermissions();
+    }
+
+    // ---------- normal (graphic) view; the text view above is the developer mode ----------
+    private static final String UI_PREFS="ui", DEV_MODE="dev_mode";
+    private LinearLayout devPage, normalPage;
+    private RadioGraphView graph;
+    private TextView normalStatus, startButton;
+    private boolean devMode;
+    private final Runnable graphTick=new Runnable(){public void run(){refreshGraph();ui.postDelayed(this,1000);}};
+
+    private void buildNormalPage(){
+        float dp=getResources().getDisplayMetrics().density;
+        normalPage=new LinearLayout(this);normalPage.setOrientation(1);normalPage.setBackgroundColor(RadioGraph.BG);
+        radioPage.addView(normalPage,new LinearLayout.LayoutParams(-1,-1));
+        LinearLayout bar=new LinearLayout(this);bar.setGravity(Gravity.CENTER_VERTICAL);
+        int ph=(int)(12*dp);bar.setPadding(ph,(int)(6*dp),ph,(int)(4*dp));
+        TextView name=new TextView(this);name.setText("Radio Lab");name.setTextColor(RadioGraph.TEXT);name.setTextSize(22);name.setTypeface(null,Typeface.BOLD);
+        bar.addView(name,new LinearLayout.LayoutParams(0,-2,1));
+        startButton=pill("Старт",RadioGraph.GREEN,0xff0e1116);
+        startButton.setOnClickListener(v->liveButton.performClick());
+        bar.addView(startButton);
+        TextView menu=pill("☰",0xff2a303a,RadioGraph.TEXT);
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-2,-2);lp.leftMargin=(int)(8*dp);
+        bar.addView(menu,lp);
+        menu.setOnClickListener(v->normalMenu());
+        normalPage.addView(bar);
+        normalStatus=new TextView(this);normalStatus.setTextColor(RadioGraph.DIM);normalStatus.setTextSize(13);
+        normalStatus.setPadding(ph,0,ph,(int)(4*dp));
+        normalPage.addView(normalStatus);
+        ScrollView sc=new ScrollView(this);sc.setFillViewport(true);
+        graph=new RadioGraphView(this);
+        sc.addView(graph,new FrameLayout.LayoutParams(-1,-2));
+        normalPage.addView(sc,new LinearLayout.LayoutParams(-1,0,1));
+    }
+
+    private TextView pill(String text,int bg,int fg){
+        float dp=getResources().getDisplayMetrics().density;
+        TextView t=new TextView(this);t.setText(text);t.setTextColor(fg);t.setTextSize(16);t.setTypeface(null,Typeface.BOLD);
+        t.setGravity(Gravity.CENTER);t.setPadding((int)(18*dp),(int)(8*dp),(int)(18*dp),(int)(8*dp));
+        android.graphics.drawable.GradientDrawable d=new android.graphics.drawable.GradientDrawable();d.setColor(bg);d.setCornerRadius(20*dp);
+        t.setBackground(d);
+        return t;
+    }
+
+    private void setPill(TextView t,String text,int bg,boolean enabled){
+        t.setText(text);t.setEnabled(enabled);t.setAlpha(enabled?1f:0.5f);
+        ((android.graphics.drawable.GradientDrawable)t.getBackground()).setColor(bg);
+    }
+
+    private void normalMenu(){
+        String[] items={"Режим разработчика (текстовые страницы, фильтр модема)","Тест скорости · Яндекс","Сохранить журнал (.jsonl)","Сохранить сырой поток (.bin.gz)","Сохранить трек GPS (.kml / .csv)"};
+        new android.app.AlertDialog.Builder(this).setTitle("Radio Lab").setItems(items,(d,w)->{
+            switch(w){
+                case 0: setDevMode(true); break;
+                case 1: speedTestButton.performClick(); break;
+                case 2: if(export.isEnabled())export.performClick();else normalStatus.setText("Журнала ещё нет: сначала сделайте замер"); break;
+                case 3: if(exportRaw.isEnabled())exportRaw.performClick();else normalStatus.setText("Сырого потока ещё нет: сначала сделайте замер"); break;
+                default: exportTrack.performClick(); break;
+            }
+        }).show();
+    }
+
+    private void setDevMode(boolean on){
+        devMode=on;
+        getSharedPreferences(UI_PREFS,0).edit().putBoolean(DEV_MODE,on).apply();
+        devPage.setVisibility(on?View.VISIBLE:View.GONE);
+        normalPage.setVisibility(on?View.GONE:View.VISIBLE);
+        int bg=on?Color.WHITE:RadioGraph.BG;
+        radioPage.setBackgroundColor(bg);screens.setBackgroundColor(bg);
+        getWindow().setStatusBarColor(bg);getWindow().setNavigationBarColor(bg);
+        View decor=getWindow().getDecorView();
+        int f=decor.getSystemUiVisibility();
+        f=on?f|View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR:f&~(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+        decor.setSystemUiVisibility(f);
+        screens.requestApplyInsets();
+        ui.removeCallbacks(graphTick);
+        if(!on)ui.post(graphTick);
+    }
+
+    private void refreshGraph(){
+        if(devMode||isDestroyed())return;
+        boolean running=liveSession!=null;
+        setPill(startButton,running?"Стоп":"Старт",running?RadioGraph.RED:RadioGraph.GREEN,liveButton.isEnabled());
+        normalStatus.setText(state.getText());
+        graph.show(RadioState.latest,running?"Ждём данные модема…":null);
     }
     /** Shows which emdlogger filter is installed and offers the full one or the stock one back. */
     private void modemFilter(){
@@ -360,6 +450,7 @@ public final class RadioActivity extends Activity {
     }
 
     @Override protected void onDestroy(){
+        ui.removeCallbacks(graphTick);
         clearSpeedTestBack();
         if(speedTest!=null)speedTest.releaseWebView();
         if(liveSession!=null)liveSession.requestStop("activity_destroyed");
@@ -373,7 +464,7 @@ public final class RadioActivity extends Activity {
         LiveSession session=new LiveSession();session.seconds=seconds;liveSession=session;
         toggle.setEnabled(false);openTrace.setEnabled(false);export.setEnabled(false);exportRaw.setEnabled(false);root.setEnabled(false);
         liveButton.setText("Остановить живой MTK");state.setText("Запрос root и состояния emdlogger… · замер "+(seconds<60?seconds+" с":seconds/60+" мин"));
-        NsgPages.latest=new String[NsgPages.NAMES.length];
+        NsgPages.latest=new String[NsgPages.NAMES.length];RadioState.reset();
         dashboard=LteDashboard.render(Collections.emptyMap(),"","","—","","—",null,null,null,null,null,"","");showPage();debug.setText("");
         if(android.os.Build.VERSION.SDK_INT>=33&&checkSelfPermission("android.permission.POST_NOTIFICATIONS")!=PackageManager.PERMISSION_GRANTED)
             requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"},NOTIFY);
