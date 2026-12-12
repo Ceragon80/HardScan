@@ -15,6 +15,7 @@ final class RadioState {
     static final class Carrier {
         String label;
         int rsrp = NONE, rsrq = NONE, sinr = NONE;
+        double bwMHz;
         boolean active, androidOnly;
     }
 
@@ -26,7 +27,7 @@ final class RadioState {
     static final class Sim {
         int slot;
         boolean data, android;
-        String tech, rrc, plmn, cell, extra, icon;
+        String tech, rrc, plmn, cell, extra, icon, androidCa;
         int band = NONE, earfcn = NONE, pci = NONE;
         double bwMHz;
         // LTE
@@ -84,6 +85,21 @@ final class RadioState {
             m.slot = slot;
             m.data = slot == dataSlot;
             cells.icd.fill(m, slot, nowMs);
+            if (m.rsrp == NONE && (m.tech == null || m.lte())) {
+                // 0x415f comes about once a second while connected; the serving cell of 0x59ff/0x5bed fills the gaps.
+                NeighborScan.Cell sc = cells.meas.servingCell(slot, nowMs);
+                if (sc != null) {
+                    m.tech = "LTE";
+                    if (m.earfcn == NONE) { m.earfcn = sc.earfcn; m.pci = sc.pci; }
+                    m.rsrp = Math.round(sc.rsrpQ / 4f);
+                    m.rsrq = Math.round(sc.rsrqQ / 4f);
+                    m.sinr = Math.round(sc.sinrQ / 4f);
+                }
+            }
+            pcellBw(m);
+            // The PCell row of a configured CA set without 0x415f: it carries the serving cell's level.
+            if (m.rsrp != NONE) for (Carrier k : m.carriers)
+                if (k.label.startsWith("PCell") && !k.active) { k.active = true; k.rsrp = m.rsrp; k.rsrq = m.rsrq; k.sinr = m.sinr; }
             boolean callHere = cells.gsmIdle.inCall() && cells.gsm.slot == slot;
             if (!callHere && cells.gsmIdle.active(slot, nowMs) && cells.gsmIdle.lastMs(slot) >= cells.gsm.lastMs()) cells.gsmIdle.fill(m, slot, nowMs);
             else {
@@ -114,6 +130,12 @@ final class RadioState {
         }
         if (second) lastPointMs = nowMs;
         latest = s;
+    }
+
+    /** The PCell row takes the cell's bandwidth when its own is unknown, so the CA total can be shown. */
+    private static void pcellBw(Sim r) {
+        if (!(r.bwMHz > 0)) return;
+        for (Carrier k : r.carriers) if (k.label.startsWith("PCell") && !(k.bwMHz > 0)) k.bwMHz = r.bwMHz;
     }
 
     @SuppressWarnings("unchecked")
@@ -149,12 +171,18 @@ final class RadioState {
                         if (r.rssi == NONE) r.rssi = a.rssi;
                         if (r.cqi == NONE) r.cqi = a.cqi;
                     }
-                    if (same && r.carriers.size() <= 1 && a.carriers.size() > 1) { r.carriers.clear(); r.carriers.addAll(a.carriers); }
+                    // With root the modem's carrier set is the truth; Android's list (it can lag behind) is only noted.
+                    if (same && r.carriers.size() <= 1 && a.carriers.size() > 1) {
+                        StringBuilder t = new StringBuilder("Android: ").append(a.carriers.size()).append(" несущие, ");
+                        for (int i = 0; i < a.carriers.size(); i++) t.append(i == 0 ? "" : " + ").append(mhz(a.carriers.get(i).bwMHz));
+                        r.androidCa = t.append(" МГц; модем — без SCell").toString();
+                    }
                     if (same && r.neighbours.isEmpty()) r.neighbours.addAll(a.neighbours);
                     if (r.dlMbps < 0 && a.dlMbps >= 0) { r.dlMbps = a.dlMbps; r.ulMbps = a.ulMbps; }
                     if (r.extra == null) r.extra = a.extra;
                     if (r.icon == null) r.icon = a.icon;
                 }
+                pcellBw(r);
             }
             r.slot = slot;
             r.data = slot == s.dataSlot;
@@ -179,6 +207,10 @@ final class RadioState {
         }
         if (second) uiLastMs = nowMs;
         return s;
+    }
+
+    static String mhz(double v) {
+        return v == Math.rint(v) ? String.valueOf((long) v) : String.valueOf(v);
     }
 
     /** Russian operator names for the PLMNs seen in the recordings; others stay as MCC-MNC. */

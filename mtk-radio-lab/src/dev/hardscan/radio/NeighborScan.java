@@ -44,6 +44,7 @@ final class NeighborScan {
     private final String[] lastRow = new String[6];
     private final int[] servEarfcn = new int[2], servPci = {-1, -1}, idleEarfcn = new int[2], idlePci = new int[2];
     private final long[] idleMs = new long[2];
+    private final Cell[] connected = new Cell[2];
     private final int[] hintEarfcn = new int[2], hintPci = new int[2];
     private final MipcScan mipc;
 
@@ -144,6 +145,8 @@ final class NeighborScan {
         if (rsrp >= 0 || rsrp < -180 * 4) return;
         boolean known = servingId(slot);
         Cell cell = known ? serve(slot, servEarfcn[slot], servPci[slot], nowMs) : new Cell();
+        if (!known) { cell.serving = true; cell.ms = nowMs; }
+        connected[slot] = cell;
         cell.rsrpQ = rsrp;
         cell.rsrqQ = s16(r, b + 34);
         cell.sinrQ = s16(r, b + 50);
@@ -155,6 +158,14 @@ final class NeighborScan {
         row.append(",\"rsrp\":").append(q(cell.rsrpQ)).append(",\"rsrq\":").append(q(cell.rsrqQ))
             .append(",\"rssi\":").append(q(cell.rssiQ)).append(",\"sinr\":").append(q(cell.sinrQ));
         emit(4 + slot, row.toString(), nowMs);
+    }
+
+    /** The fresh serving cell of a SIM (0x5bed idle / 0x59ff connected), or null. Values in 1/4 dB. */
+    Cell servingCell(int slot, long nowMs) {
+        Cell k = connected[slot];
+        if (k != null && nowMs - k.ms <= 10000 && nowMs >= k.ms) return k;
+        for (Cell c : cells[slot].values()) if (c.serving && nowMs - c.ms <= 10000 && nowMs >= c.ms) return c;
+        return null;
     }
 
     private Cell serve(int slot, int earfcn, int pci, long nowMs) {
@@ -175,6 +186,7 @@ final class NeighborScan {
         int pci = u16(r, b + 12), rsrp = s16(r, b + 18);
         if (earfcn == 0 || earfcn > 70000 || pci > 1007 || rsrp >= 0 || rsrp < -180 * 4) return;
         messages++;
+        connected[slot] = null;
         idleEarfcn[slot] = (int) earfcn;
         idlePci[slot] = pci;
         idleMs[slot] = nowMs;

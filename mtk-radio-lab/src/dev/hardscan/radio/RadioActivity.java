@@ -88,7 +88,7 @@ public final class RadioActivity extends Activity {
         openTrace.setOnClickListener(v->startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE),TRACE));
         liveButton=new Button(this);liveButton.setText("Живой MTK · выбрать длительность");page.addView(liveButton);
         liveButton.setOnClickListener(v->{
-            if(liveSession!=null){liveSession.requestStop("user");liveButton.setEnabled(false);return;}
+            if(liveSession!=null){connectWanted=false;liveSession.requestStop("user");liveButton.setEnabled(false);return;}
             String[] names={"30 секунд","2 минуты","5 минут","10 минут"};int[] secs={30,120,300,600};
             new android.app.AlertDialog.Builder(this).setTitle("Живой MTK · длительность")
                 .setItems(names,(d,w)->live(secs[w]))
@@ -124,7 +124,9 @@ public final class RadioActivity extends Activity {
     private static final String UI_PREFS="ui", DEV_MODE="dev_mode";
     private LinearLayout devPage, normalPage;
     private RadioGraphView graph;
-    private TextView normalStatus, startButton;
+    private TextView normalStatus, startButton, recordButton;
+    private boolean connectWanted, monitorSession;
+    private long recordStartedMs, liveStartedMs;
     private boolean devMode, resumed;
     private AndroidRadio androidRadio;
     private final Runnable graphTick=new Runnable(){public void run(){refreshGraph();ui.postDelayed(this,1000);}};
@@ -137,14 +139,20 @@ public final class RadioActivity extends Activity {
         int ph=(int)(12*dp);bar.setPadding(ph,(int)(6*dp),ph,(int)(4*dp));
         TextView name=new TextView(this);name.setText("Radio Lab");name.setTextColor(RadioGraph.TEXT);name.setTextSize(22);name.setTypeface(null,Typeface.BOLD);
         bar.addView(name,new LinearLayout.LayoutParams(0,-2,1));
-        startButton=pill("Старт",RadioGraph.GREEN,0xff0e1116);
-        startButton.setOnClickListener(v->liveButton.performClick());
-        bar.addView(startButton);
         TextView menu=pill("☰",0xff2a303a,RadioGraph.TEXT);
-        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-2,-2);lp.leftMargin=(int)(8*dp);
-        bar.addView(menu,lp);
+        bar.addView(menu);
         menu.setOnClickListener(v->normalMenu());
         normalPage.addView(bar);
+        // «Подключиться» streams the modem to the screen without saving; «Запись» saves while connected.
+        LinearLayout row=new LinearLayout(this);row.setPadding(ph,(int)(2*dp),ph,(int)(6*dp));
+        startButton=pill("Подключиться",RadioGraph.GREEN,0xff0e1116);
+        startButton.setOnClickListener(v->connectToggle());
+        row.addView(startButton,new LinearLayout.LayoutParams(0,-2,1));
+        recordButton=pill("● Запись",0xff2a303a,RadioGraph.TEXT);
+        recordButton.setOnClickListener(v->recordToggle());
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);lp.leftMargin=(int)(10*dp);
+        row.addView(recordButton,lp);
+        normalPage.addView(row);
         normalStatus=new TextView(this);normalStatus.setTextColor(RadioGraph.DIM);normalStatus.setTextSize(13);
         normalStatus.setPadding(ph,0,ph,(int)(4*dp));
         normalPage.addView(normalStatus);
@@ -198,16 +206,51 @@ public final class RadioActivity extends Activity {
         if(!on&&resumed)ui.post(graphTick);
     }
 
+    private void connectToggle(){
+        if(liveSession!=null){connectWanted=false;liveSession.requestStop("user");liveButton.setEnabled(false);refreshGraph();return;}
+        connectWanted=true;
+        live(3600,true);
+    }
+
+    private void recordToggle(){
+        LiveSession session=liveSession;
+        if(session==null){normalStatus.setText("Сначала нажмите «Подключиться»");return;}
+        if(session.recording()){
+            recordStartedMs=0;
+            new Thread(()->{
+                try{session.stopRecording();}catch(IOException e){ui.post(()->state.setText("Ошибка записи: "+e.getMessage()));}
+                ui.post(()->{if(isDestroyed())return;export.setEnabled(log!=null&&log.isFile());exportRaw.setEnabled(rawFile()!=null);
+                    state.setText("Запись сохранена · меню ☰ → «Сохранить журнал» / «Сохранить сырой поток»");refreshGraph();});
+            }).start();
+            return;
+        }
+        File f=new File(getFilesDir(),"live-"+System.currentTimeMillis()+".jsonl");
+        log=f;getPreferences(0).edit().putString("last",f.getName()).apply();
+        export.setEnabled(false);exportRaw.setEnabled(false);
+        recordStartedMs=SystemClock.elapsedRealtime();
+        new Thread(()->{
+            try{session.startRecording(f);}
+            catch(IOException e){ui.post(()->{recordStartedMs=0;state.setText("Ошибка записи: "+e.getMessage());});}
+        }).start();
+        refreshGraph();
+    }
+
     private void refreshGraph(){
         if(devMode||isDestroyed())return;
         boolean running=liveSession!=null;
-        setPill(startButton,running?"Стоп":"Старт",running?RadioGraph.RED:RadioGraph.GREEN,liveButton.isEnabled());
+        setPill(startButton,running?"Отключиться":"Подключиться",running?RadioGraph.RED:RadioGraph.GREEN,liveButton.isEnabled()||running);
+        boolean rec=running&&liveSession.recording();
+        if(!rec&&recordStartedMs!=0&&!running)recordStartedMs=0;
+        if(rec&&recordStartedMs==0)recordStartedMs=SystemClock.elapsedRealtime();
+        long t=rec?(SystemClock.elapsedRealtime()-recordStartedMs)/1000:0;
+        String clock=t>=3600?String.format(java.util.Locale.ROOT,"%d:%02d:%02d",t/3600,t/60%60,t%60):String.format(java.util.Locale.ROOT,"%02d:%02d",t/60,t%60);
+        setPill(recordButton,rec?"■ "+clock:"● Запись",rec?RadioGraph.RED:0xff2a303a,running);
         normalStatus.setText(state.getText());
         if(androidRadio==null)androidRadio=new AndroidRadio(getApplicationContext());
         long now=SystemClock.elapsedRealtime();
         RadioState.Sim[] android=androidRadio.read(now);
         RadioState.Snap snap=RadioState.merge(running?RadioState.latest:null,android,androidRadio.dataSlot,now);
-        String hint=!missingPermissions().isEmpty()?"Нет разрешений на геолокацию и телефон: Android не сообщает соты":running?"Ждём данные модема…":"Нет данных Android о сети. Нажмите «Старт» для замера с root";
+        String hint=!missingPermissions().isEmpty()?"Нет разрешений на геолокацию и телефон: Android не сообщает соты":running?"Ждём данные модема…":"Нет данных Android о сети. Нажмите «Подключиться» (нужен root)";
         graph.show(snap,hint);
     }
     /** Shows which emdlogger filter is installed and offers the full one or the stock one back. */
@@ -471,29 +514,40 @@ public final class RadioActivity extends Activity {
         if(liveSession!=null)liveSession.requestStop("activity_destroyed");
         stop();generation++;worker.shutdown();super.onDestroy();
     }
-    private void live(int seconds){
-        File file=new File(getFilesDir(),"live-"+System.currentTimeMillis()+".jsonl");
-        try{if(!file.createNewFile())throw new IOException("Файл уже существует");}
-        catch(IOException e){state.setText("Ошибка журнала: "+e.getMessage());return;}
-        log=file;getPreferences(0).edit().putString("last",file.getName()).apply();
+    private void live(int seconds){live(seconds,false);}
+    /** monitor: «Подключиться» — the stream goes to the screen, the files only while «Запись» is on. */
+    private void live(int seconds,boolean monitor){
+        File file=null;
+        if(!monitor){
+            file=new File(getFilesDir(),"live-"+System.currentTimeMillis()+".jsonl");
+            try{if(!file.createNewFile())throw new IOException("Файл уже существует");}
+            catch(IOException e){state.setText("Ошибка журнала: "+e.getMessage());return;}
+            log=file;getPreferences(0).edit().putString("last",file.getName()).apply();
+        }
+        monitorSession=monitor;liveStartedMs=SystemClock.elapsedRealtime();
         LiveSession session=new LiveSession();session.seconds=seconds;liveSession=session;
         toggle.setEnabled(false);openTrace.setEnabled(false);export.setEnabled(false);exportRaw.setEnabled(false);root.setEnabled(false);
-        liveButton.setText("Остановить живой MTK");state.setText("Запрос root и состояния emdlogger… · замер "+(seconds<60?seconds+" с":seconds/60+" мин"));
+        liveButton.setText("Остановить живой MTK");state.setText(monitor?"Подключение к модему (root, emdlogger)…":"Запрос root и состояния emdlogger… · замер "+(seconds<60?seconds+" с":seconds/60+" мин"));
         NsgPages.latest=new String[NsgPages.NAMES.length];RadioState.reset();
         dashboard=LteDashboard.render(Collections.emptyMap(),"","","—","","—",null,null,null,null,null,"","");showPage();debug.setText("");
         if(android.os.Build.VERSION.SDK_INT>=33&&checkSelfPermission("android.permission.POST_NOTIFICATIONS")!=PackageManager.PERMISSION_GRANTED)
             requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"},NOTIFY);
         CaptureService.start(this);
         String helper=getApplicationInfo().nativeLibraryDir+"/libmtkcapture.so";
-        worker.execute(()->session.run(getApplicationContext(),helper,file,new LiveSession.Observer(){
+        File target=file;
+        worker.execute(()->session.run(getApplicationContext(),helper,target,new LiveSession.Observer(){
             public void radio(long bytes,long count,Map<String,Integer> last,String changes,String carriers,String averageMcs,String carrierMcs,String mobileRate,LteUplinkReport.Sample ulReport,Integer androidBandwidthKHz,LteCellConfiguration.Sample cellConfig,PeriodicLteIdentity.Sample servingIdentity,RegistryLteBandwidth.Sample registryBandwidth,String dataCell,String dataCellHistory){
                 ui.post(()->{if(isDestroyed())return;
-                    state.setText("Получено байт: "+bytes+" · значений: "+count);
+                    state.setText((monitorSession?(session.recording()?"Запись · ":"Подключено · без записи · "):"")+"Получено байт: "+bytes+" · значений: "+count);
                     dashboard=LteDashboard.render(last,changes,carriers,averageMcs,carrierMcs,mobileRate,ulReport,androidBandwidthKHz,cellConfig,servingIdentity,registryBandwidth,dataCell,dataCellHistory);showPage();});
             }
             public void done(String message){
                 CaptureService.stop(getApplicationContext());
-                ui.post(()->{if(isDestroyed())return;liveSession=null;debug.setText(message);state.setText(message.contains("stock_route_reason=")?"Захват MTK не запустился · причина в журнале":"Сеанс завершён · результат ниже");
+                ui.post(()->{if(isDestroyed())return;liveSession=null;recordStartedMs=0;debug.setText(message);
+                    // A connection lasts up to an hour per capture: it reconnects on its own until «Отключиться».
+                    if(monitor&&connectWanted&&SystemClock.elapsedRealtime()-liveStartedMs<=60000)connectWanted=false;
+                    if(monitor&&connectWanted&&SystemClock.elapsedRealtime()-liveStartedMs>60000&&!message.contains("stock_route_reason=")&&!message.startsWith("Ошибка"))
+                        ui.postDelayed(()->{if(liveSession==null&&connectWanted&&!isDestroyed())live(3600,true);},1500);state.setText(message.contains("stock_route_reason=")?"Захват MTK не запустился · причина в журнале":monitor?(connectWanted?"Переподключение к модему…":"Отключено от модема"):"Сеанс завершён · результат ниже");
                     liveButton.setText("Живой MTK · выбрать длительность");liveButton.setEnabled(true);toggle.setEnabled(true);
                     openTrace.setEnabled(true);root.setEnabled(true);export.setEnabled(log!=null && log.isFile());exportRaw.setEnabled(rawFile()!=null);});
             }

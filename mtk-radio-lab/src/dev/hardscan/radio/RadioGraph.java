@@ -40,7 +40,7 @@ final class RadioGraph {
             float h = 120 * d;
             p.rect(m, top, width - m, top + h, 14 * d, CARD);
             p.text("Нет данных сети", width / 2, top + 50 * d, 18 * d, true, TEXT, GraphPainter.CENTER);
-            p.text(hint == null ? "Нажмите «Старт», чтобы начать замер" : hint, width / 2, top + 80 * d, 13 * d, false, DIM, GraphPainter.CENTER);
+            p.text(hint == null ? "Нажмите «Подключиться», чтобы получать данные модема" : hint, width / 2, top + 80 * d, 13 * d, false, DIM, GraphPainter.CENTER);
             y = top + h + m;
         }
         if (s != null) {
@@ -143,10 +143,21 @@ final class RadioGraph {
         if (hist.size() >= 2) signalChart(hist, lte && !g3, x0, x1, g3);
         // Carriers.
         if (sim.carriers.size() > 1) {
-            section("Агрегация несущих (CA)", x0);
+            double total = 0;
+            boolean all = true;
+            for (RadioState.Carrier k : sim.carriers) { total += k.bwMHz; all &= k.bwMHz > 0; }
+            section("Агрегация несущих (CA) · " + sim.carriers.size() + (all ? " · всего " + RadioState.mhz(total) + " МГц" : ""), x0);
             for (RadioState.Carrier k : sim.carriers)
                 if (k.androidOnly) bar(k.label, RadioState.NONE, "уровень — только с root", -140, -44, new int[]{-110, -100, -90, -80}, x0, x1);
-                else bar(k.label, k.active ? k.rsrp : RadioState.NONE, k.active ? "RSRP " + k.rsrp + " · SINR " + k.sinr : "не активна", -140, -44, new int[]{-110, -100, -90, -80}, x0, x1);
+                else bar(k.label + (k.bwMHz > 0 ? " · " + RadioState.mhz(k.bwMHz) + " МГц" : ""), k.active ? k.rsrp : RadioState.NONE, k.active ? "RSRP " + k.rsrp + " · SINR " + k.sinr : "не активна", -140, -44, new int[]{-110, -100, -90, -80}, x0, x1);
+        }
+        else if (sim.androidCa != null) {
+            section("Агрегация несущих (CA)", x0);
+            y += 18 * d;
+            p.text(sim.androidCa, x0, y, 13 * d, false, TEXT, GraphPainter.LEFT);
+            y += 18 * d;
+            p.text("Сеть сняла или ещё не включила вторую несущую.", x0, y, 13 * d, false, DIM, GraphPainter.LEFT);
+            y += 4 * d;
         }
         else if (sim.carriers.size() <= 1 && sim.icon != null && sim.icon.startsWith("4G+")) {
             section("Агрегация несущих (CA)", x0);

@@ -1090,6 +1090,7 @@ final class IcdScan {
             RadioState.Carrier k = new RadioState.Carrier();
             k.label = (c.index == 0 ? "PCell" : "SCell" + c.index) + (ci != null && ci.earfcn == c.earfcn ? " B" + ci.band : "") + " " + c.earfcn + "/" + c.pci;
             k.active = c.measured;
+            if (ci != null && ci.earfcn == c.earfcn && ci.dlBw > 0 && ci.dlBw < 255) k.bwMHz = ci.dlBw / 10.0;
             if (c.measured) { k.rsrp = c.rsrp; k.rsrq = c.rsrq; k.sinr = c.sinr; }
             m.carriers.add(k);
             if (c.index != 0 || !c.measured) continue;
@@ -1122,6 +1123,7 @@ final class IcdScan {
             if (m.carriers.isEmpty() && pc != null) {
                 RadioState.Carrier k = new RadioState.Carrier();
                 k.label = "PCell B" + pc.band + " " + pc.earfcn + "/" + pc.pci;
+                if (pc.dlBw > 0 && pc.dlBw < 255) k.bwMHz = pc.dlBw / 10.0;
                 m.carriers.add(k);
             }
             for (int[] c : caCells[slot]) {
@@ -1130,6 +1132,8 @@ final class IcdScan {
                 if (have) continue;
                 RadioState.Carrier k = new RadioState.Carrier();
                 k.label = "SCell" + c[0] + " B" + c[3] + " " + c[1] + "/" + c[2];
+                CellId sc = cellIds[slot].get(c[0]);
+                if (sc != null && sc.earfcn == c[1] && sc.dlBw > 0 && sc.dlBw < 255) k.bwMHz = sc.dlBw / 10.0;
                 m.carriers.add(k);
             }
         }

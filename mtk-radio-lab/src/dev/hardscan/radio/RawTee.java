@@ -28,7 +28,7 @@ final class RawTee extends FilterInputStream {
     private int hn;
     private long rem;
     private boolean keep;
-    private final long limit, total;
+    private long limit, total;
 
     RawTee(InputStream in, File target) throws IOException {
         this(in, target, LIMIT, TOTAL);
@@ -43,23 +43,44 @@ final class RawTee extends FilterInputStream {
         }, 65536);
     }
 
+    /** No file yet: the copy starts with {@link #target}. */
+    RawTee(InputStream in) {
+        super(in);
+    }
+
+    /** Switches the copy to a new file (null: stop copying); the previous file is closed first. */
+    synchronized void target(File f, long limit, long total) throws IOException {
+        finish();
+        copied = filtered = 0;
+        hn = 0;
+        rem = 0;
+        keep = false;
+        this.limit = limit;
+        this.total = total;
+        if (f == null) return;
+        out = new BufferedOutputStream(new GZIPOutputStream(new FileOutputStream(f), 65536) {
+            { def.setLevel(Deflater.BEST_SPEED); }
+        }, 65536);
+    }
+
     static File forLog(File log) {
         return new File(log.getParentFile(), log.getName().replace("live-", "raw-").replace(".jsonl", ".bin.gz"));
     }
 
     @Override public int read() throws IOException {
         int c = super.read();
-        if (c >= 0 && out != null) tee(new byte[]{(byte) c}, 0, 1);
+        if (c >= 0) tee(new byte[]{(byte) c}, 0, 1);
         return c;
     }
 
     @Override public int read(byte[] b, int off, int len) throws IOException {
         int n = super.read(b, off, len);
-        if (n > 0 && out != null) tee(b, off, n);
+        if (n > 0) tee(b, off, n);
         return n;
     }
 
-    private void tee(byte[] b, int off, int n) throws IOException {
+    private synchronized void tee(byte[] b, int off, int n) throws IOException {
+        if (out == null) return;
         if (copied < limit) {
             int k = (int) Math.min(n, limit - copied);
             out.write(b, off, k);
@@ -101,7 +122,7 @@ final class RawTee extends FilterInputStream {
         copied += n;
     }
 
-    void finish() throws IOException {
+    synchronized void finish() throws IOException {
         if (out == null) return;
         OutputStream o = out;
         out = null;

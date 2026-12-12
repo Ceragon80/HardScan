@@ -165,7 +165,7 @@ static int idle(const char *reply){
 #define OUTPUT_STALL_LIMIT_MS 8000
 #define OUTPUT_STALL_LOG_MS 500
 
-/* Capture length in ms: argv[1] in seconds, 10..600, 30 by default. */
+/* Capture length in ms: argv[1] in seconds, 10..3600, 30 by default. */
 static long long captureMs=30000;
 /* Optional argv[2]: file of host writes [u16 LE length][bytes] (ICD+), written into the PTY the way NSG does it: one
    write per chunk, 50 ms apart, starting 1.5 s after the first modem data (emdlogger opens /dev/ttyGS3 twice and calls
@@ -275,7 +275,7 @@ finish:
     return rc?rc:bytes?0:2;
 }
 int main(int argc,char **argv){
-    if(argc>1){long v=strtol(argv[1],NULL,10);if(v>=10&&v<=600)captureMs=v*1000LL;}
+    if(argc>1){long v=strtol(argv[1],NULL,10);if(v>=10&&v<=3600)captureMs=v*1000LL;}
     if(argc>2&&argv[2][0]=='/')injectPath=argv[2];
     signal(SIGPIPE,SIG_IGN);signal(SIGTERM,cancel);signal(SIGINT,cancel);
 #ifndef HOST_TEST

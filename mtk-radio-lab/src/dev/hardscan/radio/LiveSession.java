@@ -35,12 +35,43 @@ final class LiveSession {
     private void closeHelperInput(){
         if(helper!=null)try{helper.getOutputStream().close();}catch(IOException ignored){}
     }
-    /** Capture length in seconds, passed to the native helper (10..600). */
+    /** Capture length in seconds, passed to the native helper (10..3600). */
     int seconds=30;
+    private final GateWriter gate=new GateWriter();
+    private RawTee rawTee;
+    private File pendingRecord;
+    private final StringBuilder report=new StringBuilder();
+    private long recordStartMs;
+
+    /** «Запись» while connected: the journal and the raw stream go to this file (live-*.jsonl, raw-*.bin.gz beside it). */
+    synchronized void startRecording(File f) throws IOException {
+        File dir=f.getParentFile();File keep=RawTee.forLog(f);
+        File[] old=dir.listFiles();
+        if(old!=null)for(File o:old)if(o.getName().startsWith("raw-")&&!o.equals(keep))o.delete();
+        gate.open(f);
+        recordStartMs=System.currentTimeMillis();
+        try{gate.write(new JSONObject().put("source","mtk.live.record_start").put("timeMs",recordStartMs).toString()+"\n");}catch(org.json.JSONException ignored){}
+        if(rawTee!=null)rawTee.target(keep,16L<<20,256L<<20);else pendingRecord=f;
+    }
+
+    /** Ends the recording; the capture goes on. The file gets the counters so far, as at the end of a session. */
+    synchronized void stopRecording() throws IOException {
+        if(!gate.recording())return;
+        String result;synchronized(report){result=report.toString();}
+        try{
+            gate.write(new JSONObject().put("source","mtk.session").put("timeMs",System.currentTimeMillis())
+                .put("recordSeconds",(System.currentTimeMillis()-recordStartMs)/1000).put("result",result).toString()+"\n");
+        }catch(org.json.JSONException ignored){}
+        gate.closeTarget();
+        pendingRecord=null;
+        if(rawTee!=null)rawTee.target(null,0,0);
+    }
+
+    synchronized boolean recording(){return gate.recording();}
     private long startEpochMs;
     void run(Context context,String executable,File file,Observer observer){
-        StringBuilder report=new StringBuilder();
-        try(Writer log=new BufferedWriter(new OutputStreamWriter(new FileOutputStream(file),StandardCharsets.UTF_8))){
+        try(Writer log=gate){
+            if(file!=null)synchronized(this){gate.open(file);recordStartMs=System.currentTimeMillis();}
             filesDir=context.getFilesDir();
             String appVersion;
             try { appVersion=context.getPackageManager().getPackageInfo(context.getPackageName(),0).versionName; }
@@ -65,6 +96,7 @@ final class LiveSession {
                 synchronized(report){report.append("icd_plus=").append(icdArg.isEmpty()?"off":"on").append('\n');}
                 synchronized(report){report.append("emd_verbose=").append(context.getSharedPreferences(ModemFilter.PREFS,0).getBoolean(ModemFilter.EMD_VERBOSE,false)?"on":"off").append(" logmuch=").append(ModemFilter.prop("persist.vendor.mdlog1.logmuch")).append(" emdlogger_pid=").append(ModemFilter.pid("emdlogger")).append('\n');}
                 synchronized(report){report.append("modem_filter=").append(filter.mode()).append("\ncapture_seconds=").append(seconds).append('\n');}
+                gate.endHeader();
                 Process p;
                 synchronized(this){
                     if(stopRequestedBy!=null)throw new IOException("Замер отменён");
@@ -82,10 +114,16 @@ final class LiveSession {
                     }catch(IOException ignored){}
                 });
                 diagnostic.start();
-                for(File old:file.getParentFile().listFiles())if(old.getName().startsWith("raw-"))old.delete();
                 // Long captures: the full stream only for the first 16 MB, then stream 0x00 (ICD, internal messages) up to 256 MB.
-                RawTee raw=seconds<=30?new RawTee(p.getInputStream(),RawTee.forLog(file))
-                    :new RawTee(p.getInputStream(),RawTee.forLog(file),16L<<20,256L<<20);
+                RawTee raw=new RawTee(p.getInputStream());
+                synchronized(this){
+                    if(file!=null){
+                        for(File old:file.getParentFile().listFiles())if(old.getName().startsWith("raw-"))old.delete();
+                        if(seconds<=30)raw.target(RawTee.forLog(file),RawTee.LIMIT,RawTee.TOTAL);
+                        else raw.target(RawTee.forLog(file),16L<<20,256L<<20);
+                    }else if(pendingRecord!=null)raw.target(RawTee.forLog(pendingRecord),16L<<20,256L<<20);
+                    rawTee=raw;
+                }
                 try(InputStream in=raw; RegistryLteBandwidth registry=new RegistryLteBandwidth()){
                     DmfTrace reader=new DmfTrace(log,"2311DRK48G".equalsIgnoreCase(Build.MODEL));
                     MobileTraffic traffic=new MobileTraffic();

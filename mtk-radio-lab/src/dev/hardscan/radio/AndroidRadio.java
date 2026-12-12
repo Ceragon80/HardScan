@@ -108,10 +108,13 @@ final class AndroidRadio {
     private void traffic(long nowMs) {
         long rx = TrafficStats.getMobileRxBytes(), tx = TrafficStats.getMobileTxBytes();
         if (rx < 0 || tx < 0) { dl = ul = -1; return; }
-        if (prevMs >= 0 && nowMs > prevMs && rx >= prevRx && tx >= prevTx) {
+        if (prevMs >= 0 && nowMs - prevMs < 500) return;   // too short an interval for a rate: keep the last one
+        if (prevMs >= 0 && rx >= prevRx && tx >= prevTx) {
             double s = (nowMs - prevMs) / 1000.0;
             dl = (rx - prevRx) * 8 / 1e6 / s;
             ul = (tx - prevTx) * 8 / 1e6 / s;
+            // counter jumps (VPN or interface changes) give impossible rates: drop them
+            if (dl > 2000 || ul > 2000) dl = ul = -1;
         }
         prevMs = nowMs;
         prevRx = rx;
@@ -209,6 +212,7 @@ final class AndroidRadio {
             k.label = (i == 0 ? "PCell" : "SCell" + i) + " · " + (bw[i] % 1000 == 0 ? String.valueOf(bw[i] / 1000) : String.valueOf(bw[i] / 1000.0)) + " МГц";
             k.active = true;
             k.androidOnly = true;
+            k.bwMHz = bw[i] / 1000.0;
             m.carriers.add(k);
         }
     }
