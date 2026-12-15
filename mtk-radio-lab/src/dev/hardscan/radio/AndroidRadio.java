@@ -67,6 +67,14 @@ final class AndroidRadio {
             if (m.data && !m.empty()) { m.dlMbps = dl; m.ulMbps = ul; }
             if (m.plmn == null && info.getCarrierName() != null && !m.empty()) m.plmn = info.getCarrierName().toString();
         }
+        // A neighbour that is the other SIM's serving cell is not this SIM's neighbour.
+        for (int s = 0; s < 2; s++) {
+            RadioState.Sim o = out[1 - s];
+            if (o.earfcn == RadioState.NONE) continue;
+            String own = o.earfcn + "/" + o.pci;
+            java.util.Iterator<RadioState.Neighbour> it = out[s].neighbours.iterator();
+            while (it.hasNext()) if (own.equals(it.next().label)) it.remove();
+        }
         return out;
     }
 
@@ -271,7 +279,9 @@ final class AndroidRadio {
         String a = n instanceof CellIdentityLte ? ((CellIdentityLte) n).getMccString() : n instanceof CellIdentityGsm ? ((CellIdentityGsm) n).getMccString() : null;
         String b = n instanceof CellIdentityLte ? ((CellIdentityLte) n).getMncString() : n instanceof CellIdentityGsm ? ((CellIdentityGsm) n).getMncString() : null;
         if (a != null && b != null && mcc != null && mnc != null) return a.equals(mcc) && b.equals(mnc);
-        return sameChannel;   // no network code: keep only cells on the serving channel
+        // Neighbours rarely carry a network code (video 1.60: G-MoN lists 9 of them, LAC 65535, no PLMN). On this phone the
+        // per-SIM list holds that SIM's cells, so keep them; the other SIM's own cell is dropped in read().
+        return true;
     }
 
     private static void neighboursGsm(RadioState.Sim m, List<CellInfo> all, boolean single, CellIdentityGsm own) {
@@ -305,7 +315,7 @@ final class AndroidRadio {
             l.add((CellInfoLte) c);
         }
         java.util.Collections.sort(l, (a, b) -> b.getCellSignalStrength().getRsrp() - a.getCellSignalStrength().getRsrp());
-        for (int i = 0; i < Math.min(8, l.size()); i++) {
+        for (int i = 0; i < Math.min(10, l.size()); i++) {
             CellInfoLte c = l.get(i);
             RadioState.Neighbour n = new RadioState.Neighbour();
             n.label = (ok(c.getCellIdentity().getEarfcn()) ? c.getCellIdentity().getEarfcn() + "/" : "") + c.getCellIdentity().getPci();
