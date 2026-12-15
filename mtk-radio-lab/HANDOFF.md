@@ -1,7 +1,9 @@
 # Radio Lab 2 (MTK Radio Lab) — текущее состояние и как продолжить
 
 Состояние на версию **1.58** (ветка `radio-lab`; до 1.52 работа шла в `ccr-3f116f09-h69jpk`). Файл нужен, чтобы продолжить работу
-в новом чате без потери контекста. Подробная история находок по версиям — в `README.md` (разделы 0.5x–0.84),
+в новом чате без потери контекста.
+**Последняя сборка:** 1.58 — https://github.com/ceragon80/hardscan/actions/runs/49626156813/artifacts/16921041617
+(после каждого push обновлять эту строку: run «MTK Radio Lab APK», артефакт `MTK-Radio-Lab`). Подробная история находок по версиям — в `README.md` (разделы 0.5x–0.84),
 таблица «что декодируется / что осталось» — в `docs/Radio_Lab_decoding_status.xlsx`.
 
 ## 1. Что это и цель
@@ -91,6 +93,12 @@
 ```
 ANDROID_ALL=/path/android-all.jar sh tools/offline/run.sh raw-XXXX.bin.gz out.jsonl
 ```
+Проверенный вариант (12.2026): `android-all-16-robolectric-13921718-2.jar` (~200 МБ), JDK 21. Предпросмотр экрана:
+```
+javac -nowarn -encoding UTF-8 -source 8 -target 8 -cp android-all.jar -d cls src/dev/hardscan/radio/*.java tools/offline/*.java
+java -Djava.awt.headless=true -Dps=0 [-Devery=true|-Dca=true] -cp cls:android-all.jar dev.hardscan.radio.GraphPreview raw.bin.gz out 4
+```
+(`-Dps` — слот SIM данных: 0 = SIM1.)
 `android-all.jar` — полный android.jar (например, `org.robolectric:android-all` из Maven Central:
 `https://repo1.maven.org/maven2/org/robolectric/android-all/`). Харнесс `tools/offline/LiveRaw.java` печатает сводку
 и подробные блоки и пишет строки журнала. Python-скрипты для поиска форматов (`tools/offline/py/`) работают с
