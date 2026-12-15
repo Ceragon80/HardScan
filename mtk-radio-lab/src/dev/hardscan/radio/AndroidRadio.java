@@ -24,6 +24,9 @@ final class AndroidRadio {
     /** TelephonyDisplayInfo override per subscription (the "4G+" / "5G" icon): 1 LTE CA, 2 LTE Advanced Pro, 3 NR NSA, 5 NR Advanced. */
     private final java.util.Map<Integer, Integer> override = new java.util.concurrent.ConcurrentHashMap<>();
     private final java.util.Map<Integer, Object> listeners = new java.util.HashMap<>();
+    /** Fresh CellInfo per subscription from requestCellInfoUpdate: getAllCellInfo alone returns a cache that can stay old. */
+    private static final java.util.Map<Integer, List<CellInfo>> fresh = new java.util.concurrent.ConcurrentHashMap<>();
+    private final java.util.Map<Integer, Long> asked = new java.util.HashMap<>();
 
     AndroidRadio(Context c) {
         context = c;
@@ -53,7 +56,8 @@ final class AndroidRadio {
             try {
                 TelephonyManager tm = telephony.createForSubscriptionId(info.getSubscriptionId());
                 listen(info.getSubscriptionId(), tm);
-                fill(m, tm, subs.size() == 1);
+                refresh(info.getSubscriptionId(), tm, nowMs);
+                fill(m, tm, subs.size() == 1, fresh.get(info.getSubscriptionId()));
                 if (!m.empty()) m.rrc = connection(tm, m.data);
                 Integer o = override.get(info.getSubscriptionId());
                 if (o != null && !m.empty()) m.icon = o == 1 ? "4G+" : o == 2 ? "4G+ Pro" : o == 3 ? "5G NSA" : o == 4 ? "5G+" : o == 5 ? "5G A" : null;
@@ -122,7 +126,22 @@ final class AndroidRadio {
         prevTx = tx;
     }
 
-    private static void fill(RadioState.Sim m, TelephonyManager tm, boolean single) {
+    /** Asks the modem for new cell measurements every 2 s (API 29+); the answer replaces the cached list. */
+    private void refresh(int sub, TelephonyManager tm, long nowMs) {
+        if (Build.VERSION.SDK_INT < 29) return;
+        Long t = asked.get(sub);
+        if (t != null && nowMs - t < 2000 && nowMs >= t) return;
+        asked.put(sub, nowMs);
+        try {
+            tm.requestCellInfoUpdate(context.getMainExecutor(), new TelephonyManager.CellInfoCallback() {
+                @Override public void onCellInfo(List<CellInfo> l) { if (l != null) fresh.put(sub, l); }
+            });
+        } catch (RuntimeException e) {
+            // no permission or the SIM went away: keep the cached list
+        }
+    }
+
+    private static void fill(RadioState.Sim m, TelephonyManager tm, boolean single, List<CellInfo> latest) {
         ServiceState ss = Build.VERSION.SDK_INT >= 33 ? tm.getServiceState(2) : tm.getServiceState();
         CellIdentity ps = null, cs = null;
         if (ss != null) for (NetworkRegistrationInfo n : ss.getNetworkRegistrationInfoList()) {
@@ -133,7 +152,7 @@ final class AndroidRadio {
         // In a CSFB call the SIM is on GSM for voice while PS may still name the LTE cell.
         CellIdentity id = cs instanceof CellIdentityGsm && (ps == null || tm.getCallState() != TelephonyManager.CALL_STATE_IDLE) ? cs : ps != null ? ps : cs;
         if (id == null) return;
-        List<CellInfo> all = tm.getAllCellInfo();
+        List<CellInfo> all = latest != null ? latest : tm.getAllCellInfo();
         CellInfo own = match(all, id);
         SignalStrength sig = tm.getSignalStrength();
         if (id instanceof CellIdentityLte) {
