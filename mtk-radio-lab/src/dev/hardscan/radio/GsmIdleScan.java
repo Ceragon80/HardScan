@@ -430,6 +430,9 @@ final class GsmIdleScan {
     }
 
     /** C/I of the dedicated channel (0x1524) while fresh, else RadioState.NONE. */
+    /** BCCH ARFCN of the cell the SIM camped on before the call (-1 when unknown). */
+    int campArfcn(int slot) { return sims[slot].arfcn; }
+
     int dedicatedCi(int slot, long nowMs) {
         Sim s = sims[slot];
         return s.l1Ms >= 0 && nowMs - s.l1Ms <= FRESH_MS ? s.l1Ci : RadioState.NONE;

@@ -51,6 +51,9 @@ final class IcdScan {
     @SuppressWarnings("unchecked")
     private final List<Cc>[] carriers = new List[]{new ArrayList<Cc>(), new ArrayList<Cc>()};
     private final long[] ms = new long[2];
+    // Last measured values of each carrier: 0x415f alternates measured and empty rows for an SCell (1797361066029).
+    private final Cc[][] goodCc = new Cc[2][8];
+    private final long[][] goodMs = new long[2][8];
     private final String[] lastRow = new String[2];
     private final StringBuilder pending = new StringBuilder();
 
@@ -959,6 +962,7 @@ final class IcdScan {
                 if (cc.rsrp4[i] == -255) cc.rssi4[i] = cc.sinr4[i] = -255;
             }
             cc.measured = cc.rsrp > -140 && cc.rsrp < 0;
+            if (cc.measured && k < 8) { goodCc[slot][k] = cc; goodMs[slot][k] = nowMs; }
             list.add(cc);
         }
         if (list.isEmpty()) return;
@@ -1092,6 +1096,13 @@ final class IcdScan {
             k.active = c.measured;
             if (ci != null && ci.earfcn == c.earfcn && ci.dlBw > 0 && ci.dlBw < 255) k.bwMHz = ci.dlBw / 10.0;
             if (c.measured) { k.rsrp = c.rsrp; k.rsrq = c.rsrq; k.sinr = c.sinr; }
+            else if (c.index > 0 && c.index < 8) {
+                // An SCell row without values between two measured ones: keep the last values for FRESH_MS.
+                Cc g = goodCc[slot][c.index];
+                if (g != null && g.earfcn == c.earfcn && g.pci == c.pci && nowMs - goodMs[slot][c.index] <= FRESH_MS) {
+                    k.active = true; k.rsrp = g.rsrp; k.rsrq = g.rsrq; k.sinr = g.sinr;
+                }
+            }
             m.carriers.add(k);
             if (c.index != 0 || !c.measured) continue;
             if (m.earfcn == RadioState.NONE) { m.earfcn = c.earfcn; m.pci = c.pci; }
@@ -1134,6 +1145,10 @@ final class IcdScan {
                 k.label = "SCell" + c[0] + " B" + c[3] + " " + c[1] + "/" + c[2];
                 CellId sc = cellIds[slot].get(c[0]);
                 if (sc != null && sc.earfcn == c[1] && sc.dlBw > 0 && sc.dlBw < 255) k.bwMHz = sc.dlBw / 10.0;
+                Cc g = c[0] > 0 && c[0] < 8 ? goodCc[slot][c[0]] : null;
+                if (g != null && g.earfcn == c[1] && g.pci == c[2] && nowMs - goodMs[slot][c[0]] <= FRESH_MS) {
+                    k.active = true; k.rsrp = g.rsrp; k.rsrq = g.rsrq; k.sinr = g.sinr;
+                }
                 m.carriers.add(k);
             }
         }

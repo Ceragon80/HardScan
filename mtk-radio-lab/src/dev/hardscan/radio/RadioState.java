@@ -90,7 +90,7 @@ final class RadioState {
                 NeighborScan.Cell sc = cells.meas.servingCell(slot, nowMs);
                 if (sc != null) {
                     m.tech = "LTE";
-                    if (m.earfcn == NONE) { m.earfcn = sc.earfcn; m.pci = sc.pci; }
+                    if (m.earfcn == NONE && sc.earfcn > 0) { m.earfcn = sc.earfcn; m.pci = sc.pci; } // 0x59ff v95 may lack the identity
                     m.rsrp = Math.round(sc.rsrpQ / 4f);
                     m.rsrq = Math.round(sc.rsrqQ / 4f);
                     m.sinr = Math.round(sc.sinrQ / 4f);
@@ -105,6 +105,8 @@ final class RadioState {
             else {
                 cells.gsm.fill(m, slot, nowMs);
                 if ("2G".equals(m.tech) && m.ci == NONE) m.ci = cells.gsmIdle.dedicatedCi(slot, nowMs);
+                // Hopping channel and no handover: the call stays on the cell it was set up on (camped before the call).
+                if ("2G".equals(m.tech) && m.earfcn == NONE && cells.gsmIdle.campArfcn(slot) > 0) m.earfcn = cells.gsmIdle.campArfcn(slot);
             }
             m.ta = AndroidLteTa.line(slot, nowMs);
             if (m.ta != null) m.ta = m.ta.replaceFirst("^TA ", "");

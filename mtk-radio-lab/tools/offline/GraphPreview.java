@@ -27,11 +27,14 @@ public final class GraphPreview implements GraphPainter {
             final long[] clock = {0};
             final int[] tick = {0};
             final boolean caFrame = Boolean.getBoolean("ca");
+            // -Devery=true: keep one screen per second of the recording (e.g. to see the screen during a call).
+            final boolean every = Boolean.getBoolean("every");
             t.live(in, () -> {
                 clock[0] += 125; ++tick[0]; RadioState.update(t.cells, null, t.dataPs, clock[0]);
                 // -Dca=true: also keep the screens where a SIM shows more than one carrier.
                 if (caFrame) for (RadioState.Sim m : RadioState.latest.sims)
                     if (m.carriers.size() > 1 && tick[0] % 8 == 0) { snaps.add(RadioState.latest); break; }
+                if (every && tick[0] % 8 == 0) snaps.add(RadioState.latest);
                 return clock[0]; }, (bytes, fields, l, changes, carriers, avg, carrierMcs, ul, primary, cfg, ident, sec) -> {
                 RadioState.update(t.cells, null, t.dataPs, clock[0]);
                 snaps.add(RadioState.latest);
