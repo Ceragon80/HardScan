@@ -2,7 +2,7 @@
 
 Состояние на версию **1.62** (ветка `radio-lab`; до 1.52 работа шла в `ccr-3f116f09-h69jpk`). Файл нужен, чтобы продолжить работу
 в новом чате без потери контекста.
-**Последняя сборка:** 1.61 — https://github.com/ceragon80/hardscan/actions/runs/49630399204/artifacts/16922348596
+**Последняя сборка:** 1.62 — https://github.com/ceragon80/hardscan/actions/runs/49631127904/artifacts/16923375930
 (после каждого push обновлять эту строку: run «MTK Radio Lab APK», артефакт `MTK-Radio-Lab`). Подробная история находок по версиям — в `README.md` (разделы 0.5x–0.84),
 таблица «что декодируется / что осталось» — в `docs/Radio_Lab_decoding_status.xlsx`.
 
