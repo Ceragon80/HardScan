@@ -35,6 +35,7 @@ final class AndroidRadio {
     }
 
     RadioState.Sim[] read(long nowMs) {
+        startGps();
         RadioState.Sim[] out = {new RadioState.Sim(), new RadioState.Sim()};
         out[0].slot = 0;
         out[1].slot = 1;
@@ -59,6 +60,7 @@ final class AndroidRadio {
                 refresh(info.getSubscriptionId(), tm, nowMs);
                 fill(m, tm, subs.size() == 1, fresh.get(info.getSubscriptionId()));
                 if (!m.empty()) m.rrc = connection(tm, m.data, onWifi());
+                if (!m.empty()) service(m, tm);
                 Integer o = override.get(info.getSubscriptionId());
                 if (o != null && !m.empty()) m.icon = o == 1 ? "4G+" : o == 2 ? "4G+ Pro" : o == 3 ? "5G NSA" : o == 4 ? "5G+" : o == 5 ? "5G A" : null;
             } catch (RuntimeException e) {
@@ -105,6 +107,10 @@ final class AndroidRadio {
     }
 
     void release() {
+        if (gpsOn) {
+            try { context.getSystemService(android.location.LocationManager.class).removeUpdates(gps); } catch (RuntimeException e) { /* gone */ }
+            gpsOn = false;
+        }
         for (Object o : listeners.values()) {
             if (!(o instanceof Object[])) continue;
             Object[] p = (Object[]) o;
@@ -127,7 +133,7 @@ final class AndroidRadio {
             dl = (rx - prevRx) * 8 / 1e6 / s;
             ul = (tx - prevTx) * 8 / 1e6 / s;
             // counter jumps (VPN or interface changes) give impossible rates: drop them
-            if (dl > 2000 || ul > 2000) dl = ul = -1;
+            if (dl > 500 || ul > 500) dl = ul = -1;   // 1.63: a 900 Mbit/s spike on Wi-Fi (video); LTE here peaks far lower
         }
         prevMs = nowMs;
         prevRx = rx;
@@ -250,6 +256,55 @@ final class AndroidRadio {
      * Connection state of the SIM from Android: a call (CS), else for the data SIM the data connection and its activity
      * (dormant ≈ RRC idle, in/out ≈ connected with traffic).
      */
+    /** Service state other than in service, roaming, and a network other than the SIM's own (shared RAN, MOCN). */
+    private static void service(RadioState.Sim m, TelephonyManager tm) {
+        ServiceState ss = Build.VERSION.SDK_INT >= 33 ? tm.getServiceState(2) : tm.getServiceState();
+        if (ss == null) return;
+        int st = ss.getState();
+        if (st == ServiceState.STATE_OUT_OF_SERVICE) m.service = "нет сети";
+        else if (st == ServiceState.STATE_EMERGENCY_ONLY) m.service = "только экстренные";
+        else if (st == ServiceState.STATE_POWER_OFF) m.service = "радио выкл.";
+        if (ss.getRoaming()) { m.roam = "роуминг"; return; }
+        String sim = tm.getSimOperator();
+        if (sim == null || sim.length() < 5 || m.plmn == null) return;
+        String home;
+        try { home = RadioState.operator(Integer.parseInt(sim.substring(0, 3)), Integer.parseInt(sim.substring(3))); } catch (NumberFormatException e) { return; }
+        if (home != null && !home.equals(m.plmn)) m.roam = "MOCN · SIM " + home;
+    }
+
+    /** GPS line for the screen while a fix is fresh (Android location, shown only, not logged here). */
+    String gpsLine(long nowMs) {
+        android.location.Location l = fix;
+        if (l == null) return gpsOn ? "GPS: ждём координаты" : null;
+        long age = (android.os.SystemClock.elapsedRealtimeNanos() - l.getElapsedRealtimeNanos()) / 1000000;
+        if (age > 15000) return "GPS: нет свежих координат";
+        return String.format(java.util.Locale.ROOT, "GPS %.5f°, %.5f° · ±%.0f м · %.0f км/ч", l.getLatitude(), l.getLongitude(),
+            l.getAccuracy(), l.hasSpeed() ? l.getSpeed() * 3.6 : 0.0);
+    }
+
+    private volatile android.location.Location fix;
+    private boolean gpsOn;
+    private final android.location.LocationListener gps = l -> {
+        // a network fix only while GPS is silent
+        android.location.Location f = fix;
+        if (!android.location.LocationManager.GPS_PROVIDER.equals(l.getProvider()) && f != null
+            && android.location.LocationManager.GPS_PROVIDER.equals(f.getProvider())
+            && l.getElapsedRealtimeNanos() - f.getElapsedRealtimeNanos() < 5_000_000_000L) return;
+        fix = l;
+    };
+
+    private void startGps() {
+        if (gpsOn || context.checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) return;
+        try {
+            android.location.LocationManager lm = context.getSystemService(android.location.LocationManager.class);
+            if (lm == null) return;
+            for (String p : new String[]{android.location.LocationManager.GPS_PROVIDER, android.location.LocationManager.NETWORK_PROVIDER})
+                if (lm.getAllProviders().contains(p)) { lm.requestLocationUpdates(p, 1000, 0, gps, android.os.Looper.getMainLooper()); gpsOn = true; }
+        } catch (RuntimeException e) {
+            // no location service: no GPS line
+        }
+    }
+
     /** True when Android sends data over Wi-Fi (the mobile data connection is then down and the modem idle). */
     private boolean onWifi() {
         try {

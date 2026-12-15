@@ -250,6 +250,7 @@ public final class RadioActivity extends Activity {
         long now=SystemClock.elapsedRealtime();
         RadioState.Sim[] android=androidRadio.read(now);
         RadioState.Snap snap=RadioState.merge(running?RadioState.latest:null,android,androidRadio.dataSlot,now);
+        snap.gps=androidRadio.gpsLine(now);
         String hint=!missingPermissions().isEmpty()?"Нет разрешений на геолокацию и телефон: Android не сообщает соты":running?"Ждём данные модема…":"Нет данных Android о сети. Нажмите «Подключиться к модему» (нужен root)";
         graph.show(snap,hint);
     }

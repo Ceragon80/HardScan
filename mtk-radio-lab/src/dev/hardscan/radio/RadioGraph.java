@@ -43,6 +43,7 @@ final class RadioGraph {
             p.text(hint == null ? "Нажмите «Подключиться к модему», чтобы получать данные модема" : hint, width / 2, top + 80 * d, 13 * d, false, DIM, GraphPainter.CENTER);
             y = top + h + m;
         }
+        if (s != null && s.gps != null) { y += 12 * d; p.text(s.gps, width - m, y, 12 * d, false, DIM, GraphPainter.RIGHT); y += 6 * d; }
         if (s != null) {
             int[] order = s.dataSlot == 1 ? new int[]{1, 0} : new int[]{0, 1};
             for (int slot : order) {
@@ -98,12 +99,20 @@ final class RadioGraph {
             else rrcBelow = true;
         }
         y = base + 8 * d;
-        if (rrcBelow) chipRight(sim.rrc, x1, y + 18 * d, LINE, TEXT);
         // Cell line.
         StringBuilder c = new StringBuilder();
         if (sim.earfcn != RadioState.NONE) c.append(nr ? "NR-ARFCN " : g3 ? "UARFCN " : lte ? "EARFCN " : "ARFCN ").append(sim.earfcn);
         if (sim.pci != RadioState.NONE) c.append(g3 ? " · PSC " : lte ? " · PCI " : " · BSIC ").append(sim.pci);
         if (sim.bwMHz > 0) c.append(" · ").append(num(sim.bwMHz)).append(" МГц");
+        double f = RadioState.dlMHz(sim.tech, sim.earfcn);
+        if (!Double.isNaN(f)) c.append(" · ").append(String.format(java.util.Locale.ROOT, "%.1f", f)).append(" МГц↓");
+        if (rrcBelow) {
+            // The state chip goes beside the cell line when it fits there, else on a line of its own (no overlap).
+            float cw = p.measure(c.toString(), 13 * d, false), rw = p.measure(sim.rrc, 12 * d, false) + 14 * d;
+            boolean own = x0 + cw + 8 * d + rw > x1;
+            chipRight(sim.rrc, x1, y + 18 * d, LINE, TEXT);
+            if (own) y += 22 * d;
+        }
         if (c.length() > 0) { y += 16 * d; p.text(c.toString(), x0, y, 13 * d, false, DIM, GraphPainter.LEFT); }
         if (sim.cell != null) { y += 16 * d; p.text(sim.cell, x0, y, 13 * d, false, DIM, GraphPainter.LEFT); }
         y += 10 * d;
@@ -131,6 +140,8 @@ final class RadioGraph {
         if (sim.ri != RadioState.NONE) chips.add("RI " + sim.ri);
         if (sim.blerDl != RadioState.NONE) chips.add("BLER↓ " + sim.blerDl + "%");
         if (sim.blerUl != RadioState.NONE) chips.add("BLER↑ " + sim.blerUl + "%");
+        if (sim.service != null) chips.add(sim.service);
+        if (sim.roam != null) chips.add(sim.roam);
         if (sim.ta != null) chips.add("TA " + sim.ta);
         if (sim.modDl != null) chips.add(sim.modDl + " · MCS " + sim.mcsDl);
         if (sim.txDbm != RadioState.NONE) chips.add("Tx ≈" + sim.txDbm + " дБм");

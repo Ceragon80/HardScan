@@ -28,6 +28,8 @@ final class RadioState {
         int slot;
         boolean data, android;
         String tech, rrc, plmn, cell, extra, icon, androidCa;
+        /** Android: service state other than in service, roaming / shared network (MOCN) note. */
+        String service, roam;
         int band = NONE, earfcn = NONE, pci = NONE;
         double bwMHz;
         // LTE
@@ -61,6 +63,8 @@ final class RadioState {
         int dataSlot = -1;
         final Sim[] sims = {new Sim(), new Sim()};
         List<String> events = new ArrayList<>();
+        /** GPS line of the screen (Android location), or null. */
+        String gps;
         @SuppressWarnings("unchecked")
         final List<Point>[] history = new List[]{new ArrayList<Point>(), new ArrayList<Point>()};
     }
@@ -157,6 +161,24 @@ final class RadioState {
         }
     }
 
+    /** Downlink carrier frequency in MHz of an LTE EARFCN or GSM ARFCN (common bands), NaN when unknown. */
+    static double dlMHz(String tech, int ch) {
+        if (ch == NONE || ch < 0) return Double.NaN;
+        if ("2G".equals(tech)) {
+            if (ch <= 124) return 935 + 0.2 * ch;
+            if (ch >= 975 && ch <= 1023) return 935 + 0.2 * (ch - 1024);
+            if (ch >= 512 && ch <= 885) return 1805.2 + 0.2 * (ch - 512);
+            return Double.NaN;
+        }
+        if (!"LTE".equals(tech)) return Double.NaN;
+        // {first EARFCN, last EARFCN, F_DL_low MHz}; TS 36.101 table 5.7.3-1
+        double[][] t = {{0, 599, 2110}, {1200, 1949, 1805}, {2750, 3449, 2620}, {3450, 3799, 925}, {6150, 6449, 791},
+            {9210, 9659, 758}, {9870, 9919, 462.5}, {9920, 10359, 1452}, {37750, 38249, 2570}, {38650, 39649, 2300},
+            {39650, 41589, 2496}, {41590, 43589, 3400}};
+        for (double[] b : t) if (ch >= b[0] && ch <= b[1]) return b[2] + 0.1 * (ch - b[0]);
+        return Double.NaN;
+    }
+
     /** DL modulation of an MCS index (3GPP TS 36.213 tables 7.1.7.1-1 and -1A for 256QAM). */
     static String modulation(int mcs, boolean qam256) {
         if (mcs >= 29) return null;   // retransmission indices carry no modulation
@@ -213,6 +235,8 @@ final class RadioState {
                     if (r.dlMbps < 0 && a.dlMbps >= 0) { r.dlMbps = a.dlMbps; r.ulMbps = a.ulMbps; }
                     if (r.extra == null) r.extra = a.extra;
                     if (r.icon == null) r.icon = a.icon;
+                    if (r.service == null) r.service = a.service;
+                    if (r.roam == null) r.roam = a.roam;
                 }
                 pcellBw(r);
             }
