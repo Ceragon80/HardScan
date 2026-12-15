@@ -36,6 +36,9 @@ final class RadioState {
         // GSM (in a call or idle)
         int rxlev = NONE, rxqual = NONE, ci = NONE, c1 = NONE;
         String codec, ta;
+        // LTE, computed (1.58): path loss = SIB2 referenceSignalPower − RSRP; Tx ≈ Pcmax − PHR; DL modulation by MCS.
+        int pathLoss = NONE, txDbm = NONE, mcsDl = NONE;
+        String modDl;
         final List<Carrier> carriers = new ArrayList<>();
         final List<Neighbour> neighbours = new ArrayList<>();
         int handovers, releases;
@@ -97,6 +100,7 @@ final class RadioState {
                 }
             }
             pcellBw(m);
+            if (m.lte()) lteExtras(m, cells, slot, nowMs);
             // The PCell row of a configured CA set without 0x415f: it carries the serving cell's level.
             if (m.rsrp != NONE) for (Carrier k : m.carriers)
                 if (k.label.startsWith("PCell") && !k.active) { k.active = true; k.rsrp = m.rsrp; k.rsrq = m.rsrq; k.sinr = m.sinr; }
@@ -132,6 +136,32 @@ final class RadioState {
         }
         if (second) lastPointMs = nowMs;
         latest = s;
+    }
+
+    /** Path loss, estimated PUSCH power and DL modulation of an LTE SIM from data already decoded. */
+    static void lteExtras(Sim m, L1CellScan cells, int slot, long nowMs) {
+        OtaScan.CellSi si = m.earfcn != NONE && m.pci != NONE ? cells.ota.cellInfo(slot, m.earfcn, m.pci) : null;
+        if (si != null && si.rsPower != Integer.MIN_VALUE && m.rsrp != NONE) {
+            int pl = si.rsPower - m.rsrp;
+            if (pl > 40 && pl < 180) m.pathLoss = pl;
+        }
+        int ph = cells.icd.phrDb(slot, nowMs);
+        if (ph != NONE) {
+            int pcmax = si != null && si.pMax != Integer.MIN_VALUE ? Math.min(23, si.pMax) : 23;
+            m.txDbm = Math.min(pcmax, pcmax - ph);   // PHR = Pcmax − P_PUSCH; negative PHR: power-limited at Pcmax
+        }
+        int mcs = cells.dsp.mcs(slot, 0, nowMs);
+        if (mcs >= 0 && mcs <= 31) {
+            m.mcsDl = mcs;
+            m.modDl = modulation(mcs, Boolean.TRUE.equals(cells.ota.meas[slot].qam256));
+        }
+    }
+
+    /** DL modulation of an MCS index (3GPP TS 36.213 tables 7.1.7.1-1 and -1A for 256QAM). */
+    static String modulation(int mcs, boolean qam256) {
+        if (mcs >= 29) return null;   // retransmission indices carry no modulation
+        if (qam256) return mcs <= 4 ? "QPSK" : mcs <= 10 ? "16QAM" : mcs <= 19 ? "64QAM" : mcs <= 27 ? "256QAM" : null;
+        return mcs <= 9 ? "QPSK" : mcs <= 16 ? "16QAM" : "64QAM";
     }
 
     /** The PCell row takes the cell's bandwidth when its own is unknown, so the CA total can be shown. */

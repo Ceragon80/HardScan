@@ -331,6 +331,9 @@ final class IcdScan {
 
     /** First measured carrier (the PCell) of this SIM, null while none. */
     /** Last 1-s PHR summary of the SIM (0x1d401), or null when not fresh. */
+    /** Last PHR of the SIM (dB) while fresh, else RadioState.NONE. */
+    int phrDb(int slot, long nowMs) { return phMs[slot] != 0 && nowMs - phMs[slot] <= FRESH_MS ? phLast[slot] : RadioState.NONE; }
+
     String phr(int slot, long nowMs) { return phText[slot] != null && nowMs - phMs[slot] <= FRESH_MS ? phText[slot] : null; }
 
     Cc pcell(int slot) {

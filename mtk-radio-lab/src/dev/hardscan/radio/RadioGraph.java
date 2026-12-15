@@ -132,6 +132,9 @@ final class RadioGraph {
         if (sim.blerDl != RadioState.NONE) chips.add("BLER↓ " + sim.blerDl + "%");
         if (sim.blerUl != RadioState.NONE) chips.add("BLER↑ " + sim.blerUl + "%");
         if (sim.ta != null) chips.add("TA " + sim.ta);
+        if (sim.modDl != null) chips.add(sim.modDl + " · MCS " + sim.mcsDl);
+        if (sim.txDbm != RadioState.NONE) chips.add("Tx ≈" + sim.txDbm + " дБм");
+        if (sim.pathLoss != RadioState.NONE) chips.add("PL " + sim.pathLoss + " дБ");
         if (sim.c1 != RadioState.NONE) chips.add("C1 " + sim.c1);
         if (sim.extra != null) chips.add(sim.extra);
         if (sim.codec != null) chips.add("кодек " + sim.codec);

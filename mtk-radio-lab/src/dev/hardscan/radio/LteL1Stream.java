@@ -42,6 +42,13 @@ final class LteL1Stream {
     }
 
     private final Map<Integer, Carrier> carriers = new TreeMap<>();
+
+    /** Last PDSCH MCS of a carrier while fresh (5 s), else -1. */
+    synchronized int mcs(int sim, int cc, long nowMs) {
+        for (Carrier k : carriers.values())
+            if (k.sim == sim && k.cc == cc) return k.mcs >= 0 && nowMs - k.lastMs <= 5000 && nowMs >= k.lastMs ? k.mcs : -1;
+        return -1;
+    }
     private long nextWrite = Long.MIN_VALUE;
 
     void accept(int c, long nowMs) {
