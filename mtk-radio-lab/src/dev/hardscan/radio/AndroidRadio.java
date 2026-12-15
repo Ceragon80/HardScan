@@ -58,7 +58,7 @@ final class AndroidRadio {
                 listen(info.getSubscriptionId(), tm);
                 refresh(info.getSubscriptionId(), tm, nowMs);
                 fill(m, tm, subs.size() == 1, fresh.get(info.getSubscriptionId()));
-                if (!m.empty()) m.rrc = connection(tm, m.data);
+                if (!m.empty()) m.rrc = connection(tm, m.data, onWifi());
                 Integer o = override.get(info.getSubscriptionId());
                 if (o != null && !m.empty()) m.icon = o == 1 ? "4G+" : o == 2 ? "4G+ Pro" : o == 3 ? "5G NSA" : o == 4 ? "5G+" : o == 5 ? "5G A" : null;
             } catch (RuntimeException e) {
@@ -242,12 +242,24 @@ final class AndroidRadio {
      * Connection state of the SIM from Android: a call (CS), else for the data SIM the data connection and its activity
      * (dormant ≈ RRC idle, in/out ≈ connected with traffic).
      */
-    private static String connection(TelephonyManager tm, boolean data) {
+    /** True when Android sends data over Wi-Fi (the mobile data connection is then down and the modem idle). */
+    private boolean onWifi() {
+        try {
+            android.net.ConnectivityManager cm = context.getSystemService(android.net.ConnectivityManager.class);
+            android.net.NetworkCapabilities c = cm == null ? null : cm.getNetworkCapabilities(cm.getActiveNetwork());
+            return c != null && c.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI);
+        } catch (RuntimeException e) {
+            return false;
+        }
+    }
+
+    private static String connection(TelephonyManager tm, boolean data, boolean wifi) {
         int call;
         try { call = tm.getCallStateForSubscription(); } catch (RuntimeException | NoSuchMethodError e) { call = tm.getCallState(); }
         if (call == TelephonyManager.CALL_STATE_OFFHOOK) return "звонок";
         if (call == TelephonyManager.CALL_STATE_RINGING) return "входящий вызов";
         if (!data) return "ожидание";
+        if (tm.getDataState() != TelephonyManager.DATA_CONNECTED && wifi) return "ожидание · данные через Wi-Fi";
         if (tm.getDataState() != TelephonyManager.DATA_CONNECTED) return tm.getDataState() == TelephonyManager.DATA_CONNECTING ? "подключение данных" : "данные выкл.";
         int a = tm.getDataActivity();
         return a == TelephonyManager.DATA_ACTIVITY_DORMANT ? "ожидание" : a == TelephonyManager.DATA_ACTIVITY_NONE ? "данные" : "передача данных";
