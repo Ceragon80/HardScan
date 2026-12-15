@@ -54,6 +54,7 @@ final class AndroidRadio {
                 TelephonyManager tm = telephony.createForSubscriptionId(info.getSubscriptionId());
                 listen(info.getSubscriptionId(), tm);
                 fill(m, tm, subs.size() == 1);
+                if (!m.empty()) m.rrc = connection(tm, m.data);
                 Integer o = override.get(info.getSubscriptionId());
                 if (o != null && !m.empty()) m.icon = o == 1 ? "4G+" : o == 2 ? "4G+ Pro" : o == 3 ? "5G NSA" : o == 4 ? "5G+" : o == 5 ? "5G A" : null;
             } catch (RuntimeException e) {
@@ -158,7 +159,7 @@ final class AndroidRadio {
             CellSignalStrengthNr nr = first(sig, CellSignalStrengthNr.class);
             if (nr != null && ok(nr.getSsRsrp())) m.extra = "5G NR SS-RSRP " + nr.getSsRsrp() + (ok(nr.getSsSinr()) ? " · SINR " + nr.getSsSinr() : "");
             carriers(m, ss);
-            if (single) neighboursLte(m, all);
+            neighboursLte(m, all, single, c);
         } else if (id instanceof CellIdentityNr) {
             CellIdentityNr c = (CellIdentityNr) id;
             m.tech = "NR";
@@ -199,6 +200,7 @@ final class AndroidRadio {
                 if (ok(s.getBitErrorRate()) && s.getBitErrorRate() >= 0 && s.getBitErrorRate() <= 7) m.rxqual = s.getBitErrorRate();
                 if (ok(s.getTimingAdvance()) && s.getTimingAdvance() >= 0 && s.getTimingAdvance() < 64) m.ta = String.valueOf(s.getTimingAdvance());
             }
+            neighboursGsm(m, all, single, c);
         }
     }
 
@@ -217,10 +219,60 @@ final class AndroidRadio {
         }
     }
 
-    private static void neighboursLte(RadioState.Sim m, List<CellInfo> all) {
+    /**
+     * Connection state of the SIM from Android: a call (CS), else for the data SIM the data connection and its activity
+     * (dormant ≈ RRC idle, in/out ≈ connected with traffic).
+     */
+    private static String connection(TelephonyManager tm, boolean data) {
+        int call;
+        try { call = tm.getCallStateForSubscription(); } catch (RuntimeException | NoSuchMethodError e) { call = tm.getCallState(); }
+        if (call == TelephonyManager.CALL_STATE_OFFHOOK) return "звонок";
+        if (call == TelephonyManager.CALL_STATE_RINGING) return "входящий вызов";
+        if (!data) return "ожидание";
+        if (tm.getDataState() != TelephonyManager.DATA_CONNECTED) return tm.getDataState() == TelephonyManager.DATA_CONNECTING ? "подключение данных" : "данные выкл.";
+        int a = tm.getDataActivity();
+        return a == TelephonyManager.DATA_ACTIVITY_DORMANT ? "ожидание" : a == TelephonyManager.DATA_ACTIVITY_NONE ? "данные" : "передача данных";
+    }
+
+    /** True when a neighbour belongs to this SIM: getAllCellInfo of one SIM may list both SIMs' cells. */
+    private static boolean mine(CellIdentity n, String mcc, String mnc, boolean sameChannel, boolean single) {
+        if (single) return true;
+        String a = n instanceof CellIdentityLte ? ((CellIdentityLte) n).getMccString() : n instanceof CellIdentityGsm ? ((CellIdentityGsm) n).getMccString() : null;
+        String b = n instanceof CellIdentityLte ? ((CellIdentityLte) n).getMncString() : n instanceof CellIdentityGsm ? ((CellIdentityGsm) n).getMncString() : null;
+        if (a != null && b != null && mcc != null && mnc != null) return a.equals(mcc) && b.equals(mnc);
+        return sameChannel;   // no network code: keep only cells on the serving channel
+    }
+
+    private static void neighboursGsm(RadioState.Sim m, List<CellInfo> all, boolean single, CellIdentityGsm own) {
+        if (all == null) return;
+        java.util.List<CellInfoGsm> l = new java.util.ArrayList<>();
+        for (CellInfo c : all) {
+            if (!(c instanceof CellInfoGsm) || c.isRegistered()) continue;
+            CellInfoGsm g = (CellInfoGsm) c;
+            int dbm = g.getCellSignalStrength().getDbm();
+            if (!ok(dbm) || dbm >= 0) continue;
+            if (!mine(g.getCellIdentity(), own.getMccString(), own.getMncString(), false, single)) continue;
+            l.add(g);
+        }
+        java.util.Collections.sort(l, (a, b) -> b.getCellSignalStrength().getDbm() - a.getCellSignalStrength().getDbm());
+        for (int i = 0; i < Math.min(8, l.size()); i++) {
+            CellIdentityGsm c = l.get(i).getCellIdentity();
+            RadioState.Neighbour n = new RadioState.Neighbour();
+            n.label = (ok(c.getArfcn()) ? String.valueOf(c.getArfcn()) : "?") + "/" + (ok(c.getBsic()) ? String.valueOf(c.getBsic()) : "?");
+            n.level = l.get(i).getCellSignalStrength().getDbm();
+            m.neighbours.add(n);
+        }
+    }
+
+    private static void neighboursLte(RadioState.Sim m, List<CellInfo> all, boolean single, CellIdentityLte own) {
         if (all == null) return;
         java.util.List<CellInfoLte> l = new java.util.ArrayList<>();
-        for (CellInfo c : all) if (c instanceof CellInfoLte && !c.isRegistered() && ok(((CellInfoLte) c).getCellSignalStrength().getRsrp())) l.add((CellInfoLte) c);
+        for (CellInfo c : all) {
+            if (!(c instanceof CellInfoLte) || c.isRegistered() || !ok(((CellInfoLte) c).getCellSignalStrength().getRsrp())) continue;
+            CellIdentityLte x = ((CellInfoLte) c).getCellIdentity();
+            if (!mine(x, own.getMccString(), own.getMncString(), ok(x.getEarfcn()) && x.getEarfcn() == own.getEarfcn(), single)) continue;
+            l.add((CellInfoLte) c);
+        }
         java.util.Collections.sort(l, (a, b) -> b.getCellSignalStrength().getRsrp() - a.getCellSignalStrength().getRsrp());
         for (int i = 0; i < Math.min(8, l.size()); i++) {
             CellInfoLte c = l.get(i);

@@ -145,7 +145,7 @@ public final class RadioActivity extends Activity {
         normalPage.addView(bar);
         // «Подключиться» streams the modem to the screen without saving; «Запись» saves while connected.
         LinearLayout row=new LinearLayout(this);row.setPadding(ph,(int)(2*dp),ph,(int)(6*dp));
-        startButton=pill("Подключиться",RadioGraph.GREEN,0xff0e1116);
+        startButton=pill("Подключиться к модему",RadioGraph.GREEN,0xff0e1116);
         startButton.setOnClickListener(v->connectToggle());
         row.addView(startButton,new LinearLayout.LayoutParams(0,-2,1));
         recordButton=pill("● Запись",0xff2a303a,RadioGraph.TEXT);
@@ -214,7 +214,7 @@ public final class RadioActivity extends Activity {
 
     private void recordToggle(){
         LiveSession session=liveSession;
-        if(session==null){normalStatus.setText("Сначала нажмите «Подключиться»");return;}
+        if(session==null){normalStatus.setText("Сначала нажмите «Подключиться к модему»");return;}
         if(session.recording()){
             recordStartedMs=0;
             new Thread(()->{
@@ -238,7 +238,7 @@ public final class RadioActivity extends Activity {
     private void refreshGraph(){
         if(devMode||isDestroyed())return;
         boolean running=liveSession!=null;
-        setPill(startButton,running?"Отключиться":"Подключиться",running?RadioGraph.RED:RadioGraph.GREEN,liveButton.isEnabled()||running);
+        setPill(startButton,running?"Отключиться":"Подключиться к модему",running?RadioGraph.RED:RadioGraph.GREEN,liveButton.isEnabled()||running);
         boolean rec=running&&liveSession.recording();
         if(!rec&&recordStartedMs!=0&&!running)recordStartedMs=0;
         if(rec&&recordStartedMs==0)recordStartedMs=SystemClock.elapsedRealtime();
@@ -250,7 +250,7 @@ public final class RadioActivity extends Activity {
         long now=SystemClock.elapsedRealtime();
         RadioState.Sim[] android=androidRadio.read(now);
         RadioState.Snap snap=RadioState.merge(running?RadioState.latest:null,android,androidRadio.dataSlot,now);
-        String hint=!missingPermissions().isEmpty()?"Нет разрешений на геолокацию и телефон: Android не сообщает соты":running?"Ждём данные модема…":"Нет данных Android о сети. Нажмите «Подключиться» (нужен root)";
+        String hint=!missingPermissions().isEmpty()?"Нет разрешений на геолокацию и телефон: Android не сообщает соты":running?"Ждём данные модема…":"Нет данных Android о сети. Нажмите «Подключиться к модему» (нужен root)";
         graph.show(snap,hint);
     }
     /** Shows which emdlogger filter is installed and offers the full one or the stock one back. */

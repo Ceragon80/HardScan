@@ -40,7 +40,7 @@ final class RadioGraph {
             float h = 120 * d;
             p.rect(m, top, width - m, top + h, 14 * d, CARD);
             p.text("Нет данных сети", width / 2, top + 50 * d, 18 * d, true, TEXT, GraphPainter.CENTER);
-            p.text(hint == null ? "Нажмите «Подключиться», чтобы получать данные модема" : hint, width / 2, top + 80 * d, 13 * d, false, DIM, GraphPainter.CENTER);
+            p.text(hint == null ? "Нажмите «Подключиться к модему», чтобы получать данные модема" : hint, width / 2, top + 80 * d, 13 * d, false, DIM, GraphPainter.CENTER);
             y = top + h + m;
         }
         if (s != null) {
@@ -90,7 +90,7 @@ final class RadioGraph {
         x += chip(tech, x, base, nr ? CYAN : g3 ? YELLOW : lte ? GREEN : ORANGE, 0xff0e1116) + 6 * d;
         if (sim.icon != null) x += chip(sim.icon, x, base, LINE, TEXT) + 6 * d;
         if (sim.data) x += chip("данные", x, base, BLUE, 0xff0e1116) + 6 * d;
-        if (sim.android && sim.rrc == null) x += chip("Android", x, base, LINE, DIM) + 6 * d;
+        if (sim.android) x += chip("Android", x, base, LINE, DIM) + 6 * d;
         boolean rrcBelow = false;
         if (sim.rrc != null) {
             float rw = p.measure(sim.rrc, 12 * d, false) + 14 * d;
