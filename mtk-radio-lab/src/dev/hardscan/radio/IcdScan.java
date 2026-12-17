@@ -83,7 +83,7 @@ final class IcdScan {
         else if (base == UL_PDCP && n >= 8) ulPdcp(r, body, n, slot, nowMs);
         else if (base == MEAS_REPORT && n >= 308) measReport(r, body, n, slot, nowMs);
         else if (base == MEAS_CONFIG && n >= 4) measConfig(r, body, n, slot, nowMs);
-        else if (base == HANDOVER && n >= 24) handover(r, body, slot, nowMs);
+        else if (base == HANDOVER && n >= 24) { invalidate(slot); handover(r, body, slot, nowMs); }
         else if (base == BEARERS && n >= 8) bearers(r, body, n, slot, nowMs);
         else if (base == RRC_STATE && n >= 3) rrcState(r, body, slot, nowMs);
         else if (base == PHR && n >= 4) phr(r, body, slot, nowMs);
@@ -180,12 +180,46 @@ final class IcdScan {
         return v;
     }
 
+    // Keep the card independent of the per-codeword BLER cache.
+    private final long[][] reception = new long[2][8];
+    private final long[] binding = new long[2];
+
+    private void invalidate(int slot) {
+        binding[slot] = 0;
+        java.util.Arrays.fill(reception[slot], 0);
+    }
+
+    private boolean matches(int slot, int index, int channel, int pci) {
+        if (index == 0) return caPcell[slot][0] == channel && caPcell[slot][1] == pci;
+        for (int[] sc : caCells[slot])
+            if (sc[0] == index) return sc[1] == channel && sc[2] == pci;
+        return false;
+    }
+
+    private boolean current(int slot, int index, long now) {
+        long start = binding[slot];
+        if (start == 0 || now < start || now - start > 60000 || index < 0 || index >= 8) return false;
+        CellId pc = cellIds[slot].get(0), ci = cellIds[slot].get(index);
+        return pc != null && ci != null && matches(slot, 0, pc.earfcn, pc.pci)
+                && matches(slot, index, ci.earfcn, ci.pci);
+    }
+
+    private void mark(RadioState.Carrier k, int slot, int index, int channel, int pci, long now) {
+        if (!current(slot, index, now) || !matches(slot, index, channel, pci)) return;
+        k.configUntil = binding[slot] + 60000;
+        long seen = reception[slot][index];
+        if (seen > 0 && seen <= now) k.rxUntil = Math.min(k.configUntil, seen + 3000);
+    }
+
     private void pdsch(byte[] r, int b, int cw, int slot, long nowMs) {
         int o = 8, cell = (int) bits(r, b, o + 14, 3);
         long bps = bits(r, b, o + 24, 32), bler = bits(r, b, o + 56, 7), ibler = bits(r, b, o + 63, 7), tb = bits(r, b, o + 70, 10);
         if (bler > 100 || ibler > 100) return;
         decoded++;
         if (bps == 0 && tb == 0) return;
+        if (bps != 0xffffffffL && tb != 1023 && (bps > 0 || tb > 0)
+                && current(slot, cell, nowMs) && nowMs > binding[slot])
+            reception[slot][cell] = nowMs;
         dlStat[slot][cell][cw] = new long[]{bps, bler, ibler, tb};
         dlStatMs[slot][cell] = nowMs;
         pending.append("{\"source\":\"%SRC%.lte_pdsch_stats\",\"sim\":").append(slot + 1).append(",\"cellIndex\":").append(cell)
@@ -301,6 +335,7 @@ final class IcdScan {
         if (sincePrev >= 0 && sincePrev < 3600000) row.append(",\"sincePrevMs\":").append(Math.round(sincePrev));
         row.append(extra);
         pending.append(row).append(",\"elapsedMs\":").append(nowMs).append("}\n");
+        if (state != 4) invalidate(slot);
         rrc[slot] = state;
         rrcCause[slot] = cause;
         rrcTick[slot] = tick;
@@ -680,6 +715,9 @@ final class IcdScan {
         c.ulEarfcn = (int) u32(r, b + 24);
         c.eci = u32(r, b + 28);
         c.pci = u16(r, b + 32);
+        CellId prior = cellIds[slot].get(c.cc);
+        if (binding[slot] != 0 && (!matches(slot, c.cc, c.earfcn, c.pci)
+                || (prior != null && c.cc == 0 && prior.eci != c.eci))) invalidate(slot);
         if (c.cc == 0 && c.earfcn == -1 && c.pci == 0xffff) {
             CellId old = cellIds[slot].remove(0);
             bearerSet[slot].clear();
@@ -723,6 +761,7 @@ final class IcdScan {
      *  4 bytes | u32 UL EARFCN, then SCells of 24 bytes: u32 EARFCN | u16 PCI | u16 band | u8 | u8 flag | … | u32 SCell index @20. */
     private void caConfig(byte[] r, int b, int n, int slot, long nowMs) {
         int count = r[b + 3] & 255;
+        invalidate(slot);
         if (count > 7 || 20 + 24 * count > n) return;
         decoded++;
         StringBuilder row = new StringBuilder("{\"source\":\"%SRC%.lte_ca_config\",\"sim\":").append(slot + 1)
@@ -748,6 +787,13 @@ final class IcdScan {
         caText[slot].setLength(0);
         caText[slot].append("B").append(u16(r, b + 10)).append(' ').append(u32(r, b + 4)).append('/').append(u16(r, b + 8)).append(text);
         caMs[slot] = nowMs;
+        boolean valid = count > 0 && caPcell[slot][0] > 0 && caPcell[slot][1] <= 503;
+        boolean[] used = new boolean[8];
+        for (int[] sc : cfg) {
+            if (sc[0] < 1 || sc[0] >= 8 || used[sc[0]] || sc[1] <= 0 || sc[2] > 503) valid = false;
+            else used[sc[0]] = true;
+        }
+        if (valid) binding[slot] = nowMs;
         String s = row.toString();
         if (s.equals(lastCa[slot])) return;
         lastCa[slot] = s;
@@ -945,6 +991,7 @@ final class IcdScan {
             long earfcn = u32(r, c + 4);
             if (pci == 0xffff || pci > 1007 || earfcn == 0 || earfcn > 70000) continue;
             Cc cc = new Cc();
+            if (binding[slot] != 0 && !matches(slot, k, (int) earfcn, pci)) invalidate(slot);
             cc.index = k;
             cc.pci = pci;
             cc.earfcn = (int) earfcn;
@@ -1096,6 +1143,7 @@ final class IcdScan {
             CellId ci = cellIds[slot].get(c.index);
             RadioState.Carrier k = new RadioState.Carrier();
             k.label = (c.index == 0 ? "PCell" : "SCell" + c.index) + (ci != null && ci.earfcn == c.earfcn ? " B" + ci.band : "") + " " + c.earfcn + "/" + c.pci;
+            mark(k, slot, c.index, c.earfcn, c.pci, nowMs);
             k.active = c.measured;
             if (ci != null && ci.earfcn == c.earfcn && ci.dlBw > 0 && ci.dlBw < 255) k.bwMHz = ci.dlBw / 10.0;
             if (c.measured) { k.rsrp = c.rsrp; k.rsrq = c.rsrq; k.sinr = c.sinr; }
@@ -1136,6 +1184,7 @@ final class IcdScan {
         if (caHolds && !caCells[slot].isEmpty()) {
             if (m.carriers.isEmpty() && pc != null) {
                 RadioState.Carrier k = new RadioState.Carrier();
+                mark(k, slot, 0, pc.earfcn, pc.pci, nowMs);
                 k.label = "PCell B" + pc.band + " " + pc.earfcn + "/" + pc.pci;
                 if (pc.dlBw > 0 && pc.dlBw < 255) k.bwMHz = pc.dlBw / 10.0;
                 m.carriers.add(k);
@@ -1145,6 +1194,7 @@ final class IcdScan {
                 for (Cc x : carriers[slot]) if (x.earfcn == c[1] && x.pci == c[2]) have = true;
                 if (have) continue;
                 RadioState.Carrier k = new RadioState.Carrier();
+                mark(k, slot, c[0], c[1], c[2], nowMs);
                 k.label = "SCell" + c[0] + " B" + c[3] + " " + c[1] + "/" + c[2];
                 CellId sc = cellIds[slot].get(c[0]);
                 if (sc != null && sc.earfcn == c[1] && sc.dlBw > 0 && sc.dlBw < 255) k.bwMHz = sc.dlBw / 10.0;

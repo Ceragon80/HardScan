@@ -30,7 +30,9 @@ final class RadioGraph {
         return g.all(s, hint);
     }
 
+    private long frameMs;
     private float all(RadioState.Snap s, String hint) {
+        frameMs = s == null ? 0 : s.nowMs;
         float m = 10 * d;
         y = m;
         boolean any = false;
@@ -69,6 +71,7 @@ final class RadioGraph {
         // measure in a first pass with a recording painter.
         Recorder rec = new Recorder(p);
         RadioGraph inner = new RadioGraph(rec, width, d);
+        inner.frameMs = frameMs;
         inner.y = top + pad;
         inner.simContent(sim, hist, x0, x1);
         float bottom = inner.y + pad * 0.5f;
@@ -163,7 +166,16 @@ final class RadioGraph {
             section("Агрегация несущих (CA) · " + sim.carriers.size() + (all ? " · всего " + RadioState.mhz(total) + " МГц" : ""), x0);
             for (RadioState.Carrier k : sim.carriers)
                 if (k.androidOnly) bar(k.label, RadioState.NONE, "уровень — только с root", -140, -44, new int[]{-110, -100, -90, -80}, x0, x1);
-                else bar(k.label + (k.bwMHz > 0 ? " · " + RadioState.mhz(k.bwMHz) + " МГц" : ""), k.active ? k.rsrp : RadioState.NONE, k.active ? "RSRP " + k.rsrp + " · SINR " + k.sinr : "не активна", -140, -44, new int[]{-110, -100, -90, -80}, x0, x1);
+                else {
+                    bar(k.label + (k.bwMHz > 0 ? " · " + RadioState.mhz(k.bwMHz) + " МГц" : ""), k.active ? k.rsrp : RadioState.NONE, k.active ? "RSRP " + k.rsrp + " · SINR " + k.sinr : "нет замера", -140, -44, new int[]{-110, -100, -90, -80}, x0, x1);
+                    boolean rx = k.rxUntil > 0 && frameMs <= k.rxUntil;
+                    String status = k.active ? "Сигнал виден" :
+                            k.configUntil > 0 && frameMs <= k.configUntil ? "Настроена" : "Статус не уточнён";
+                    y += 13 * d;
+                    p.text(status + (rx ? " · Приём по PDSCH" : " · Приём не подтверждён"),
+                            x0, y, 12 * d, false, rx ? TEXT : DIM, GraphPainter.LEFT);
+                    y += 4 * d;
+                }
         }
         else if (sim.androidCa != null) {
             section("Агрегация несущих (CA)", x0);

@@ -17,6 +17,7 @@ final class RadioState {
         int rsrp = NONE, rsrq = NONE, sinr = NONE;
         double bwMHz;
         boolean active, androidOnly;
+        long configUntil, rxUntil;
     }
 
     static final class Neighbour {
