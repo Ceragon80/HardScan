@@ -160,6 +160,7 @@ final class AndroidRadio {
         CellIdentity ps = null, cs = null;
         if (ss != null) for (NetworkRegistrationInfo n : ss.getNetworkRegistrationInfoList()) {
             if (n.getTransportType() != AccessNetworkConstants.TRANSPORT_TYPE_WWAN || n.getCellIdentity() == null) continue;
+            if (n.getCellIdentity() instanceof CellIdentityLte && !n.isRegistered()) continue;
             if (n.getDomain() == NetworkRegistrationInfo.DOMAIN_PS || n.getDomain() == 3) { if (ps == null) ps = n.getCellIdentity(); }
             else if (n.getDomain() == NetworkRegistrationInfo.DOMAIN_CS && cs == null) cs = n.getCellIdentity();
         }

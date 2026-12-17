@@ -271,7 +271,7 @@ final class RadioState {
             if (s.fromModem && android != null && r.lte() && r.pcellMs > 0 && nowMs - r.pcellMs <= 10000 && nowMs - r.identitySince >= 0) {
                 Sim a = android[slot], other = android[1-slot];
                 if (a != null && a.slot == slot && a.lte() && a.networkCode != null && a.eci > 0 && a.tac > 0
-                        && a.pcellMs >= r.identitySince && a.pcellMs > 0 && nowMs - a.pcellMs <= 10000 && a.pcellMs <= nowMs && a.earfcn == r.earfcn && a.pci == r.pci
+                        && a.pcellMs > r.identitySince && a.pcellMs > 0 && nowMs - a.pcellMs <= 10000 && a.pcellMs <= nowMs && a.earfcn == r.earfcn && a.pci == r.pci
                         && (r.eci == NONE || r.eci == a.eci) && (r.tac == NONE || r.tac == a.tac)
                         && (r.networkCode == null || r.networkCode.equals(a.networkCode))
                         && (r.registration == null || r.registration.equals(a.networkCode))

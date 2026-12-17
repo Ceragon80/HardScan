@@ -364,7 +364,7 @@ final class MipcScan {
     String registrationCode(int slot, RadioState.Sim m, long now) {
         String code = regPlmn[slot];
         if (!registeredLte[slot] || code == null || !code.matches("[0-9]{5,6}") || code.startsWith("000")
-                || regMs[slot] < m.identitySince || now < regMs[slot] || now - regMs[slot] > 10000
+                || regMs[slot] <= m.identitySince || now < regMs[slot] || now - regMs[slot] > 10000
                 || m.eci <= 0 || m.tac <= 0 || m.eci != regCid[slot] || m.tac != regLac[slot]) return null;
         return code.substring(0,3) + " " + code.substring(3);
     }

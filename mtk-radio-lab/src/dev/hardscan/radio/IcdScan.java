@@ -805,7 +805,8 @@ final class IcdScan {
         if (binding[slot] != 0 && (!matches(slot, c.cc, c.earfcn, c.pci)
                 || (prior != null && c.cc == 0 && prior.eci != c.eci))) invalidate(slot);
         if (c.cc == 0 && c.earfcn == -1 && c.pci == 0xffff) {
-            servingSince[slot] = nowMs;
+            // Invalidate the measurement even when release and CC share the same buffer clock.
+            servingSince[slot] = 0;
             CellId old = cellIds[slot].remove(0);
             bearerSet[slot].clear();
             voiceStreak[slot].clear();
@@ -1134,7 +1135,7 @@ final class IcdScan {
         if (serving != null) for (Cc c : list)
             if (c.index == 0 && (c.earfcn != serving.earfcn || c.pci != serving.pci)) serving.superseded = true;
         boolean same = false;
-        if (fresh(ms[slot], nowMs) && ms[slot] > lastHandover[slot])
+        if (servingSince[slot] > 0 && fresh(ms[slot], nowMs) && ms[slot] > lastHandover[slot])
             for (Cc old : carriers[slot]) for (Cc next : list)
                 if (old.index == 0 && next.index == 0 && old.earfcn == next.earfcn && old.pci == next.pci) same = true;
         if (!same) servingSince[slot] = nowMs;
@@ -1323,7 +1324,7 @@ final class IcdScan {
             }
             m.carriers.add(k);
             if (c.index != 0 || !c.measured) continue;
-            if (ms[slot] >= servingSince[slot] && ms[slot] > lastHandover[slot] && c.pci <= 503) { m.pcellMs = ms[slot]; m.identitySince = Math.max(m.identitySince, servingSince[slot]); }
+            if (servingSince[slot] > 0 && ms[slot] >= servingSince[slot] && ms[slot] > lastHandover[slot] && c.pci <= 503) { m.pcellMs = ms[slot]; m.identitySince = Math.max(m.identitySince, servingSince[slot]); }
             if (m.earfcn == RadioState.NONE) { m.earfcn = c.earfcn; m.pci = c.pci; }
             m.rsrp = c.rsrp;
             if (c.rsrq != -255 && c.rsrq != 255) m.rsrq = c.rsrq;

@@ -204,6 +204,42 @@ public class CaCardTest {
         scan=new IcdScan();RadioState.reset();
         System.out.println("PASS SIB1 PLMN list, reservation, SIM, unknown module, expiry, PCI and home codes");
     }
+    static void identityBoundary(){
+        L1CellScan cells=new L1CellScan();scan=cells.icd;
+        ByteBuffer cc=frame(0x415f,1).putShort(76,(short)17).putInt(80,1201).putShort(244,(short)-83);
+        ByteBuffer id=frame(0x5c401,1).putInt(60,1201).putShort(88,(short)17).putInt(84,12345)
+            .putShort(74,(short)7).putShort(64,(short)250).putShort(66,(short)1).put(68,(byte)2).put(69,(byte)150);
+        send(id,900);send(cc,1000);
+        RadioState.Sim a=new RadioState.Sim();a.slot=1;a.tech="LTE";a.pci=17;a.earfcn=1201;
+        a.networkCode="250 01";a.eci=12345;a.tac=7;a.pcellMs=1000;
+        RadioState.Sim[] phones={null,a};
+        send(frame(0x5c401,1).putInt(60,-1).putShort(88,(short)-1),1000);
+        RadioState.Snap s=RadioState.merge(RadioState.update(cells,null,1,1001),phones,1,1001);
+        if(s.metadata[1]!=null || s.sims[1].eci>0)throw new AssertionError("identity after release in same buffer");
+        a.pcellMs=1010;
+        if(RadioState.merge(s,phones,1,1011).metadata[1]!=null)throw new AssertionError("released PCell");
+        send(cc,1100);
+        s=RadioState.merge(RadioState.update(cells,null,1,1101),phones,1,1101);
+        if(s.metadata[1]!=null)throw new AssertionError("old callback after release");
+        a.pcellMs=1100;
+        if(RadioState.merge(s,phones,1,1102).metadata[1]!=null)throw new AssertionError("ambiguous timestamp");
+        a.pcellMs=1102;
+        if(RadioState.merge(s,phones,1,1103).metadata[1]!=a)throw new AssertionError("fresh callback");
+        send(id,1200);
+        send(frame(0x415f,1).putShort(76,(short)17).putInt(80,2801).putShort(244,(short)-91),1300);
+        s=RadioState.merge(RadioState.update(cells,null,1,1301),phones,1,1301);
+        RadioState.Sim b=s.sims[1];
+        if(b.earfcn!=2801 || b.networkCode!=null || b.eci>0 || b.tac>0 || b.bwMHz>0 || s.metadata[1]!=null)
+            throw new AssertionError("same PCI on another channel");
+        send(id.putInt(60,2801).putInt(84,22222).putShort(74,(short)8).putShort(66,(short)2),1400);
+        send(frame(0x5c401,0).putInt(60,2801).putShort(88,(short)17).putInt(84,33333)
+            .putShort(74,(short)9).putShort(64,(short)250).putShort(66,(short)1).put(68,(byte)2),1400);
+        s=RadioState.update(cells,null,1,1401);
+        if(s.sims[0].eci!=33333 || s.sims[1].eci!=22222 || s.sims[1].tac!=8 || s.sims[1].bwMHz!=15
+            || !"250 02".equals(s.sims[1].networkCode))throw new AssertionError("distinct identities");
+        scan=new IcdScan();RadioState.reset();
+        System.out.println("PASS release, same-buffer callback, reused PCI and independent identities");
+    }
     static void metadata(){
         L1CellScan c=new L1CellScan();scan=c.icd;
         send(frame(0x415f,1).putShort(76,(short)11).putInt(80,1201).putShort(244,(short)-89),1000);
@@ -235,6 +271,8 @@ public class CaCardTest {
         if(!"250 01".equals(c.mipc.registrationCode(1,s.sims[1],1110))
             || c.mipc.registrationCode(0,s.sims[1],1110)!=null || c.mipc.registrationCode(1,s.sims[1],11200)!=null)
             throw new AssertionError("registration");
+        s.sims[1].identitySince=1100;
+        if(c.mipc.registrationCode(1,s.sims[1],1110)!=null)throw new AssertionError("MIPC same timestamp");
         scan=new IcdScan();RadioState.reset();
         System.out.println("PASS registration MIPC, SIM, ECI/TAC fallback, ambiguity, stale and conflict");
     }
@@ -400,6 +438,7 @@ public class CaCardTest {
         pdschImport();
         imports();
         broadcastCard();
+        identityBoundary();
         metadata();
         networkCard();
         carrierPage();
