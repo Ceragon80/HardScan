@@ -26,28 +26,33 @@ final class RadioGraph {
 
     /** Draws the snapshot from the top; returns the height used. A null snap draws the waiting hint. */
     static float draw(GraphPainter p, RadioState.Snap s, float width, float density, String hint) {
+        return draw(p, s, width, density, hint, -1);
+    }
+
+    static float draw(GraphPainter p, RadioState.Snap s, float width, float density, String hint, int selected) {
         RadioGraph g = new RadioGraph(p, width, density);
-        return g.all(s, hint);
+        return g.all(s, hint, selected);
     }
 
     private long frameMs;
-    private float all(RadioState.Snap s, String hint) {
+    private float all(RadioState.Snap s, String hint, int selected) {
         frameMs = s == null ? 0 : s.nowMs;
         float m = 10 * d;
         y = m;
         boolean any = false;
-        if (s != null) for (RadioState.Sim sim : s.sims) any |= !sim.empty();
+        if (selected >= 0) any = s != null && !s.sims[selected].empty();
+        else if (s != null) for (RadioState.Sim sim : s.sims) any |= !sim.empty();
         if (!any) {
             float top = y;
             float h = 120 * d;
             p.rect(m, top, width - m, top + h, 14 * d, CARD);
-            p.text("Нет данных сети", width / 2, top + 50 * d, 18 * d, true, TEXT, GraphPainter.CENTER);
-            p.text(hint == null ? "Нажмите «Подключиться к модему», чтобы получать данные модема" : hint, width / 2, top + 80 * d, 13 * d, false, DIM, GraphPainter.CENTER);
+            p.text(selected < 0 ? "Нет данных сети" : "SIM " + (selected + 1) + " · нет данных", width / 2, top + 50 * d, 18 * d, true, TEXT, GraphPainter.CENTER);
+            if (selected < 0 || s == null || s.sims[1 - selected].empty()) p.text(hint == null ? "Нажмите «Подключиться к модему», чтобы получать данные модема" : hint, width / 2, top + 80 * d, 13 * d, false, DIM, GraphPainter.CENTER);
             y = top + h + m;
         }
         if (s != null && s.gps != null) { y += 12 * d; p.text(s.gps, width - m, y, 12 * d, false, DIM, GraphPainter.RIGHT); y += 6 * d; }
         if (s != null) {
-            int[] order = s.dataSlot == 1 ? new int[]{1, 0} : new int[]{0, 1};
+            int[] order = selected >= 0 ? new int[]{selected} : s.dataSlot == 1 ? new int[]{1, 0} : new int[]{0, 1};
             for (int slot : order) {
                 RadioState.Sim sim = s.sims[slot];
                 if (sim.empty()) continue;
@@ -402,7 +407,7 @@ final class RadioGraph {
 
     private void events(List<String> events, float x0, float x1) {
         y += 16 * d;
-        p.text("События", x0, y, 16 * d, true, TEXT, GraphPainter.LEFT);
+        p.text("События · обе SIM", x0, y, 16 * d, true, TEXT, GraphPainter.LEFT);
         for (String e : events) {
             y += 20 * d;
             String s = e;

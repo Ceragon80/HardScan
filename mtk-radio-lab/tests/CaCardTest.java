@@ -123,6 +123,36 @@ public class CaCardTest {
         reject(buf.toByteArray());
         System.out.println("PASS NSG read: LTE ICD only, gzip, ZIP, legacy DMF and invalid inputs");
     }
+    static void tabs(){
+        RadioState.Snap s=new RadioState.Snap();
+        for(int i=0;i<2;i++){
+            s.sims[i].slot=i;s.sims[i].tech="LTE";s.sims[i].rsrp=-80-i*20;
+            for(int j=0;j<2;j++){
+                RadioState.Point q=new RadioState.Point();
+                q.ms=1000+j*(i+3)*1000;q.rsrp=s.sims[i].rsrp;
+                s.history[i].add(q);
+            }
+        }
+        java.util.List<String> labels=new java.util.ArrayList<>();
+        GraphPainter p=(GraphPainter)Proxy.newProxyInstance(GraphPainter.class.getClassLoader(),
+            new Class[]{GraphPainter.class},(o,m,args)->{
+                if(m.getName().equals("text"))labels.add((String)args[0]);
+                return 0f;
+            });
+        for(int slot:new int[]{0,1,1,0}){
+            s.dataSlot=1-s.dataSlot;
+            labels.clear();
+            RadioGraph.draw(p,s,392,1,null,slot);
+            if(!labels.contains("SIM"+(slot+1)) || labels.contains("SIM"+(2-slot))
+                || !labels.contains("−"+(slot+3)+" с") || labels.contains("−"+(4-slot)+" с"))
+                throw new AssertionError(labels);
+        }
+        s.sims[1].tech=null;
+        labels.clear();
+        RadioGraph.draw(p,s,392,1,null,1);
+        if(!labels.contains("SIM 2 · нет данных") || labels.contains("SIM1"))throw new AssertionError(labels);
+        System.out.println("PASS SIM tabs, separate chart histories, data SIM change and empty slot");
+    }
     static void sources() throws Exception {
         RadioState.Sim[] a={new RadioState.Sim(),new RadioState.Sim()};
         a[0].tech=a[1].tech="LTE";a[0].rsrp=-80;a[1].rsrp=-105;
@@ -153,6 +183,7 @@ public class CaCardTest {
     }
     public static void main(String[] args) throws Exception {
         imports();
+        tabs();
         sources();
         exports();scan=new IcdScan();
         configure(188,0,1000);configure(188,1,1000);expect(snap(1000),"--");

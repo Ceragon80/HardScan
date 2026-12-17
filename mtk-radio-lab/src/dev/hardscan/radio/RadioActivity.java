@@ -163,6 +163,27 @@ public final class RadioActivity extends Activity {
         normalPage.addView(normalStatus);
         ScrollView sc=new ScrollView(this);sc.setFillViewport(true);
         graph=new RadioGraphView(this);
+        LinearLayout tabs=new LinearLayout(this);
+        tabs.setPadding(ph,0,ph,(int)(6*dp));
+        TextView[] simTabs={pill("SIM 1",RadioGraph.BLUE,RadioGraph.TEXT),pill("SIM 2",RadioGraph.BLUE,RadioGraph.TEXT)};
+        for(int i=0;i<2;i++){
+            final int slot=i;
+            LinearLayout.LayoutParams tab=new LinearLayout.LayoutParams(0,-2,1);
+            if(i==1)tab.leftMargin=(int)(10*dp);
+            tabs.addView(simTabs[i],tab);
+            simTabs[i].setOnClickListener(v->{
+                graph.selectSlot(slot);
+                for(int j=0;j<2;j++){
+                    simTabs[j].setSelected(j==slot);
+                    setPill(simTabs[j],"SIM "+(j+1),j==slot?RadioGraph.BLUE:0xff2a303a,true);
+                    simTabs[j].setTextColor(j==slot?0xff0e1116:RadioGraph.TEXT);
+                }
+                sc.scrollTo(0,0);
+                getPreferences(0).edit().putInt("displaySlot",slot).apply();
+            });
+        }
+        simTabs[getPreferences(0).getInt("displaySlot",0)==1?1:0].performClick();
+        normalPage.addView(tabs);
         sc.addView(graph,new FrameLayout.LayoutParams(-1,-2));
         normalPage.addView(sc,new LinearLayout.LayoutParams(-1,0,1));
     }

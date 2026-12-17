@@ -17,6 +17,13 @@ final class RadioGraphView extends View implements GraphPainter {
     private Canvas canvas;
     private RadioState.Snap snap;
     private String hint;
+    private int slot;
+
+    void selectSlot(int slot) {
+        this.slot = slot;
+        requestLayout();
+        invalidate();
+    }
 
     RadioGraphView(Context c) {
         super(c);
@@ -37,14 +44,14 @@ final class RadioGraphView extends View implements GraphPainter {
     @Override protected void onMeasure(int w, int h) {
         int width = MeasureSpec.getSize(w);
         canvas = null;
-        float height = RadioGraph.draw(this, snap, width, density, hint);
+        float height = RadioGraph.draw(this, snap, width, density, hint, slot);
         setMeasuredDimension(width, (int) Math.ceil(height));
     }
 
     @Override protected void onDraw(Canvas c) {
         canvas = c;
         c.drawColor(RadioGraph.BG);
-        RadioGraph.draw(this, snap, getWidth(), density, hint);
+        RadioGraph.draw(this, snap, getWidth(), density, hint, slot);
         canvas = null;
     }
 
