@@ -16,6 +16,17 @@ final class LteReport {
         return dst;
     }
 
+    // Four physical receiver positions. Never compact gaps or copy arbitrary JSON.
+    static JSONArray antennas(JSONArray input) throws JSONException {
+        JSONArray result = new JSONArray();
+        for (int i = 0; i < Math.min(4, input.length()); i++) {
+            Object v = input.opt(i);
+            result.put(v instanceof Number && Math.abs(((Number)v).doubleValue()) <= 254
+                    && ((Number)v).doubleValue() == ((Number)v).intValue() ? v : JSONObject.NULL);
+        }
+        return result;
+    }
+
     static void write(File input, File output) throws IOException, JSONException {
         boolean ended = false;
         int rows = 0;
@@ -47,9 +58,16 @@ final class LteReport {
                     if (ca) dst.put("pcell", fields(src.getJSONObject("pcell"), "band earfcn pci"));
                     String name = ca ? "scells" : "carriers";
                     JSONArray items = src.getJSONArray(name), clean = new JSONArray();
-                    for (int i = 0; i < items.length(); i++)
-                        clean.put(fields(items.getJSONObject(i), ca ? "index band earfcn pci" :
-                            "cc earfcn pci measured rsrp rsrq sinr rank tm"));
+                    for (int i = 0; i < items.length(); i++) {
+                        JSONObject item = items.getJSONObject(i);
+                        JSONObject safe = fields(item, ca ? "index band earfcn pci" :
+                            "cc earfcn pci measured rsrp rsrq sinr rank tm");
+                        if (!ca) for (String key : new String[]{"rssiRx","rsrpRx","sinrRx"}) {
+                            JSONArray a = item.optJSONArray(key);
+                            if (a != null) safe.put(key, antennas(a));
+                        }
+                        clean.put(safe);
+                    }
                     dst.put(name, clean);
                 }
                 out.write(dst.toString());

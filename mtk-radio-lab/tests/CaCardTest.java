@@ -44,16 +44,49 @@ public class CaCardTest {
         RadioGraph.draw(p,s,392,1,null);
         if(!expected.equals(actual.toString()))throw new AssertionError(expected+" vs "+actual);
     }
-    public static void main(String[] args){
+    static void exports() throws Exception {
+        scan=new IcdScan();
+        dl(0,1,0,0,0,1);dl(0,1,1,-1,0,2);dl(0,0,1,0,1023,3);
+        dl(1,0,2,0,0,4);
+        java.io.StringWriter rows=new java.io.StringWriter();
+        scan.flush(rows,"mtk.live");
+        if(rows.toString().trim().contains("\n"))throw new AssertionError();
+        org.json.JSONObject zero=new org.json.JSONObject(rows.toString());
+        if(zero.getInt("sim")!=2 || zero.getInt("cellIndex")!=2 || zero.getInt("codeword")!=0
+            || zero.getInt("bps")!=0 || zero.getInt("tb")!=0 || zero.has("pci"))throw new AssertionError();
+        java.nio.file.Path dir=java.nio.file.Files.createTempDirectory("radio-export");
+        java.io.File log=dir.resolve("live-1.jsonl").toFile(), out=dir.resolve("test.jsonl").toFile();
+        String expected="[-94,null,-97,null]";
+        String input=rows+"{\"source\":\"mtk.live.lte_cc_meas\",\"sim\":1,\"carriers\":[{"+
+                "\"cc\":1,\"rssiRx\":"+expected+",\"rsrpRx\":[-94,null,-97,null,12],"+
+                "\"sinrRx\":[-94,\"PRIVATE\",-97,{\"id\":1}]}]}\n"+
+                "{\"source\":\"mtk.session\",\"timeMs\":1,\"result\":\"\"}\n";
+        java.nio.file.Files.write(log.toPath(),input.getBytes("UTF-8"));
+        for(int i=0;i<2;i++){
+            if(i==0)LteReport.write(log,out);else UploadQueue.journal(log,out);
+            java.util.List<String> lines=java.nio.file.Files.readAllLines(out.toPath());
+            org.json.JSONObject z=new org.json.JSONObject(lines.get(0));
+            if(z.getInt("cellIndex")!=2 || z.getInt("bps")!=0 || z.getInt("tb")!=0)throw new AssertionError();
+            org.json.JSONObject cc=new org.json.JSONObject(lines.get(1)).getJSONArray("carriers").getJSONObject(0);
+            for(String key:new String[]{"rssiRx","rsrpRx","sinrRx"})
+                if(!expected.equals(cc.getJSONArray(key).toString()))throw new AssertionError(key);
+        }
+        java.nio.file.Files.delete(log.toPath());java.nio.file.Files.delete(out.toPath());java.nio.file.Files.delete(dir);
+        System.out.println("PASS LTE + live antenna positions and secondary PDSCH zero");
+    }
+    public static void main(String[] args) throws Exception {
+        exports();scan=new IcdScan();
         configure(188,0,1000);configure(188,1,1000);expect(snap(1000),"--");
         dl(1,0,1,10,1,1200);expect(snap(1200),"--");
         for(int i=0;i<18;i++)dl(0,i%2,0,100,1,1300+i);
         expect(snap(1400),"+-");
         dl(0,0,1,-1,0,1500);dl(0,1,1,0,1023,1550);expect(snap(1550),"+-");
         dl(0,1,1,0,2,1600);expect(snap(1600),"++");
-        expect(RadioState.merge(snap(1600),null,1,4700),"--");
+        dl(0,1,1,0,0,1800);expect(snap(1800),"++");
+        expect(RadioState.merge(snap(1800),null,1,4700),"--");
         configure(348,0,2000);expect(snap(2000),"--");
         dl(0,0,1,100,0,2000);expect(snap(2000),"--");
+        dl(0,1,1,0,0,2050);expect(snap(2050),"--");
         dl(0,0,1,100,0,2100);expect(snap(2100),"-+");
         send(frame(0x5c415,0).putInt(60,1724).putShort(64,(short)21),2200);
         expect(snap(2200),"--");

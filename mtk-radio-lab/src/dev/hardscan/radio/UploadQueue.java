@@ -119,11 +119,15 @@ final class UploadQueue {
             String k=it.next(); Object v=obj.get(k);
             if(!k.matches("[a-zA-Z][a-zA-Z0-9_]{0,40}") ||
                 k.toLowerCase(Locale.ROOT).matches(".*(lat|lon|gps|secret|password|token|imsi|imei|iccid|msisdn|auth|key|payload|dump|hex|apn|tmsi).*")) continue;
+            if(k.matches("rsrpRx|rssiRx|sinrRx")) {
+                if(v instanceof JSONArray) out.put(k,LteReport.antennas((JSONArray)v));
+                continue;
+            }
             if(v instanceof Number || v instanceof Boolean) out.put(k,v);
             if(v instanceof JSONObject) {
                 JSONObject j=new JSONObject(); metrics((JSONObject)v,j,depth+1); out.put(k,j);
             }
-            if(v instanceof JSONArray && k.matches("pcell|scells|carriers|cqi|rsrpRx|rssiRx|sinrRx|cells|neighbors|events|bands")) {
+            if(v instanceof JSONArray && k.matches("pcell|scells|carriers|cqi|cells|neighbors|events|bands")) {
                 JSONArray a=(JSONArray)v,clean=new JSONArray();
                 for(int i=0;i<a.length();i++) {
                     Object x=a.get(i);

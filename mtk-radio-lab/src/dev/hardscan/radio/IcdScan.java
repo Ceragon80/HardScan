@@ -214,14 +214,17 @@ final class IcdScan {
     private void pdsch(byte[] r, int b, int cw, int slot, long nowMs) {
         int o = 8, cell = (int) bits(r, b, o + 14, 3);
         long bps = bits(r, b, o + 24, 32), bler = bits(r, b, o + 56, 7), ibler = bits(r, b, o + 63, 7), tb = bits(r, b, o + 70, 10);
-        if (bler > 100 || ibler > 100) return;
+        if (bler > 100 || ibler > 100 || bps == 0xffffffffL || tb == 1023) return;
         decoded++;
-        if (bps == 0 && tb == 0) return;
-        if (bps != 0xffffffffL && tb != 1023 && (bps > 0 || tb > 0)
-                && current(slot, cell, nowMs) && nowMs > binding[slot])
-            reception[slot][cell] = nowMs;
-        dlStat[slot][cell][cw] = new long[]{bps, bler, ibler, tb};
-        dlStatMs[slot][cell] = nowMs;
+        if (bps == 0 && tb == 0) {
+            // Export the actual secondary-index observation without refreshing any activity cache.
+            if (cell == 0) return;
+        } else {
+            if (current(slot, cell, nowMs) && nowMs > binding[slot])
+                reception[slot][cell] = nowMs;
+            dlStat[slot][cell][cw] = new long[]{bps, bler, ibler, tb};
+            dlStatMs[slot][cell] = nowMs;
+        }
         pending.append("{\"source\":\"%SRC%.lte_pdsch_stats\",\"sim\":").append(slot + 1).append(",\"cellIndex\":").append(cell)
             .append(",\"codeword\":").append(cw).append(",\"bps\":").append(bps).append(",\"blerPct\":").append(bler)
             .append(",\"iblerPct\":").append(ibler).append(",\"tb\":").append(tb).append(",\"elapsedMs\":").append(nowMs).append("}\n");
