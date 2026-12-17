@@ -1,11 +1,17 @@
 # Radio Lab 2 (MTK Radio Lab) — текущее состояние и как продолжить
 
-Состояние на версию **1.74** (ветка `radio-lab`; до 1.52 работа шла в `ccr-3f116f09-h69jpk`). Файл нужен, чтобы продолжить работу
+Состояние на версию **1.75** (ветка `radio-lab`; до 1.52 работа шла в `ccr-3f116f09-h69jpk`). Файл нужен, чтобы продолжить работу
 в новом чате без потери контекста.
 **Предыдущая сборка:** [1.65 · APK из f305fa0](https://github.com/Ceragon80/HardScan/actions/runs/49991084729/artifacts/17087785931) · [MTK Radio Lab APK для radio-lab](https://github.com/Ceragon80/HardScan/actions/workflows/mtk-radio-lab.yml?query=branch%3Aradio-lab). Проверяйте SHA и статус перед установкой.
 Предыдущая сборка 1.63 — https://github.com/ceragon80/hardscan/actions/runs/49635763888/artifacts/16925950348
 Подробная история находок по версиям — в `README.md` (разделы 0.5x–0.84),
 таблица «что декодируется / что осталось» — в `docs/Radio_Lab_decoding_status.xlsx`.
+
+## 1.75 · Цепи приёма и RLC UL
+
+На вкладке SIM при подключённом потоке MTK под каждой измеренной несущей показаны доступные RSRP и SINR из 0x415f. Позиции слева направо — Rx0, Rx1, Rx2, Rx3. Прочерк сохраняет место пропуска. Соответствие физическим антеннам не проверено.
+
+Блок RLC UL относится ко всей SIM. Из последнего согласованного 0x5c229 за periodMs суммируются newBytes и retxBytes по радиоканалам. Доля повторов равна retx / (pdus − statusSent) по суммам счётчиков. При отсутствии PDU данных вместо процента стоит прочерк. Это счётчики RLC без подтверждения доставки. sentBytes из планировщика не подставляется. После смены основной соты нужен новый отчёт. Данные старше 10 секунд скрываются при обновлении снимка. При источнике Android оба блока отсутствуют.
 
 ## 1.74 · Качество сигнала по несущим LTE
 
@@ -17,10 +23,10 @@
 
 | Группа | Контроль NSG | Собственный поток и обычный экран |
 | --- | --- | --- |
-| CC Measurements | 86 | SIM 1 — 76, SIM 2 — 75. По CC видны EARFCN/PCI, RSRP, RSRQ и SINR. В JSONL также measured, ulEarfcn, TM, CQI, rank и массивы Rx. CQI и RI основной соты частично показаны, детализации по Rx на карточке нет. |
+| CC Measurements | 86 | SIM 1 — 76, SIM 2 — 75. По CC видны EARFCN/PCI, RSRP, RSRQ и SINR. В JSONL также measured, ulEarfcn, TM, CQI, rank и массивы Rx. CQI и RI основной соты частично показаны, с 1.75 показаны RSRP и SINR по Rx, RSSI по Rx остаётся в журнале. |
 | CA config | 1 | На SIM 1 подтверждена пара PCell и SCell. Карточка различает настройку, сигнал и подтверждённый приём. |
 | PDSCH | 138 | SIM 1 — 150 положительных PCell, 26 положительных и 126 явных 0/0 SCell. SIM 2 — нет строк. На экране статус свежего приёма, в JSONL также индекс, codeword, bps и TB. |
-| RLC UL | 30 | SIM 1 — 76. В JSONL есть periodMs, grants, grantBytes, sentBytes, retxPct, unrecoverable и bufferMaxBytes. Отдельной карточки нет. Соответствие bufferMaxBytes полю BSR не установлено. |
+| RLC UL | 30 | SIM 1 — 76. В JSONL есть periodMs, grants, grantBytes, sentBytes, retxPct, unrecoverable и bufferMaxBytes. С 1.75 на экране период, байты новых и повторных PDU и доля повторов по SIM. Соответствие bufferMaxBytes полю BSR не установлено. |
 | Power headroom | Нет сверки | 71 в собственном потоке. PHR участвует в оценке мощности передачи. |
 | MCS, PRB | Нет сверки | Код показывает DL MCS из DSP для индекса 0. Занятые PRB по CC не подтверждены. Ширина полосы их не определяет. |
 | TA, BLER | Нет сверки | В коде TA по RAR и командам MAC, BLER DL по TB и UL по статистике передачи на уровне SIM. Нужна отдельная проверка на синхронных данных, включая свежесть обоих codeword. |

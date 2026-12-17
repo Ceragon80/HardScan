@@ -172,24 +172,39 @@ public class CaCardTest {
         send(frame(0x415f,0).putShort(76,(short)21).putInt(80,1724)
             .putShort(108,(short)31).putInt(112,3250)
             .putShort(244,(short)-90).putShort(246,(short)-255).putShort(248,(short)11)
-            .putShort(436,(short)-110).putShort(438,(short)-14).putShort(440,(short)0),1100);
+            .putShort(436,(short)-110).putShort(438,(short)-14).putShort(440,(short)0)
+            .putShort(582,(short)-94).putShort(584,(short)-255).putShort(586,(short)-97).putShort(588,(short)-255)
+            .putShort(590,(short)0).putShort(594,(short)8),1100);
+        ByteBuffer ul=frame(0x5c229,0).putInt(60,1).putInt(64,500).putInt(76,5).putInt(80,3)
+            .putInt(84,300).putInt(96,1).putInt(104,1).putInt(108,90);
+        send(ul,1110);
         java.util.List<String> labels=new java.util.ArrayList<>();
         GraphPainter p=(GraphPainter)Proxy.newProxyInstance(GraphPainter.class.getClassLoader(),
             new Class[]{GraphPainter.class},(o,m,args)->{
                 if(m.getName().equals("text"))labels.add((String)args[0]);
                 return 0f;
             });
-        RadioState.Snap s=RadioState.merge(snap(1100),null,0,1100);
+        RadioState.Snap s=RadioState.merge(snap(1120),null,0,1120);
         RadioGraph.draw(p,s,360,1,null,0);
+        if(!labels.contains("Rx0–3 · RSRP, дБм   -94 / — / -97 / —") || !labels.contains("Rx0–3 · SINR, дБ   0 / — / 8 / —")
+            || !labels.contains("RLC UL · SIM 1") || !labels.contains("Новые 300 Б · повторно 90 Б")
+            || !labels.contains("За 500 мс · повторы PDU 25.0%"))throw new AssertionError(labels);
+        send(frame(0x5c229,0).putInt(60,1).putInt(64,500),1130);
+        if(!snap(1130).sims[0].rlcUl.endsWith("PDU —"))throw new AssertionError();
+        send(ul.putInt(76,4).putInt(104,0).putInt(108,0),1140);
+        if(!snap(1140).sims[0].rlcUl.endsWith("0.0%"))throw new AssertionError();
         String line="RSRQ -14 дБ · SINR 0 дБ";
         if(!labels.contains(line) || !labels.contains("RSRQ — · SINR 11 дБ")
             || !labels.toString().contains("3250/31"))throw new AssertionError(labels);
         labels.clear();
         RadioGraph.draw(p,s,360,1,null,1);
         RadioGraph.draw(p,RadioState.merge(null,null,0,1200),360,1,null,0);
-        RadioGraph.draw(p,snap(11101),360,1,null,0);
+        RadioGraph.draw(p,snap(11141),360,1,null,0);
         send(frame(0x5c401,0).put(57,(byte)1).putInt(60,3250).putShort(88,(short)32),1200);
         RadioGraph.draw(p,snap(1200),360,1,null,0);
+        send(frame(0x5c401,0).putInt(60,1724).putShort(88,(short)22),1210);
+        if(snap(1210).sims[0].rlcUl!=null || labels.toString().contains("Rx0–3"))throw new AssertionError(labels);
+        System.out.println("PASS live Rx slots and RLC UL bytes, period, repeats and cell change");
         if(labels.contains(line))throw new AssertionError("stale CC");
         scan=new IcdScan();
         System.out.println("PASS live CC quality, missing, zero, SIM, source, expiry and PCI");

@@ -13,7 +13,7 @@ final class RadioState {
     static final int HISTORY = 180;
 
     static final class Carrier {
-        String label;
+        String label, rxPower, rxSinr;
         int rsrp = NONE, rsrq = NONE, sinr = NONE;
         double bwMHz;
         boolean active, androidOnly;
@@ -28,7 +28,7 @@ final class RadioState {
     static final class Sim {
         int slot;
         boolean data, android;
-        String tech, rrc, plmn, cell, extra, icon;
+        String tech, rrc, plmn, cell, extra, icon, rlcUl;
         /** Android: service state other than in service, roaming / shared network (MOCN) note. */
         String service, roam;
         int band = NONE, earfcn = NONE, pci = NONE;

@@ -234,7 +234,12 @@ final class IcdScan {
     }
     ImportDl imported;
 
+    private final String[] ulScreen = new String[2];
+    private final boolean[] rxCurrent = new boolean[2];
+
     private void invalidate(int slot) {
+        rxCurrent[slot] = false;
+        ulScreen[slot] = null;
         if (imported != null) imported.reset(slot);
         binding[slot] = 0;
         java.util.Arrays.fill(reception[slot], 0);
@@ -789,6 +794,10 @@ final class IcdScan {
         c.eci = u32(r, b + 28);
         c.pci = u16(r, b + 32);
         CellId prior = cellIds[slot].get(c.cc);
+        if (c.cc == 0 && (prior == null || prior.pci != c.pci || prior.earfcn != c.earfcn || prior.eci != c.eci)) {
+            ulScreen[slot] = null;
+            rxCurrent[slot] = false;
+        }
         if (binding[slot] != 0 && (!matches(slot, c.cc, c.earfcn, c.pci)
                 || (prior != null && c.cc == 0 && prior.eci != c.eci))) invalidate(slot);
         if (c.cc == 0 && c.earfcn == -1 && c.pci == 0xffff) {
@@ -909,6 +918,8 @@ final class IcdScan {
         long unrec = u32(r, b) >>> 8;
         StringBuilder row = new StringBuilder("{\"source\":\"%SRC%.lte_rlc_ul\",\"sim\":").append(slot + 1)
             .append(",\"icd\":\"0x5c229\",\"periodMs\":").append(period).append(",\"unrecoverable\":").append(unrec).append(",\"rbs\":[");
+        long newBytes = 0, repeatBytes = 0;
+        boolean validCounts = true;
         long pdus = 0, retx = 0, nacks = 0, status = 0, expiries = 0;
         StringBuilder per = new StringBuilder();
         for (int k = 0; k < blocks; k++) {
@@ -919,6 +930,10 @@ final class IcdScan {
             String rb = rbName(cfg);
             if (t > 0) per.append(per.length() == 0 ? "" : ", ").append(rb).append(' ').append(fresh).append(" PDU ").append(bytes).append(" Б")
                 .append(rt > 0 ? " повт. " + rt : "").append(nk > 0 ? " NACK " + nk : "").append(st > 0 ? " STATUS↓ " + st : "");
+            validCounts &= t == fresh + st + rt && t != 0xffffffffL && bytes != 0xffffffffL && rtBytes != 0xffffffffL
+                && (fresh > 0 || bytes == 0) && (rt > 0 || rtBytes == 0);
+            newBytes += bytes;
+            repeatBytes += rtBytes;
             pdus += t;
             retx += rt;
             nacks += nk;
@@ -938,6 +953,9 @@ final class IcdScan {
         row.append(']');
         if (voiceRb[slot] != null) row.append(",\"voiceRb\":\"").append(voiceRb[slot]).append('"');
         long data = pdus - status;
+        ulScreen[slot] = validCounts ? "Новые " + newBytes + " Б · повторно " + repeatBytes + " Б\n"
+            + "За " + period + " мс · повторы PDU "
+            + (data > 0 ? String.format(Locale.ROOT, "%.1f%%", 100.0 * retx / data) : "—") : null;
         if (data > 0) row.append(",\"retxPct\":").append(String.format(Locale.ROOT, "%.1f", 100.0 * retx / data));
         harqTb[slot] = (int) Math.min(Integer.MAX_VALUE, data * 1000 / period);
         harqNack[slot] = (int) retx;
@@ -1100,6 +1118,9 @@ final class IcdScan {
             list.add(cc);
         }
         if (list.isEmpty()) return;
+        for (Cc old : carriers[slot]) for (Cc next : list)
+            if (old.index == next.index && (old.pci != next.pci || old.earfcn != next.earfcn)) ulScreen[slot] = null;
+        rxCurrent[slot] = true;
         carriers[slot] = list;
         ms[slot] = nowMs;
         decoded++;
@@ -1206,12 +1227,27 @@ final class IcdScan {
 
     /** Compact NSG-style lines for one SIM; false when the SIM has nothing fresh. */
     /** Serving LTE cell of the SIM for the graphic screen (same freshness rules as overview). */
+    private static String rxValues(Cc c, boolean power) {
+        StringBuilder values = new StringBuilder();
+        boolean any = false;
+        for (int a = 0; a < 4; a++) {
+            if (a > 0) values.append(" / ");
+            int v = power ? c.rsrp4[a] : c.sinr4[a];
+            if (c.rsrp4[a] < 0 && c.rsrp4[a] > -255 && v > -255 && v < 255) {
+                values.append(v);
+                any = true;
+            } else values.append("—");
+        }
+        return any ? values.toString() : null;
+    }
+
     void fill(RadioState.Sim m, int slot, long nowMs) {
         boolean meas = fresh(ms[slot], nowMs);
         boolean id = cellMs[slot] >= screenSince && cellMs[slot] != 0 && nowMs - cellMs[slot] <= FRESH_MS * 6;
         if (!meas && !id && !(fresh(dlMs[slot], nowMs) && dlBps[slot] > 0)
                 && !(fresh(ulMs[slot], nowMs) && ulBps[slot] > 0)) return;
         m.tech = "LTE";
+        if (fresh(harqMs[slot], nowMs)) m.rlcUl = ulScreen[slot];
         if (rrc[slot] >= 0 && fresh(rrcMs[slot], nowMs)) m.rrc = RRC_RU[rrc[slot]];
         CellId pc = id ? cellIds[slot].get(0) : null;
         if (id && pc != null) {
@@ -1233,6 +1269,10 @@ final class IcdScan {
             mark(k, slot, c.index, c.earfcn, c.pci, nowMs);
             k.active = c.measured;
             if (ci != null && ci.earfcn == c.earfcn && ci.dlBw > 0 && ci.dlBw < 255) k.bwMHz = ci.dlBw / 10.0;
+            if (c.measured && rxCurrent[slot]) {
+                k.rxPower = rxValues(c, true);
+                k.rxSinr = rxValues(c, false);
+            }
             if (c.measured) { k.rsrp = c.rsrp; k.rsrq = c.rsrq; k.sinr = c.sinr; }
             else if (c.index > 0 && c.index < 8) {
                 // An SCell row without values between two measured ones: keep the last values for FRESH_MS.

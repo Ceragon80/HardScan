@@ -179,6 +179,7 @@ final class RadioGraph {
                                 x0, y, 13 * d, false, TEXT, GraphPainter.LEFT);
                         y += 4 * d;
                     }
+                    rxRows(k, x0);
                     boolean rx = k.rxUntil > 0 && frameMs <= k.rxUntil;
                     String status = k.active ? "Сигнал виден" :
                             k.configUntil > 0 && frameMs <= k.configUntil ? "Настроена" : "Статус не уточнён";
@@ -195,6 +196,20 @@ final class RadioGraph {
             y += 18 * d;
             p.text("Состав несущих — по данным модема при замере с root.", x0, y, 13 * d, false, DIM, GraphPainter.LEFT);
             y += 4 * d;
+        }
+        if (!sim.android && sim.lte()) {
+            if (sim.carriers.size() == 1 && sim.carriers.get(0).rxPower != null) {
+                RadioState.Carrier k = sim.carriers.get(0);
+                section(k.label, x0);
+                rxRows(k, x0);
+            }
+            if (sim.rlcUl != null) {
+                section("RLC UL · SIM " + (sim.slot + 1), x0);
+                for (String line : sim.rlcUl.split("\n")) {
+                    y += 17 * d;
+                    p.text(line, x0, y, 13 * d, false, TEXT, GraphPainter.LEFT);
+                }
+            }
         }
         // Neighbours.
         if (!sim.neighbours.isEmpty()) {
@@ -237,6 +252,17 @@ final class RadioGraph {
     }
 
     /** A thin labelled bar for a carrier or neighbour. */
+    private void rxRows(RadioState.Carrier k, float x0) {
+        if (k.rxPower == null) return;
+        y += 16 * d;
+        p.text("Rx0–3 · RSRP, дБм   " + k.rxPower, x0, y, 12 * d, false, TEXT, GraphPainter.LEFT);
+        if (k.rxSinr != null) {
+            y += 16 * d;
+            p.text("Rx0–3 · SINR, дБ   " + k.rxSinr, x0, y, 12 * d, false, TEXT, GraphPainter.LEFT);
+        }
+        y += 4 * d;
+    }
+
     private static String quality(int value) {
         return value == RadioState.NONE || value == -255 || value == 255 ? "—" : value + " дБ";
     }
