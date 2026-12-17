@@ -172,7 +172,13 @@ final class RadioGraph {
             for (RadioState.Carrier k : sim.carriers)
                 if (k.androidOnly) bar(k.label, RadioState.NONE, "уровень — только с root", -140, -44, new int[]{-110, -100, -90, -80}, x0, x1);
                 else {
-                    bar(k.label + (k.bwMHz > 0 ? " · " + RadioState.mhz(k.bwMHz) + " МГц" : ""), k.active ? k.rsrp : RadioState.NONE, k.active ? "RSRP " + k.rsrp + " · SINR " + k.sinr : "нет замера", -140, -44, new int[]{-110, -100, -90, -80}, x0, x1);
+                    bar(k.label + (k.bwMHz > 0 ? " · " + RadioState.mhz(k.bwMHz) + " МГц" : ""), k.active ? k.rsrp : RadioState.NONE, k.active ? "RSRP " + k.rsrp + " дБм" : "нет замера", -140, -44, new int[]{-110, -100, -90, -80}, x0, x1);
+                    if (k.active) {
+                        y += 13 * d;
+                        p.text("RSRQ " + quality(k.rsrq) + " · SINR " + quality(k.sinr),
+                                x0, y, 13 * d, false, TEXT, GraphPainter.LEFT);
+                        y += 4 * d;
+                    }
                     boolean rx = k.rxUntil > 0 && frameMs <= k.rxUntil;
                     String status = k.active ? "Сигнал виден" :
                             k.configUntil > 0 && frameMs <= k.configUntil ? "Настроена" : "Статус не уточнён";
@@ -231,6 +237,10 @@ final class RadioGraph {
     }
 
     /** A thin labelled bar for a carrier or neighbour. */
+    private static String quality(int value) {
+        return value == RadioState.NONE || value == -255 || value == 255 ? "—" : value + " дБ";
+    }
+
     private void bar(String label, int v, String value, int lo, int hi, int[] th, float x0, float x1) {
         float base = y + 16 * d;
         p.text(label, x0, base, 13 * d, false, TEXT, GraphPainter.LEFT);

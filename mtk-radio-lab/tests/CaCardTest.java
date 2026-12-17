@@ -166,6 +166,34 @@ public class CaCardTest {
         reject(buf.toByteArray());
         System.out.println("PASS NSG read: LTE ICD only, gzip, ZIP, legacy DMF and invalid inputs");
     }
+    static void liveCc(){
+        scan=new IcdScan();
+        configure(31,1,1000);
+        send(frame(0x415f,0).putShort(76,(short)21).putInt(80,1724)
+            .putShort(108,(short)31).putInt(112,3250)
+            .putShort(244,(short)-90).putShort(246,(short)-255).putShort(248,(short)11)
+            .putShort(436,(short)-110).putShort(438,(short)-14).putShort(440,(short)0),1100);
+        java.util.List<String> labels=new java.util.ArrayList<>();
+        GraphPainter p=(GraphPainter)Proxy.newProxyInstance(GraphPainter.class.getClassLoader(),
+            new Class[]{GraphPainter.class},(o,m,args)->{
+                if(m.getName().equals("text"))labels.add((String)args[0]);
+                return 0f;
+            });
+        RadioState.Snap s=RadioState.merge(snap(1100),null,0,1100);
+        RadioGraph.draw(p,s,360,1,null,0);
+        String line="RSRQ -14 дБ · SINR 0 дБ";
+        if(!labels.contains(line) || !labels.contains("RSRQ — · SINR 11 дБ")
+            || !labels.toString().contains("3250/31"))throw new AssertionError(labels);
+        labels.clear();
+        RadioGraph.draw(p,s,360,1,null,1);
+        RadioGraph.draw(p,RadioState.merge(null,null,0,1200),360,1,null,0);
+        RadioGraph.draw(p,snap(11101),360,1,null,0);
+        send(frame(0x5c401,0).put(57,(byte)1).putInt(60,3250).putShort(88,(short)32),1200);
+        RadioGraph.draw(p,snap(1200),360,1,null,0);
+        if(labels.contains(line))throw new AssertionError("stale CC");
+        scan=new IcdScan();
+        System.out.println("PASS live CC quality, missing, zero, SIM, source, expiry and PCI");
+    }
     static void tabs(){
         RadioState.Snap s=new RadioState.Snap();
         for(int i=0;i<2;i++){
@@ -227,6 +255,7 @@ public class CaCardTest {
     public static void main(String[] args) throws Exception {
         pdschImport();
         imports();
+        liveCc();
         tabs();
         sources();
         exports();scan=new IcdScan();
