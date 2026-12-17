@@ -512,7 +512,64 @@ public class CaCardTest {
             || s.sims[0].rsrp!=RadioState.NONE || !s.sims[0].carriers.isEmpty())throw new AssertionError("reconnect");
         scan=new IcdScan();
     }
+    static void dspFrame(L1CellScan cells,long now,int id,int len,int simCc,boolean pdsch,int mcs) throws IOException {
+        ByteBuffer b=ByteBuffer.allocate(20+len).order(ByteOrder.LITTLE_ENDIAN);
+        b.putInt(0,0x10efcaac).putInt(4,4+len).put(8,(byte)16).put(9,(byte)0x96);
+        b.put(16,(byte)1).put(17,(byte)(2+len)).putShort(18,(short)id);
+        b.put(20,(byte)simCc).put(21,(byte)(pdsch?2:0)).put(26,(byte)mcs);
+        for(byte v:b.array())cells.accept(v&255,now,null);
+    }
+    static void dspMcs() throws IOException {
+        L1CellScan cells=new L1CellScan();
+        LteL1Stream dsp=cells.dsp;
+        StringWriter log=new StringWriter();
+        dspFrame(cells,1000,0x1c0e,14,0,true,14);
+        dsp.maybeWrite(log,"mtk.live.l1_lte",1000,1000,true);
+        dsp.maybeWrite(log,"mtk.live.l1_lte",2000,1000,true);
+        if(!log.toString().contains("\"maxMcs\":14"))throw new AssertionError(log);
+        log.getBuffer().setLength(0);
+        dspFrame(cells,5500,0x1c0e,14,0,false,9);
+        dspFrame(cells,5700,0xb311,10,0,false,0);
+        dspFrame(cells,5900,0x1c1d,17,0,false,0);
+        if(dsp.mcsReport(0,0,6000).mcs!=14 || dsp.mcsReport(0,0,6001)!=null)throw new AssertionError("DSP revived MCS");
+        if(dsp.summary(6001,0).contains("MCS"))throw new AssertionError("DSP summary");
+        dsp.maybeWrite(log,"mtk.live.l1_lte",6001,1000,true);
+        if(!log.toString().contains("crcFail") || log.toString().contains("maxMcs") || log.toString().contains("maxTbSize"))
+            throw new AssertionError(log);
+        dspFrame(cells,6100,0x1c0e,14,1,true,8);
+        dspFrame(cells,6100,0x1c0e,14,4,true,9);
+        if(dsp.mcsReport(0,0,6100)!=null || dsp.mcsReport(1,0,6100).mcs!=8 || dsp.mcsReport(0,1,6100).mcs!=9)
+            throw new AssertionError("SIM or CC");
+        dspFrame(cells,6200,0x1c0e,14,0,true,0);
+        RadioState.Snap s=new RadioState.Snap();s.fromModem=true;s.nowMs=6200;s.sims[0].tech="LTE";
+        RadioState.lteExtras(s.sims[0],cells,0,s.nowMs);
+        java.util.List<String> labels=new java.util.ArrayList<>();
+        GraphPainter p=(GraphPainter)Proxy.newProxyInstance(GraphPainter.class.getClassLoader(),
+            new Class[]{GraphPainter.class},(o,m,args)->{if(m.getName().equals("text"))labels.add((String)args[0]);return 0f;});
+        for(long now:new long[]{6200,11201}){
+            s.nowMs=now;labels.clear();RadioGraph.draw(p,s,320,1,null,0,false);
+            int j=labels.indexOf("MCS DL · максимум в отчёте");
+            if(j<0 || !(now==6200?"0":"—").equals(labels.get(j+1)) ||
+                !labels.contains("Модуляция DL · оценка "+(now==6200?"QPSK":"—")))throw new AssertionError(labels);
+        }
+        log.getBuffer().setLength(0);
+        dsp.maybeWrite(log,"mtk.live.l1_lte",11201,1000,true);
+        if(log.toString().contains("maxMcs") || log.toString().contains("maxTbSize"))throw new AssertionError(log);
+        dspFrame(cells,11300,0x1c0e,14,0,true,255);
+        if(dsp.mcsReport(0,0,11300)!=null)throw new AssertionError("sentinel");
+        cells=new L1CellScan();dsp=cells.dsp;log.getBuffer().setLength(0);
+        dspFrame(cells,100,0x1c0e,14,0,true,0);
+        dsp.maybeWrite(log,"nsg.l1_lte",100,4000000,false);
+        dsp.maybeWrite(log,"nsg.l1_lte",4000100,4000000,false);
+        if(!log.toString().contains("\"maxMcs\":0"))throw new AssertionError(log);
+        log.getBuffer().setLength(0);
+        dspFrame(cells,4100100,0xb311,10,0,false,0);
+        dsp.maybeWrite(log,"nsg.l1_lte",8000100,4000000,false);
+        if(log.toString().contains("maxMcs"))throw new AssertionError(log);
+        System.out.println("PASS DSP RX_INFO MCS expiry, report maximum, zero, SIM, CC, graph and both exports");
+    }
     public static void main(String[] args) throws Exception {
+        dspMcs();
         pdschImport();
         imports();
         broadcastCard();

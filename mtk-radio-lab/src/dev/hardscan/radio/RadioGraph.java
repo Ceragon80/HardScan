@@ -251,9 +251,13 @@ final class RadioGraph {
         java.util.List<String> chips = new java.util.ArrayList<>();
         if (sim.lte()) {
             metricRow(true,new String[]{"RSSI, дБм","CQI","RI"},sim.rssi,sim.cqi,sim.ri);
-            metricRow(true,new String[]{"BLER DL, %","BLER UL, %","MCS DL"},sim.blerDl,sim.blerUl,sim.mcsDl);
+            metricRow(true,new String[]{"BLER DL, %","BLER UL, %"},sim.blerDl,sim.blerUl);
+            boolean mcs = !sim.android && sim.mcsDl != RadioState.NONE && frameMs <= sim.mcsUntil;
             y += 18*d;
-            p.text("Модуляция DL · "+(sim.modDl==null?"—":"≈ "+sim.modDl),x0,y,13*d,false,TEXT,GraphPainter.LEFT);
+            p.text("MCS DL · максимум в отчёте",x0,y,13*d,false,TEXT,GraphPainter.LEFT);
+            p.text(mcs ? String.valueOf(sim.mcsDl) : "—",x1,y,14*d,true,TEXT,GraphPainter.RIGHT);
+            y += 18*d;
+            p.text("Модуляция DL · оценка "+(!mcs || sim.modDl==null?"—":sim.modDl),x0,y,13*d,false,TEXT,GraphPainter.LEFT);
             y += 18*d;
             p.text(sim.android ? "HO — · освобождений —" : "HO "+sim.handovers+" · освобождений "+sim.releases,x0,y,12*d,false,DIM,GraphPainter.LEFT);
         }

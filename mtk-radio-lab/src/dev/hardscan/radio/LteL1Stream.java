@@ -33,7 +33,12 @@ final class LteL1Stream {
         long tput1, tput2, maxTb;
         long crcOne, crcMedium, crcLong, crcConsecutive;
         boolean crcSeen, tbSeen;
-        long lastMs;
+        long lastMs, mcsMs;
+        boolean mcsPending;
+
+        boolean freshMcs(long now) {
+            return mcs >= 0 && now >= mcsMs && now - mcsMs <= 5000;
+        }
 
         Carrier(int sim, int cc) {
             this.sim = sim;
@@ -44,10 +49,9 @@ final class LteL1Stream {
     private final Map<Integer, Carrier> carriers = new TreeMap<>();
 
     /** Last PDSCH MCS of a carrier while fresh (5 s), else -1. */
-    synchronized int mcs(int sim, int cc, long nowMs) {
-        for (Carrier k : carriers.values())
-            if (k.sim == sim && k.cc == cc) return k.mcs >= 0 && nowMs - k.lastMs <= 5000 && nowMs >= k.lastMs ? k.mcs : -1;
-        return -1;
+    synchronized Carrier mcsReport(int sim, int cc, long nowMs) {
+        Carrier k = carriers.get(sim * 16 + cc);
+        return k != null && k.freshMcs(nowMs) ? k : null;
     }
     private long nextWrite = Long.MIN_VALUE;
 
@@ -95,6 +99,9 @@ final class LteL1Stream {
                 k.riMax = p[7] & 255;
                 if (pdsch) {
                     k.mcs = p[8] & 255;
+                    if (k.mcs > 31) k.mcs = -1;
+                    k.mcsMs = nowMs;
+                    k.mcsPending = k.mcs >= 0;
                     k.maxTb = u(9, 4);
                 }
                 break;
@@ -166,7 +173,8 @@ final class LteL1Stream {
                 .append(",\"cc\":").append(k.cc);
             if (k.cqiN > 0) s.append(",\"cqiAvg\":").append(String.format(Locale.ROOT, "%.2f", (double) k.cqiSum / k.cqiN))
                 .append(",\"cqiN\":").append(k.cqiN).append(",\"ri\":").append(k.ri).append(",\"riMax\":").append(k.riMax);
-            if (k.mcs >= 0) s.append(",\"maxMcs\":").append(k.mcs).append(",\"maxTbSize\":").append(k.maxTb);
+            // Import clocks are byte offsets. Both exports consume a report only once.
+            if (k.mcsPending && (!live || k.freshMcs(clock))) s.append(",\"maxMcs\":").append(k.mcs).append(",\"maxTbSize\":").append(k.maxTb);
             if (k.snrN > 0) s.append(",\"snrAvg\":").append(String.format(Locale.ROOT, "%.2f", (double) k.snrSum / k.snrN))
                 .append(",\"blerX100\":").append(k.blerX100);
             if (k.rsrp != null) s.append(",\"rsrp\":[").append(k.rsrp[0]).append(',').append(k.rsrp[1]).append(',')
@@ -177,6 +185,7 @@ final class LteL1Stream {
                 .append(k.crcLong).append(',').append(k.crcConsecutive).append(']');
             s.append(live ? ",\"elapsedMs\":" : ",\"byteOffset\":").append(clock).append("}\n");
             out.write(s.toString());
+            k.mcsPending = false;
             k.cqiSum = k.cqiN = k.snrSum = k.snrN = 0;
         }
     }
@@ -189,7 +198,7 @@ final class LteL1Stream {
             any = true;
             t.append(k.sim == dataSim ? "SIM данных" : "SIM " + k.sim).append(" · CC").append(k.cc).append('\n');
             if (k.cqi != Integer.MIN_VALUE) t.append("  CQI ").append(k.cqi).append(" · RI код ").append(k.ri).append(" (макс ").append(k.riMax).append(')')
-                .append(k.mcs >= 0 ? " · MCS макс " + k.mcs : "").append('\n');
+                .append(k.freshMcs(nowMs) ? " · MCS DL · максимум в отчёте " + k.mcs : "").append('\n');
             if (k.snr != Integer.MIN_VALUE) t.append("  SNR ").append(k.snr).append(" дБ · BLER ×100 ").append(k.blerX100).append('\n');
             if (k.rsrp != null) t.append("  RSRP 4 антенны ").append(k.rsrp[0]).append(" / ").append(k.rsrp[1]).append(" / ")
                 .append(k.rsrp[2]).append(" / ").append(k.rsrp[3]).append(" дБм\n");

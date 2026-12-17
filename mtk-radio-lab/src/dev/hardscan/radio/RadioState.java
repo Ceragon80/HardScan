@@ -57,6 +57,7 @@ final class RadioState {
         String codec, ta;
         // LTE, computed (1.58): path loss = SIB2 referenceSignalPower − RSRP; Tx ≈ Pcmax − PHR; DL modulation by MCS.
         int pathLoss = NONE, txDbm = NONE, mcsDl = NONE;
+        long mcsUntil;
         String modDl;
         final List<Carrier> carriers = new ArrayList<>();
         final List<Neighbour> neighbours = new ArrayList<>();
@@ -180,10 +181,11 @@ final class RadioState {
             int pcmax = si != null && si.pMax != Integer.MIN_VALUE ? Math.min(23, si.pMax) : 23;
             m.txDbm = Math.min(pcmax, pcmax - ph);   // PHR = Pcmax − P_PUSCH; negative PHR: power-limited at Pcmax
         }
-        int mcs = cells.dsp.mcs(slot, 0, nowMs);
-        if (mcs >= 0 && mcs <= 31) {
-            m.mcsDl = mcs;
-            m.modDl = modulation(mcs, Boolean.TRUE.equals(cells.ota.meas[slot].qam256));
+        LteL1Stream.Carrier report = cells.dsp.mcsReport(slot, 0, nowMs);
+        if (report != null && report.mcsMs >= cells.icd.screenSince) {
+            m.mcsDl = report.mcs;
+            m.mcsUntil = report.mcsMs + 5000;
+            m.modDl = modulation(report.mcs, Boolean.TRUE.equals(cells.ota.meas[slot].qam256));
         }
     }
 
