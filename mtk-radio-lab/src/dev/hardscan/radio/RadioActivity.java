@@ -170,6 +170,7 @@ public final class RadioActivity extends Activity {
             final int slot=i;
             LinearLayout.LayoutParams tab=new LinearLayout.LayoutParams(0,-2,1);
             if(i==1)tab.leftMargin=(int)(10*dp);
+            simTabs[i].setPadding(0,(int)(8*dp),0,(int)(8*dp));
             tabs.addView(simTabs[i],tab);
             simTabs[i].setOnClickListener(v->{
                 graph.selectSlot(slot);
@@ -183,6 +184,20 @@ public final class RadioActivity extends Activity {
             });
         }
         simTabs[getPreferences(0).getInt("displaySlot",0)==1?1:0].performClick();
+        TextView detail=pill("Несущие",0xff2a303a,RadioGraph.TEXT);
+        detail.setTextSize(14);
+        detail.setPadding((int)(6*dp),(int)(9*dp),(int)(6*dp),(int)(9*dp));
+        LinearLayout.LayoutParams detailLp=new LinearLayout.LayoutParams(0,-2,1.2f);
+        detailLp.leftMargin=(int)(8*dp);
+        tabs.addView(detail,detailLp);
+        detail.setOnClickListener(v->{
+            boolean on=!detail.isSelected();
+            detail.setSelected(on);
+            setPill(detail,on?"Обзор":"Несущие",on?RadioGraph.BLUE:0xff2a303a,true);
+            detail.setTextColor(on?0xff0e1116:RadioGraph.TEXT);
+            graph.showCarriers(on);
+            sc.scrollTo(0,0);
+        });
         normalPage.addView(tabs);
         sc.addView(graph,new FrameLayout.LayoutParams(-1,-2));
         normalPage.addView(sc,new LinearLayout.LayoutParams(-1,0,1));

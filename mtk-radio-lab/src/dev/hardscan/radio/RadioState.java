@@ -13,7 +13,9 @@ final class RadioState {
     static final int HISTORY = 180;
 
     static final class Carrier {
-        String label, rxPower, rxSinr;
+        String label, rxPower, rxSinr, rxRssi, ulChannel;
+        int cqi0 = NONE, ri = NONE, tm = NONE;
+        long measuredUntil;
         int rsrp = NONE, rsrq = NONE, sinr = NONE;
         double bwMHz;
         boolean active, androidOnly;

@@ -1244,13 +1244,13 @@ final class IcdScan {
 
     /** Compact NSG-style lines for one SIM; false when the SIM has nothing fresh. */
     /** Serving LTE cell of the SIM for the graphic screen (same freshness rules as overview). */
-    private static String rxValues(Cc c, boolean power) {
+    private static String rxValues(Cc c, int[] samples) {
         StringBuilder values = new StringBuilder();
         boolean any = false;
         for (int a = 0; a < 4; a++) {
             if (a > 0) values.append(" / ");
-            int v = power ? c.rsrp4[a] : c.sinr4[a];
-            if (c.rsrp4[a] < 0 && c.rsrp4[a] > -255 && v > -255 && v < 255) {
+            int v = samples[a];
+            if ((samples != c.rssi4 || v < 0) && c.rsrp4[a] < 0 && c.rsrp4[a] > -255 && v > -255 && v < 255) {
                 values.append(v);
                 any = true;
             } else values.append("—");
@@ -1300,8 +1300,18 @@ final class IcdScan {
             k.active = c.measured;
             if (ci != null && ci.earfcn == c.earfcn && ci.dlBw > 0 && ci.dlBw < 255) k.bwMHz = ci.dlBw / 10.0;
             if (c.measured && rxCurrent[slot]) {
-                k.rxPower = rxValues(c, true);
-                k.rxSinr = rxValues(c, false);
+                k.measuredUntil = ms[slot] + FRESH_MS;
+                double[] band = RadioState.lteBand(c.earfcn);
+                if (c.index == 0 && band != null && band[4] > 0) {
+                    int pair = c.earfcn + 18000;
+                    k.ulChannel = "UL EARFCN " + pair + (c.ulEarfcn == pair ? " · модем" : " · расчёт FDD");
+                }
+                if (c.raw[0] >= 1 && c.raw[0] <= 10) k.tm = c.raw[0];
+                if (c.raw[3] >= 1 && c.raw[3] <= 8) k.ri = c.raw[3];
+                if (c.raw[1] >= 0 && c.raw[1] <= 15) k.cqi0 = c.raw[1];
+                k.rxPower = rxValues(c, c.rsrp4);
+                k.rxRssi = rxValues(c, c.rssi4);
+                k.rxSinr = rxValues(c, c.sinr4);
             }
             if (c.measured) { k.rsrp = c.rsrp; k.rsrq = c.rsrq; k.sinr = c.sinr; }
             else if (c.index > 0 && c.index < 8) {
@@ -1321,7 +1331,7 @@ final class IcdScan {
             int rssi = -255;
             for (int v : c.rssi4) rssi = Math.max(rssi, v);
             if (rssi > -255) m.rssi = rssi;
-            if (c.raw[1] >= 0) { m.cqi = c.raw[1]; m.ri = c.raw[3]; }
+            m.cqi = k.cqi0; m.ri = k.ri;
             long tb = 0, bad = 0;
             for (int k2 = 0; k2 < 8; k2++) {
                 if (dlStatMs[slot][k2] == 0 || nowMs - dlStatMs[slot][k2] > FRESH_MS) continue;

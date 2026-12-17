@@ -266,6 +266,35 @@ public class CaCardTest {
         scan=new IcdScan();
         System.out.println("PASS dual SIM PLMN, missing identity, FDD, TDD, SDL and DMF progress");
     }
+    static void carrierPage(){
+        scan=new IcdScan();
+        send(frame(0x415f,0).putShort(76,(short)11).putInt(80,525).putInt(84,18525)
+            .putShort(244,(short)-90).putShort(252,(short)4).putShort(254,(short)0).putShort(258,(short)2)
+            .putShort(382,(short)-66).putShort(390,(short)-91)
+            .putShort(108,(short)31).putInt(112,3250).putShort(436,(short)-103)
+            .putShort(444,(short)3).putShort(446,(short)12).putShort(450,(short)1),1000);
+        send(frame(0x415f,1).putShort(76,(short)12).putInt(80,1575).putInt(84,3)
+            .putShort(244,(short)-88).putShort(254,(short)-1).putShort(256,(short)-1),1000);
+        RadioState.Snap s=snap(1000);scan.fill(s.sims[1],1,1000);
+        s=RadioState.merge(s,null,0,1000);
+        java.util.List<String> labels=new java.util.ArrayList<>();
+        GraphPainter p=(GraphPainter)Proxy.newProxyInstance(GraphPainter.class.getClassLoader(),
+            new Class[]{GraphPainter.class},(o,m,args)->{if(m.getName().equals("text"))labels.add((String)args[0]);return 0f;});
+        RadioGraph.draw(p,s,360,1,null,0,true);
+        int j=labels.indexOf("CQI CW0");
+        if(j<0 || !"0".equals(labels.get(j+1)) || !"2".equals(labels.get(j+3)) || !"4".equals(labels.get(j+5))
+            || !labels.contains("12") || !labels.contains("UL EARFCN 18525 · модем")
+            || !labels.toString().contains("-66 / — / — / —"))throw new AssertionError(labels);
+        labels.clear();RadioGraph.draw(p,s,360,1,null,1,true);
+        j=labels.indexOf("CQI CW0");
+        if(j<0 || !"—".equals(labels.get(j+1)) || !"—".equals(labels.get(j+3)) || !"—".equals(labels.get(j+5))
+            || labels.contains("12") || !labels.contains("UL EARFCN 19575 · расчёт FDD"))throw new AssertionError(labels);
+        labels.clear();s.nowMs=11001;RadioGraph.draw(p,s,360,1,null,0,true);
+        s.fromModem=false;RadioGraph.draw(p,s,360,1,null,0,true);
+        if(labels.contains("12") || labels.contains("-90") || labels.toString().contains("18525"))throw new AssertionError(labels);
+        scan=new IcdScan();RadioState.reset();
+        System.out.println("PASS LTE carrier page, CW0 zero, RI, TM, RSSI, UL validation, dual SIM and expiry");
+    }
     static void liveCc(){
         scan=new IcdScan();
         configure(31,1,1000);
@@ -373,6 +402,7 @@ public class CaCardTest {
         broadcastCard();
         metadata();
         networkCard();
+        carrierPage();
         liveCc();
         tabs();
         sources();

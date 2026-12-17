@@ -30,8 +30,69 @@ final class RadioGraph {
     }
 
     static float draw(GraphPainter p, RadioState.Snap s, float width, float density, String hint, int selected) {
+        return draw(p, s, width, density, hint, selected, false);
+    }
+
+    static float draw(GraphPainter p, RadioState.Snap s, float width, float density, String hint, int selected, boolean carriers) {
         RadioGraph g = new RadioGraph(p, width, density);
+        if (carriers && selected >= 0 && s != null) return g.carrierPage(s, selected);
         return g.all(s, hint, selected);
+    }
+
+    private float carrierPage(RadioState.Snap s, int slot) {
+        RadioState.Sim sim = s.sims[slot];
+        float x = 22*d;
+        y = 8*d;
+        section("SIM " + (slot+1) + " · LTE · " + (s.fromModem ? "модем" : "Android"), x);
+        if (!s.fromModem || !sim.lte() || sim.carriers.isEmpty()) {
+            p.text(s.fromModem ? "Нет данных о несущих этой SIM" : "Для детализации нужен поток модема",
+                    x, y+28*d, 14*d, false, DIM, GraphPainter.LEFT);
+            return y+60*d;
+        }
+        for (RadioState.Carrier k : sim.carriers) {
+            boolean fresh = k.measuredUntil > 0 && s.nowMs <= k.measuredUntil;
+            boolean rx = k.rxUntil > 0 && s.nowMs <= k.rxUntil;
+            float top = y+12*d;
+            boolean branches = fresh && k.rxPower != null;
+            boolean uplink = fresh && k.ulChannel != null;
+            float bottom = top+((branches?214:154)+(uplink?19:0))*d;
+            p.rect(10*d,top,width-10*d,bottom,14*d,CARD);
+            y = top+23*d;
+            p.text(k.label, x,y,15*d,true,TEXT,GraphPainter.LEFT);
+            if (k.bwMHz>0) p.text(RadioState.mhz(k.bwMHz)+" МГц",width-x,y,13*d,false,BLUE,GraphPainter.RIGHT);
+            y += 19*d;
+            p.text((fresh ? "Есть замер" : "Нет свежего замера") + (rx ? " · Приём PDSCH" : " · Приём не подтверждён"),
+                    x,y,12*d,false,rx?GREEN:DIM,GraphPainter.LEFT);
+            if (uplink) {
+                y += 19*d;
+                p.text(k.ulChannel,x,y,12*d,false,BLUE,GraphPainter.LEFT);
+            }
+            metricRow(fresh, new String[]{"RSRP, дБм","RSRQ, дБ","SINR, дБ"}, k.rsrp,k.rsrq,k.sinr);
+            metricRow(fresh, new String[]{"CQI CW0","RI","TM"}, k.cqi0,k.ri,k.tm);
+            if (branches) {
+                y += 7*d;
+                rxRows(k,x);
+                if (k.rxRssi != null) {
+                    y += 12*d;
+                    p.text("Rx0–3 · RSSI, дБм   "+k.rxRssi,x,y,12*d,false,TEXT,GraphPainter.LEFT);
+                }
+            }
+            y = bottom;
+        }
+        y += 22*d;
+        p.text("RI — индикатор ранга из отчёта",x,y,12*d,false,DIM,GraphPainter.LEFT);
+        return y+20*d;
+    }
+
+    private void metricRow(boolean fresh, String[] labels, int... values) {
+        for (int j=0;j<3;j++) {
+            float x=22*d+j*(width-44*d)/3;
+            int v=values[j];
+            boolean ok=fresh && v!=RadioState.NONE && v!=-255 && v!=255;
+            p.text(labels[j],x,y+21*d,12*d,false,DIM,GraphPainter.LEFT);
+            p.text(ok?String.valueOf(v):"—",x,y+43*d,18*d,true,ok?TEXT:DIM,GraphPainter.LEFT);
+        }
+        y += 48*d;
     }
 
     private long frameMs;
