@@ -56,7 +56,7 @@ final class RadioGraph {
             for (int slot : order) {
                 RadioState.Sim sim = s.sims[slot];
                 if (sim.empty()) continue;
-                simCard(sim, s.history[slot], m);
+                simCard(sim, s.history[slot], m, s.metadata[slot]);
                 y += m;
             }
             if (!s.events.isEmpty()) {
@@ -69,7 +69,7 @@ final class RadioGraph {
 
     // ---------- SIM card ----------
 
-    private void simCard(RadioState.Sim sim, List<RadioState.Point> hist, float m) {
+    private void simCard(RadioState.Sim sim, List<RadioState.Point> hist, float m, RadioState.Sim meta) {
         float top = y, l = m, r = width - m, pad = 12 * d;
         float x0 = l + pad, x1 = r - pad;
         // Background is drawn after the height is known: draw content into the painter first would hide it, so
@@ -78,7 +78,7 @@ final class RadioGraph {
         RadioGraph inner = new RadioGraph(rec, width, d);
         inner.frameMs = frameMs;
         inner.y = top + pad;
-        inner.simContent(sim, hist, x0, x1);
+        inner.simContent(sim, hist, x0, x1, meta);
         float bottom = inner.y + pad * 0.5f;
         p.rect(l, top, r, bottom, 14 * d, CARD);
         if (sim.data) p.rect(l, top, l + 4 * d, bottom, 2 * d, BLUE);
@@ -86,7 +86,7 @@ final class RadioGraph {
         y = bottom;
     }
 
-    private void simContent(RadioState.Sim sim, List<RadioState.Point> hist, float x0, float x1) {
+    private void simContent(RadioState.Sim sim, List<RadioState.Point> hist, float x0, float x1, RadioState.Sim meta) {
         boolean lte = sim.rsrpLike();
         boolean nr = "NR".equals(sim.tech), g3 = "3G".equals(sim.tech);
         // Header: SIM, operator, technology chip, data chip, state.
@@ -128,7 +128,24 @@ final class RadioGraph {
             String freq = RadioState.frequencies(sim.earfcn);
             if (freq != null) { y += 16 * d; p.text(freq, x0, y, 12 * d, false, TEXT, GraphPainter.LEFT); }
             y += 16 * d;
-            p.text("MCC MNC · " + (sim.networkCode == null ? "нет данных" : sim.networkCode), x0, y, 13 * d, false, TEXT, GraphPainter.LEFT);
+            p.text((sim.android ? "MCC MNC" : "MCC MNC соты") + " · " + (sim.networkCode == null ? "нет данных" : sim.networkCode), x0, y, 13 * d, false, TEXT, GraphPainter.LEFT);
+            if (!sim.android) {
+                y += 16 * d;
+                String reg = sim.registration != null && frameMs <= sim.registrationUntil ? sim.registration + " (MIPC)"
+                    : meta != null ? meta.networkCode + " (Android)" : "нет данных";
+                p.text("Регистрация · " + reg, x0, y, 13 * d, false, TEXT, GraphPainter.LEFT);
+            }
+            int eci = sim.eci > 0 || meta == null ? sim.eci : meta.eci;
+            int tac = sim.tac > 0 || meta == null ? sim.tac : meta.tac;
+            y += 16 * d;
+            p.text("ECI " + (eci > 0 ? eci : "—") + (eci != sim.eci ? " (Android)" : "")
+                + " · TAC " + (tac > 0 ? tac : "—") + (tac != sim.tac ? " (Android)" : ""),
+                x0, y, 12 * d, false, DIM, GraphPainter.LEFT);
+            if (eci > 0) {
+                y += 16 * d;
+                p.text("eNB " + (eci >> 8) + "-" + (eci & 255) + (eci != sim.eci ? " (Android)" : ""),
+                    x0, y, 13 * d, false, DIM, GraphPainter.LEFT);
+            }
         }
         if (sim.broadcast != null && !sim.android && frameMs <= sim.broadcastUntil) {
             y += 18 * d;
@@ -137,6 +154,10 @@ final class RadioGraph {
                 y += 16 * d;
                 p.text(code.replace('-', ' '), x0, y, 13 * d, false, DIM, GraphPainter.LEFT);
             }
+        }
+        else if (sim.lte() && !sim.android) {
+            y += 16 * d;
+            p.text("SIB1 · нет свежего списка PLMN этой соты", x0, y, 12 * d, false, DIM, GraphPainter.LEFT);
         }
         if (sim.cell != null) { y += 16 * d; p.text(sim.cell, x0, y, 13 * d, false, DIM, GraphPainter.LEFT); }
         y += 10 * d;

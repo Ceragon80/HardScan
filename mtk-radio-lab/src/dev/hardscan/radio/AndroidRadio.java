@@ -179,7 +179,20 @@ final class AndroidRadio {
             if (ok(c.getBandwidth()) && c.getBandwidth() > 0) m.bwMHz = c.getBandwidth() / 1000.0;
             if ((c.getMccString() + c.getMncString()).equals(tm.getNetworkOperator()))
                 RadioState.network(m, c.getMccString(), c.getMncString());
-            if (ok(c.getCi()) && ok(c.getTac())) m.cell = "eNB " + (c.getCi() >> 8) + "-" + (c.getCi() & 255) + " · TAC " + c.getTac();
+            if (c.getCi() > 0 && c.getCi() < 0x10000000) m.eci = c.getCi();
+            if (c.getTac() > 0 && c.getTac() < 65535) m.tac = c.getTac();
+            // Only a unique primary from this subscription's callback, confirmed by its WWAN registration.
+            if (latest != null && id == ps && m.networkCode != null && m.eci > 0 && m.tac > 0) {
+                for (CellInfo item : latest) {
+                    if (!(item instanceof CellInfoLte) || !item.isRegistered()
+                            || item.getCellConnectionStatus() != CellInfo.CONNECTION_PRIMARY_SERVING) continue;
+                    if (m.pcellMs != 0) { m.pcellMs = 0; break; }
+                    CellIdentityLte x = ((CellInfoLte)item).getCellIdentity();
+                    if (x.getCi() != m.eci || x.getTac() != m.tac || x.getPci() != m.pci || x.getEarfcn() != m.earfcn
+                            || !m.networkCode.equals(x.getMccString() + " " + x.getMncString())) break;
+                    m.pcellMs = item.getTimestampMillis();
+                }
+            }
             // Shared CellInfo can match both subscriptions on the same sector.
             CellSignalStrengthLte s = single && own instanceof CellInfoLte
                     && Math.abs(android.os.SystemClock.elapsedRealtime() - own.getTimestampMillis()) <= 10000 ? ((CellInfoLte) own).getCellSignalStrength() : first(sig, CellSignalStrengthLte.class);

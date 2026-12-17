@@ -168,7 +168,8 @@ final class MipcScan {
         // An MVNO SIM (SIM1 in 1796842165133) moves between host networks after a re-registration: 25001 -> 25099.
         if (regPlmn[slot] != null && plmn != null && !plmn.isEmpty() && !plmn.equals(regPlmn[slot]))
             events.add(nowMs, slot, "сеть " + operator(regPlmn[slot]) + " → " + operator(plmn));
-        if (lte && (state == 1 || state == 5)) lteRegs[slot]++;
+        registeredLte[slot] = lte && (state == 1 || state == 5);
+        if (registeredLte[slot]) lteRegs[slot]++;
         regAct[slot] = act;
         regPlmn[slot] = plmn;
         regLac[slot] = lac;
@@ -355,6 +356,18 @@ final class MipcScan {
     /** Access technology of the last registration report (−1 = none). */
     /** Registered-on-LTE reports per SIM (also when the RAT did not change since the previous report). */
     final int[] lteRegs = new int[2];
+
+    private final boolean[] registeredLte = new boolean[2];
+
+    long registrationUntil(int slot) { return regMs[slot] + 10000; }
+
+    String registrationCode(int slot, RadioState.Sim m, long now) {
+        String code = regPlmn[slot];
+        if (!registeredLte[slot] || code == null || !code.matches("[0-9]{5,6}") || code.startsWith("000")
+                || regMs[slot] < m.identitySince || now < regMs[slot] || now - regMs[slot] > 10000
+                || m.eci <= 0 || m.tac <= 0 || m.eci != regCid[slot] || m.tac != regLac[slot]) return null;
+        return code.substring(0,3) + " " + code.substring(3);
+    }
 
     long registeredLac(int slot) { return regLac[slot]; }
     long registeredCid(int slot) { return regCid[slot]; }

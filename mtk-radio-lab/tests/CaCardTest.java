@@ -186,6 +186,7 @@ public class CaCardTest {
         if(cells.ota.broadcast[0]!=null)throw new AssertionError("unknown module");
         b.putShort(14,(short)0x2d6);
         cells.ota.record(b.array(),54,1100);
+        send(frame(0x5c401,0).putInt(60,525).putShort(88,(short)46).putShort(74,(short)1).putInt(84,1),1150);
         RadioState.Snap s=RadioState.update(cells,null,0,1200);
         java.util.List<String> labels=new java.util.ArrayList<>();
         GraphPainter p=(GraphPainter)Proxy.newProxyInstance(GraphPainter.class.getClassLoader(),
@@ -203,6 +204,40 @@ public class CaCardTest {
         scan=new IcdScan();RadioState.reset();
         System.out.println("PASS SIB1 PLMN list, reservation, SIM, unknown module, expiry, PCI and home codes");
     }
+    static void metadata(){
+        L1CellScan c=new L1CellScan();scan=c.icd;
+        send(frame(0x415f,1).putShort(76,(short)11).putInt(80,1201).putShort(244,(short)-89),1000);
+        RadioState.Snap s=RadioState.update(c,null,1,1050);
+        RadioState.Sim a=new RadioState.Sim(),other=new RadioState.Sim();
+        RadioState.Sim[] pair={other,a};
+        a.slot=1;a.tech="LTE";a.networkCode="250 001";a.eci=12345;a.tac=7;a.pci=11;a.earfcn=1201;a.pcellMs=1020;
+        RadioState.Snap view=RadioState.merge(s,pair,1,1060);
+        if(view.metadata[1]!=a || view.sims[1].eci!=RadioState.NONE || view.sims[1].rsrp!=-89)throw new AssertionError("metadata");
+        java.util.List<String> labels=new java.util.ArrayList<>();
+        GraphPainter p=(GraphPainter)Proxy.newProxyInstance(GraphPainter.class.getClassLoader(),
+            new Class[]{GraphPainter.class},(o,m,args)->{if(m.getName().equals("text"))labels.add((String)args[0]);return 0f;});
+        RadioGraph.draw(p,view,360,1,null,1);
+        if(!labels.contains("Регистрация · 250 001 (Android)") || !labels.contains("ECI 12345 (Android) · TAC 7 (Android)"))
+            throw new AssertionError(labels);
+        other.tech="LTE";other.earfcn=1201;other.pci=11;
+        if(RadioState.merge(s,pair,1,1070).metadata[1]!=null)throw new AssertionError("ambiguous");
+        other.pci=12;a.pcellMs=990;
+        if(RadioState.merge(s,pair,1,1070).metadata[1]!=null)throw new AssertionError("old");
+        a.pcellMs=1020;s.sims[1].eci=12346;
+        if(RadioState.merge(s,pair,1,1070).metadata[1]!=null)throw new AssertionError("conflict");
+        s.sims[1].eci=12345;s.sims[1].tac=7;
+        ByteBuffer reg=ByteBuffer.allocate(120).order(ByteOrder.LITTLE_ENDIAN);
+        reg.putInt(16,8).putInt(20,80).position(32);reg.put("ttyCMIPC".getBytes());
+        reg.putInt(48,0x24541984).put(56,(byte)2).putShort(58,(short)0x408).putShort(62,(short)56)
+            .putShort(64,(short)0x100).putShort(66,(short)38).put(68,(byte)1).position(70);
+        reg.put("25001".getBytes()).putInt(86,7).putInt(94,12345).putShort(112,(short)0x103).putShort(114,(short)4).putInt(116,0x1000);
+        c.mipc.record(reg.array(),120,1100);
+        if(!"250 01".equals(c.mipc.registrationCode(1,s.sims[1],1110))
+            || c.mipc.registrationCode(0,s.sims[1],1110)!=null || c.mipc.registrationCode(1,s.sims[1],11200)!=null)
+            throw new AssertionError("registration");
+        scan=new IcdScan();RadioState.reset();
+        System.out.println("PASS registration MIPC, SIM, ECI/TAC fallback, ambiguity, stale and conflict");
+    }
     static void networkCard(){
         scan=new IcdScan();
         for(int slot=0;slot<2;slot++)
@@ -217,13 +252,13 @@ public class CaCardTest {
             });
         for(int slot=0;slot<2;slot++){
             labels.clear();RadioGraph.draw(p,s,360,1,null,slot);
-            if(!labels.contains(slot==0?"LTE B1":"LTE B7") || !labels.contains("MCC MNC · 250 0"+(slot+1))
+            if(!labels.contains(slot==0?"LTE B1":"LTE B7") || !labels.contains("MCC MNC соты · 250 0"+(slot+1))
                 || !labels.contains(slot==0?"DL 2162.5 МГц · UL 1972.5 МГц (расчёт FDD)":"DL 2630.0 МГц · UL 2510.0 МГц (расчёт FDD)"))
                 throw new AssertionError(labels);
         }
         send(frame(0x415f,0).putShort(76,(short)99).putInt(80,2850).putShort(244,(short)-90),1100);
         labels.clear();RadioGraph.draw(p,snap(1100),360,1,null,0);
-        if(!labels.contains("MCC MNC · нет данных") || !labels.contains("LTE B7"))throw new AssertionError(labels);
+        if(!labels.contains("MCC MNC соты · нет данных") || !labels.contains("LTE B7"))throw new AssertionError(labels);
         RadioState.Sim x=new RadioState.Sim();RadioState.network(x,"250","001");
         if(!"250 001".equals(x.networkCode) || x.plmn!=null || RadioState.frequencies(37750).contains("UL")
             || RadioState.frequencies(9920).contains("UL") || RadioState.frequencies(600)!=null
@@ -336,6 +371,7 @@ public class CaCardTest {
         pdschImport();
         imports();
         broadcastCard();
+        metadata();
         networkCard();
         liveCc();
         tabs();

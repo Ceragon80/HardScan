@@ -30,7 +30,9 @@ final class RadioState {
         boolean data, android;
         String tech, rrc, networkCode, plmn, cell, extra, icon, rlcUl;
         /** Android: service state other than in service, roaming and home/network comparison. */
-        String service, roam, homeNetwork;
+        String service, roam, homeNetwork, registration;
+        int eci = NONE, tac = NONE;
+        long pcellMs, identitySince, registrationUntil;
         List<String> broadcast;
         long broadcastUntil;
         int band = NONE, earfcn = NONE, pci = NONE;
@@ -62,6 +64,7 @@ final class RadioState {
     }
 
     static final class Snap {
+        final Sim[] metadata = new Sim[2];
         long nowMs;
         boolean fromModem;
         int dataSlot = -1;
@@ -125,6 +128,8 @@ final class RadioState {
             if (m.lte()) {
                 m.ta = cells.icd.timingAdvance(slot, nowMs);
                 cells.icd.broadcast(m, slot, nowMs, cells.ota.broadcast[slot]);
+                m.registration = cells.mipc.registrationCode(slot, m, nowMs);
+                m.registrationUntil = cells.mipc.registrationUntil(slot);
             }
             if (cells.sip.codec != null && cells.sip.slot == slot) m.codec = cells.sip.codec;
         }
@@ -261,6 +266,16 @@ final class RadioState {
             r.slot = slot;
             r.data = slot == s.dataSlot;
             s.sims[slot] = r;
+            if (s.fromModem && android != null && r.lte() && r.pcellMs > 0 && nowMs - r.pcellMs <= 10000 && nowMs - r.identitySince >= 0) {
+                Sim a = android[slot], other = android[1-slot];
+                if (a != null && a.slot == slot && a.lte() && a.networkCode != null && a.eci > 0 && a.tac > 0
+                        && a.pcellMs >= r.identitySince && a.pcellMs > 0 && nowMs - a.pcellMs <= 10000 && a.pcellMs <= nowMs && a.earfcn == r.earfcn && a.pci == r.pci
+                        && (r.eci == NONE || r.eci == a.eci) && (r.tac == NONE || r.tac == a.tac)
+                        && (r.networkCode == null || r.networkCode.equals(a.networkCode))
+                        && (r.registration == null || r.registration.equals(a.networkCode))
+                        && (other == null || !other.lte() || other.earfcn != r.earfcn || other.pci != r.pci))
+                    s.metadata[slot] = a;
+            }
         }
         boolean second = uiLastMs < 0 || nowMs - uiLastMs >= 900 || nowMs < uiLastMs;
         for (int slot = 0; slot < 2; slot++) {
