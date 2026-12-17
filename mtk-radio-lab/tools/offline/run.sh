@@ -7,5 +7,13 @@ set -e
 here=$(cd "$(dirname "$0")" && pwd)
 src="$here/../../src/dev/hardscan/radio"
 out=$(mktemp -d)
-javac -nowarn -encoding UTF-8 -source 8 -target 8 -cp "$ANDROID_ALL" -d "$out" "$src"/*.java "$here/LiveRaw.java"
+# Cloud UI uses Google Play services, which is unnecessary for offline decoding.
+compile_decoders() {
+    for file in "$src"/*.java; do
+        case "${file##*/}" in CloudJob.java|CloudPanel.java|RadioActivity.java|LiveSession.java|CaptureService.java) continue;; esac
+        set -- "$@" "$file"
+    done
+    javac -nowarn -encoding UTF-8 -source 8 -target 8 -cp "$ANDROID_ALL" -d "$out" "$@" "$here/LiveRaw.java" "$here/GraphPreview.java"
+}
+compile_decoders
 java -Dfile.encoding=UTF-8 -Dstdout.encoding=UTF-8 -cp "$out:$ANDROID_ALL" dev.hardscan.radio.LiveRaw "$1" "$2"

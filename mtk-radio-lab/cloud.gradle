@@ -1,0 +1,27 @@
+plugins { id 'com.android.application' version '8.7.3' }
+
+android {
+    namespace 'dev.hardscan.radio.lab2'
+    compileSdk 35
+    buildToolsVersion '35.0.0'
+    defaultConfig {
+        applicationId 'dev.hardscan.radio.lab2'
+        minSdk 30
+        targetSdk 35
+    }
+    sourceSets.main {
+        manifest.srcFile 'AndroidManifest.xml'
+        java.srcDirs = ['src']
+        assets.srcDirs = ['assets']
+        jniLibs.srcDirs = ['lib']
+    }
+    packaging.jniLibs {
+        useLegacyPackaging = true
+        keepDebugSymbols += ['**/libmtkcapture.so']
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+}
+dependencies { implementation 'com.google.android.gms:play-services-auth:21.3.0' }

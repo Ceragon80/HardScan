@@ -1,6 +1,7 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="dev.hardscan.radio.lab2" android:versionCode="164" android:versionName="1.64">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="dev.hardscan.radio.lab2" android:versionCode="165" android:versionName="1.65">
  <uses-sdk android:minSdkVersion="30" android:targetSdkVersion="35"/>
  <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
+ <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
  <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
  <uses-permission android:name="android.permission.READ_PHONE_STATE"/>
@@ -13,5 +14,6 @@
  <activity android:name="dev.hardscan.radio.RadioActivity" android:exported="true" android:configChanges="orientation|screenSize|keyboardHidden"><intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter></activity>
  <service android:name="dev.hardscan.radio.CaptureService" android:exported="false" android:foregroundServiceType="specialUse"><property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="Live capture of the modem diagnostic stream while other apps (the dialer) are in front"/></service>
  <provider android:name="dev.hardscan.radio.ReportProvider" android:authorities="dev.hardscan.radio.lab2.reports" android:exported="false" android:grantUriPermissions="true"/>
+ <service android:name="dev.hardscan.radio.CloudJob" android:exported="true" android:permission="android.permission.BIND_JOB_SERVICE"/>
  </application>
 </manifest>

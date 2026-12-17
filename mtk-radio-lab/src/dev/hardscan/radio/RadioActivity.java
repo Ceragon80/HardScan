@@ -25,6 +25,8 @@ public final class RadioActivity extends Activity {
     private TextView state, cells, debug;
     private Button toggle, export, exportRaw, exportTrack, openTrace, liveButton;
     private LiveSession liveSession;
+    private CloudPanel cloud;
+    private boolean recordBusy;
     /** Live page shown (NsgPages.NAMES), and the last dashboard text for page 0. */
     private int livePage;
     private CharSequence dashboard="";
@@ -63,6 +65,8 @@ public final class RadioActivity extends Activity {
 
     @Override public void onCreate(Bundle saved){
         super.onCreate(saved);
+        cloud=new CloudPanel(this);
+        if(new UploadQueue(getFilesDir()).files().length>0) CloudJob.schedule(this);
         radioPage=new LinearLayout(this);radioPage.setOrientation(1);
         radioPage.setClickable(true);
         LinearLayout page=new LinearLayout(this); page.setOrientation(1);
@@ -196,7 +200,7 @@ public final class RadioActivity extends Activity {
     }
 
     private void normalMenu(){
-        String[] items={"Режим разработчика (текстовые страницы, фильтр модема)","Тест скорости · Яндекс","Сохранить журнал (.jsonl)","Сохранить сырой поток (.bin.gz)","Сохранить трек GPS (.kml / .csv)","LTE-отчёт в Google Диск"};
+        String[] items={"Режим разработчика (текстовые страницы, фильтр модема)","Тест скорости · Яндекс","Сохранить журнал (.jsonl)","Сохранить сырой поток (.bin.gz)","Сохранить трек GPS (.kml / .csv)","LTE-отчёт в Google Диск (вручную)","Облако · режим и очередь"};
         new android.app.AlertDialog.Builder(this).setTitle("Radio Lab").setItems(items,(d,w)->{
             switch(w){
                 case 0: setDevMode(true); break;
@@ -205,6 +209,7 @@ public final class RadioActivity extends Activity {
                 case 3: if(exportRaw.isEnabled())exportRaw.performClick();else normalStatus.setText("Сырого потока ещё нет: сначала сделайте замер"); break;
                 case 4: exportTrack.performClick(); break;
                 case 5: driveReport(); break;
+                case 6: cloud.open(log); break;
             }
         }).show();
     }
@@ -235,12 +240,14 @@ public final class RadioActivity extends Activity {
     private void recordToggle(){
         LiveSession session=liveSession;
         if(session==null){normalStatus.setText("Сначала нажмите «Подключиться к модему»");return;}
+        if(recordBusy)return;
+        recordBusy=true;
         if(session.recording()){
             recordStartedMs=0;
             new Thread(()->{
-                try{session.stopRecording();}catch(IOException e){ui.post(()->state.setText("Ошибка записи: "+e.getMessage()));}
-                ui.post(()->{if(isDestroyed())return;export.setEnabled(log!=null&&log.isFile());exportRaw.setEnabled(rawFile()!=null);
-                    state.setText("Запись сохранена · меню ☰ → «Сохранить журнал» / «Сохранить сырой поток»");refreshGraph();});
+                try{session.stopRecording();}catch(IOException e){ui.post(()->{recordBusy=false; state.setText("Ошибка завершения записи");});return;}
+                ui.post(()->{recordBusy=false;if(isDestroyed())return;export.setEnabled(log!=null&&log.isFile());exportRaw.setEnabled(rawFile()!=null);
+                    state.setText("Запись сохранена · ☰ → Облако · режим и очередь");refreshGraph();});
             }).start();
             return;
         }
@@ -249,8 +256,8 @@ public final class RadioActivity extends Activity {
         export.setEnabled(false);exportRaw.setEnabled(false);
         recordStartedMs=SystemClock.elapsedRealtime();
         new Thread(()->{
-            try{session.startRecording(f);}
-            catch(IOException e){ui.post(()->{recordStartedMs=0;state.setText("Ошибка записи: "+e.getMessage());});}
+            try{session.startRecording(f);ui.post(()->{recordBusy=false;refreshGraph();});}
+            catch(IOException e){ui.post(()->{recordBusy=false;recordStartedMs=0;state.setText("Ошибка записи: "+e.getMessage());});}
         }).start();
         refreshGraph();
     }
@@ -264,7 +271,7 @@ public final class RadioActivity extends Activity {
         if(rec&&recordStartedMs==0)recordStartedMs=SystemClock.elapsedRealtime();
         long t=rec?(SystemClock.elapsedRealtime()-recordStartedMs)/1000:0;
         String clock=t>=3600?String.format(java.util.Locale.ROOT,"%d:%02d:%02d",t/3600,t/60%60,t%60):String.format(java.util.Locale.ROOT,"%02d:%02d",t/60,t%60);
-        setPill(recordButton,rec?"■ "+clock:"● Запись",rec?RadioGraph.RED:0xff2a303a,running);
+        setPill(recordButton,rec?"■ Завершить "+clock:"● Запись",rec?RadioGraph.RED:0xff2a303a,running);
         normalStatus.setText(state.getText());
         if(androidRadio==null)androidRadio=new AndroidRadio(getApplicationContext());
         long now=SystemClock.elapsedRealtime();
@@ -546,7 +553,7 @@ public final class RadioActivity extends Activity {
             log=file;getPreferences(0).edit().putString("last",file.getName()).apply();
         }
         monitorSession=monitor;liveStartedMs=SystemClock.elapsedRealtime();
-        LiveSession session=new LiveSession();session.seconds=seconds;liveSession=session;
+        LiveSession session=new LiveSession(getApplicationContext());session.seconds=seconds;liveSession=session;
         toggle.setEnabled(false);openTrace.setEnabled(false);export.setEnabled(false);exportRaw.setEnabled(false);root.setEnabled(false);
         liveButton.setText("Остановить живой MTK");state.setText(monitor?"Подключение к модему (root, emdlogger)…":"Запрос root и состояния emdlogger… · замер "+(seconds<60?seconds+" с":seconds/60+" мин"));
         NsgPages.latest=new String[NsgPages.NAMES.length];RadioState.reset();
@@ -626,6 +633,7 @@ public final class RadioActivity extends Activity {
     }
     @Override protected void onActivityResult(int code,int result,Intent intent){
         super.onActivityResult(code,result,intent);
+        if(cloud.result(code,result,intent))return;
         if(result!=RESULT_OK || intent==null || intent.getData()==null)return;
         if(code==TRACE){importTrace(intent.getData());return;}
         if(code==SAVE_PARTS){saveParts(intent.getData());return;}

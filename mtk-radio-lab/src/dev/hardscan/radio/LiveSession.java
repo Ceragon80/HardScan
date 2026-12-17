@@ -11,6 +11,24 @@ import java.util.Map;
 import org.json.JSONObject;
 
 final class LiveSession {
+    private final Context app;
+    private File active;
+    LiveSession(Context app){this.app=app;}
+    private synchronized void opened(File f) throws IOException {
+        if(active!=null || finished || f.length()!=0) throw new IOException("Запись уже завершена или файл занят");
+        synchronized(DriveRest.PAYLOAD){CloudJob.recording.incrementAndGet();}
+        try {gate.open(f);active=f;}
+        catch(IOException e){CloudJob.recording.decrementAndGet();throw e;}
+    }
+    private synchronized void closed(boolean success) {
+        if(active==null)return;
+        File f=active;
+        active=null;
+        try { if(success) CloudJob.enqueue(app,f,true); }
+        catch(RuntimeException e){CloudJob.status(app,"Ошибка подготовки очереди");}
+        finally {CloudJob.recording.decrementAndGet();}
+        if(success && CloudJob.prefs(app).getBoolean("auto",false)) CloudJob.schedule(app);
+    }
     interface Observer {
         void radio(long bytes,long fields,Map<String,Integer> last,String changes,String carriers,String averageMcs,String carrierMcs,String mobileRate,LteUplinkReport.Sample ulReport,Integer androidBandwidthKHz,LteCellConfiguration.Sample cellConfig,PeriodicLteIdentity.Sample servingIdentity,RegistryLteBandwidth.Sample registryBandwidth,String dataCell,String dataCellHistory);
         void done(String message);
@@ -48,7 +66,7 @@ final class LiveSession {
         File dir=f.getParentFile();File keep=RawTee.forLog(f);
         File[] old=dir.listFiles();
         if(old!=null)for(File o:old)if(o.getName().startsWith("raw-")&&!o.equals(keep))o.delete();
-        gate.open(f);
+        opened(f);
         recordStartMs=System.currentTimeMillis();
         try{gate.write(new JSONObject().put("source","mtk.live.record_start").put("timeMs",recordStartMs).toString()+"\n");}catch(org.json.JSONException ignored){}
         if(rawTee!=null)rawTee.target(keep,16L<<20,256L<<20);else pendingRecord=f;
@@ -62,16 +80,19 @@ final class LiveSession {
             gate.write(new JSONObject().put("source","mtk.session").put("timeMs",System.currentTimeMillis())
                 .put("recordSeconds",(System.currentTimeMillis()-recordStartMs)/1000).put("result",result).toString()+"\n");
         }catch(org.json.JSONException ignored){}
-        gate.closeTarget();
-        pendingRecord=null;
-        if(rawTee!=null)rawTee.target(null,0,0);
+        try {
+            gate.closeTarget();
+            pendingRecord=null;
+            if(rawTee!=null)rawTee.target(null,0,0);
+            closed(true);
+        } catch(IOException e){ if(!gate.recording())closed(false); throw e; }
     }
 
     synchronized boolean recording(){return gate.recording();}
     private long startEpochMs;
     void run(Context context,String executable,File file,Observer observer){
         try(Writer log=gate){
-            if(file!=null)synchronized(this){gate.open(file);recordStartMs=System.currentTimeMillis();}
+            if(file!=null)synchronized(this){opened(file);recordStartMs=System.currentTimeMillis();}
             filesDir=context.getFilesDir();
             String appVersion;
             try { appVersion=context.getPackageManager().getPackageInfo(context.getPackageName(),0).versionName; }
@@ -195,8 +216,10 @@ final class LiveSession {
             if(startEpochMs!=0)for(String l:ModemFilter.emdloggerLog(startEpochMs))
                 log.write(new JSONObject().put("source","mtk.live.emdlogger_log").put("line",l).toString()+"\n");
             log.write(summary.toString()+"\n");
-            log.flush();observer.done(result);
-        }catch(Exception e){observer.done("Ошибка журнала: "+e.getMessage());}
+            log.flush();
+            synchronized(this){gate.closeTarget();closed(true);}
+            observer.done(result);
+        }catch(Exception e){closed(false);observer.done("Ошибка журнала: "+e.getMessage());}
     }
     private static long lastPowerLog;
     private static volatile File filesDir;
