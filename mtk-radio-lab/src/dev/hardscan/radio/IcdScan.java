@@ -85,7 +85,7 @@ final class IcdScan {
         else if (base == UL_PDCP && n >= 8) ulPdcp(r, body, n, slot, nowMs);
         else if (base == MEAS_REPORT && n >= 308) measReport(r, body, n, slot, nowMs);
         else if (base == MEAS_CONFIG && n >= 4) measConfig(r, body, n, slot, nowMs);
-        else if (base == HANDOVER && n >= 24) { invalidate(slot); handover(r, body, slot, nowMs); }
+        else if (base == HANDOVER && n >= 24) { lastHandover[slot] = nowMs; invalidate(slot); handover(r, body, slot, nowMs); }
         else if (base == BEARERS && n >= 8) bearers(r, body, n, slot, nowMs);
         else if (base == RRC_STATE && n >= 3) rrcState(r, body, slot, nowMs);
         else if (base == PHR && n >= 4) phr(r, body, slot, nowMs);
@@ -235,6 +235,7 @@ final class IcdScan {
     ImportDl imported;
 
     private final String[] ulScreen = new String[2];
+    private final long[] lastHandover = new long[2];
     private final boolean[] rxCurrent = new boolean[2];
 
     private void invalidate(int slot) {
@@ -1243,6 +1244,16 @@ final class IcdScan {
             } else values.append("—");
         }
         return any ? values.toString() : null;
+    }
+
+    void broadcast(RadioState.Sim m, int slot, long now, OtaScan.Sib1 s) {
+        CellId pc = cellIds[slot].get(0);
+        if (s == null || !s.validCodes || !fresh(s.seen, now) || pc == null || pc.superseded
+                || pc.seen <= lastHandover[slot] || pc.seen < screenSince || pc.seen >= s.seen || now - pc.seen > 60000
+                || pc.earfcn != s.earfcn || pc.pci != s.pci || m.earfcn != s.earfcn || m.pci != s.pci
+                || pc.eci != s.cellIdentity || pc.tac != s.tac || pc.tac == 0xffff) return;
+        m.broadcast = s.plmns;
+        m.broadcastUntil = s.seen + FRESH_MS;
     }
 
     void fill(RadioState.Sim m, int slot, long nowMs) {

@@ -29,8 +29,10 @@ final class RadioState {
         int slot;
         boolean data, android;
         String tech, rrc, networkCode, plmn, cell, extra, icon, rlcUl;
-        /** Android: service state other than in service, roaming / shared network (MOCN) note. */
-        String service, roam;
+        /** Android: service state other than in service, roaming and home/network comparison. */
+        String service, roam, homeNetwork;
+        List<String> broadcast;
+        long broadcastUntil;
         int band = NONE, earfcn = NONE, pci = NONE;
         double bwMHz;
         // LTE
@@ -120,7 +122,10 @@ final class RadioState {
                 // Hopping channel and no handover: the call stays on the cell it was set up on (camped before the call).
                 if ("2G".equals(m.tech) && m.earfcn == NONE && cells.gsmIdle.campArfcn(slot) > 0) m.earfcn = cells.gsmIdle.campArfcn(slot);
             }
-            if (m.lte()) m.ta = cells.icd.timingAdvance(slot, nowMs);
+            if (m.lte()) {
+                m.ta = cells.icd.timingAdvance(slot, nowMs);
+                cells.icd.broadcast(m, slot, nowMs, cells.ota.broadcast[slot]);
+            }
             if (cells.sip.codec != null && cells.sip.slot == slot) m.codec = cells.sip.codec;
         }
         s.events = cells.events.recent(8);

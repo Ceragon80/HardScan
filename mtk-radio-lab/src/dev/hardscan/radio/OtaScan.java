@@ -31,6 +31,7 @@ final class OtaScan {
     private final long[] seenMs = new long[8];
     private int seenNext;
     /** SIB1 of the last cell per SIM, for the overview. */
+    final Sib1[] broadcast = new Sib1[2];
     private final String[] sib1 = new String[2];
     /** SIB2–SIB7 texts of the SIM's last cell (cleared when the cell changes), and what LTE→2G reselection needs. */
     private final String[][] sibs = new String[2][6];
@@ -169,6 +170,11 @@ final class OtaScan {
                 if (name.equals("SIB1")) {
                     extra = sib1Json(r, d, n);
                     Sib1 s1 = sib1(r, d, n);
+                    // Only identified ERRC modules, never the legacy default slot.
+                    if ((module >= 0x2d6 && module <= 0x2db) || module == 0x2de || module == 0x2df) {
+                        broadcast[slot] = s1;
+                        if (s1 != null) { s1.earfcn = earfcn; s1.pci = pci; s1.seen = nowMs; }
+                    }
                     if (s1 != null) {
                         String cell = earfcn + "/" + pci;
                         if (!cell.equals(sibCell[slot])) java.util.Arrays.fill(sibs[slot], null);
@@ -518,6 +524,9 @@ final class OtaScan {
     }
 
     static final class Sib1 {
+        int earfcn, pci;
+        long seen;
+        boolean validCodes = true;
         final java.util.List<String> plmns = new java.util.ArrayList<>();
         int tac = -1, cellIdentity = -1, qRxLevMin, pMax = Integer.MIN_VALUE, band = -1;
         boolean barred, intraFreqReselectionAllowed;
@@ -534,6 +543,7 @@ final class OtaScan {
             Sib1 s = new Sib1();
             boolean csgId = b.read(1) == 1;
             int plmns = b.read(3) + 1;
+            s.validCodes = plmns <= 6;
             String lastMcc = "";
             for (int i = 0; i < plmns; i++) {
                 String mcc = lastMcc;
@@ -541,6 +551,7 @@ final class OtaScan {
                 int digits = b.read(1) + 2;
                 StringBuilder mnc = new StringBuilder();
                 for (int k = 0; k < digits; k++) mnc.append(b.read(4));
+                s.validCodes &= mcc.length() == 3 && !mcc.equals("000") && mnc.length() == digits;
                 boolean reserved = b.read(1) == 0;
                 s.plmns.add(mcc + "-" + mnc + (reserved ? " (зарезервирована)" : ""));
                 lastMcc = mcc;

@@ -130,6 +130,14 @@ final class RadioGraph {
             y += 16 * d;
             p.text("MCC MNC · " + (sim.networkCode == null ? "нет данных" : sim.networkCode), x0, y, 13 * d, false, TEXT, GraphPainter.LEFT);
         }
+        if (sim.broadcast != null && !sim.android && frameMs <= sim.broadcastUntil) {
+            y += 18 * d;
+            p.text("PLMN, которые вещает сота · SIB1", x0, y, 13 * d, true, TEXT, GraphPainter.LEFT);
+            for (String code : sim.broadcast) {
+                y += 16 * d;
+                p.text(code.replace('-', ' '), x0, y, 13 * d, false, DIM, GraphPainter.LEFT);
+            }
+        }
         if (sim.cell != null) { y += 16 * d; p.text(sim.cell, x0, y, 13 * d, false, DIM, GraphPainter.LEFT); }
         y += 10 * d;
         // Level scales.
@@ -158,6 +166,7 @@ final class RadioGraph {
         if (sim.blerUl != RadioState.NONE) chips.add("BLER↑ " + sim.blerUl + "%");
         if (sim.service != null) chips.add(sim.service);
         if (sim.roam != null) chips.add(sim.roam);
+        if (sim.homeNetwork != null) chips.add(sim.homeNetwork);
         if (sim.ta != null) chips.add("TA " + sim.ta);
         if (sim.modDl != null) chips.add(sim.modDl + " · MCS " + sim.mcsDl);
         if (sim.txDbm != RadioState.NONE) chips.add("Tx ≈" + sim.txDbm + " дБм");

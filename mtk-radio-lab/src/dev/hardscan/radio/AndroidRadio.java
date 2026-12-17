@@ -260,7 +260,7 @@ final class AndroidRadio {
      * Connection state of the SIM from Android: a call (CS), else for the data SIM the data connection and its activity
      * (dormant ≈ RRC idle, in/out ≈ connected with traffic).
      */
-    /** Service state other than in service, roaming, and a network other than the SIM's own (shared RAN, MOCN). */
+    /** Service state other than in service, roaming and distinct home/registered codes. */
     private static void service(RadioState.Sim m, TelephonyManager tm) {
         ServiceState ss = Build.VERSION.SDK_INT >= 33 ? tm.getServiceState(2) : tm.getServiceState();
         if (ss == null) return;
@@ -268,12 +268,17 @@ final class AndroidRadio {
         if (st == ServiceState.STATE_OUT_OF_SERVICE) m.service = "нет сети";
         else if (st == ServiceState.STATE_EMERGENCY_ONLY) m.service = "только экстренные";
         else if (st == ServiceState.STATE_POWER_OFF) m.service = "радио выкл.";
-        if (ss.getRoaming()) { m.roam = "роуминг"; return; }
-        String sim = tm.getSimOperator();
-        if (sim == null || sim.length() < 5 || m.plmn == null) return;
-        String home;
-        try { home = RadioState.operator(Integer.parseInt(sim.substring(0, 3)), Integer.parseInt(sim.substring(3))); } catch (NumberFormatException e) { return; }
-        if (home != null && !home.equals(m.plmn)) m.roam = "MOCN · SIM " + home;
+        if (ss.getRoaming()) m.roam = "роуминг";
+        if (st == ServiceState.STATE_IN_SERVICE)
+            m.homeNetwork = differentNetwork(tm.getSimOperator(), tm.getNetworkOperator());
+    }
+
+    static String differentNetwork(String home, String network) {
+        if (home == null || network == null || home.equals(network)
+                || !home.matches("[0-9]{5,6}") || !network.matches("[0-9]{5,6}")
+                || home.startsWith("000") || network.startsWith("000")) return null;
+        return "SIM " + home.substring(0,3) + " " + home.substring(3)
+            + " · сеть " + network.substring(0,3) + " " + network.substring(3);
     }
 
     /** GPS line for the screen while a fix is fresh (Android location, shown only, not logged here). */

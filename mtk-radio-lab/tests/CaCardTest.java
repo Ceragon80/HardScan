@@ -166,6 +166,43 @@ public class CaCardTest {
         reject(buf.toByteArray());
         System.out.println("PASS NSG read: LTE ICD only, gzip, ZIP, legacy DMF and invalid inputs");
     }
+    static void broadcastCard(){
+        if(!"SIM 250 01 · сеть 250 001".equals(AndroidRadio.differentNetwork("25001","250001"))
+            || AndroidRadio.differentNetwork("25001","25001")!=null
+            || AndroidRadio.differentNetwork(null,"25099")!=null
+            || AndroidRadio.differentNetwork("25001","")!=null)throw new AssertionError();
+        L1CellScan cells=new L1CellScan();
+        scan=cells.icd;
+        for(int slot=0;slot<2;slot++)send(frame(0x5c401,slot).putInt(60,525).putShort(88,(short)46)
+            .putShort(74,(short)1).putInt(84,1),1000);
+        // BCCH-DL-SCH SIB1: two PLMNs, inherited MCC, first reserved, TAC and ECI 1.
+        String bits="010000001"+"1"+"001001010000"+"0"+"00000001"+"0"+"0"+"1"+"000000000010"+"1"
+            +"0000000000000001"+"0000000000000000000000000001"+"110";
+        ByteBuffer b=ByteBuffer.allocate(54).order(ByteOrder.LITTLE_ENDIAN);
+        b.putInt(16,525).putShort(20,(short)46).putInt(22,0x8d9a9a8f).putShort(26,(short)4)
+            .putInt(28,0x2bd).putShort(32,(short)20);
+        for(int j=0;j<bits.length();j++)if(bits.charAt(j)=='1')b.array()[34+j/8]|=128>>(j%8);
+        cells.ota.record(b.array(),54,1050);
+        if(cells.ota.broadcast[0]!=null)throw new AssertionError("unknown module");
+        b.putShort(14,(short)0x2d6);
+        cells.ota.record(b.array(),54,1100);
+        RadioState.Snap s=RadioState.update(cells,null,0,1200);
+        java.util.List<String> labels=new java.util.ArrayList<>();
+        GraphPainter p=(GraphPainter)Proxy.newProxyInstance(GraphPainter.class.getClassLoader(),
+            new Class[]{GraphPainter.class},(o,m,args)->{
+                if(m.getName().equals("text"))labels.add((String)args[0]);
+                return 0f;
+            });
+        RadioGraph.draw(p,s,360,1,null,0);
+        if(!labels.contains("250 01 (зарезервирована)") || !labels.contains("250 002")
+            || s.sims[1].broadcast!=null)throw new AssertionError(labels);
+        if(RadioState.update(cells,null,0,11101).sims[0].broadcast!=null)throw new AssertionError("expiry");
+        send(frame(0x5c401,0).putInt(60,525).putShort(88,(short)47).putShort(74,(short)1).putInt(84,1),11200);
+        cells.ota.record(b.array(),54,11300);
+        if(RadioState.update(cells,null,0,11400).sims[0].broadcast!=null)throw new AssertionError("PCI");
+        scan=new IcdScan();RadioState.reset();
+        System.out.println("PASS SIB1 PLMN list, reservation, SIM, unknown module, expiry, PCI and home codes");
+    }
     static void networkCard(){
         scan=new IcdScan();
         for(int slot=0;slot<2;slot++)
@@ -298,6 +335,7 @@ public class CaCardTest {
     public static void main(String[] args) throws Exception {
         pdschImport();
         imports();
+        broadcastCard();
         networkCard();
         liveCc();
         tabs();
