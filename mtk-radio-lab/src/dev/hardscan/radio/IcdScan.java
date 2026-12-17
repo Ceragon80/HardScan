@@ -747,6 +747,7 @@ final class IcdScan {
     static final int CELL = 0x5c401, CA_CONFIG = 0x5c415, DL_RATE = 0x5c241, UL_RATE = 0x5c245, PDN = 0x1da01;
 
     static final class CellId {
+        boolean superseded;
         long seen;
         int cc, band, earfcn, ulEarfcn, pci, mcc, mnc, mncDigits, tac, dlBw, ulBw;
         long eci;
@@ -1121,6 +1122,9 @@ final class IcdScan {
         for (Cc old : carriers[slot]) for (Cc next : list)
             if (old.index == next.index && (old.pci != next.pci || old.earfcn != next.earfcn)) ulScreen[slot] = null;
         rxCurrent[slot] = true;
+        CellId serving = cellIds[slot].get(0);
+        if (serving != null) for (Cc c : list)
+            if (c.index == 0 && (c.earfcn != serving.earfcn || c.pci != serving.pci)) serving.superseded = true;
         carriers[slot] = list;
         ms[slot] = nowMs;
         decoded++;
@@ -1250,18 +1254,21 @@ final class IcdScan {
         if (fresh(harqMs[slot], nowMs)) m.rlcUl = ulScreen[slot];
         if (rrc[slot] >= 0 && fresh(rrcMs[slot], nowMs)) m.rrc = RRC_RU[rrc[slot]];
         CellId pc = id ? cellIds[slot].get(0) : null;
-        if (id && pc != null) {
-            m.band = pc.band;
+        if (pc != null && pc.superseded) pc = null;
+        if (pc != null) {
+            if (pc.band > 0 && pc.band <= 88) m.band = pc.band;
             m.earfcn = pc.earfcn;
             m.pci = pc.pci;
-            if (pc.dlBw > 0 && pc.dlBw < 255) m.bwMHz = pc.dlBw / 10.0;
-            if (pc.eci != 0xffffffffL) {
-                m.plmn = RadioState.operator(pc.mcc, pc.mnc);
+            if (pc.dlBw == 14 || pc.dlBw == 30 || pc.dlBw == 50 || pc.dlBw == 100 || pc.dlBw == 150 || pc.dlBw == 200) m.bwMHz = pc.dlBw / 10.0;
+            if ((pc.mncDigits == 2 && pc.mnc < 100) || pc.mncDigits == 3)
+                RadioState.network(m, String.format(Locale.ROOT, "%03d", pc.mcc), mnc(pc));
+            if (pc.eci < 0x10000000L && pc.tac != 0xffff) {
                 m.cell = "eNB " + (pc.eci >> 8) + "-" + (pc.eci & 255) + " · TAC " + pc.tac;
             }
         }
         if (meas) for (Cc c : carriers[slot]) {
             CellId ci = cellIds[slot].get(c.index);
+            if (ci != null && ci.superseded) ci = null;
             if (ci != null && ci.seen >= ms[slot] && (ci.earfcn != c.earfcn || ci.pci != c.pci)) continue;
             if (ci != null && (ci.seen < screenSince || nowMs - ci.seen > FRESH_MS * 6 || ci.pci != c.pci)) ci = null;
             RadioState.Carrier k = new RadioState.Carrier();

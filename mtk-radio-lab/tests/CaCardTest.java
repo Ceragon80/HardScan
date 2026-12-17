@@ -166,6 +166,34 @@ public class CaCardTest {
         reject(buf.toByteArray());
         System.out.println("PASS NSG read: LTE ICD only, gzip, ZIP, legacy DMF and invalid inputs");
     }
+    static void networkCard(){
+        scan=new IcdScan();
+        for(int slot=0;slot<2;slot++)
+            send(frame(0x5c401,slot).putInt(60,slot==0?525:2850).putShort(88,(short)(slot==0?46:321))
+                .putShort(64,(short)250).putShort(66,(short)(slot==0?1:2)).put(68,(byte)2).putInt(84,-1),1000);
+        RadioState.Snap s=snap(1000);scan.fill(s.sims[1],1,1000);s.sims[1].slot=1;
+        java.util.List<String> labels=new java.util.ArrayList<>();
+        GraphPainter p=(GraphPainter)Proxy.newProxyInstance(GraphPainter.class.getClassLoader(),
+            new Class[]{GraphPainter.class},(o,m,args)->{
+                if(m.getName().equals("text"))labels.add((String)args[0]);
+                return 0f;
+            });
+        for(int slot=0;slot<2;slot++){
+            labels.clear();RadioGraph.draw(p,s,360,1,null,slot);
+            if(!labels.contains(slot==0?"LTE B1":"LTE B7") || !labels.contains("MCC MNC · 250 0"+(slot+1))
+                || !labels.contains(slot==0?"DL 2162.5 МГц · UL 1972.5 МГц (расчёт FDD)":"DL 2630.0 МГц · UL 2510.0 МГц (расчёт FDD)"))
+                throw new AssertionError(labels);
+        }
+        send(frame(0x415f,0).putShort(76,(short)99).putInt(80,2850).putShort(244,(short)-90),1100);
+        labels.clear();RadioGraph.draw(p,snap(1100),360,1,null,0);
+        if(!labels.contains("MCC MNC · нет данных") || !labels.contains("LTE B7"))throw new AssertionError(labels);
+        RadioState.Sim x=new RadioState.Sim();RadioState.network(x,"250","001");
+        if(!"250 001".equals(x.networkCode) || x.plmn!=null || RadioState.frequencies(37750).contains("UL")
+            || RadioState.frequencies(9920).contains("UL") || RadioState.frequencies(600)!=null
+            || RadioState.progress(100,0).contains("DMF") || !RadioState.progress(100,1).contains("DMF"))throw new AssertionError();
+        scan=new IcdScan();
+        System.out.println("PASS dual SIM PLMN, missing identity, FDD, TDD, SDL and DMF progress");
+    }
     static void liveCc(){
         scan=new IcdScan();
         configure(31,1,1000);
@@ -270,6 +298,7 @@ public class CaCardTest {
     public static void main(String[] args) throws Exception {
         pdschImport();
         imports();
+        networkCard();
         liveCc();
         tabs();
         sources();

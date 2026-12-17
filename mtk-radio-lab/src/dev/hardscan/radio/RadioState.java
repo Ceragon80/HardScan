@@ -28,7 +28,7 @@ final class RadioState {
     static final class Sim {
         int slot;
         boolean data, android;
-        String tech, rrc, plmn, cell, extra, icon, rlcUl;
+        String tech, rrc, networkCode, plmn, cell, extra, icon, rlcUl;
         /** Android: service state other than in service, roaming / shared network (MOCN) note. */
         String service, roam;
         int band = NONE, earfcn = NONE, pci = NONE;
@@ -175,12 +175,44 @@ final class RadioState {
             return Double.NaN;
         }
         if (!"LTE".equals(tech)) return Double.NaN;
-        // {first EARFCN, last EARFCN, F_DL_low MHz}; TS 36.101 table 5.7.3-1
-        double[][] t = {{0, 599, 2110}, {1200, 1949, 1805}, {2750, 3449, 2620}, {3450, 3799, 925}, {6150, 6449, 791},
-            {9210, 9659, 758}, {9870, 9919, 462.5}, {9920, 10359, 1452}, {37750, 38249, 2570}, {38650, 39649, 2300},
-            {39650, 41589, 2496}, {41590, 43589, 3400}};
-        for (double[] b : t) if (ch >= b[0] && ch <= b[1]) return b[2] + 0.1 * (ch - b[0]);
-        return Double.NaN;
+        double[] b = lteBand(ch);
+        return b == null ? Double.NaN : b[3] + 0.1 * (ch - b[1]);
+    }
+
+    // TS 36.101 table 5.7.3-1: band, DL range, DL low, paired UL low (0 TDD, -1 SDL).
+    private static final double[][] BANDS = {
+        {1,0,599,2110,1920}, {3,1200,1949,1805,1710}, {7,2750,3449,2620,2500},
+        {8,3450,3799,925,880}, {20,6150,6449,791,832}, {28,9210,9659,758,703},
+        {31,9870,9919,462.5,452.5}, {32,9920,10359,1452,-1}, {38,37750,38249,2570,0},
+        {40,38650,39649,2300,0}, {41,39650,41589,2496,0}, {42,41590,43589,3400,0}
+    };
+
+    static double[] lteBand(int ch) {
+        for (double[] b : BANDS) if (ch >= b[1] && ch <= b[2]) return b;
+        return null;
+    }
+
+    static String frequencies(int ch) {
+        double[] b = lteBand(ch);
+        if (b == null) return null;
+        double offset = (ch - b[1]) * 0.1;
+        String dl = String.format(java.util.Locale.ROOT, "DL %.1f МГц", b[3] + offset);
+        if (b[4] <= 0) return dl + (b[4] == 0 ? " · TDD" : " · SDL");
+        return dl + String.format(java.util.Locale.ROOT, " · UL %.1f МГц (расчёт FDD)", b[4] + offset);
+    }
+
+    static void network(Sim m, String mcc, String mnc) {
+        if (mcc == null || mnc == null || !mcc.matches("[0-9]{3}") || "000".equals(mcc)
+                || !mnc.matches("[0-9]{2,3}")) return;
+        m.networkCode = mcc + " " + mnc;
+        if ("250".equals(mcc) && mnc.length() == 2) {
+            String name = operator(250, Integer.parseInt(mnc));
+            if (!name.startsWith("250-")) m.plmn = name;
+        }
+    }
+
+    static String progress(long bytes, long fields) {
+        return "Получено байт: " + bytes + (fields > 0 ? " · полей DMF: " + fields : "");
     }
 
     /** DL modulation of an MCS index (3GPP TS 36.213 tables 7.1.7.1-1 and -1A for 256QAM). */

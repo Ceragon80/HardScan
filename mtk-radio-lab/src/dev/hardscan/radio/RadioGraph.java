@@ -94,8 +94,10 @@ final class RadioGraph {
         float x = x0;
         x += p.text("SIM" + (sim.slot + 1), x, base, 18 * d, true, TEXT, GraphPainter.LEFT) + 8 * d;
         if (sim.plmn != null) x += p.text(sim.plmn, x, base, 16 * d, false, TEXT, GraphPainter.LEFT) + 8 * d;
+        double[] channel = sim.lte() ? RadioState.lteBand(sim.earfcn) : null;
+        int band = channel == null ? sim.band : (int) channel[0];
         String tech = nr ? (sim.band != RadioState.NONE ? "5G n" + sim.band : "5G NR") : g3 ? "3G"
-            : lte ? (sim.band != RadioState.NONE ? "LTE B" + sim.band : "LTE") : "2G";
+            : lte ? (band != RadioState.NONE ? "LTE B" + band : "LTE") : "2G";
         x += chip(tech, x, base, nr ? CYAN : g3 ? YELLOW : lte ? GREEN : ORANGE, 0xff0e1116) + 6 * d;
         if (sim.icon != null) x += chip(sim.icon, x, base, LINE, TEXT) + 6 * d;
         if (sim.data) x += chip("данные", x, base, BLUE, 0xff0e1116) + 6 * d;
@@ -113,7 +115,7 @@ final class RadioGraph {
         if (sim.pci != RadioState.NONE) c.append(g3 ? " · PSC " : lte ? " · PCI " : " · BSIC ").append(sim.pci);
         if (sim.bwMHz > 0) c.append(" · ").append(num(sim.bwMHz)).append(" МГц");
         double f = RadioState.dlMHz(sim.tech, sim.earfcn);
-        if (!Double.isNaN(f)) c.append(" · ").append(String.format(java.util.Locale.ROOT, "%.1f", f)).append(" МГц↓");
+        if (!sim.lte() && !Double.isNaN(f)) c.append(" · ").append(String.format(java.util.Locale.ROOT, "%.1f", f)).append(" МГц↓");
         if (rrcBelow) {
             // The state chip goes beside the cell line when it fits there, else on a line of its own (no overlap).
             float cw = p.measure(c.toString(), 13 * d, false), rw = p.measure(sim.rrc, 12 * d, false) + 14 * d;
@@ -122,6 +124,12 @@ final class RadioGraph {
             if (own) y += 22 * d;
         }
         if (c.length() > 0) { y += 16 * d; p.text(c.toString(), x0, y, 13 * d, false, DIM, GraphPainter.LEFT); }
+        if (sim.lte()) {
+            String freq = RadioState.frequencies(sim.earfcn);
+            if (freq != null) { y += 16 * d; p.text(freq, x0, y, 12 * d, false, TEXT, GraphPainter.LEFT); }
+            y += 16 * d;
+            p.text("MCC MNC · " + (sim.networkCode == null ? "нет данных" : sim.networkCode), x0, y, 13 * d, false, TEXT, GraphPainter.LEFT);
+        }
         if (sim.cell != null) { y += 16 * d; p.text(sim.cell, x0, y, 13 * d, false, DIM, GraphPainter.LEFT); }
         y += 10 * d;
         // Level scales.

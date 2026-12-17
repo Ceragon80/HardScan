@@ -587,7 +587,7 @@ public final class RadioActivity extends Activity {
         worker.execute(()->session.run(getApplicationContext(),helper,target,new LiveSession.Observer(){
             public void radio(long bytes,long count,Map<String,Integer> last,String changes,String carriers,String averageMcs,String carrierMcs,String mobileRate,LteUplinkReport.Sample ulReport,Integer androidBandwidthKHz,LteCellConfiguration.Sample cellConfig,PeriodicLteIdentity.Sample servingIdentity,RegistryLteBandwidth.Sample registryBandwidth,String dataCell,String dataCellHistory){
                 ui.post(()->{if(isDestroyed())return;
-                    state.setText((monitorSession?(session.recording()?"Запись · ":"Подключено · без записи · "):"")+"Получено байт: "+bytes+" · значений: "+count);
+                    state.setText((monitorSession?(session.recording()?"Запись · ":"Подключено · без записи · "):"")+RadioState.progress(bytes,count));
                     dashboard=LteDashboard.render(last,changes,carriers,averageMcs,carrierMcs,mobileRate,ulReport,androidBandwidthKHz,cellConfig,servingIdentity,registryBandwidth,dataCell,dataCellHistory);showPage();});
             }
             public void done(String message){

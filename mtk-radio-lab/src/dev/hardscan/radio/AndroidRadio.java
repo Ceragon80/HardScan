@@ -67,7 +67,7 @@ final class AndroidRadio {
                 // a SIM going away or a permission change: leave this SIM empty
             }
             if (m.data && !m.empty()) { m.dlMbps = dl; m.ulMbps = ul; }
-            if (m.plmn == null && info.getCarrierName() != null && !m.empty()) m.plmn = info.getCarrierName().toString();
+            if (!m.lte() && m.plmn == null && info.getCarrierName() != null && !m.empty()) m.plmn = info.getCarrierName().toString();
         }
         // A neighbour that is the other SIM's serving cell is not this SIM's neighbour.
         for (int s = 0; s < 2; s++) {
@@ -177,7 +177,8 @@ final class AndroidRadio {
             if (ok(c.getEarfcn())) m.earfcn = c.getEarfcn();
             if (ok(c.getPci())) m.pci = c.getPci();
             if (ok(c.getBandwidth()) && c.getBandwidth() > 0) m.bwMHz = c.getBandwidth() / 1000.0;
-            m.plmn = plmn(c.getMccString(), c.getMncString());
+            if ((c.getMccString() + c.getMncString()).equals(tm.getNetworkOperator()))
+                RadioState.network(m, c.getMccString(), c.getMncString());
             if (ok(c.getCi()) && ok(c.getTac())) m.cell = "eNB " + (c.getCi() >> 8) + "-" + (c.getCi() & 255) + " · TAC " + c.getTac();
             // Shared CellInfo can match both subscriptions on the same sector.
             CellSignalStrengthLte s = single && own instanceof CellInfoLte
