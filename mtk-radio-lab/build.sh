@@ -27,6 +27,21 @@ if [ -z "${GRADLE_89:-}" ]; then
 fi
 env -u RADIO_LAB_KEYSTORE -u RADIO_LAB_KEYSTORE_PASSWORD -u DEBUG_KEYSTORE -u SIGNING_PASSWORD_FILE \
   "$GRADLE_89" --project-dir "$out" --no-daemon :assembleRelease
+# Run host tests against the release Java classes before signing in CI.
+if [ "${GITHUB_ACTIONS:-}" = true ]; then
+  framework="$out/android-all.jar"
+  curl --fail --silent --show-error --location --retry 3 \
+    https://repo.maven.apache.org/maven2/org/robolectric/android-all/12.1-robolectric-8229987/android-all-12.1-robolectric-8229987.jar -o "$framework"
+  echo "75e7ac8ad3817d4cdfa24c8479ea8244b752575b03122d79d1e5a4f6e4f33879  $framework" | sha256sum -c -
+  auth=$(find "$out/build/intermediates/javac" -path '*/dev/hardscan/radio/CloudAuth.class' -print -quit)
+  test -n "$auth"
+  classes=${auth%/dev/hardscan/radio/CloudAuth.class}
+  java -m jdk.compiler/com.sun.tools.javac.Main -encoding UTF-8 -proc:none -cp "$classes:$framework" \
+    -d "$out/host-tests" tests/{CloudAuthTest,CloudTest,LteReportTest,ManualExportTest}.java
+  for test in CloudAuthTest CloudTest LteReportTest ManualExportTest; do
+    java -cp "$out/host-tests:$classes:$framework" "dev.hardscan.radio.$test" intents
+  done
+fi
 apk=$(find "$out/build/outputs/apk/release" -name '*-unsigned.apk' -print -quit)
 unzip -Z1 "$apk" | grep -Fx 'lib/arm64-v8a/libmtkcapture.so'
 "$bt/zipalign" -f 4 "$apk" "$out/aligned.apk"

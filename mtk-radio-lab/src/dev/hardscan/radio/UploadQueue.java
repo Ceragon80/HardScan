@@ -4,7 +4,6 @@ import java.io.*;
 import java.nio.file.*;
 import java.security.MessageDigest;
 import java.util.*;
-import java.util.zip.GZIPInputStream;
 import org.json.*;
 
 /** One private ticket per closed session, artifact and destination. No credentials. */
@@ -70,7 +69,7 @@ final class UploadQueue {
     }
     void enqueue(File log,String folder,String kind,boolean auto) throws Exception {
         closed(log);
-        if(!folder.matches("[a-zA-Z0-9_-]+") || !kind.matches("lte|live|raw")) throw new Permanent();
+        if(!folder.matches("[a-zA-Z0-9_-]+") || !kind.matches("lte|live|raw|original") || (auto && kind.equals("original"))) throw new Permanent();
         String key=log.getName()+"."+kind+"."+folder;
         File ticket=new File(dir,key+".ticket"), data=new File(dir,key+".data");
         File source=kind.equals("raw")?RawTee.forLog(log):log;
@@ -146,16 +145,12 @@ final class UploadQueue {
             if(!source.isFile() || source.length()!=t.getLong("length")) throw new Permanent();
             String kind=t.getString("kind"), base=t.getString("base");
             t.put("sourceHash",hash(source));
-            if(!kind.equals("raw")) {
+            if(kind.equals("lte") || kind.equals("live")) {
                 data=new File(source.getPath()+".lte");
                 try { if(kind.equals("lte")) LteReport.write(source,data); else journal(source,data); }
                 catch(JSONException | IOException e) { throw new Permanent(); }
             } else if(kind.equals("raw")) {
-                try(InputStream in=new GZIPInputStream(new FileInputStream(data))) {
-                    byte[] b=new byte[65536]; long total=0;
-                    for(int n;(n=in.read(b))!=-1;) if((total+=n)>300L*1024*1024) throw new Permanent();
-                    if(total==0) throw new Permanent();
-                } catch(IOException e) { throw new Permanent(); }
+                try { ManualExport.gzip(data); } catch(IOException e) { throw new Permanent(); }
             }
             String digest=hash(data);
             if(!digest.equals(t.optString("sha"))) {

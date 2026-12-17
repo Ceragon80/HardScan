@@ -1,11 +1,72 @@
 # Radio Lab 2 (MTK Radio Lab) — текущее состояние и как продолжить
 
-Состояние на версию **1.65** (ветка `radio-lab`; до 1.52 работа шла в `ccr-3f116f09-h69jpk`). Файл нужен, чтобы продолжить работу
+Состояние на версию **1.66** (ветка `radio-lab`; до 1.52 работа шла в `ccr-3f116f09-h69jpk`). Файл нужен, чтобы продолжить работу
 в новом чате без потери контекста.
-**Предыдущая сборка:** [1.64 · APK из c124ee3](https://github.com/Ceragon80/HardScan/actions/runs/49986359366/artifacts/17084448624) · [MTK Radio Lab APK для radio-lab](https://github.com/Ceragon80/HardScan/actions/workflows/mtk-radio-lab.yml?query=branch%3Aradio-lab). Проверяйте SHA и статус перед установкой.
+**Предыдущая сборка:** [1.65 · APK из f305fa0](https://github.com/Ceragon80/HardScan/actions/runs/49991084729/artifacts/17087785931) · [MTK Radio Lab APK для radio-lab](https://github.com/Ceragon80/HardScan/actions/workflows/mtk-radio-lab.yml?query=branch%3Aradio-lab). Проверяйте SHA и статус перед установкой.
 Предыдущая сборка 1.63 — https://github.com/ceragon80/hardscan/actions/runs/49635763888/artifacts/16925950348
 Подробная история находок по версиям — в `README.md` (разделы 0.5x–0.84),
 таблица «что декодируется / что осталось» — в `docs/Radio_Lab_decoding_status.xlsx`.
+
+## 1.66 · Ручная отправка и подключение Google Диска (versionCode 166)
+
+Если после выбора аккаунта окно Google закрылось, приложение показывает этап и код в окне «Облако · Google Диск».
+Кнопка «Повторить» снова открывает выбор аккаунта, «Облако» возвращает к настройкам.
+При успехе выберите или создайте папку. Подключение папки и завершение загрузки — разные события.
+Для диагностики сообщайте только этап и код, без адреса аккаунта, токенов и содержимого Intent.
+
+* «Выбор аккаунта» или «Согласие Google» с Android 0 и пустым ответом — окно закрылось без результата.
+  Причина неизвестна. Это не доказывает отмену пользователем или отсутствие OAuth-клиента.
+* Google 10 — ошибка конфигурации. Проверьте проект, Android OAuth-клиент и подпись. Google 7 — сеть,
+  Google 16 — запрос прерван. Коды Play services 1, 2 и 3 означают отсутствие, необходимость обновления и отключение сервисов.
+* FLOW_RESET — экран был пересоздан и контекст авторизации утерян. Повторите вход.
+  AUTH_TIMEOUT — задача авторизации не ответила за 60 секунд. Этот таймер не ограничивает время выбора аккаунта или согласия.
+* В Google Cloud включите Drive API, настройте согласие и при Testing добавьте владельца как тестировщика.
+  Для Android-клиента укажите пакет `dev.hardscan.radio.lab2` и SHA-1 сертификата CI
+  `05:CA:00:8D:30:4E:A9:9C:7A:7D:A1:00:FC:47:54:14:9A:72:3F:D0`.
+  Для другой подписи сверяйте отпечаток фактически установленного APK. Нужна область drive.file.
+  Не добавляйте в репозиторий секрет клиента. Настройка Google Cloud владельца и вход на устройстве не проверены.
+
+В 1.65 результаты без данных и неуспешные коды Android отбрасывались. Теперь при непустом ответе согласия
+AuthorizationClient читает статус Google, даже если Android не вернул RESULT_OK. Использовать доступ можно только при
+RESULT_OK, сохранившемся контексте, наличии токена и нужной области доступа. Текст исключений не выводится.
+Для проверки маршрутизации без Android используйте JDK 21 из каталога модуля:
+
+```sh
+out=$(mktemp -d)
+javac -encoding UTF-8 -d "$out" src/dev/hardscan/radio/CloudAuth.java tests/CloudAuthTest.java
+java -cp "$out" dev.hardscan.radio.CloudAuthTest
+```
+
+[AuthorizationClient](https://developers.google.com/android/reference/com/google/android/gms/auth/api/identity/AuthorizationClient) ·
+[Коды Google](https://developers.google.com/android/reference/com/google/android/gms/common/api/CommonStatusCodes) ·
+[Проверка сервисов](https://developers.google.com/android/reference/com/google/android/gms/common/GoogleApiAvailability)
+
+### Ручная отправка одной завершённой записи
+
+Без входа в Radio Lab откройте ☰ → «Google Диск · отправить вручную». Для ранее подключённой папки
+выберите ☰ → «Облако · режим и очередь» → «Отправить последнюю запись». В обоих случаях проверьте имя
+выбранной записи и нажмите «Далее». Выбор действует один раз, настройки автоматической отправки не меняются.
+
+| Галочки | Что передаётся |
+|---|---|
+| Нет | Только очищенный LTE-отчёт |
+| Исходный журнал JSONL | Оригинальный live-*.jsonl |
+| Сырой поток модема | Только соответствующий raw-*.bin.gz |
+| Обе | Два исходных файла с одним номером записи |
+
+Перед отправкой исходников появляется предупреждение. Они могут содержать GPS, идентификаторы абонента,
+параметры сети и сигнализацию. Не передавайте их посторонним. В автоматическом режиме оригинальный JSONL
+не отправляется. Если raw уже удалён при следующей записи, другая сессия его не заменяет.
+
+В первом варианте приложение Диска получает временное чтение выбранных файлов из приватного кэша.
+Для пары используются ACTION_SEND_MULTIPLE и два URI в EXTRA_STREAM и ClipData. Если Android не найдёт
+обработчик пары в Диске, доступны отдельные отправки. Если клиент открылся, но не принял пару,
+повторите выбор по одному файлу. Проверьте сохранение на Диске. Старые копии в кэше убираются при следующей
+ручной передаче через Android спустя сутки. При подключённой папке передача идёт отдельными заданиями REST,
+статус каждого файла виден в очереди. Повторное включение галочек авто для этого не требуется.
+
+Синтетическая проверка tests/ManualExportTest.java использует CloudTest.Fake и тестовый каталог.
+С аргументом intents и android-all 12.1-robolectric-8229987 проверяются также создаваемые Intent и ClipData.
 
 ## 1.65 · Очередь Google Диска (versionCode 165)
 
@@ -158,7 +219,7 @@ ANDROID_ALL=/path/android-all.jar sh tools/offline/run.sh raw-XXXX.bin.gz out.js
 ```
 Проверенный вариант (12.2026): `android-all-16-robolectric-13921718-2.jar` (~200 МБ), JDK 21. Предпросмотр экрана:
 ```
-javac -nowarn -encoding UTF-8 -source 8 -target 8 -cp android-all.jar -d cls $(find src -name '*.java' | grep -Ev '/(CloudJob|CloudPanel|RadioActivity|LiveSession|CaptureService)\.java$') tools/offline/*.java
+javac -nowarn -encoding UTF-8 -source 8 -target 8 -cp android-all.jar -d cls $(find src -name '*.java' | grep -Ev '/(ReportProvider|CloudJob|CloudPanel|RadioActivity|LiveSession|CaptureService)\.java$') tools/offline/*.java
 java -Djava.awt.headless=true -Dps=0 [-Devery=true|-Dca=true] -cp cls:android-all.jar dev.hardscan.radio.GraphPreview raw.bin.gz out 4
 ```
 (`-Dps` — слот SIM данных: 0 = SIM1.)

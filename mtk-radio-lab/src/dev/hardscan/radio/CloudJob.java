@@ -33,9 +33,26 @@ public final class CloudJob extends JobService {
     }
     static boolean enabled(SharedPreferences p,String kind,boolean auto,String folder) {
         return (!auto || p.getBoolean("auto",false)) && p.getString("folder","").equals(folder)
-                && !folder.isEmpty() && ("lte".equals(kind) || p.getBoolean(kind,false));
+                && !folder.isEmpty() && (!auto || "lte".equals(kind) || p.getBoolean(kind,false));
+    }
+    static void manual(Context c,ManualExport pick) throws Exception {
+        SharedPreferences p=prefs(c);
+        String folder=p.getString("folder","");
+        if(folder.isEmpty())throw new IOException();
+        UploadQueue q=new UploadQueue(c.getFilesDir());
+        boolean failed=false;
+        synchronized(LOCK) {
+            if(recording.get()!=0 || !folder.equals(p.getString("folder","")))throw new IOException();
+            for(String kind:pick.kinds()) {
+                try {q.enqueue(pick.log,folder,kind,false);}
+                catch(Exception e){failed=true;}
+            }
+        }
+        status(c,failed?"Ошибка подготовки одного или нескольких файлов. Проверьте очередь.":UploadQueue.WAIT);
+        schedule(c);
     }
     static void enqueue(Context c,File log,boolean auto) {
+        if(!auto)return; // Manual sends require an explicit ManualExport selection.
         SharedPreferences p=prefs(c);
         String folder=p.getString("folder","");
         if(folder.isEmpty() || (auto && !p.getBoolean("auto",false))) return;
@@ -68,7 +85,7 @@ public final class CloudJob extends JobService {
         File[] files=new UploadQueue(c.getFilesDir()).files();
         for(int i=files.length-1;i>=0 && i>=files.length-9;i--) try {
             JSONObject t=UploadQueue.load(files[i]);
-            b.append("\n").append(t.getString("base")).append(" · ").append(t.getString("kind"))
+            b.append("\n").append(t.getString("base")).append(" · ").append(t.getString("kind").replace("original","исходный JSONL"))
              .append(" · ").append(t.getString("state"));
         } catch(Exception e){b.append("\nОшибка очереди");}
         return b.toString();

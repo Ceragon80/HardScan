@@ -10,7 +10,7 @@ out=$(mktemp -d)
 # Cloud UI uses Google Play services, which is unnecessary for offline decoding.
 compile_decoders() {
     for file in "$src"/*.java; do
-        case "${file##*/}" in CloudJob.java|CloudPanel.java|RadioActivity.java|LiveSession.java|CaptureService.java) continue;; esac
+        case "${file##*/}" in ReportProvider.java|CloudJob.java|CloudPanel.java|RadioActivity.java|LiveSession.java|CaptureService.java) continue;; esac
         set -- "$@" "$file"
     done
     javac -nowarn -encoding UTF-8 -source 8 -target 8 -cp "$ANDROID_ALL" -d "$out" "$@" "$here/LiveRaw.java" "$here/GraphPreview.java"

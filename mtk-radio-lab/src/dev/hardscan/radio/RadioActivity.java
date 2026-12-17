@@ -66,6 +66,7 @@ public final class RadioActivity extends Activity {
     @Override public void onCreate(Bundle saved){
         super.onCreate(saved);
         cloud=new CloudPanel(this);
+        cloud.restore(saved);
         if(new UploadQueue(getFilesDir()).files().length>0) CloudJob.schedule(this);
         radioPage=new LinearLayout(this);radioPage.setOrientation(1);
         radioPage.setClickable(true);
@@ -188,19 +189,11 @@ public final class RadioActivity extends Activity {
             Toast.makeText(this, "Сначала завершите запись LTE в Radio Lab", Toast.LENGTH_LONG).show();
             return;
         }
-        new android.app.AlertDialog.Builder(this)
-            .setTitle("LTE-отчёт в Google Диск")
-            .setMessage("Последняя запись: " + selected.getName() +
-                "\nТолько радиометрики LTE двух SIM, без GPS и сырого потока." +
-                "\nВыберите папку «Radio Lab 2 — Отчёты» и подтвердите сохранение в Диске. Проверьте загрузку там же." +
-                "\nЕсли Диск недоступен, Android предложит выбрать приложение.")
-            .setNegativeButton("Отмена", null)
-            .setPositiveButton("Передать", (d,w) -> ReportProvider.share(this, selected))
-            .show();
+        ReportProvider.choose(this,selected,false);
     }
 
     private void normalMenu(){
-        String[] items={"Режим разработчика (текстовые страницы, фильтр модема)","Тест скорости · Яндекс","Сохранить журнал (.jsonl)","Сохранить сырой поток (.bin.gz)","Сохранить трек GPS (.kml / .csv)","LTE-отчёт в Google Диск (вручную)","Облако · режим и очередь"};
+        String[] items={"Режим разработчика (текстовые страницы, фильтр модема)","Тест скорости · Яндекс","Сохранить журнал (.jsonl)","Сохранить сырой поток (.bin.gz)","Сохранить трек GPS (.kml / .csv)","Google Диск · отправить вручную","Облако · режим и очередь"};
         new android.app.AlertDialog.Builder(this).setTitle("Radio Lab").setItems(items,(d,w)->{
             switch(w){
                 case 0: setDevMode(true); break;
@@ -526,15 +519,20 @@ public final class RadioActivity extends Activity {
         else super.onBackPressed();
     }
 
+    @Override protected void onSaveInstanceState(Bundle saved){
+        cloud.save(saved);
+        super.onSaveInstanceState(saved);
+    }
     @Override protected void onResume(){
-        super.onResume();resumed=true;
+        super.onResume();resumed=true;cloud.resume();
         ui.removeCallbacks(graphTick);
         if(!devMode)ui.post(graphTick);
     }
     @Override protected void onPause(){
-        resumed=false;ui.removeCallbacks(graphTick);super.onPause();
+        cloud.pause();resumed=false;ui.removeCallbacks(graphTick);super.onPause();
     }
     @Override protected void onDestroy(){
+        cloud.destroy();
         ui.removeCallbacks(graphTick);
         if(androidRadio!=null)androidRadio.release();
         clearSpeedTestBack();
