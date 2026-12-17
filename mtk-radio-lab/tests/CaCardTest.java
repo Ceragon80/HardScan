@@ -93,6 +93,49 @@ public class CaCardTest {
         try{read(data,"");throw new AssertionError("accepted invalid trace");}
         catch(IOException expected){}
     }
+    static ByteBuffer clock(int tick){
+        return ByteBuffer.allocate(16).order(ByteOrder.LITTLE_ENDIAN).put(5,(byte)5)
+            .putShort(8,(short)0x101).putInt(10,tick);
+    }
+    static byte[] trace(ByteBuffer... frames){
+        ByteArrayOutputStream out=new ByteArrayOutputStream();
+        for(ByteBuffer b:frames){
+            byte[] data=nsg(b);
+            if(b.capacity()==16)data[27]=(byte)0xfd;
+            int skip=out.size()==0?0:4;
+            out.write(data,skip,data.length-skip);
+        }
+        return out.toByteArray();
+    }
+    static void pdschImport() throws IOException {
+        ByteBuffer cfg=frame(0x5c415,0).put(59,(byte)1).putInt(60,1724).putShort(64,(short)21)
+            .putInt(76,3250).putShort(80,(short)31).putInt(96,1);
+        ByteBuffer pc=frame(0x5c401,0).putInt(60,1724).putShort(88,(short)21);
+        ByteBuffer sc=frame(0x5c401,0).put(57,(byte)1).putInt(60,3250).putShort(88,(short)31);
+        ByteBuffer yes=frame(0x5c01d,0).putInt(56,1<<22).putInt(60,100);
+        ByteBuffer tb=frame(0x5c021,0).putInt(56,1<<22).putShort(65,(short)64);
+        ByteBuffer zero=frame(0x5c01d,0).putInt(56,1<<22);
+        ByteBuffer other=frame(0x5c01d,1).putInt(60,10);
+        ByteBuffer changed=frame(0x5c401,0).put(57,(byte)1).putInt(60,3250).putShort(88,(short)32);
+        byte[] first=trace(clock(10),cfg,clock(20),pc,sc,yes,clock(30),yes,tb,zero,other);
+        ByteArrayOutputStream buf=new ByteArrayOutputStream();
+        try(ZipOutputStream z=new ZipOutputStream(buf)){
+            z.putNextEntry(new ZipEntry("a.log"));z.write(first);
+            z.putNextEntry(new ZipEntry("b.log"));z.write(trace(clock(40),yes,zero));
+        }
+        String s=read(buf.toByteArray(),"nsg.lte_pdsch_stats").importDetails();
+        if(!s.contains("строк: 7") || !s.contains("SIM 1 · SCell 1 · 3250/31 · приём: 2 · 0/0: 1")
+            || !s.contains("SIM 1 · SCell 1 · приём: 2 · 0/0: 1") || !s.contains("SIM 2 · PCell · приём: 1"))
+            throw new AssertionError(s);
+        for(ByteBuffer gap:new ByteBuffer[]{changed,clock(1),frame(IcdScan.HANDOVER,0),
+                frame(0x5c401,0).putInt(60,-1).putShort(88,(short)-1),clock(1000000)}){
+            s=read(trace(clock(10),cfg,clock(20),pc,sc,clock(30),gap,yes),"nsg.lte_pdsch_stats").importDetails();
+            if(!s.contains("Без привязки") || s.contains("3250/31"))throw new AssertionError(s);
+        }
+        s=read(trace(cfg,pc,sc,yes,tb),"nsg.lte_pdsch_stats").importDetails();
+        if(!s.contains("Без привязки") || !s.contains("приём: 2"))throw new AssertionError(s);
+        System.out.println("PASS NSG PDSCH rows, ticks, CW, SIM, PCI, release, handover and ZIP boundaries");
+    }
     static void imports() throws IOException {
         byte[] cc=nsg(frame(0x415f,0).putShort(76,(short)21).putInt(80,1724).putShort(244,(short)-90));
         ByteArrayOutputStream buf=new ByteArrayOutputStream();
@@ -182,6 +225,7 @@ public class CaCardTest {
         scan=new IcdScan();
     }
     public static void main(String[] args) throws Exception {
+        pdschImport();
         imports();
         tabs();
         sources();

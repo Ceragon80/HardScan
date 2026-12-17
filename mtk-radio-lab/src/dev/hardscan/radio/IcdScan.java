@@ -186,7 +186,56 @@ final class IcdScan {
     private final long[][] reception = new long[2][8];
     private final long[] binding = new long[2];
 
+    // Offline only. NSG nowMs is a buffer offset. Only modem ticks can order the evidence.
+    static final class ImportDl {
+        long clock = -1, total;
+        final long[] config = {-1,-1};
+        final long[][] identity = new long[2][8];
+        final java.util.Map<String,long[]> known = new java.util.TreeMap<>(), unknown = new java.util.TreeMap<>();
+
+        void reset(int slot) {
+            config[slot] = -1;
+            java.util.Arrays.fill(identity[slot], -1);
+        }
+
+        void tick(long t) {
+            if (t < clock || t < 0) { reset(0); reset(1); }
+            clock = t;
+        }
+
+        void add(int slot, int index, CellId id, boolean positive) {
+            String key = "SIM " + (slot + 1) + " · " + (index == 0 ? "PCell" : "SCell " + index);
+            long start = config[slot], pc = identity[slot][0], cc = identity[slot][index];
+            boolean bound = id != null && start >= 0 && pc > start && cc > start
+                && clock > pc && clock > cc && clock - start <= 60000 * TICKS_PER_MS;
+            String full = bound ? key + " · " + id.earfcn + "/" + id.pci : key;
+            if (bound && known.size() >= 128 && !known.containsKey(full)) bound = false;
+            (bound ? known : unknown).computeIfAbsent(bound ? full : key, k -> new long[2])[positive ? 0 : 1]++;
+            total++;
+        }
+
+        String summary() {
+            if (total == 0) return "LTE PDSCH · нет записей";
+            StringBuilder b = new StringBuilder("LTE PDSCH · строк: ").append(total);
+            append(b, "Привязаны · EARFCN/PCI", known);
+            append(b, "Без привязки к соте · только индекс", unknown);
+            return b.append("\n0/0 — оба поля равны нулю в строке. Длительность неизвестна.").toString();
+        }
+
+        private void append(StringBuilder b, String title, java.util.Map<String,long[]> rows) {
+            if (rows.isEmpty()) return;
+            b.append("\n").append(title);
+            rows.forEach((label,n) -> {
+                b.append("\n").append(label);
+                if (n[0] > 0) b.append(" · приём: ").append(n[0]);
+                if (n[1] > 0) b.append(" · 0/0: ").append(n[1]);
+            });
+        }
+    }
+    ImportDl imported;
+
     private void invalidate(int slot) {
+        if (imported != null) imported.reset(slot);
         binding[slot] = 0;
         java.util.Arrays.fill(reception[slot], 0);
     }
@@ -227,6 +276,7 @@ final class IcdScan {
             dlStat[slot][cell][cw] = new long[]{bps, bler, ibler, tb};
             dlStatMs[slot][cell] = nowMs;
         }
+        if (imported != null) imported.add(slot, cell, cellIds[slot].get(cell), bps > 0 || tb > 0);
         lteRows++;
         pending.append("{\"source\":\"%SRC%.lte_pdsch_stats\",\"sim\":").append(slot + 1).append(",\"cellIndex\":").append(cell)
             .append(",\"codeword\":").append(cw).append(",\"bps\":").append(bps).append(",\"blerPct\":").append(bler)
@@ -476,7 +526,7 @@ final class IcdScan {
     private long tick = -1;
     private final long[] hoStartTick = {-1, -1};
 
-    void tick(long t) { tick = t; }
+    void tick(long t) { tick = t; if (imported != null) imported.tick(t); }
 
     private final long[] hoStartMs = new long[2], hoCount = new long[2], releaseCount = new long[2], pingPong = new long[2];
     private final long[][] leftCell = new long[2][4], leftTick = {{-1, -1, -1, -1}, {-1, -1, -1, -1}};
@@ -759,6 +809,10 @@ final class IcdScan {
         if (c.cc > 7 || c.earfcn <= 0 || c.earfcn > 70000 || c.pci > 1007) return;
         decoded++;
         cellIds[slot].put(c.cc, c);
+        if (imported != null && imported.config[slot] >= 0) {
+            if (!matches(slot, c.cc, c.earfcn, c.pci)) imported.reset(slot);
+            else imported.identity[slot][c.cc] = imported.clock;
+        }
         c.seen = nowMs;
         if (c.cc == 0) cellMs[slot] = nowMs;
         StringBuilder row = new StringBuilder("{\"source\":\"%SRC%.lte_cell_identity\",\"sim\":").append(slot + 1)
@@ -818,6 +872,7 @@ final class IcdScan {
             else used[sc[0]] = true;
         }
         if (valid) binding[slot] = nowMs;
+        if (valid && imported != null) imported.config[slot] = imported.clock;
         String s = row.toString();
         if (s.equals(lastCa[slot])) return;
         lastCa[slot] = s;

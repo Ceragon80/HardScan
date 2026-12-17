@@ -539,6 +539,7 @@ final class DmfTrace {
       }
 
       this.parts++;
+      cells.icd.imported.tick(-1);
       this.history = new ServingCellHistory();
       this.previousField = "";
       this.resetPowerSamples();
@@ -889,7 +890,12 @@ final class DmfTrace {
       return "Частей: " + parts + " · LTE ICD: " + cells.icd.lteRows + " · DMF: " + events + " · BLER: " + blerCounterReports;
    }
 
+   String importDetails() {
+      return cells.icd.imported.summary() + (latest.isEmpty() ? "" : "\n\nПоследнее значение поля в порядке чтения файла\n");
+   }
+
    void read(InputStream var1) throws IOException {
+      cells.icd.imported = new IcdScan.ImportDl();
       BufferedInputStream var8 = new BufferedInputStream(var1);
       var8.mark(4);
       int var3 = var8.read();

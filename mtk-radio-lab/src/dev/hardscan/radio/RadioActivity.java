@@ -614,7 +614,7 @@ public final class RadioActivity extends Activity {
                     if(input==null)throw new IOException("Не удалось открыть файл");
                     reader=new DmfTrace(out);reader.read(input);
                 }
-                StringBuilder summary=new StringBuilder(reader.latest.isEmpty()?reader.importSummary():"Последнее значение поля в порядке чтения файла\n");
+                StringBuilder summary=new StringBuilder(reader.importDetails());
                 for(Map.Entry<String,Integer> field:reader.latest.entrySet())summary.append(field.getKey()).append("   ").append(field.getValue()).append('\n');
                 ui.post(()->{if(isDestroyed())return;log=target;getPreferences(0).edit().putString("last",target.getName()).apply();
                     cells.setText(summary);state.setText(reader.importSummary());
