@@ -176,15 +176,35 @@ public final class RadioActivity extends Activity {
         ((android.graphics.drawable.GradientDrawable)t.getBackground()).setColor(bg);
     }
 
+    private void driveReport(){
+        final File selected = log;
+        if (!export.isEnabled() || selected == null || !selected.isFile() ||
+                !selected.getName().matches("live-[0-9]+\\.jsonl") ||
+                (liveSession != null && liveSession.recording())) {
+            Toast.makeText(this, "Сначала завершите запись LTE в Radio Lab", Toast.LENGTH_LONG).show();
+            return;
+        }
+        new android.app.AlertDialog.Builder(this)
+            .setTitle("LTE-отчёт в Google Диск")
+            .setMessage("Последняя запись: " + selected.getName() +
+                "\nТолько радиометрики LTE двух SIM, без GPS и сырого потока." +
+                "\nВыберите папку «Radio Lab 2 — Отчёты» и подтвердите сохранение в Диске. Проверьте загрузку там же." +
+                "\nЕсли Диск недоступен, Android предложит выбрать приложение.")
+            .setNegativeButton("Отмена", null)
+            .setPositiveButton("Передать", (d,w) -> ReportProvider.share(this, selected))
+            .show();
+    }
+
     private void normalMenu(){
-        String[] items={"Режим разработчика (текстовые страницы, фильтр модема)","Тест скорости · Яндекс","Сохранить журнал (.jsonl)","Сохранить сырой поток (.bin.gz)","Сохранить трек GPS (.kml / .csv)"};
+        String[] items={"Режим разработчика (текстовые страницы, фильтр модема)","Тест скорости · Яндекс","Сохранить журнал (.jsonl)","Сохранить сырой поток (.bin.gz)","Сохранить трек GPS (.kml / .csv)","LTE-отчёт в Google Диск"};
         new android.app.AlertDialog.Builder(this).setTitle("Radio Lab").setItems(items,(d,w)->{
             switch(w){
                 case 0: setDevMode(true); break;
                 case 1: speedTestButton.performClick(); break;
                 case 2: if(export.isEnabled())export.performClick();else normalStatus.setText("Журнала ещё нет: сначала сделайте замер"); break;
                 case 3: if(exportRaw.isEnabled())exportRaw.performClick();else normalStatus.setText("Сырого потока ещё нет: сначала сделайте замер"); break;
-                default: exportTrack.performClick(); break;
+                case 4: exportTrack.performClick(); break;
+                case 5: driveReport(); break;
             }
         }).show();
     }
