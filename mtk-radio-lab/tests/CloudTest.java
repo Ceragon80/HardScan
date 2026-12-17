@@ -106,6 +106,35 @@ public class CloudTest {
             Files.write(RawTee.forLog(bad).toPath(),new byte[]{1,2,3});
             q.enqueue(bad,"dest","raw",true);q.transfer(q.files()[4],api);
             check(UploadQueue.ERROR.equals(UploadQueue.load(q.files()[4]).getString("state")));
+            // The worker may already have enumerated a ticket when the user taps ×.
+            File active=q.files()[4];
+            UploadQueue.save(active,UploadQueue.load(active).put("state",UploadQueue.WAIT));
+            File sixth=log(dir,6,ROW+END);
+            q.enqueue(sixth,"dest","lte",true);
+            UploadQueue.Row stale=q.rows().get(0);
+            check(q.cancel(Collections.singletonList(stale)).removed==1);
+            check(!UploadQueue.claim(stale.file) && !UploadQueue.payload(stale.file).exists() && sixth.isFile());
+            q.enqueue(sixth,"dest","lte",true);
+            check(q.cancel(Collections.singletonList(stale)).removed==0);
+            File seventh=log(dir,7,ROW+END);
+            q.enqueue(seventh,"dest","lte",true);
+            File login=q.files()[6];
+            UploadQueue.save(login,UploadQueue.load(login).put("state",UploadQueue.LOGIN));
+            java.util.List<UploadQueue.Row> batch=q.rows();
+            check(UploadQueue.claim(active));
+            try {
+                check(!q.rows().get(2).pending);
+                File next=log(dir,8,ROW+END);
+                q.enqueue(next,"dest","lte",true);
+                UploadQueue.Result result=q.cancel(batch);
+                check(result.removed==2 && result.errors==0 && active.exists());
+                check(q.files().length==6 && q.rows().get(0).label.contains("live-8."));
+                check(sixth.exists() && seventh.exists() && !login.exists());
+                check(UploadQueue.OK.equals(UploadQueue.load(q.files()[0]).getString("state")));
+            } finally {UploadQueue.release(active);}
+            check(q.cancel(Collections.singletonList(q.rows().get(1))).removed==1);
+            check(RawTee.forLog(bad).isFile());
+            System.out.println("PASS queue cancel: single, stale ID, batch, in-flight, completed, originals and new job");
             try{DriveRest.endpoint("https://example.org/upload/drive/v3/files");throw new AssertionError();}
             catch(UploadQueue.Permanent expected){}
             System.out.println("PASS closed-only, dedup/change, login, lost response, GPS exclusion, raw retention, 308 resume, expiry, CRC/error, host check");

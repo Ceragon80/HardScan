@@ -43,10 +43,10 @@ public final class CloudJob extends JobService {
         boolean failed=false;
         synchronized(LOCK) {
             if(recording.get()!=0 || !folder.equals(p.getString("folder","")))throw new IOException();
-            for(String kind:pick.kinds()) {
+            synchronized(UploadQueue.class) { for(String kind:pick.kinds()) {
                 try {q.enqueue(pick.log,folder,kind,false);}
                 catch(Exception e){failed=true;}
-            }
+            }}
         }
         status(c,failed?"Ошибка подготовки одного или нескольких файлов. Проверьте очередь.":UploadQueue.WAIT);
         schedule(c);
@@ -59,10 +59,10 @@ public final class CloudJob extends JobService {
         UploadQueue q=new UploadQueue(c.getFilesDir());
         boolean error=false;
         synchronized(LOCK) {
-            for(String k:new String[]{"lte","live","raw"}) if(enabled(p,k,auto,folder)) {
+            synchronized(UploadQueue.class) { for(String k:new String[]{"lte","live","raw"}) if(enabled(p,k,auto,folder)) {
                 try { q.enqueue(log,folder,k,auto); }
                 catch(Exception e) {error=true;}
-            }
+            }}
         }
         status(c,error?"Ошибка подготовки одного из файлов":UploadQueue.WAIT);
         schedule(c);
@@ -70,12 +70,12 @@ public final class CloudJob extends JobService {
     static void retry(Context c) {
         new Thread(()->{
             synchronized(LOCK) {
-                for(File file:new UploadQueue(c.getFilesDir()).files()) try {
+                synchronized(UploadQueue.class) { for(File file:new UploadQueue(c.getFilesDir()).files()) try {
                     JSONObject t=UploadQueue.load(file);
                     if(!UploadQueue.OK.equals(t.getString("state")) &&
                             enabled(prefs(c),t.getString("kind"),t.getBoolean("auto"),t.getString("folder")))
                         UploadQueue.save(file,t.put("state",UploadQueue.WAIT));
-                } catch(Exception e){status(c,UploadQueue.ERROR);}
+                } catch(Exception e){status(c,UploadQueue.ERROR);}}
             }
             schedule(c);
         },"Drive retry").start();
@@ -108,6 +108,7 @@ public final class CloudJob extends JobService {
         boolean again=false;
         for(File file:q.files()) {
             if(running!=params || recording.get()!=0) return true;
+            if(!UploadQueue.claim(file))continue;
             try {
                 JSONObject t=UploadQueue.load(file);
                 if(!UploadQueue.WAIT.equals(t.getString("state"))) continue;
@@ -139,7 +140,7 @@ public final class CloudJob extends JobService {
                 try {UploadQueue.save(file,UploadQueue.load(file).put("state",UploadQueue.ERROR));}
                 catch(Exception ignored){}
                 status(this,UploadQueue.ERROR);
-            }
+            } finally {UploadQueue.release(file);}
         }
         return again;
     }

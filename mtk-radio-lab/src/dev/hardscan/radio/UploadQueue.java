@@ -50,6 +50,60 @@ final class UploadQueue {
         Arrays.sort(files);
         return files;
     }
+    // The worker holds CloudJob.LOCK during network I/O. Only local operations
+    // use this second monitor so another ticket can be removed during a transfer.
+    private static File active;
+    static synchronized boolean claim(File f) {
+        if(active!=null || !f.isFile())return false;
+        active=f;return true;
+    }
+    static synchronized void release(File f){if(f.equals(active))active=null;}
+    static final class Row {
+        final File file;
+        final String id,label;
+        final boolean pending;
+        Row(File f,JSONObject t) {
+            file=f;
+            id=t.optString("ticketId","legacy");
+            String state=t.optString("state","");
+            boolean busy=f.equals(active);
+            pending=!busy && (WAIT.equals(state)||LOGIN.equals(state)||ERROR.equals(state));
+            label=t.optString("base")+" · "+t.optString("kind").replace("original","исходный JSONL")
+                    +"\n"+(busy?"Выполняется · отмена недоступна":state);
+        }
+    }
+    List<Row> rows() throws Exception {
+        synchronized(UploadQueue.class) {
+            List<Row> result=new ArrayList<>();
+            for(File f:files())result.add(new Row(f,load(f)));
+            Collections.reverse(result);
+            return result;
+        }
+    }
+    static final class Result {int removed,skipped,errors;}
+    Result cancel(List<Row> selection) {
+        Result result=new Result();
+        synchronized(UploadQueue.class) {
+            for(Row row:selection) {
+                File f=row.file;
+                if(!row.pending || !dir.equals(f.getParentFile()) || !f.getName().endsWith(".ticket")
+                        || !f.isFile() || f.equals(active)){result.skipped++;continue;}
+                try {
+                    Row latest=new Row(f,load(f));
+                    if(!latest.pending || !row.id.equals(latest.id)){result.skipped++;continue;}
+                    // Remove the scheduling record first. Never follow an input path from JSON.
+                    Files.delete(f.toPath());
+                    result.removed++;
+                    File copy=payload(f);
+                    for(String suffix:new String[]{"",".lte",".next"})
+                        Files.deleteIfExists(new File(copy.getPath()+suffix).toPath());
+                    Files.deleteIfExists(new File(f.getPath()+".tmp").toPath());
+                } catch(Exception e){result.errors++;}
+            }
+        }
+        return result;
+    }
+
     // Validate the footer even for a manual send after process restart.
     static void closed(File f) throws Exception {
         if(!f.getName().matches("live-[0-9]+\\.jsonl") || !f.isFile()) throw new Permanent();
@@ -86,6 +140,7 @@ final class UploadQueue {
         try { Files.createLink(tmp.toPath(), source.toPath()); }
         catch(IOException | UnsupportedOperationException e) { Files.copy(source.toPath(),tmp.toPath()); }
         Files.move(tmp.toPath(),data.toPath(),StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);
+        t.put("ticketId",UUID.randomUUID().toString());
         t.put("length",source.length()).put("mtime",source.lastModified()).put("kind",kind)
          .put("folder",folder).put("auto",auto).put("state",WAIT).put("base",log.getName());
         save(ticket,t);

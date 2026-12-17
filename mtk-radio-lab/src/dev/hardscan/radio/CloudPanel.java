@@ -30,8 +30,7 @@ final class CloudPanel {
         };
         new AlertDialog.Builder(a).setTitle(linked?"Диск · "+p.getString("label",""):"Google Диск")
             .setItems(items,(dialog,i)->{
-                if(i==7){new AlertDialog.Builder(a).setTitle("Очередь · последние 9 файлов")
-                        .setMessage(CloudJob.summary(a)).setPositiveButton("OK",null).show();return;}
+                if(i==7){queue();return;}
                 if(CloudJob.recording.get()!=0){toast("Сначала завершите запись");return;}
                 if(i==0) begin(); else if(i==8) clear();
                 else if(!linked){toast("Подключите аккаунт и выберите папку");}
@@ -64,11 +63,70 @@ final class CloudPanel {
           .setPositiveButton("Отключить",(d,w)->{
               p.edit().clear().apply();
               a.getSystemService(android.app.job.JobScheduler.class).cancel(CloudJob.ID);
-              new Thread(()->{synchronized(CloudJob.LOCK){
+              new Thread(()->{synchronized(CloudJob.LOCK){synchronized(UploadQueue.class){
                   File[] files=new UploadQueue(a.getFilesDir()).dir.listFiles();
                   if(files!=null)for(File f:files)f.delete();
-              }}).start();
+              }}}).start();
           }).setNegativeButton("Отмена",null).show();
+    }
+    private void queue(){
+        UploadQueue q=new UploadQueue(a.getFilesDir());
+        new Thread(()->{
+            try {
+                java.util.List<UploadQueue.Row> rows=q.rows();
+                a.runOnUiThread(()->{if(!a.isDestroyed()&&!a.isFinishing())showQueue(q,rows);});
+            } catch(Exception e){a.runOnUiThread(()->toast("Не удалось прочитать очередь"));}
+        },"Queue list").start();
+    }
+    private void showQueue(UploadQueue q,java.util.List<UploadQueue.Row> rows){
+        java.util.List<UploadQueue.Row> waiting=new java.util.ArrayList<>();
+        for(UploadQueue.Row row:rows)if(row.pending)waiting.add(row);
+        ListView list=new ListView(a);
+        AlertDialog.Builder builder=new AlertDialog.Builder(a).setTitle("Очередь · "+rows.size())
+                .setNegativeButton("Закрыть",null).setNeutralButton("Обновить",(d,w)->queue());
+        if(rows.isEmpty())builder.setMessage("Очередь пуста");
+        else builder.setView(list);
+        if(!waiting.isEmpty())builder.setPositiveButton("Отменить все",null);
+        AlertDialog dialog=builder.create();
+        list.setAdapter(new BaseAdapter(){
+            public int getCount(){return rows.size();}
+            public UploadQueue.Row getItem(int i){return rows.get(i);}
+            public long getItemId(int i){return i;}
+            public android.view.View getView(int i,android.view.View recycled,android.view.ViewGroup parent){
+                UploadQueue.Row item=getItem(i);
+                LinearLayout line=new LinearLayout(a);
+                line.setGravity(android.view.Gravity.CENTER_VERTICAL);
+                int pad=(int)(12*a.getResources().getDisplayMetrics().density);
+                line.setPadding(pad,pad,pad,pad);
+                TextView text=new TextView(a);text.setText(item.label);
+                line.addView(text,new LinearLayout.LayoutParams(0,-2,1));
+                if(item.pending){
+                    Button cancel=new Button(a);cancel.setText("×");cancel.setTextSize(22);
+                    cancel.setContentDescription("Отменить загрузку "+item.label);
+                    cancel.setOnClickListener(v->cancelRows(dialog,q,java.util.Collections.singletonList(item)));
+                    line.addView(cancel,new LinearLayout.LayoutParams(4*pad,4*pad));
+                }
+                return line;
+            }
+        });
+        dialog.show();
+        if(!waiting.isEmpty())dialog.getButton(DialogInterface.BUTTON_POSITIVE).setOnClickListener(v->
+            new AlertDialog.Builder(a).setTitle("Отменить ожидающие загрузки ("+waiting.size()+")?")
+                .setMessage("Выполняющиеся и завершённые задания останутся. Исходные записи, файлы Диска и автоматическая отправка не изменятся.")
+                .setNegativeButton("Назад",null)
+                .setPositiveButton("Отменить загрузки",(d,w)->cancelRows(dialog,q,waiting)).show());
+    }
+    private void cancelRows(AlertDialog dialog,UploadQueue q,java.util.List<UploadQueue.Row> rows){
+        dialog.dismiss();
+        new Thread(()->{
+            UploadQueue.Result result=q.cancel(rows);
+            a.runOnUiThread(()->{
+                if(a.isDestroyed()||a.isFinishing())return;
+                toast("Отменено: "+result.removed+(result.skipped>0?" · уже изменились или выполняются: "+result.skipped:"")
+                        +(result.errors>0?" · ошибки отмены или очистки: "+result.errors:""));
+                queue();
+            });
+        },"Queue cancel").start();
     }
     private File selectedLog;
     private boolean resumed;
