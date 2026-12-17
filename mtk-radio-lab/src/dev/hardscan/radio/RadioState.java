@@ -12,7 +12,16 @@ final class RadioState {
     static final int NONE = Integer.MIN_VALUE;
     static final int HISTORY = 180;
 
+    static final class DlRow {
+        final long at, bps, bler, ibler, tb;
+        final boolean bound;
+        DlRow(long at, long bps, long bler, long ibler, long tb, boolean bound) {
+            this.at=at; this.bps=bps; this.bler=bler; this.ibler=ibler; this.tb=tb; this.bound=bound;
+        }
+    }
+
     static final class Carrier {
+        final DlRow[] dl = new DlRow[2];
         String label, rxPower, rxSinr, rxRssi;
         boolean primary;
         int cqi0 = NONE, cqi1 = NONE, ri = NONE, tm = NONE;

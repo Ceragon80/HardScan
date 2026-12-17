@@ -167,9 +167,8 @@ final class IcdScan {
         if (rachText[slot] != null) t.append("  RACH: ").append(rachText[slot]).append('\n');
         return t.length() > len;
     }
-    /** [slot][cell index][codeword] = {bps, bler, ibler, tb}; ms of the last value. */
-    private final long[][][][] dlStat = new long[2][8][2][];
-    private final long[][] dlStatMs = new long[2][8];
+    // Each row has its own clock. Replace the row, never mutate a published snapshot.
+    private final RadioState.DlRow[][][] dlStat = new RadioState.DlRow[2][8][2];
     private final long[][] ulStat = new long[2][];
     private final long[] ulStatMs = new long[2];
 
@@ -245,6 +244,7 @@ final class IcdScan {
         if (imported != null) imported.reset(slot);
         binding[slot] = 0;
         java.util.Arrays.fill(reception[slot], 0);
+        for (RadioState.DlRow[] pair : dlStat[slot]) java.util.Arrays.fill(pair, null);
         java.util.Arrays.fill(goodCc[slot], null);
     }
 
@@ -266,6 +266,10 @@ final class IcdScan {
     private void mark(RadioState.Carrier k, int slot, int index, int channel, int pci, long now) {
         if (!current(slot, index, now) || !matches(slot, index, channel, pci)) return;
         k.configUntil = binding[slot] + 60000;
+        for (int cw=0; cw<2; cw++) {
+            RadioState.DlRow row = dlStat[slot][index][cw];
+            if (row != null && row.bound && row.at >= screenSince) k.dl[cw] = row;
+        }
         long seen = reception[slot][index];
         if (seen > 0 && seen <= now) k.rxUntil = Math.min(k.configUntil, seen + 3000);
     }
@@ -275,15 +279,18 @@ final class IcdScan {
         long bps = bits(r, b, o + 24, 32), bler = bits(r, b, o + 56, 7), ibler = bits(r, b, o + 63, 7), tb = bits(r, b, o + 70, 10);
         if (bler > 100 || ibler > 100 || bps == 0xffffffffL || tb == 1023) return;
         decoded++;
-        if (bps == 0 && tb == 0) {
-            // Export the actual secondary-index observation without refreshing any activity cache.
-            if (cell == 0) return;
-        } else {
-            if (current(slot, cell, nowMs) && nowMs > binding[slot])
-                reception[slot][cell] = nowMs;
-            dlStat[slot][cell][cw] = new long[]{bps, bler, ibler, tb};
-            dlStatMs[slot][cell] = nowMs;
+        if (cell == 0 && bps == 0 && tb == 0) return;
+        boolean bound = current(slot, cell, nowMs) && nowMs > binding[slot];
+        if (bound) {
+            CellId pc = cellIds[slot].get(0), ci = cellIds[slot].get(cell);
+            bound = r[b] == 3 && binding[slot] >= screenSince && !pc.superseded && !ci.superseded
+                && pc.seen >= binding[slot] && ci.seen >= binding[slot] && nowMs > Math.max(pc.seen, ci.seen)
+                && nowMs - Math.min(pc.seen, ci.seen) <= 60000;
         }
+        dlStat[slot][cell][cw] = new RadioState.DlRow(nowMs, bps, bler, ibler, tb, bound);
+        // An explicit secondary zero updates the row, never the last positive reception.
+        if ((bps > 0 || tb > 0) && current(slot, cell, nowMs) && nowMs > binding[slot])
+            reception[slot][cell] = nowMs;
         if (imported != null) imported.add(slot, cell, cellIds[slot].get(cell), bps > 0 || tb > 0);
         lteRows++;
         pending.append("{\"source\":\"%SRC%.lte_pdsch_stats\",\"sim\":").append(slot + 1).append(",\"cellIndex\":").append(cell)
@@ -307,14 +314,15 @@ final class IcdScan {
     boolean blerText(StringBuilder t, int slot, long nowMs) {
         int len = t.length();
         for (int c = 0; c < 8; c++) {
-            if (dlStatMs[slot][c] == 0 || nowMs - dlStatMs[slot][c] > FRESH_MS) continue;
-            t.append(c == 0 ? "  PCell" : "  SCell" + c).append(" DL:");
+            boolean printed = false;
             for (int cw = 0; cw < 2; cw++) {
-                long[] v = dlStat[slot][c][cw];
-                if (v == null) continue;
-                t.append(String.format(Locale.ROOT, " CW%d BLER %d %% (iBLER %d %%, %d TB/с, %.1f Мбит/с)", cw, v[1], v[2], v[3], v[0] / 1e6));
+                RadioState.DlRow v = dlStat[slot][c][cw];
+                if (v == null || !fresh(v.at, nowMs) || v.tb == 0 && v.bps == 0) continue;
+                if (!printed) t.append(c == 0 ? "  PCell" : "  SCell" + c).append(" DL:");
+                printed = true;
+                t.append(String.format(Locale.ROOT, " CW%d BLER %d %% (iBLER %d %%, %d TB/с, %.1f Мбит/с)", cw, v.bler, v.ibler, v.tb, v.bps / 1e6));
             }
-            t.append('\n');
+            if (printed) t.append('\n');
         }
         if (ulStat[slot] != null && nowMs - ulStatMs[slot] <= FRESH_MS)
             t.append(String.format(Locale.ROOT, "  UL: BLER %d %% (iBLER %d %%), %.2f Мбит/с%n", ulStat[slot][1], ulStat[slot][2], ulStat[slot][0] / 1e6));
@@ -1340,12 +1348,11 @@ final class IcdScan {
             m.cqi = k.cqi0; m.ri = k.ri;
             long tb = 0, bad = 0;
             for (int k2 = 0; k2 < 8; k2++) {
-                if (dlStatMs[slot][k2] == 0 || nowMs - dlStatMs[slot][k2] > FRESH_MS) continue;
                 for (int cw = 0; cw < 2; cw++) {
-                    long[] v = dlStat[slot][k2][cw];
-                    if (v == null) continue;
-                    tb += v[3];
-                    bad += v[3] * v[1];
+                    RadioState.DlRow v = dlStat[slot][k2][cw];
+                    if (v == null || !fresh(v.at, nowMs)) continue;
+                    tb += v.tb;
+                    bad += v.tb * v.bler;
                 }
             }
             if (tb > 0) m.blerDl = (int) Math.round((double) bad / tb);
@@ -1439,12 +1446,11 @@ final class IcdScan {
                 StringBuilder bl = new StringBuilder();
                 long tb = 0, bad = 0;
                 for (int k = 0; k < 8; k++) {
-                    if (dlStatMs[slot][k] == 0 || nowMs - dlStatMs[slot][k] > FRESH_MS) continue;
                     for (int cw = 0; cw < 2; cw++) {
-                        long[] v = dlStat[slot][k][cw];
-                        if (v == null) continue;
-                        tb += v[3];
-                        bad += v[3] * v[1];
+                        RadioState.DlRow v = dlStat[slot][k][cw];
+                        if (v == null || !fresh(v.at, nowMs)) continue;
+                        tb += v.tb;
+                        bad += v.tb * v.bler;
                     }
                 }
                 if (tb > 0) bl.append(String.format(Locale.ROOT, "BLER DL %.0f %%", (double) bad / tb));

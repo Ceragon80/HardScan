@@ -62,7 +62,7 @@ final class RadioGraph {
             boolean fresh = k.measuredUntil > 0 && s.nowMs <= k.measuredUntil;
             boolean rx = k.rxUntil > 0 && s.nowMs <= k.rxUntil;
             float top = y+12*d;
-            float bottom = top + 290*d;
+            float bottom = top + 326*d;
             p.rect(10*d,top,width-10*d,bottom,14*d,CARD);
             y = top+23*d;
             p.text(k.label,x,y,14*d,true,TEXT,GraphPainter.LEFT);
@@ -70,6 +70,15 @@ final class RadioGraph {
             y += 22*d;
             p.text(rx ? "DL · Приём PDSCH" : "DL · Нет свежего подтверждения PDSCH",
                     x,y,12*d,false,rx?GREEN:DIM,GraphPainter.LEFT);
+            for (int cw=0; cw<2; cw++) {
+                RadioState.DlRow row = k.dl[cw];
+                boolean valid = row != null && s.nowMs >= row.at && s.nowMs-row.at <= 3000 && s.nowMs <= k.configUntil;
+                y += 18*d;
+                p.text("CW"+cw+" · "+(valid ? row.bps+" бит/с" : "—"),
+                    x,y,12*d,false,valid?TEXT:DIM,GraphPainter.LEFT);
+                p.text("BLER "+(valid && row.tb>0 ? row.bler+" %" : "—"),
+                    width-x,y,12*d,false,DIM,GraphPainter.RIGHT);
+            }
             y += 18*d;
             p.text(k.primary && (fresh || sim.modemUlUntil>0 && s.nowMs<=sim.modemUlUntil) && band!=null && band[4]>0 ? "UL EARFCN "+(sim.earfcn+18000)+(s.nowMs<=sim.modemUlUntil && sim.modemUlUntil>0
                     ? " · модем" : " · расчёт FDD") : "UL EARFCN —",x,y,12*d,false,BLUE,GraphPainter.LEFT);

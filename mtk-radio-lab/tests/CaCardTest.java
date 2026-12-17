@@ -304,6 +304,56 @@ public class CaCardTest {
         scan=new IcdScan();
         System.out.println("PASS dual SIM PLMN, missing identity, FDD, TDD, SDL and DMF progress");
     }
+    static String cwPage(RadioState.Snap s,int slot) {
+        s.fromModem=true;
+        StringBuilder out=new StringBuilder();
+        GraphPainter p=(GraphPainter)Proxy.newProxyInstance(GraphPainter.class.getClassLoader(),
+            new Class[]{GraphPainter.class},(o,m,args)->{
+                if(m.getName().equals("text")){
+                    String v=(String)args[0];
+                    if(v.startsWith("CW") || v.startsWith("BLER "))out.append(v).append("|");
+                }
+                return 0f;
+            });
+        RadioGraph.draw(p,s,320,1,null,slot,true);
+        return out.toString();
+    }
+    static void cwRows(){
+        scan=new IcdScan(); configure(188,1,1000);
+        send(frame(0x5c01d,0).putInt(56,3).putInt(60,80).putShort(65,(short)64),1000);
+        if(cwPage(snap(1000),0).contains("80 бит"))throw new AssertionError("same tick");
+        send(frame(0x5c01d,0).putInt(56,3).putInt(60,900).putShort(65,(short)64),1100);
+        send(frame(0x5c021,0).putInt(56,3|1<<22).putInt(60,200).put(64,(byte)25).putShort(65,(short)256),1100);
+        send(frame(0x5c021,1).putInt(56,3|1<<22).putInt(60,999),1200);
+        RadioState.Snap first=snap(1200);
+        String result=cwPage(first,0);
+        if(!result.equals("CW0 · 900 бит/с|BLER 0 %|CW1 · —|BLER —|CW0 · —|BLER —|CW1 · 200 бит/с|BLER 25 %|"))
+            throw new AssertionError(result);
+        send(frame(0x5c01d,0).putInt(56,3|1<<22).putInt(60,111),3000);
+        RadioState.Snap next=snap(3000);next.nowMs=4101;
+        result=cwPage(next,0);
+        if(!result.endsWith("CW0 · 111 бит/с|BLER —|CW1 · —|BLER —|") || result.contains("900 бит"))throw new AssertionError(result);
+        send(frame(0x5c01d,0).putInt(56,3|1<<22),4200);
+        if(!cwPage(snap(4200),0).contains("CW0 · 0 бит/с|BLER —|") || snap(4200).sims[0].carriers.get(1).rxUntil!=6000)
+            throw new AssertionError("secondary zero");
+        configure(348,0,4300);
+        if(cwPage(snap(4300),0).contains("бит/с"))throw new AssertionError("PCI");
+        send(frame(0x5c021,0).putInt(56,3|1<<22).putInt(60,45),4400);
+        send(frame(IcdScan.HANDOVER,0),4500);
+        if(cwPage(snap(4500),0).contains("бит/с"))throw new AssertionError("handover");
+        scan=new IcdScan();
+        configure(188,0,1000);
+        send(frame(0x5c021,0).putInt(56,3).putInt(60,125).put(64,(byte)50).putShort(65,(short)128),1100);
+        send(frame(0x5c01d,0).putInt(56,3).putInt(60,250).putShort(65,(short)128),9000);
+        if(snap(9000).sims[0].blerDl!=25)throw new AssertionError("weighted BLER");
+        send(frame(0x415f,0).putShort(76,(short)21).putInt(80,1724).putShort(244,(short)-85),11101);
+        if(snap(11101).sims[0].blerDl!=0)throw new AssertionError("CW0 revived old CW1");
+        send(frame(0x5c021,0).putInt(56,4).putInt(60,500),11200);
+        if(cwPage(snap(11200),0).contains("500 бит"))throw new AssertionError("unknown layout");
+        scan=new IcdScan();
+        System.out.println("PASS live PDSCH CW rates and BLER, zero, SIM, expiry, PCI, handover");
+    }
+
     static void carrierPage(){
         scan=new IcdScan();
         send(frame(0x415f,0).putShort(76,(short)11).putInt(80,525).putInt(84,18525)
@@ -469,7 +519,7 @@ public class CaCardTest {
         identityBoundary();
         metadata();
         networkCard();
-        carrierPage();
+        cwRows();carrierPage();
         liveCc();
         tabs();
         sources();
