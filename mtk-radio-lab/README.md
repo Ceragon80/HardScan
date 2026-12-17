@@ -30,8 +30,8 @@ EARFCN/PCI могут косвенно указывать на местност�
 ### Подпись в GitHub Actions
 Чтобы APK из CI обновлял установленный пакет, добавьте в Settings → Secrets and variables → Actions
 секреты `RADIO_LAB_KEYSTORE` (вывод `base64 -w0 ключ.jks`) и `RADIO_LAB_KEYSTORE_PASSWORD`.
-Установленные сборки подписаны сертификатом `CN=MTK Radio Lab`, SHA-256
-`7A:55:6A:A8:E4:F7:35:48:14:DC:16:54:CD:5D:15:66:0A:45:AD:41:1B:90:91:73:BA:F5:C7:2E:FE:69:EB:4C`.
+Сборки Radio Lab 2 из CI версий 1.63 и 1.64 подписаны одним сертификатом. Его SHA-256
+`43:02:C3:13:22:DC:5B:77:17:3D:7C:C8:63:DF:60:B2:4D:C4:08:B5:8B:03:35:DD:A0:81:98:5F:28:EF:A4:58`.
 Сверить ключ: `keytool -list -v -keystore ключ.jks`. Лог шага «Build and sign» выводит сертификат собранного APK.
 Без секрета CI подписывает APK одноразовым ключом.
 
