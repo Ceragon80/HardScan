@@ -103,7 +103,7 @@ final class IcdScan {
     static final int TA_EVENT = 0x1d621, RACH_INFO = 0x5c019;
     /** [slot] N_TA in 16·Ts units from the RAR, then corrected by the MAC CE commands (cmd − 31); −1 unknown. */
     private final int[] taAbs = {-1, -1}, taCmds = new int[2], taLastCmd = {-1, -1}, taTimer = new int[2];
-    private final long[] taMs = new long[2];
+    private final long[] anchor = new long[2], taMs = new long[2];
     private String[] rachText = new String[2];
     private final long[] rachMs = new long[2];
 
@@ -141,7 +141,7 @@ final class IcdScan {
             t.append(" · RAR").append(contentionFree ? " (бесконфликтный)" : "");
             if (taValid) { j.append(",\"ta\":").append(ta).append(",\"taMeters\":").append(Math.round(ta * 78.12));
                 t.append(String.format(Locale.ROOT, " TA %d (≈ %.2f км)", ta, ta * 0.07812));
-                taAbs[slot] = ta; taCmds[slot] = 0; taMs[slot] = nowMs; } }
+                anchor[slot] = nowMs; taAbs[slot] = ta; taCmds[slot] = 0; taMs[slot] = nowMs; } }
         else if (v1) t.append(" · RAR нет");
         if (v3) { j.append(",\"msg3Mcs\":").append(mcs).append(",\"msg3Rb\":").append(nrb).append(",\"msg3Tpc\":").append(tpc);
             t.append(" · MSG3 MCS ").append(mcs).append(", ").append(nrb).append(" RB"); }
@@ -552,6 +552,7 @@ final class IcdScan {
     }
 
     static final class MeasCell {
+        long seen;
         int earfcn, pci, rsrp, rsrq, q3;
         String kind;
     }
@@ -585,6 +586,7 @@ final class IcdScan {
             for (int k = 0; k < Math.min(cells, 6); k++) addCell(list, "inter", (int) fe, u16(r, o + 8 + 8 * k), r, o + 8 + 8 * k + 2);
         }
         decoded++;
+        for (MeasCell item : list) item.seen = nowMs;
         reports[slot].put(cc, list);
         reportMs[slot] = nowMs;
         StringBuilder row = new StringBuilder("{\"source\":\"%SRC%.lte_meas_report\",\"sim\":").append(slot + 1)
@@ -686,13 +688,27 @@ final class IcdScan {
     static final int CELL = 0x5c401, CA_CONFIG = 0x5c415, DL_RATE = 0x5c241, UL_RATE = 0x5c245, PDN = 0x1da01;
 
     static final class CellId {
+        long seen;
         int cc, band, earfcn, ulEarfcn, pci, mcc, mnc, mncDigits, tac, dlBw, ulBw;
         long eci;
     }
 
     @SuppressWarnings("unchecked")
     private final java.util.Map<Integer, CellId>[] cellIds = new java.util.Map[]{new java.util.TreeMap<Integer, CellId>(), new java.util.TreeMap<Integer, CellId>()};
-    private final long[] cellMs = new long[2], dlBps = {-1, -1}, ulBps = {-1, -1}, rateMs = new long[2];
+    private final long[] cellMs = new long[2], dlBps = {-1, -1}, ulBps = {-1, -1}, dlMs = new long[2], ulMs = new long[2];
+    long screenSince;
+
+    private boolean fresh(long at, long now) {
+        return at > 0 && at >= screenSince && now >= at && now - at <= FRESH_MS;
+    }
+
+    String timingAdvance(int slot, long now) {
+        return taAbs[slot] >= 0 && fresh(taMs[slot], now) && anchor[slot] >= screenSince ? "≈ " + taAbs[slot] : null;
+    }
+
+    private String speed(long bps, long at, long now) {
+        return fresh(at, now) ? String.format(Locale.ROOT, "%.2f", bps / 1e6) : "—";
+    }
     private final String[] apn = new String[2], lastCell = new String[8], lastCa = new String[2];
     private final StringBuilder[] caText = {new StringBuilder(), new StringBuilder()};
     private final long[] caMs = new long[2];
@@ -740,7 +756,8 @@ final class IcdScan {
         if (c.cc > 7 || c.earfcn <= 0 || c.earfcn > 70000 || c.pci > 1007) return;
         decoded++;
         cellIds[slot].put(c.cc, c);
-        cellMs[slot] = nowMs;
+        c.seen = nowMs;
+        if (c.cc == 0) cellMs[slot] = nowMs;
         StringBuilder row = new StringBuilder("{\"source\":\"%SRC%.lte_cell_identity\",\"sim\":").append(slot + 1)
             .append(",\"icd\":\"0x5c401\",\"cc\":").append(c.cc).append(",\"band\":").append(c.band)
             .append(",\"earfcn\":").append(c.earfcn).append(",\"pci\":").append(c.pci)
@@ -809,7 +826,7 @@ final class IcdScan {
         decoded++;
         if (dl) dlBps[slot] = bps;
         else ulBps[slot] = bps;
-        rateMs[slot] = nowMs;
+        (dl ? dlMs : ulMs)[slot] = nowMs;
         pending.append("{\"source\":\"%SRC%.lte_throughput\",\"sim\":").append(slot + 1).append(",\"icd\":\"")
             .append(dl ? "0x5c241\",\"dlBps\":" : "0x5c245\",\"ulBps\":").append(bps).append(",\"elapsedMs\":").append(nowMs).append("}\n");
     }
@@ -1104,8 +1121,8 @@ final class IcdScan {
             }
         }
         if (caMs[slot] != 0 && nowMs - caMs[slot] <= FRESH_MS * 6 && caText[slot].length() > 0) t.append("CA: ").append(caText[slot]).append('\n');
-        if (rateMs[slot] != 0 && nowMs - rateMs[slot] <= FRESH_MS)
-            t.append(String.format(Locale.ROOT, "DL %.2f  UL %.2f Мбит/с\n", Math.max(0, dlBps[slot]) / 1e6, Math.max(0, ulBps[slot]) / 1e6));
+        if (fresh(dlMs[slot], nowMs) || fresh(ulMs[slot], nowMs))
+            t.append(String.format(Locale.ROOT, "DL %s  UL %s Мбит/с\n", speed(dlBps[slot], dlMs[slot], nowMs), speed(ulBps[slot], ulMs[slot], nowMs)));
         if (harqMs[slot] != 0 && nowMs - harqMs[slot] <= FRESH_MS && harqTb[slot] > 0)
             t.append(rlcLine(slot)).append(String.format(Locale.ROOT, " · буфер до %d КБ\n", bufShown[slot] / 1024));
         if (phText[slot] != null && nowMs - phMs[slot] <= FRESH_MS) t.append("PHR ").append(phText[slot]).append('\n');
@@ -1125,13 +1142,13 @@ final class IcdScan {
     /** Compact NSG-style lines for one SIM; false when the SIM has nothing fresh. */
     /** Serving LTE cell of the SIM for the graphic screen (same freshness rules as overview). */
     void fill(RadioState.Sim m, int slot, long nowMs) {
-        boolean meas = ms[slot] != 0 && nowMs - ms[slot] <= FRESH_MS;
-        boolean id = cellMs[slot] != 0 && nowMs - cellMs[slot] <= FRESH_MS * 6;
-        boolean rate = rateMs[slot] != 0 && nowMs - rateMs[slot] <= FRESH_MS;
-        if (!meas && !id && !(rate && (dlBps[slot] > 0 || ulBps[slot] > 0))) return;
+        boolean meas = fresh(ms[slot], nowMs);
+        boolean id = cellMs[slot] >= screenSince && cellMs[slot] != 0 && nowMs - cellMs[slot] <= FRESH_MS * 6;
+        if (!meas && !id && !(fresh(dlMs[slot], nowMs) && dlBps[slot] > 0)
+                && !(fresh(ulMs[slot], nowMs) && ulBps[slot] > 0)) return;
         m.tech = "LTE";
-        if (rrc[slot] >= 0) m.rrc = RRC_RU[rrc[slot]];
-        CellId pc = cellIds[slot].get(0);
+        if (rrc[slot] >= 0 && fresh(rrcMs[slot], nowMs)) m.rrc = RRC_RU[rrc[slot]];
+        CellId pc = id ? cellIds[slot].get(0) : null;
         if (id && pc != null) {
             m.band = pc.band;
             m.earfcn = pc.earfcn;
@@ -1144,6 +1161,7 @@ final class IcdScan {
         }
         if (meas) for (Cc c : carriers[slot]) {
             CellId ci = cellIds[slot].get(c.index);
+            if (ci != null && (ci.seen < screenSince || nowMs - ci.seen > FRESH_MS * 6 || ci.pci != c.pci)) ci = null;
             RadioState.Carrier k = new RadioState.Carrier();
             k.label = (c.index == 0 ? "PCell" : "SCell" + c.index) + (ci != null && ci.earfcn == c.earfcn ? " B" + ci.band : "") + " " + c.earfcn + "/" + c.pci;
             mark(k, slot, c.index, c.earfcn, c.pci, nowMs);
@@ -1182,7 +1200,7 @@ final class IcdScan {
         }
         // SCells configured by 0x5c415 but missing from the measurements (not activated) still belong to the CA set.
         // The modem sends 0x5c415 when the set changes: it holds while connected on the same PCell.
-        boolean caHolds = caMs[slot] != 0 && (nowMs - caMs[slot] <= FRESH_MS * 6
+        boolean caHolds = caMs[slot] >= screenSince && caMs[slot] != 0 && (nowMs - caMs[slot] <= FRESH_MS * 6
             || rrc[slot] == 4 && pc != null && pc.earfcn == caPcell[slot][0] && pc.pci == caPcell[slot][1]);
         if (caHolds && !caCells[slot].isEmpty()) {
             if (m.carriers.isEmpty() && pc != null) {
@@ -1200,7 +1218,7 @@ final class IcdScan {
                 mark(k, slot, c[0], c[1], c[2], nowMs);
                 k.label = "SCell" + c[0] + " B" + c[3] + " " + c[1] + "/" + c[2];
                 CellId sc = cellIds[slot].get(c[0]);
-                if (sc != null && sc.earfcn == c[1] && sc.dlBw > 0 && sc.dlBw < 255) k.bwMHz = sc.dlBw / 10.0;
+                if (sc != null && sc.seen >= screenSince && nowMs - sc.seen <= FRESH_MS * 6 && sc.pci == c[2] && sc.earfcn == c[1] && sc.dlBw > 0 && sc.dlBw < 255) k.bwMHz = sc.dlBw / 10.0;
                 Cc g = c[0] > 0 && c[0] < 8 ? goodCc[slot][c[0]] : null;
                 if (g != null && g.earfcn == c[1] && g.pci == c[2] && nowMs - goodMs[slot][c[0]] <= FRESH_MS) {
                     k.active = true; k.rsrp = g.rsrp; k.rsrq = g.rsrq; k.sinr = g.sinr;
@@ -1210,17 +1228,15 @@ final class IcdScan {
         }
         if (m.earfcn == RadioState.NONE && reportMs[slot] != 0 && nowMs - reportMs[slot] <= FRESH_MS) {
             List<MeasCell> rep0 = reports[slot].get(0);
-            if (rep0 != null) for (MeasCell c : rep0) if (c.kind.equals("serving")) { m.earfcn = c.earfcn; m.pci = c.pci; break; }
+            if (rep0 != null) for (MeasCell c : rep0) if (fresh(c.seen, nowMs) && c.kind.equals("serving")) { m.earfcn = c.earfcn; m.pci = c.pci; break; }
         }
-        if (rate) {
-            m.dlMbps = Math.max(0, dlBps[slot]) / 1e6;
-            m.ulMbps = Math.max(0, ulBps[slot]) / 1e6;
-        }
+        if (fresh(dlMs[slot], nowMs)) m.dlMbps = dlBps[slot] / 1e6;
+        if (fresh(ulMs[slot], nowMs)) m.ulMbps = ulBps[slot] / 1e6;
         if (reportMs[slot] != 0 && nowMs - reportMs[slot] <= FRESH_MS) {
             List<MeasCell> best = new ArrayList<>();
             java.util.Set<String> seen = new java.util.HashSet<>();
             for (List<MeasCell> l : reports[slot].values()) for (MeasCell c : l)
-                if (!c.kind.equals("serving") && seen.add(c.earfcn + "/" + c.pci)) best.add(c);
+                if (fresh(c.seen, nowMs) && !c.kind.equals("serving") && seen.add(c.earfcn + "/" + c.pci)) best.add(c);
             java.util.Collections.sort(best, (x, y) -> y.rsrp - x.rsrp);
             for (int i = 0, shown = 0; i < best.size() && shown < 8; i++) {
                 MeasCell c = best.get(i);
@@ -1240,7 +1256,7 @@ final class IcdScan {
     boolean overview(StringBuilder t, int slot, long nowMs) {
         boolean meas = ms[slot] != 0 && nowMs - ms[slot] <= FRESH_MS;
         boolean id = cellMs[slot] != 0 && nowMs - cellMs[slot] <= FRESH_MS * 6;
-        boolean rate = rateMs[slot] != 0 && nowMs - rateMs[slot] <= FRESH_MS;
+        boolean rate = fresh(dlMs[slot], nowMs) || fresh(ulMs[slot], nowMs);
         boolean rrcKnown = rrc[slot] >= 0;
         if (!meas && !id && !rate && !rrcKnown) return false;
         CellId pc = cellIds[slot].get(0);
@@ -1288,7 +1304,7 @@ final class IcdScan {
             }
         }
         if (rate && (dlBps[slot] > 0 || ulBps[slot] > 0 || rrc[slot] == 4)) {
-            t.append(String.format(Locale.ROOT, "  DL %.2f  UL %.2f Мбит/с", Math.max(0, dlBps[slot]) / 1e6, Math.max(0, ulBps[slot]) / 1e6));
+            t.append(String.format(Locale.ROOT, "  DL %s  UL %s Мбит/с", speed(dlBps[slot], dlMs[slot], nowMs), speed(ulBps[slot], ulMs[slot], nowMs)));
             if (harqMs[slot] != 0 && nowMs - harqMs[slot] <= FRESH_MS && harqTb[slot] >= 20)
                 t.append(String.format(Locale.ROOT, " · повторы RLC UL %.0f %%", 100.0 * harqNack[slot] / Math.max(1, harqData[slot])));
             t.append('\n');
@@ -1323,14 +1339,14 @@ final class IcdScan {
         for (int slot = 0; slot < 2; slot++) {
             boolean meas = ms[slot] != 0 && nowMs - ms[slot] <= FRESH_MS;
             boolean id = cellMs[slot] != 0 && nowMs - cellMs[slot] <= FRESH_MS * 6;
-            boolean rate = rateMs[slot] != 0 && nowMs - rateMs[slot] <= FRESH_MS;
+            boolean rate = fresh(dlMs[slot], nowMs) || fresh(ulMs[slot], nowMs);
             if (!meas && !id && !rate) continue;
             t.append("SIM").append(slot + 1).append(slot == dataSlot ? " (данные)" : "").append('\n');
             CellId pc = cellIds[slot].get(0);
             if (id && pc != null && pc.eci != 0xffffffffL)
                 t.append(String.format(Locale.ROOT, "  %d-%s TAC %d eNB %d сота %d (ECI %d)\n", pc.mcc, mnc(pc), pc.tac, pc.eci >> 8, pc.eci & 255, pc.eci));
             if (caMs[slot] != 0 && nowMs - caMs[slot] <= FRESH_MS * 6 && caText[slot].length() > 0) t.append("  CA: ").append(caText[slot]).append('\n');
-            if (rate) t.append(String.format(Locale.ROOT, "  DL %.2f Мбит/с  UL %.2f Мбит/с\n", Math.max(0, dlBps[slot]) / 1e6, Math.max(0, ulBps[slot]) / 1e6));
+            if (rate) t.append(String.format(Locale.ROOT, "  DL %s Мбит/с  UL %s Мбит/с\n", speed(dlBps[slot], dlMs[slot], nowMs), speed(ulBps[slot], ulMs[slot], nowMs)));
             if (harqMs[slot] != 0 && nowMs - harqMs[slot] <= FRESH_MS && harqTb[slot] > 0)
                 t.append("  ").append(rlcLine(slot)).append(String.format(Locale.ROOT, " · буфер до %d КБ\n", bufShown[slot] / 1024));
             if (harqMs[slot] != 0 && nowMs - harqMs[slot] <= FRESH_MS && harqPer[slot] != null && !harqPer[slot].isEmpty())

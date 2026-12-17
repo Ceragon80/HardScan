@@ -37,6 +37,9 @@ final class LiveSession {
     private String stopRequestedBy;
     private long stopRequestedAtMs;
     private boolean finished;
+    private volatile RadioState.Snap screen;
+    private long lastBytes;
+    synchronized RadioState.Snap snapshot(boolean root){return !root || finished || stopRequestedBy!=null ? null : screen;}
     private final SpeedTestEvents speedTestEvents=new SpeedTestEvents();
 
     void markSpeedTest(SpeedTestEvents.Event event){
@@ -223,9 +226,14 @@ final class LiveSession {
     }
     private static long lastPowerLog;
     private static volatile File filesDir;
-    private static String overview(DmfTrace reader,AndroidGsmCell gsm,long nowMs,Writer log) throws IOException {
+    private String overview(DmfTrace reader,AndroidGsmCell gsm,long nowMs,Writer log) throws IOException {
         NsgPages.update(reader.cells,gsm,reader.dataPs,reader.powerMcs,nowMs);
-        RadioState.update(reader.cells,gsm,reader.dataPs,nowMs);
+        if(reader.scanned>lastBytes){
+            if(screen!=null && nowMs-screen.nowMs>RadioState.STREAM_TIMEOUT)
+                reader.cells.icd.screenSince=nowMs;
+            lastBytes=reader.scanned;
+            screen=RadioState.update(reader.cells,gsm,reader.dataPs,nowMs);
+        }
         if(filesDir!=null)SibCache.saveIfDue(filesDir);
         if(nowMs-lastPowerLog>=5000){
             String j=reader.powerMcs.json();

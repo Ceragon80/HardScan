@@ -74,7 +74,36 @@ public class CaCardTest {
         java.nio.file.Files.delete(log.toPath());java.nio.file.Files.delete(out.toPath());java.nio.file.Files.delete(dir);
         System.out.println("PASS LTE + live antenna positions and secondary PDSCH zero");
     }
+    static void sources() throws Exception {
+        RadioState.Sim[] a={new RadioState.Sim(),new RadioState.Sim()};
+        a[0].tech=a[1].tech="LTE";a[0].rsrp=-80;a[1].rsrp=-105;
+        if(RadioState.merge(null,a,1,100).sims[1].rsrp!=-105)throw new AssertionError("Android");
+        LiveSession session=new LiveSession(null);
+        if(session.snapshot(true)!=null)throw new AssertionError("waiting");
+        scan=new IcdScan();
+        configure(31,1,1000);
+        send(frame(IcdScan.DL_RATE,0).putLong(64,1000000),1000);
+        RadioState.Snap m=snap(1000);
+        java.lang.reflect.Field screen=LiveSession.class.getDeclaredField("screen");
+        screen.setAccessible(true);
+        screen.set(session,m);
+        if(RadioState.merge(session.snapshot(false),a,1,1000).fromModem)throw new AssertionError("root off");
+        RadioState.Snap s=RadioState.merge(session.snapshot(true),a,1,1000);
+        if(!s.fromModem || s.sims[0].rsrp==-80 || !s.sims[1].empty() || s.sims[0].dlMbps!=1
+                || s.sims[0].ulMbps!=-1)throw new AssertionError("modem");
+        expect(s,"--");
+        s=RadioState.merge(m,a,1,11001);
+        if(s.fromModem || !s.sims[1].android || s.sims[0].rsrp!=-80 || s.history[0].size()!=1)
+            throw new AssertionError("timeout");
+        scan.screenSince=12000;
+        send(frame(IcdScan.UL_RATE,0).putInt(60,2000000),12000);
+        s=RadioState.merge(snap(12000),a,1,12000);
+        if(!s.fromModem || s.sims[0].dlMbps!=-1 || s.sims[0].ulMbps!=2 || s.sims[0].pci!=RadioState.NONE
+            || s.sims[0].rsrp!=RadioState.NONE || !s.sims[0].carriers.isEmpty())throw new AssertionError("reconnect");
+        scan=new IcdScan();
+    }
     public static void main(String[] args) throws Exception {
+        sources();
         exports();scan=new IcdScan();
         configure(188,0,1000);configure(188,1,1000);expect(snap(1000),"--");
         dl(1,0,1,10,1,1200);expect(snap(1200),"--");

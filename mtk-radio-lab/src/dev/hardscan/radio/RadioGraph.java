@@ -177,18 +177,10 @@ final class RadioGraph {
                     y += 4 * d;
                 }
         }
-        else if (sim.androidCa != null) {
+        else if (sim.android && sim.lte() && sim.carriers.size() <= 1 && sim.icon != null && sim.icon.startsWith("4G+")) {
             section("Агрегация несущих (CA)", x0);
             y += 18 * d;
-            p.text(sim.androidCa, x0, y, 13 * d, false, TEXT, GraphPainter.LEFT);
-            y += 18 * d;
-            p.text("Сеть сняла или ещё не включила вторую несущую.", x0, y, 13 * d, false, DIM, GraphPainter.LEFT);
-            y += 4 * d;
-        }
-        else if (sim.carriers.size() <= 1 && sim.icon != null && sim.icon.startsWith("4G+")) {
-            section("Агрегация несущих (CA)", x0);
-            y += 18 * d;
-            p.text("Android показывает 4G+: агрегация включена.", x0, y, 13 * d, false, TEXT, GraphPainter.LEFT);
+            p.text("Android: 4G+ · состав CA не подтверждён.", x0, y, 13 * d, false, TEXT, GraphPainter.LEFT);
             y += 18 * d;
             p.text("Состав несущих — по данным модема при замере с root.", x0, y, 13 * d, false, DIM, GraphPainter.LEFT);
             y += 4 * d;

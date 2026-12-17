@@ -28,7 +28,7 @@ final class RadioState {
     static final class Sim {
         int slot;
         boolean data, android;
-        String tech, rrc, plmn, cell, extra, icon, androidCa;
+        String tech, rrc, plmn, cell, extra, icon;
         /** Android: service state other than in service, roaming / shared network (MOCN) note. */
         String service, roam;
         int band = NONE, earfcn = NONE, pci = NONE;
@@ -61,6 +61,7 @@ final class RadioState {
 
     static final class Snap {
         long nowMs;
+        boolean fromModem;
         int dataSlot = -1;
         final Sim[] sims = {new Sim(), new Sim()};
         List<String> events = new ArrayList<>();
@@ -79,12 +80,13 @@ final class RadioState {
 
     static synchronized void reset() {
         latest = null;
+        clearUi();
         hist[0].clear();
         hist[1].clear();
         lastPointMs = -1;
     }
 
-    static synchronized void update(L1CellScan cells, AndroidGsmCell gsm, int dataSlot, long nowMs) {
+    static synchronized Snap update(L1CellScan cells, AndroidGsmCell gsm, int dataSlot, long nowMs) {
         Snap s = new Snap();
         s.nowMs = nowMs;
         s.dataSlot = dataSlot;
@@ -96,7 +98,8 @@ final class RadioState {
             if (m.rsrp == NONE && (m.tech == null || m.lte())) {
                 // 0x415f comes about once a second while connected; the serving cell of 0x59ff/0x5bed fills the gaps.
                 NeighborScan.Cell sc = cells.meas.servingCell(slot, nowMs);
-                if (sc != null) {
+                if (sc != null && sc.ms >= cells.icd.screenSince && (m.earfcn == NONE || sc.earfcn <= 0 ||
+                        (sc.earfcn == m.earfcn && sc.pci == m.pci))) {
                     m.tech = "LTE";
                     if (m.earfcn == NONE && sc.earfcn > 0) { m.earfcn = sc.earfcn; m.pci = sc.pci; } // 0x59ff v95 may lack the identity
                     m.rsrp = Math.round(sc.rsrpQ / 4f);
@@ -117,8 +120,7 @@ final class RadioState {
                 // Hopping channel and no handover: the call stays on the cell it was set up on (camped before the call).
                 if ("2G".equals(m.tech) && m.earfcn == NONE && cells.gsmIdle.campArfcn(slot) > 0) m.earfcn = cells.gsmIdle.campArfcn(slot);
             }
-            m.ta = AndroidLteTa.line(slot, nowMs);
-            if (m.ta != null) m.ta = m.ta.replaceFirst("^TA ", "");
+            if (m.lte()) m.ta = cells.icd.timingAdvance(slot, nowMs);
             if (cells.sip.codec != null && cells.sip.slot == slot) m.codec = cells.sip.codec;
         }
         s.events = cells.events.recent(8);
@@ -141,6 +143,7 @@ final class RadioState {
         }
         if (second) lastPointMs = nowMs;
         latest = s;
+        return s;
     }
 
     /** Path loss, estimated PUSCH power and DL modulation of an LTE SIM from data already decoded. */
@@ -197,50 +200,27 @@ final class RadioState {
     private static final List<Point>[] uiHist = new List[]{new ArrayList<Point>(), new ArrayList<Point>()};
     private static long uiLastMs = -1;
 
-    /**
-     * Screen snapshot: the modem's values where a SIM has them, Android's values otherwise and for what the modem
-     * lacks (operator, band, bandwidth, cell, TA, carriers, throughput). The chart history is kept here, one point per
-     * call (the UI calls once a second), so it runs with or without a capture.
-     */
+    static final long STREAM_TIMEOUT = 10000;
+    private static boolean wasModem;
+    private static void clearUi() {
+        uiLastMs = -1;
+        for (List<Point> points : uiHist) points.clear();
+    }
+
+    // A live stream selects the source for both slots, including missing values.
     static synchronized Snap merge(Snap modem, Sim[] android, int androidData, long nowMs) {
         Snap s = new Snap();
         s.nowMs = nowMs;
-        s.dataSlot = androidData >= 0 ? androidData : modem != null ? modem.dataSlot : -1;
-        if (modem != null) s.events = modem.events;
+        s.fromModem = modem != null && modem.nowMs > 0 && nowMs >= modem.nowMs
+                && nowMs - modem.nowMs <= STREAM_TIMEOUT;
+        if (wasModem != s.fromModem) clearUi();
+        wasModem = s.fromModem;
+        s.dataSlot = androidData >= 0 ? androidData : s.fromModem ? modem.dataSlot : -1;
+        if (s.fromModem) s.events = modem.events;
         for (int slot = 0; slot < 2; slot++) {
-            Sim m = modem != null && !modem.sims[slot].empty() ? modem.sims[slot] : null;
-            Sim a = android != null ? android[slot] : null;
-            Sim r;
-            if (m == null) r = a != null ? a : new Sim();
-            else {
-                r = m;
-                if (a != null && !a.empty()) {
-                    boolean same = a.tech != null && a.tech.equals(m.tech);
-                    if (r.plmn == null) r.plmn = a.plmn;
-                    if (same && r.band == NONE) r.band = a.band;
-                    if (same && r.bwMHz <= 0) r.bwMHz = a.bwMHz;
-                    if (same && r.cell == null) r.cell = a.cell;
-                    if (r.ta == null) r.ta = a.ta;
-                    if (same && r.rsrp == NONE && r.rxlev == NONE) {
-                        r.rsrp = a.rsrp; r.rsrq = a.rsrq; r.sinr = a.sinr; r.rxlev = a.rxlev; r.rxqual = a.rxqual;
-                        if (r.rssi == NONE) r.rssi = a.rssi;
-                        if (r.cqi == NONE) r.cqi = a.cqi;
-                    }
-                    // With root the modem's carrier set is the truth; Android's list (it can lag behind) is only noted.
-                    if (same && r.carriers.size() <= 1 && a.carriers.size() > 1) {
-                        StringBuilder t = new StringBuilder("Android: ").append(a.carriers.size()).append(" несущие, ");
-                        for (int i = 0; i < a.carriers.size(); i++) t.append(i == 0 ? "" : " + ").append(mhz(a.carriers.get(i).bwMHz));
-                        r.androidCa = t.append(" МГц; модем — без SCell").toString();
-                    }
-                    if (same && r.neighbours.isEmpty()) r.neighbours.addAll(a.neighbours);
-                    if (r.dlMbps < 0 && a.dlMbps >= 0) { r.dlMbps = a.dlMbps; r.ulMbps = a.ulMbps; }
-                    if (r.extra == null) r.extra = a.extra;
-                    if (r.icon == null) r.icon = a.icon;
-                    if (r.service == null) r.service = a.service;
-                    if (r.roam == null) r.roam = a.roam;
-                }
-                pcellBw(r);
-            }
+            Sim r = s.fromModem ? modem.sims[slot] : android == null ? null : android[slot];
+            if (r == null) r = new Sim();
+            r.android = !s.fromModem;
             r.slot = slot;
             r.data = slot == s.dataSlot;
             s.sims[slot] = r;

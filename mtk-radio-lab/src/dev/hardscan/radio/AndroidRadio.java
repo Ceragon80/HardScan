@@ -179,7 +179,9 @@ final class AndroidRadio {
             if (ok(c.getBandwidth()) && c.getBandwidth() > 0) m.bwMHz = c.getBandwidth() / 1000.0;
             m.plmn = plmn(c.getMccString(), c.getMncString());
             if (ok(c.getCi()) && ok(c.getTac())) m.cell = "eNB " + (c.getCi() >> 8) + "-" + (c.getCi() & 255) + " · TAC " + c.getTac();
-            CellSignalStrengthLte s = own instanceof CellInfoLte ? ((CellInfoLte) own).getCellSignalStrength() : first(sig, CellSignalStrengthLte.class);
+            // Shared CellInfo can match both subscriptions on the same sector.
+            CellSignalStrengthLte s = single && own instanceof CellInfoLte
+                    && Math.abs(android.os.SystemClock.elapsedRealtime() - own.getTimestampMillis()) <= 10000 ? ((CellInfoLte) own).getCellSignalStrength() : first(sig, CellSignalStrengthLte.class);
             if (s != null) {
                 if (ok(s.getRsrp())) m.rsrp = s.getRsrp();
                 if (ok(s.getRsrq())) m.rsrq = s.getRsrq();
@@ -242,6 +244,7 @@ final class AndroidRadio {
         if (ss == null) return;
         int[] bw = ss.getCellBandwidths();
         if (bw == null || bw.length < 2) return;
+        for (int width : bw) if (width <= 0 || width > 20000) return;
         for (int i = 0; i < bw.length; i++) {
             RadioState.Carrier k = new RadioState.Carrier();
             k.label = (i == 0 ? "PCell" : "SCell" + i) + " · " + (bw[i] % 1000 == 0 ? String.valueOf(bw[i] / 1000) : String.valueOf(bw[i] / 1000.0)) + " МГц";

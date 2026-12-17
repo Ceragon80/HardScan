@@ -12,7 +12,7 @@ final class RadioOverview {
         for (int slot = 0; slot < 2; slot++) {
             StringBuilder s = new StringBuilder();
             boolean lte = cells.icd.overview(s, slot, nowMs);
-            String ta = AndroidLteTa.line(slot, nowMs);
+            String ta = cells.icd.timingAdvance(slot, nowMs);
             if (ta != null) s.append("  TA ").append(ta.replaceFirst("^TA ", "")).append('\n');
             if (cells.sip.codec != null && cells.sip.slot == slot) s.append("  Кодек VoLTE ").append(cells.sip.codec).append('\n');
             String fail = cells.ota.lastFailure(slot);

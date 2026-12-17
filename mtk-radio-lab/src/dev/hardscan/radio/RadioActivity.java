@@ -265,13 +265,14 @@ public final class RadioActivity extends Activity {
         long t=rec?(SystemClock.elapsedRealtime()-recordStartedMs)/1000:0;
         String clock=t>=3600?String.format(java.util.Locale.ROOT,"%d:%02d:%02d",t/3600,t/60%60,t%60):String.format(java.util.Locale.ROOT,"%02d:%02d",t/60,t%60);
         setPill(recordButton,rec?"■ Завершить "+clock:"● Запись",rec?RadioGraph.RED:0xff2a303a,running);
-        normalStatus.setText(state.getText());
         if(androidRadio==null)androidRadio=new AndroidRadio(getApplicationContext());
         long now=SystemClock.elapsedRealtime();
         RadioState.Sim[] android=androidRadio.read(now);
-        RadioState.Snap snap=RadioState.merge(running?RadioState.latest:null,android,androidRadio.dataSlot,now);
+        RadioState.Snap snap=RadioState.merge(running?liveSession.snapshot(root.isChecked()):null,android,androidRadio.dataSlot,now);
+        normalStatus.setText(snap.fromModem?"Источник: модем · "+state.getText():
+                running?"Источник: Android · ждём поток модема":"Источник: Android · "+state.getText());
         snap.gps=androidRadio.gpsLine(now);
-        String hint=!missingPermissions().isEmpty()?"Нет разрешений на геолокацию и телефон: Android не сообщает соты":running?"Ждём данные модема…":"Нет данных Android о сети. Нажмите «Подключиться к модему» (нужен root)";
+        String hint=!missingPermissions().isEmpty()?"Нет разрешений на геолокацию и телефон: Android не сообщает соты":snap.fromModem?"Нет свежих измерений модема":"Нет данных Android о сети. Нажмите «Подключиться к модему» (нужен root)";
         graph.show(snap,hint);
     }
     /** Shows which emdlogger filter is installed and offers the full one or the stock one back. */
@@ -543,6 +544,7 @@ public final class RadioActivity extends Activity {
     private void live(int seconds){live(seconds,false);}
     /** monitor: «Подключиться» — the stream goes to the screen, the files only while «Запись» is on. */
     private void live(int seconds,boolean monitor){
+        if(!root.isChecked()){connectWanted=false;state.setText("Root выключен · измерения Android");refreshGraph();return;}
         File file=null;
         if(!monitor){
             file=new File(getFilesDir(),"live-"+System.currentTimeMillis()+".jsonl");
