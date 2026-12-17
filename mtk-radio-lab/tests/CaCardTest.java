@@ -1,6 +1,8 @@
 package dev.hardscan.radio;
 
 import java.nio.*;
+import java.io.*;
+import java.util.zip.*;
 import java.lang.reflect.Proxy;
 
 public class CaCardTest {
@@ -74,6 +76,53 @@ public class CaCardTest {
         java.nio.file.Files.delete(log.toPath());java.nio.file.Files.delete(out.toPath());java.nio.file.Files.delete(dir);
         System.out.println("PASS LTE + live antenna positions and secondary PDSCH zero");
     }
+    static byte[] nsg(ByteBuffer b){
+        int n=b.capacity();
+        b.put(0,(byte)0x15).putInt(1,n).putShort(6,(short)0xf8f8);
+        return ByteBuffer.allocate(20+n).order(ByteOrder.LITTLE_ENDIAN)
+            .putInt(0x47534e21).putInt(0x10efcaac).putInt(n).putLong(16).put(b.array()).array();
+    }
+    static DmfTrace read(byte[] data,String expected) throws IOException {
+        StringWriter out=new StringWriter();
+        DmfTrace trace=new DmfTrace(out);
+        trace.read(new ByteArrayInputStream(data));
+        if(!out.toString().contains(expected))throw new AssertionError(expected);
+        return trace;
+    }
+    static void reject(byte[] data) throws IOException {
+        try{read(data,"");throw new AssertionError("accepted invalid trace");}
+        catch(IOException expected){}
+    }
+    static void imports() throws IOException {
+        byte[] cc=nsg(frame(0x415f,0).putShort(76,(short)21).putInt(80,1724).putShort(244,(short)-90));
+        ByteArrayOutputStream buf=new ByteArrayOutputStream();
+        try(GZIPOutputStream gz=new GZIPOutputStream(buf)){gz.write(cc);}
+        byte[] gz=buf.toByteArray();
+        buf.reset();
+        try(ZipOutputStream z=new ZipOutputStream(buf)){
+            z.putNextEntry(new ZipEntry("a.log.gz"));z.write(gz);
+        }
+        for(byte[] data:new byte[][]{cc,gz,buf.toByteArray()}){
+            DmfTrace t=read(data,"nsg.lte_cc_meas");
+            if(t.events!=0 || t.blerCounterReports!=0 || !t.importSummary().contains("LTE ICD: 1"))
+                throw new AssertionError(t.importSummary());
+        }
+        read(nsg(frame(0x5c401,0).putInt(60,1724).putShort(88,(short)21)),"nsg.lte_cell_identity");
+        read(nsg(frame(0x5c415,0).put(59,(byte)1).putInt(60,1724).putInt(76,3250).putInt(96,1)),"nsg.lte_ca_config");
+        read(nsg(frame(0x5c01d,0).putInt(60,100)),"nsg.lte_pdsch_stats");
+        read(nsg(frame(0x5c229,0).putInt(60,1).putInt(64,1000)),"nsg.lte_rlc_ul");
+        if(read("!NSG[CODE DMF] serv_earfcn=1724\0".getBytes("US-ASCII"),"serv_earfcn").events!=1)
+            throw new AssertionError("DMF");
+        reject(new byte[0]);reject("!NSG".getBytes("US-ASCII"));
+        reject(nsg(frame(0,0)));reject(nsg(frame(0x415f,0)));reject(nsg(frame(0x5c01d,0)));
+        reject(nsg(frame(0x5c01d,0).putInt(60,-1)));
+        reject(java.util.Arrays.copyOf(cc,cc.length-1));
+        gz[gz.length-8]^=1;reject(gz);
+        buf.reset();
+        try(ZipOutputStream z=new ZipOutputStream(buf)){z.putNextEntry(new ZipEntry("a.bin"));z.write(cc);}
+        reject(buf.toByteArray());
+        System.out.println("PASS NSG read: LTE ICD only, gzip, ZIP, legacy DMF and invalid inputs");
+    }
     static void sources() throws Exception {
         RadioState.Sim[] a={new RadioState.Sim(),new RadioState.Sim()};
         a[0].tech=a[1].tech="LTE";a[0].rsrp=-80;a[1].rsrp=-105;
@@ -103,6 +152,7 @@ public class CaCardTest {
         scan=new IcdScan();
     }
     public static void main(String[] args) throws Exception {
+        imports();
         sources();
         exports();scan=new IcdScan();
         configure(188,0,1000);configure(188,1,1000);expect(snap(1000),"--");

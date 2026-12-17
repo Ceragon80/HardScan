@@ -885,6 +885,10 @@ final class DmfTrace {
       return this.currentPs >= 0 && offset - this.psOffset <= PS_WINDOW_BYTES ? this.currentPs : -1;
    }
 
+   String importSummary() {
+      return "Частей: " + parts + " · LTE ICD: " + cells.icd.lteRows + " · DMF: " + events + " · BLER: " + blerCounterReports;
+   }
+
    void read(InputStream var1) throws IOException {
       BufferedInputStream var8 = new BufferedInputStream(var1);
       var8.mark(4);
@@ -923,8 +927,8 @@ final class DmfTrace {
       }
 
       this.catalog.write(this.output, false);
-      if (this.events == 0L && this.blerCounterReports == 0L) {
-         throw new IOException("Поддерживаемые поля [CODE DMF] не найдены");
+      if (this.events == 0L && this.blerCounterReports == 0L && cells.icd.lteRows == 0) {
+         throw new IOException("Не найдены поддерживаемые данные LTE ICD, DMF или BLER");
       } else {
          this.output.flush();
       }

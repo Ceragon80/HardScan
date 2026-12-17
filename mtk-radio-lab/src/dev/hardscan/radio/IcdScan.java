@@ -26,6 +26,8 @@ final class IcdScan {
     private static final long FRESH_MS = 10000;
 
     long messages, decoded;
+    // Import evidence: count validated LTE rows after suppression, not probes or control messages.
+    long lteRows;
     private final RadioEvents events;
 
     IcdScan() { this(new RadioEvents()); }
@@ -225,6 +227,7 @@ final class IcdScan {
             dlStat[slot][cell][cw] = new long[]{bps, bler, ibler, tb};
             dlStatMs[slot][cell] = nowMs;
         }
+        lteRows++;
         pending.append("{\"source\":\"%SRC%.lte_pdsch_stats\",\"sim\":").append(slot + 1).append(",\"cellIndex\":").append(cell)
             .append(",\"codeword\":").append(cw).append(",\"bps\":").append(bps).append(",\"blerPct\":").append(bler)
             .append(",\"iblerPct\":").append(ibler).append(",\"tb\":").append(tb).append(",\"elapsedMs\":").append(nowMs).append("}\n");
@@ -770,6 +773,7 @@ final class IcdScan {
         int key = slot * 4 + Math.min(c.cc, 3);
         if (s.equals(lastCell[key])) return;
         lastCell[key] = s;
+        if (c.pci <= 503) lteRows++;
         pending.append(s).append(",\"elapsedMs\":").append(nowMs).append("}\n");
     }
 
@@ -817,6 +821,7 @@ final class IcdScan {
         String s = row.toString();
         if (s.equals(lastCa[slot])) return;
         lastCa[slot] = s;
+        if (valid) lteRows++;
         pending.append(s).append(",\"elapsedMs\":").append(nowMs).append("}\n");
     }
 
@@ -893,6 +898,7 @@ final class IcdScan {
             schedTb[slot] = schedGrant[slot] = schedSent[slot] = schedBufMax[slot] = 0;
         }
         harqMs[slot] = nowMs;
+        lteRows++;
         pending.append(row).append(",\"elapsedMs\":").append(nowMs).append("}\n");
     }
 
@@ -1056,6 +1062,7 @@ final class IcdScan {
         String s = row.toString();
         if (s.equals(lastRow[slot])) return;
         lastRow[slot] = s;
+        for (Cc c : list) if (c.measured && c.pci <= 503) { lteRows++; break; }
         pending.append(s).append(",\"elapsedMs\":").append(nowMs).append("}\n");
     }
 
