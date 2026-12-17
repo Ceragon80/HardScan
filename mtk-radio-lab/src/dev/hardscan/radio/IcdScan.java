@@ -1239,7 +1239,7 @@ final class IcdScan {
         t.append("RRC ").append(rrc[slot] >= 0 ? RRC_NAMES[rrc[slot]] : "?");
         if (setups[slot] > 0) t.append(String.format(Locale.ROOT, " · установлений %d, среднее %d мс", setups[slot], setupSumMs[slot] / setups[slot]));
         if (setupFails[slot] > 0) t.append(" · неудач ").append(setupFails[slot]).append(" в ").append(failSeries[slot]).append(" сер.");
-        t.append("\nHO ").append(hoCount[slot]).append(pingPong[slot] > 0 ? " (пинг-понг " + pingPong[slot] + ")" : "").append(" · разрывов ").append(releaseCount[slot])
+        t.append("\nHO ").append(hoCount[slot]).append(pingPong[slot] > 0 ? " (пинг-понг " + pingPong[slot] + ")" : "").append(" · освобождений ").append(releaseCount[slot])
             .append(" · перевыборов ").append(reselections[slot]).append(reest[slot] > 0 ? " · восстановлений " + reest[slot] : "").append('\n');
     }
 
@@ -1287,6 +1287,8 @@ final class IcdScan {
             if ((pc.mncDigits == 2 && pc.mnc < 100) || pc.mncDigits == 3)
                 RadioState.network(m, String.format(Locale.ROOT, "%03d", pc.mcc), mnc(pc));
             m.identitySince = pc.since;
+            if (fresh(pc.seen, nowMs) && pc.ulEarfcn == pc.earfcn + 18000)
+                m.modemUlUntil = pc.seen + FRESH_MS;
             if (pc.eci > 0 && pc.eci < 0x10000000L) m.eci = (int)pc.eci;
             if (pc.tac > 0 && pc.tac < 0xffff) m.tac = pc.tac;
         }
@@ -1298,18 +1300,21 @@ final class IcdScan {
             RadioState.Carrier k = new RadioState.Carrier();
             k.label = (c.index == 0 ? "PCell" : "SCell" + c.index) + (ci != null && ci.earfcn == c.earfcn ? " B" + ci.band : "") + " " + c.earfcn + "/" + c.pci;
             mark(k, slot, c.index, c.earfcn, c.pci, nowMs);
+            k.primary = c.index == 0 && (pc == null || pc.earfcn == c.earfcn && pc.pci == c.pci);
             k.active = c.measured;
             if (ci != null && ci.earfcn == c.earfcn && ci.dlBw > 0 && ci.dlBw < 255) k.bwMHz = ci.dlBw / 10.0;
             if (c.measured && rxCurrent[slot]) {
                 k.measuredUntil = ms[slot] + FRESH_MS;
                 double[] band = RadioState.lteBand(c.earfcn);
-                if (c.index == 0 && band != null && band[4] > 0) {
+                if (k.primary && band != null && band[4] > 0) {
                     int pair = c.earfcn + 18000;
-                    k.ulChannel = "UL EARFCN " + pair + (c.ulEarfcn == pair ? " · модем" : " · расчёт FDD");
+                    if (c.ulEarfcn == pair)
+                        m.modemUlUntil = Math.max(m.modemUlUntil, k.measuredUntil);
                 }
                 if (c.raw[0] >= 1 && c.raw[0] <= 10) k.tm = c.raw[0];
                 if (c.raw[3] >= 1 && c.raw[3] <= 8) k.ri = c.raw[3];
                 if (c.raw[1] >= 0 && c.raw[1] <= 15) k.cqi0 = c.raw[1];
+                if (k.ri >= 2 && c.raw[2] >= 0 && c.raw[2] <= 15) k.cqi1 = c.raw[2];
                 k.rxPower = rxValues(c, c.rsrp4);
                 k.rxRssi = rxValues(c, c.rssi4);
                 k.rxSinr = rxValues(c, c.sinr4);
@@ -1354,6 +1359,7 @@ final class IcdScan {
             if (m.carriers.isEmpty() && pc != null) {
                 RadioState.Carrier k = new RadioState.Carrier();
                 mark(k, slot, 0, pc.earfcn, pc.pci, nowMs);
+                k.primary = true;
                 k.label = "PCell B" + pc.band + " " + pc.earfcn + "/" + pc.pci;
                 if (pc.dlBw > 0 && pc.dlBw < 255) k.bwMHz = pc.dlBw / 10.0;
                 m.carriers.add(k);
@@ -1478,7 +1484,7 @@ final class IcdScan {
         }
         if (hoCount[slot] > 0 || releaseCount[slot] > 0 || setups[slot] > 0)
             t.append("  HO ").append(hoCount[slot]).append(pingPong[slot] > 0 ? " (пинг-понг " + pingPong[slot] + ")" : "").append(" · RRC уст. ").append(setups[slot]).append(setupFails[slot] > 0 ? " (неудач " + setupFails[slot] + " в " + failSeries[slot] + " сер.)" : "")
-                .append(" · разрывов ").append(releaseCount[slot]).append(reselections[slot] > 0 ? " · перевыборов " + reselections[slot] : "").append('\n');
+                .append(" · освобождений ").append(releaseCount[slot]).append(reselections[slot] > 0 ? " · перевыборов " + reselections[slot] : "").append('\n');
         return true;
     }
 
@@ -1537,7 +1543,7 @@ final class IcdScan {
                     if (e.getValue() != null && !e.getValue().isEmpty()) t.append("    ").append(e.getKey()).append(": PDCP ").append(e.getValue()).append('\n');
             }
             if (hoCount[slot] > 0 || releaseCount[slot] > 0) {
-                t.append("  Хэндоверов ").append(hoCount[slot]).append(pingPong[slot] > 0 ? " (пинг-понг " + pingPong[slot] + ")" : "").append(", разрывов соединения ").append(releaseCount[slot]).append('\n');
+                t.append("  Хэндоверов ").append(hoCount[slot]).append(pingPong[slot] > 0 ? " (пинг-понг " + pingPong[slot] + ")" : "").append(", освобождений соединения ").append(releaseCount[slot]).append('\n');
                 if (hoText[slot] != null) t.append("  Последний хэндовер: ").append(hoText[slot]).append('\n');
             }
             if (measConfigText[slot] != null) t.append("  События измерений:\n").append(measConfigText[slot]);

@@ -154,11 +154,20 @@ public final class RadioActivity extends Activity {
         startButton.setOnClickListener(v->connectToggle());
         row.addView(startButton,new LinearLayout.LayoutParams(0,-2,1));
         recordButton=pill("● Запись",0xff2a303a,RadioGraph.TEXT);
+        for (TextView button : new TextView[]{startButton, recordButton}) {
+            button.setHeight((int)(46*dp));
+            button.setPadding((int)(4*dp),0,(int)(4*dp),0);
+            button.setMaxLines(button == recordButton ? 1 : 2);
+            button.setAutoSizeTextTypeUniformWithConfiguration(10,16,1,android.util.TypedValue.COMPLEX_UNIT_SP);
+        }
+        recordButton.setFontFeatureSettings("tnum");
         recordButton.setOnClickListener(v->recordToggle());
         LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);lp.leftMargin=(int)(10*dp);
         row.addView(recordButton,lp);
         normalPage.addView(row);
         normalStatus=new TextView(this);normalStatus.setTextColor(RadioGraph.DIM);normalStatus.setTextSize(13);
+        normalStatus.setLines(2);
+        normalStatus.setEllipsize(android.text.TextUtils.TruncateAt.END);
         normalStatus.setPadding(ph,0,ph,(int)(4*dp));
         normalPage.addView(normalStatus);
         ScrollView sc=new ScrollView(this);sc.setFillViewport(true);

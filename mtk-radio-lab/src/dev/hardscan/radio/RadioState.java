@@ -13,8 +13,9 @@ final class RadioState {
     static final int HISTORY = 180;
 
     static final class Carrier {
-        String label, rxPower, rxSinr, rxRssi, ulChannel;
-        int cqi0 = NONE, ri = NONE, tm = NONE;
+        String label, rxPower, rxSinr, rxRssi;
+        boolean primary;
+        int cqi0 = NONE, cqi1 = NONE, ri = NONE, tm = NONE;
         long measuredUntil;
         int rsrp = NONE, rsrq = NONE, sinr = NONE;
         double bwMHz;
@@ -34,7 +35,7 @@ final class RadioState {
         /** Android: service state other than in service, roaming and home/network comparison. */
         String service, roam, homeNetwork, registration;
         int eci = NONE, tac = NONE;
-        long pcellMs, identitySince, registrationUntil;
+        long modemUlUntil, pcellMs, identitySince, registrationUntil;
         List<String> broadcast;
         long broadcastUntil;
         int band = NONE, earfcn = NONE, pci = NONE;
@@ -204,13 +205,15 @@ final class RadioState {
         return null;
     }
 
-    static String frequencies(int ch) {
+    static String frequencies(int ch) { return frequencies(ch, false); }
+
+    static String frequencies(int ch, boolean modem) {
         double[] b = lteBand(ch);
         if (b == null) return null;
         double offset = (ch - b[1]) * 0.1;
         String dl = String.format(java.util.Locale.ROOT, "DL %.1f МГц", b[3] + offset);
         if (b[4] <= 0) return dl + (b[4] == 0 ? " · TDD" : " · SDL");
-        return dl + String.format(java.util.Locale.ROOT, " · UL %.1f МГц (расчёт FDD)", b[4] + offset);
+        return dl + String.format(java.util.Locale.ROOT, " · UL %.1f МГц (%s)", b[4] + offset, modem ? "модем" : "расчёт FDD");
     }
 
     static void network(Sim m, String mcc, String mnc) {

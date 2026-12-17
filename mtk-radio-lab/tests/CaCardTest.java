@@ -307,7 +307,7 @@ public class CaCardTest {
     static void carrierPage(){
         scan=new IcdScan();
         send(frame(0x415f,0).putShort(76,(short)11).putInt(80,525).putInt(84,18525)
-            .putShort(244,(short)-90).putShort(252,(short)4).putShort(254,(short)0).putShort(258,(short)2)
+            .putShort(244,(short)-90).putShort(252,(short)4).putShort(254,(short)0).putShort(256,(short)4).putShort(258,(short)2)
             .putShort(382,(short)-66).putShort(390,(short)-91)
             .putShort(108,(short)31).putInt(112,3250).putShort(436,(short)-103)
             .putShort(444,(short)3).putShort(446,(short)12).putShort(450,(short)1),1000);
@@ -320,18 +320,46 @@ public class CaCardTest {
             new Class[]{GraphPainter.class},(o,m,args)->{if(m.getName().equals("text"))labels.add((String)args[0]);return 0f;});
         RadioGraph.draw(p,s,360,1,null,0,true);
         int j=labels.indexOf("CQI CW0");
-        if(j<0 || !"0".equals(labels.get(j+1)) || !"2".equals(labels.get(j+3)) || !"4".equals(labels.get(j+5))
+        if(j<0 || !"0".equals(labels.get(j+1)) || !"4".equals(labels.get(j+3)) || !"2".equals(labels.get(j+5)) || !"4".equals(labels.get(j+7))
             || !labels.contains("12") || !labels.contains("UL EARFCN 18525 · модем")
             || !labels.toString().contains("-66 / — / — / —"))throw new AssertionError(labels);
         labels.clear();RadioGraph.draw(p,s,360,1,null,1,true);
         j=labels.indexOf("CQI CW0");
         if(j<0 || !"—".equals(labels.get(j+1)) || !"—".equals(labels.get(j+3)) || !"—".equals(labels.get(j+5))
             || labels.contains("12") || !labels.contains("UL EARFCN 19575 · расчёт FDD"))throw new AssertionError(labels);
-        labels.clear();s.nowMs=11001;RadioGraph.draw(p,s,360,1,null,0,true);
+        send(frame(0x5c401,1).putInt(60,1575).putInt(80,19575).putShort(88,(short)12),1100);
+        send(frame(0x415f,1).putShort(76,(short)12).putInt(80,1575).putInt(84,3)
+            .putShort(244,(short)-88).putShort(258,(short)1),1200);
+        RadioState.Snap u=snap(1200);scan.fill(u.sims[1],1,1200);u.fromModem=true;
+        labels.clear();RadioGraph.draw(p,u,320,1,null,1,true);
+        if(!labels.contains("UL EARFCN 19575 · модем"))throw new AssertionError(labels);
+        labels.clear();RadioGraph.draw(p,u,320,1,null,1,false);
+        if(!labels.toString().contains("МГц (модем)"))throw new AssertionError(labels);
+        send(frame(0x5c401,1).putInt(60,-1).putShort(88,(short)-1),1300);
+        send(frame(0x5c401,1).putInt(60,1724).putShort(88,(short)12),1400);
+        u=snap(1400);scan.fill(u.sims[1],1,1400);
+        labels.clear();RadioGraph.draw(p,u,320,1,null,1,false);
+        if(!labels.contains("HO 0 · освобождений 1") || labels.toString().contains("МГц (модем)"))throw new AssertionError(labels);
+        labels.clear();float full=RadioGraph.draw(p,s,320,1,null,0,true);
+        labels.clear();s.nowMs=11001;
+        if(full!=RadioGraph.draw(p,s,320,1,null,0,true) || !labels.contains("CQI CW1") || labels.contains("4"))
+            throw new AssertionError(labels);RadioGraph.draw(p,s,360,1,null,0,true);
+        RadioState.Snap fresh=snap(1200);fresh.fromModem=true;
+        java.util.Map<String,Float> positions=new java.util.HashMap<>();
+        GraphPainter grid=(GraphPainter)Proxy.newProxyInstance(GraphPainter.class.getClassLoader(),
+            new Class[]{GraphPainter.class},(o,m,args)->{
+                if(m.getName().equals("text"))positions.put((String)args[0],(Float)args[2]);return 0f;});
+        RadioGraph.draw(grid,fresh,320,1,null,0,false);
+        float chart=positions.get("Скорость"),signal=positions.get("RSRP");
+        RadioState.Snap gap=new RadioState.Snap();gap.fromModem=true;gap.sims[0].tech="LTE";
+        for(RadioState.Snap sample:new RadioState.Snap[]{gap,fresh}){
+            positions.clear();RadioGraph.draw(grid,sample,320,1,null,0,false);
+            if(chart!=positions.get("Скорость") || signal!=positions.get("RSRP"))throw new AssertionError(positions);
+        }
         s.fromModem=false;RadioGraph.draw(p,s,360,1,null,0,true);
         if(labels.contains("12") || labels.contains("-90") || labels.toString().contains("18525"))throw new AssertionError(labels);
         scan=new IcdScan();RadioState.reset();
-        System.out.println("PASS LTE carrier page, CW0 zero, RI, TM, RSSI, UL validation, dual SIM and expiry");
+        System.out.println("PASS LTE carrier page, CW0 zero, CW1, stable grid, release, RI, TM, RSSI, UL validation, dual SIM and expiry");
     }
     static void liveCc(){
         scan=new IcdScan();

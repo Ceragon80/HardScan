@@ -44,38 +44,49 @@ final class RadioGraph {
         float x = 22*d;
         y = 8*d;
         section("SIM " + (slot+1) + " · LTE · " + (s.fromModem ? "модем" : "Android"), x);
-        if (!s.fromModem || !sim.lte() || sim.carriers.isEmpty()) {
+        if (!s.fromModem || (!sim.empty() && !sim.lte())) {
             p.text(s.fromModem ? "Нет данных о несущих этой SIM" : "Для детализации нужен поток модема",
                     x, y+28*d, 14*d, false, DIM, GraphPainter.LEFT);
             return y+60*d;
         }
-        for (RadioState.Carrier k : sim.carriers) {
+        List<RadioState.Carrier> cards = sim.carriers;
+        if (cards.isEmpty()) {
+            RadioState.Carrier blank = new RadioState.Carrier();
+            blank.primary = sim.modemUlUntil>0 && sim.earfcn != RadioState.NONE && sim.pci != RadioState.NONE;
+            blank.label = blank.primary ? "PCell "+sim.earfcn+"/"+sim.pci : "Нет данных о несущих";
+            blank.bwMHz = sim.bwMHz;
+            cards = java.util.Collections.singletonList(blank);
+        }
+        double[] band = RadioState.lteBand(sim.earfcn);
+        for (RadioState.Carrier k : cards) {
             boolean fresh = k.measuredUntil > 0 && s.nowMs <= k.measuredUntil;
             boolean rx = k.rxUntil > 0 && s.nowMs <= k.rxUntil;
             float top = y+12*d;
-            boolean branches = fresh && k.rxPower != null;
-            boolean uplink = fresh && k.ulChannel != null;
-            float bottom = top+((branches?214:154)+(uplink?19:0))*d;
+            float bottom = top + 290*d;
             p.rect(10*d,top,width-10*d,bottom,14*d,CARD);
             y = top+23*d;
-            p.text(k.label, x,y,15*d,true,TEXT,GraphPainter.LEFT);
-            if (k.bwMHz>0) p.text(RadioState.mhz(k.bwMHz)+" МГц",width-x,y,13*d,false,BLUE,GraphPainter.RIGHT);
-            y += 19*d;
-            p.text((fresh ? "Есть замер" : "Нет свежего замера") + (rx ? " · Приём PDSCH" : " · Приём не подтверждён"),
+            p.text(k.label,x,y,14*d,true,TEXT,GraphPainter.LEFT);
+            p.text((k.bwMHz>0 ? RadioState.mhz(k.bwMHz) : "—")+" МГц",width-x,y,13*d,false,BLUE,GraphPainter.RIGHT);
+            y += 22*d;
+            p.text(rx ? "DL · Приём PDSCH" : "DL · Нет свежего подтверждения PDSCH",
                     x,y,12*d,false,rx?GREEN:DIM,GraphPainter.LEFT);
-            if (uplink) {
-                y += 19*d;
-                p.text(k.ulChannel,x,y,12*d,false,BLUE,GraphPainter.LEFT);
-            }
+            y += 18*d;
+            p.text(k.primary && (fresh || sim.modemUlUntil>0 && s.nowMs<=sim.modemUlUntil) && band!=null && band[4]>0 ? "UL EARFCN "+(sim.earfcn+18000)+(s.nowMs<=sim.modemUlUntil && sim.modemUlUntil>0
+                    ? " · модем" : " · расчёт FDD") : "UL EARFCN —",x,y,12*d,false,BLUE,GraphPainter.LEFT);
+            y += 24*d;
+            p.text("Сигнал",x,y,13*d,true,BLUE,GraphPainter.LEFT);
             metricRow(fresh, new String[]{"RSRP, дБм","RSRQ, дБ","SINR, дБ"}, k.rsrp,k.rsrq,k.sinr);
-            metricRow(fresh, new String[]{"CQI CW0","RI","TM"}, k.cqi0,k.ri,k.tm);
-            if (branches) {
-                y += 7*d;
-                rxRows(k,x);
-                if (k.rxRssi != null) {
-                    y += 12*d;
-                    p.text("Rx0–3 · RSSI, дБм   "+k.rxRssi,x,y,12*d,false,TEXT,GraphPainter.LEFT);
-                }
+            y += 21*d;
+            p.text("MIMO · DL",x,y,13*d,true,BLUE,GraphPainter.LEFT);
+            metricRow(fresh, new String[]{"CQI CW0","CQI CW1","RI","TM"}, k.cqi0,k.cqi1,k.ri,k.tm);
+            y += 20*d;
+            p.text("Rx0–3",x,y,13*d,true,BLUE,GraphPainter.LEFT);
+            String[] rows = {k.rxPower,k.rxSinr,k.rxRssi};
+            String[] names = {"RSRP, дБм","SINR, дБ","RSSI, дБм"};
+            for (int n=0;n<3;n++) {
+                y += 17*d;
+                p.text(names[n],x,y,12*d,false,DIM,GraphPainter.LEFT);
+                p.text(fresh && rows[n]!=null ? rows[n] : "— / — / — / —",width-x,y,12*d,false,TEXT,GraphPainter.RIGHT);
             }
             y = bottom;
         }
@@ -85,8 +96,8 @@ final class RadioGraph {
     }
 
     private void metricRow(boolean fresh, String[] labels, int... values) {
-        for (int j=0;j<3;j++) {
-            float x=22*d+j*(width-44*d)/3;
+        for (int j=0;j<labels.length;j++) {
+            float x=22*d+j*(width-44*d)/labels.length;
             int v=values[j];
             boolean ok=fresh && v!=RadioState.NONE && v!=-255 && v!=255;
             p.text(labels[j],x,y+21*d,12*d,false,DIM,GraphPainter.LEFT);
@@ -111,7 +122,7 @@ final class RadioGraph {
             if (selected < 0 || s == null || s.sims[1 - selected].empty()) p.text(hint == null ? "Нажмите «Подключиться к модему», чтобы получать данные модема" : hint, width / 2, top + 80 * d, 13 * d, false, DIM, GraphPainter.CENTER);
             y = top + h + m;
         }
-        if (s != null && s.gps != null) { y += 12 * d; p.text(s.gps, width - m, y, 12 * d, false, DIM, GraphPainter.RIGHT); y += 6 * d; }
+        if (s != null) { y += 12 * d; if (s.gps != null) p.text(s.gps, width - m, y, 12 * d, false, DIM, GraphPainter.RIGHT); y += 6 * d; }
         if (s != null) {
             int[] order = selected >= 0 ? new int[]{selected} : s.dataSlot == 1 ? new int[]{1, 0} : new int[]{0, 1};
             for (int slot : order) {
@@ -154,17 +165,19 @@ final class RadioGraph {
         float base = y + 18 * d;
         float x = x0;
         x += p.text("SIM" + (sim.slot + 1), x, base, 18 * d, true, TEXT, GraphPainter.LEFT) + 8 * d;
-        if (sim.plmn != null) x += p.text(sim.plmn, x, base, 16 * d, false, TEXT, GraphPainter.LEFT) + 8 * d;
+        if (sim.plmn != null && x+p.measure(sim.plmn,16*d,false)+96*d<=x1) x += p.text(sim.plmn, x, base, 16 * d, false, TEXT, GraphPainter.LEFT) + 8 * d;
         double[] channel = sim.lte() ? RadioState.lteBand(sim.earfcn) : null;
         int band = channel == null ? sim.band : (int) channel[0];
         String tech = nr ? (sim.band != RadioState.NONE ? "5G n" + sim.band : "5G NR") : g3 ? "3G"
             : lte ? (band != RadioState.NONE ? "LTE B" + band : "LTE") : "2G";
         x += chip(tech, x, base, nr ? CYAN : g3 ? YELLOW : lte ? GREEN : ORANGE, 0xff0e1116) + 6 * d;
-        if (sim.icon != null) x += chip(sim.icon, x, base, LINE, TEXT) + 6 * d;
-        if (sim.data) x += chip("данные", x, base, BLUE, 0xff0e1116) + 6 * d;
-        if (sim.android) x += chip("Android", x, base, LINE, DIM) + 6 * d;
+        if (sim.icon != null && x+p.measure(sim.icon,12*d,true)+16*d<=x1) x += chip(sim.icon, x, base, LINE, TEXT) + 6 * d;
+        if (sim.data && x+70*d<=x1) x += chip("данные", x, base, BLUE, 0xff0e1116) + 6 * d;
+        if (sim.android && x+70*d<=x1) x += chip("Android", x, base, LINE, DIM) + 6 * d;
         boolean rrcBelow = false;
-        if (sim.rrc != null) {
+        if (sim.lte()) {
+            p.text("RRC · "+(sim.rrc==null?"—":sim.rrc),x0,base+24*d,12*d,false,DIM,GraphPainter.LEFT);
+        } else if (sim.rrc != null) {
             float rw = p.measure(sim.rrc, 12 * d, false) + 14 * d;
             if (x + rw <= x1) chipRight(sim.rrc, x1, base, LINE, TEXT);
             else rrcBelow = true;
@@ -177,17 +190,15 @@ final class RadioGraph {
         if (sim.bwMHz > 0) c.append(" · ").append(num(sim.bwMHz)).append(" МГц");
         double f = RadioState.dlMHz(sim.tech, sim.earfcn);
         if (!sim.lte() && !Double.isNaN(f)) c.append(" · ").append(String.format(java.util.Locale.ROOT, "%.1f", f)).append(" МГц↓");
-        if (rrcBelow) {
-            // The state chip goes beside the cell line when it fits there, else on a line of its own (no overlap).
-            float cw = p.measure(c.toString(), 13 * d, false), rw = p.measure(sim.rrc, 12 * d, false) + 14 * d;
-            boolean own = x0 + cw + 8 * d + rw > x1;
-            chipRight(sim.rrc, x1, y + 18 * d, LINE, TEXT);
-            if (own) y += 22 * d;
-        }
+        if (rrcBelow) chipRight(sim.rrc, x1, y + 18 * d, LINE, TEXT);
+        if (sim.lte() || rrcBelow) y += 22 * d;
+        if (sim.lte() && c.length() == 0) c.append("EARFCN — · PCI —");
         if (c.length() > 0) { y += 16 * d; p.text(c.toString(), x0, y, 13 * d, false, DIM, GraphPainter.LEFT); }
         if (sim.lte()) {
-            String freq = RadioState.frequencies(sim.earfcn);
-            if (freq != null) { y += 16 * d; p.text(freq, x0, y, 12 * d, false, TEXT, GraphPainter.LEFT); }
+            String freq = RadioState.frequencies(sim.earfcn, !sim.android && sim.modemUlUntil>0 && frameMs<=sim.modemUlUntil);
+            if (freq == null) freq = "DL — · UL —";
+            y += 16 * d;
+            p.text(freq, x0, y, 12 * d, false, TEXT, GraphPainter.LEFT);
             y += 16 * d;
             p.text((sim.android ? "MCC MNC" : "MCC MNC соты") + " · " + (sim.networkCode == null ? "нет данных" : sim.networkCode), x0, y, 13 * d, false, TEXT, GraphPainter.LEFT);
             if (!sim.android) {
@@ -202,25 +213,13 @@ final class RadioGraph {
             p.text("ECI " + (eci > 0 ? eci : "—") + (eci != sim.eci ? " (Android)" : "")
                 + " · TAC " + (tac > 0 ? tac : "—") + (tac != sim.tac ? " (Android)" : ""),
                 x0, y, 12 * d, false, DIM, GraphPainter.LEFT);
+            if (eci <= 0) { y += 16 * d; p.text("eNB —",x0,y,13*d,false,DIM,GraphPainter.LEFT); }
             if (eci > 0) {
                 y += 16 * d;
                 p.text("eNB " + (eci >> 8) + "-" + (eci & 255) + (eci != sim.eci ? " (Android)" : ""),
                     x0, y, 13 * d, false, DIM, GraphPainter.LEFT);
             }
         }
-        if (sim.broadcast != null && !sim.android && frameMs <= sim.broadcastUntil) {
-            y += 18 * d;
-            p.text("PLMN, которые вещает сота · SIB1", x0, y, 13 * d, true, TEXT, GraphPainter.LEFT);
-            for (String code : sim.broadcast) {
-                y += 16 * d;
-                p.text(code.replace('-', ' '), x0, y, 13 * d, false, DIM, GraphPainter.LEFT);
-            }
-        }
-        else if (sim.lte() && !sim.android) {
-            y += 16 * d;
-            p.text("SIB1 · нет свежего списка PLMN этой соты", x0, y, 12 * d, false, DIM, GraphPainter.LEFT);
-        }
-        if (sim.cell != null) { y += 16 * d; p.text(sim.cell, x0, y, 13 * d, false, DIM, GraphPainter.LEFT); }
         y += 10 * d;
         // Level scales.
         if (g3) {
@@ -241,28 +240,51 @@ final class RadioGraph {
         }
         // Small values.
         java.util.List<String> chips = new java.util.ArrayList<>();
-        if (sim.rssi != RadioState.NONE) chips.add("RSSI " + sim.rssi);
-        if (sim.cqi != RadioState.NONE) chips.add("CQI " + sim.cqi);
-        if (sim.ri != RadioState.NONE) chips.add("RI " + sim.ri);
-        if (sim.blerDl != RadioState.NONE) chips.add("BLER↓ " + sim.blerDl + "%");
-        if (sim.blerUl != RadioState.NONE) chips.add("BLER↑ " + sim.blerUl + "%");
+        if (sim.lte()) {
+            metricRow(true,new String[]{"RSSI, дБм","CQI","RI"},sim.rssi,sim.cqi,sim.ri);
+            metricRow(true,new String[]{"BLER DL, %","BLER UL, %","MCS DL"},sim.blerDl,sim.blerUl,sim.mcsDl);
+            y += 18*d;
+            p.text("Модуляция DL · "+(sim.modDl==null?"—":"≈ "+sim.modDl),x0,y,13*d,false,TEXT,GraphPainter.LEFT);
+            y += 18*d;
+            p.text(sim.android ? "HO — · освобождений —" : "HO "+sim.handovers+" · освобождений "+sim.releases,x0,y,12*d,false,DIM,GraphPainter.LEFT);
+        }
+        if (!sim.lte()) {
+            if (sim.rssi != RadioState.NONE) chips.add("RSSI " + sim.rssi);
+            if (sim.cqi != RadioState.NONE) chips.add("CQI " + sim.cqi);
+            if (sim.ri != RadioState.NONE) chips.add("RI " + sim.ri);
+            if (sim.blerDl != RadioState.NONE) chips.add("BLER↓ " + sim.blerDl + "%");
+            if (sim.blerUl != RadioState.NONE) chips.add("BLER↑ " + sim.blerUl + "%");
+        }
         if (sim.service != null) chips.add(sim.service);
         if (sim.roam != null) chips.add(sim.roam);
         if (sim.homeNetwork != null) chips.add(sim.homeNetwork);
         if (sim.ta != null) chips.add("TA " + sim.ta);
-        if (sim.modDl != null) chips.add(sim.modDl + " · MCS " + sim.mcsDl);
         if (sim.txDbm != RadioState.NONE) chips.add("Tx ≈" + sim.txDbm + " дБм");
         if (sim.pathLoss != RadioState.NONE) chips.add("PL " + sim.pathLoss + " дБ");
         if (sim.c1 != RadioState.NONE) chips.add("C1 " + sim.c1);
         if (sim.extra != null) chips.add(sim.extra);
         if (sim.codec != null) chips.add("кодек " + sim.codec);
-        if (sim.handovers > 0 || sim.releases > 0) chips.add("HO " + sim.handovers + (lte ? " · разрывов " + sim.releases : ""));
-        if (!chips.isEmpty()) chipRows(chips, x0, x1);
+        if (!sim.lte() && sim.handovers>0) chips.add("HO "+sim.handovers);
+
         // Throughput.
-        if ((sim.data || sim.dlMbps > 0.01 || sim.ulMbps > 0.01 || hasRate(hist))) throughput(sim, hist, x0, x1);
+        if (sim.lte() || sim.data || sim.dlMbps > 0.01 || sim.ulMbps > 0.01 || hasRate(hist)) throughput(sim, hist, x0, x1);
         // Signal chart.
-        if (hist.size() >= 2) signalChart(hist, lte && !g3, x0, x1, g3);
+        if (sim.lte() || hist.size() >= 2) signalChart(hist, lte && !g3, x0, x1, g3);
         // Carriers.
+        if (sim.broadcast != null && !sim.android && frameMs <= sim.broadcastUntil) {
+            y += 18 * d;
+            p.text("PLMN, которые вещает сота · SIB1", x0, y, 13 * d, true, TEXT, GraphPainter.LEFT);
+            for (String code : sim.broadcast) {
+                y += 16 * d;
+                p.text(code.replace('-', ' '), x0, y, 13 * d, false, DIM, GraphPainter.LEFT);
+            }
+        }
+        else if (sim.lte() && !sim.android) {
+            y += 16 * d;
+            p.text("SIB1 · нет свежего списка PLMN этой соты", x0, y, 12 * d, false, DIM, GraphPainter.LEFT);
+        }
+        if (sim.cell != null) { y += 16 * d; p.text(sim.cell, x0, y, 13 * d, false, DIM, GraphPainter.LEFT); }
+        if (!chips.isEmpty()) chipRows(chips, x0, x1);
         if (sim.carriers.size() > 1) {
             double total = 0;
             boolean all = true;

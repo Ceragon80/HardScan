@@ -19,14 +19,17 @@ final class RadioGraphView extends View implements GraphPainter {
     private String hint;
     private int slot;
     private boolean carriers;
+    private boolean resetScroll;
 
     void showCarriers(boolean on) {
+        if (on != carriers) resetScroll = true;
         carriers = on;
         requestLayout();
         invalidate();
     }
 
     void selectSlot(int slot) {
+        if (slot != this.slot) resetScroll = true;
         this.slot = slot;
         requestLayout();
         invalidate();
@@ -52,7 +55,13 @@ final class RadioGraphView extends View implements GraphPainter {
         int width = MeasureSpec.getSize(w);
         canvas = null;
         float height = RadioGraph.draw(this, snap, width, density, hint, slot, carriers);
-        setMeasuredDimension(width, (int) Math.ceil(height));
+        // Keep the scroll range across gaps, without retaining any previous readings.
+        if (!resetScroll && getParent() instanceof android.widget.ScrollView) {
+            View scroll = (View)getParent();
+            if (scroll.getScrollY() > 0) height = Math.max(height, scroll.getHeight() + scroll.getScrollY());
+        }
+        resetScroll = false;
+        setMeasuredDimension(width, (int)Math.ceil(height));
     }
 
     @Override protected void onDraw(Canvas c) {
