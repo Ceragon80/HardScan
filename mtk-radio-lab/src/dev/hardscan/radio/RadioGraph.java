@@ -108,6 +108,23 @@ final class RadioGraph {
             }
             y = bottom;
         }
+        boolean heading = false;
+        for (int i = 0; i < sim.unassignedDl.length; i++) {
+            RadioState.DlRow row = sim.unassignedDl[i];
+            if (row == null) continue;
+            if (!heading) {
+                y += 24*d;
+                p.text("PDSCH · Сота не определена", x,y,14*d,true,TEXT,GraphPainter.LEFT);
+                heading = true;
+            }
+            boolean fresh = s.nowMs >= row.at && s.nowMs-row.at <= 3000;
+            y += 20*d;
+            p.text("SIM "+(slot+1)+" · CC"+(i/2)+" · CW"+(i%2)+(fresh ? "" : age(row.at)),
+                    x,y,12*d,false,fresh ? BLUE : DIM,GraphPainter.LEFT);
+            y += 17*d;
+            p.text(row.bps+" бит/с · BLER "+(row.tb > 0 ? row.bler+" %" : "—"),
+                    x,y,12*d,false,fresh ? TEXT : DIM,GraphPainter.LEFT);
+        }
         y += 22*d;
         p.text("↺ последнее · * диапазон по EARFCN",x,y,12*d,false,DIM,GraphPainter.LEFT);
         y+=18*d;

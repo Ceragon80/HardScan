@@ -58,6 +58,7 @@ final class RadioState {
     static final class Sim {
         int slot;
         boolean data, android;
+        final DlRow[] unassignedDl = new DlRow[16]; // cellIndex * 2 + codeword
         String tech, rrc, networkCode, plmn, cell, extra, icon, rlcUl;
         /** Android: service state other than in service, roaming and home/network comparison. */
         String service, roam, homeNetwork, registration;

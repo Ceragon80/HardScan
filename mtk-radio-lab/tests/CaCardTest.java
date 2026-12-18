@@ -630,7 +630,31 @@ public class CaCardTest {
         if(log.toString().contains("maxMcs"))throw new AssertionError(log);
         System.out.println("PASS DSP RX_INFO MCS expiry, report maximum, zero, SIM, CC, graph and both exports");
     }
+    static void unassigned() {
+        scan = new IcdScan();
+        dl(0,0,0,150,1,1000);
+        dl(0,1,0,0,1,3800);
+        dl(1,0,2,0,0,3900);
+        RadioState.Snap s = snap(4100);
+        scan.fill(s.sims[1],1,4100);
+        s.fromModem = true;
+        java.util.List<String> labels = new java.util.ArrayList<>();
+        GraphPainter painter=(GraphPainter)Proxy.newProxyInstance(GraphPainter.class.getClassLoader(),
+            new Class[]{GraphPainter.class},(o,m,args)->{if(m.getName().equals("text"))labels.add((String)args[0]);return 0f;});
+        RadioGraph.draw(painter,s,320,1,null,0,true);
+        if (!labels.contains("SIM 1 · CC0 · CW0 ↺3с") || !labels.contains("SIM 1 · CC0 · CW1")
+                || !labels.contains("0 бит/с · BLER 0 %")) throw new AssertionError(labels);
+        labels.clear();
+        RadioGraph.draw(painter,s,320,1,null,1,true);
+        if (!labels.contains("SIM 2 · CC2 · CW0") || !labels.contains("0 бит/с · BLER —")
+                || labels.contains("SIM 1 · CC0 · CW1")) throw new AssertionError(labels);
+        send(frame(IcdScan.HANDOVER,0),4200);
+        if(snap(4300).sims[0].unassignedDl[0]!=null) throw new AssertionError("handover");
+        scan = new IcdScan();
+    }
+
     public static void main(String[] args) throws Exception {
+        unassigned();
         txPower();dspMcs();
         pdschImport();
         imports();

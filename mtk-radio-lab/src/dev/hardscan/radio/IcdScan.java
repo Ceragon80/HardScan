@@ -429,6 +429,7 @@ final class IcdScan {
         row.append(extra);
         pending.append(row).append(",\"elapsedMs\":").append(nowMs).append("}\n");
         if (state != 4) invalidate(slot, nowMs);
+        if (state == 4 && rrc[slot] != 4) unassignedSince[slot] = nowMs;
         rrc[slot] = state;
         rrcCause[slot] = cause;
         rrcTick[slot] = tick;
@@ -1316,7 +1317,17 @@ final class IcdScan {
         return bw==14 || bw==30 || bw==50 || bw==100 || bw==150 || bw==200;
     }
 
+    private final long[] unassignedSince = new long[2];
+
     void fill(RadioState.Sim m, int slot, long nowMs) {
+        long after = Math.max(screenSince, Math.max(displayReset[slot], unassignedSince[slot]));
+        for (int index = 0; index < dlStat[slot].length; index++) {
+            for (int cw = 0; cw < 2; cw++) {
+                RadioState.DlRow row = dlStat[slot][index][cw];
+                if (row != null && !row.bound && row.at > after && row.at <= nowMs)
+                    m.unassignedDl[index * 2 + cw] = row;
+            }
+        }
         boolean meas = fresh(ms[slot], nowMs);
         boolean id = cellMs[slot] >= screenSince && cellMs[slot] != 0 && nowMs - cellMs[slot] <= FRESH_MS * 6;
         if (!meas && !id && !(fresh(dlMs[slot], nowMs) && dlBps[slot] > 0)
