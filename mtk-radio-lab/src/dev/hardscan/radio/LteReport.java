@@ -45,6 +45,8 @@ final class LteReport {
                 String keys;
                 switch (tag) {
                     case "mtk.live.lte_cell_identity": keys = "cc band earfcn pci dlBwKHz ulBwKHz"; break;
+                    case "mtk.live.lte_bsr": keys = "bsrType triggerMask extended lcg0Index lcg1Index lcg2Index lcg3Index"; break;
+                    case "mtk.live.lte_tx_power": keys = "dspTraceId puschDbm pucchDbm"; break;
                     case "mtk.live.lte_pdsch_stats": keys = "cellIndex codeword bps tb blerPct iblerPct"; break;
                     case "mtk.live.lte_ca_config":
                     case "mtk.live.lte_cc_meas": keys = ""; break;

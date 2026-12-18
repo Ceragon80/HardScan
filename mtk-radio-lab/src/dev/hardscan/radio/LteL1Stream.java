@@ -35,6 +35,14 @@ final class LteL1Stream {
         boolean fresh(long now) { return now >= at && now - at <= 3000; }
     }
     final Tx[] tx = new Tx[2];
+    private final StringBuilder pendingTx = new StringBuilder();
+
+    void flushTx(Writer out, boolean live) throws IOException {
+        if (pendingTx.length() == 0) return;
+        out.write(pendingTx.toString().replace("%SRC%", live ? "mtk.live" : "nsg")
+            .replace("%TIME%", live ? "elapsedMs" : "byteOffset"));
+        pendingTx.setLength(0);
+    }
     private boolean normalHead;
     private int state, need, fill; // 0 head, 1 length, 2 body
     private final byte[] p = new byte[64];
@@ -104,7 +112,17 @@ final class LteL1Stream {
         int id = (int) u(0, 2);
         if (id == 0x16cd && normalHead && need == 10) {
             int slot = s16(8);
-            if (slot == 0 || slot == 1) tx[slot] = new Tx(p[3], p[4], nowMs, tx[slot]);
+            if (slot == 0 || slot == 1) {
+                int pusch = Tx.valid(p[3]), pucch = Tx.valid(p[4]);
+                tx[slot] = new Tx(p[3], p[4], nowMs, tx[slot]);
+                if (pusch != RadioState.NONE || pucch != RadioState.NONE) {
+                    pendingTx.append("{\"source\":\"%SRC%.lte_tx_power\",\"sim\":").append(slot + 1)
+                        .append(",\"%TIME%\":").append(nowMs).append(",\"dspTraceId\":").append(id);
+                    if (pusch != RadioState.NONE) pendingTx.append(",\"puschDbm\":").append(pusch);
+                    if (pucch != RadioState.NONE) pendingTx.append(",\"pucchDbm\":").append(pucch);
+                    pendingTx.append("}\n");
+                }
+            }
             return;
         }
         int expected = -1;

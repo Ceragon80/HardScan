@@ -623,15 +623,6 @@ final class DmfTrace {
       long start = 0;
       int matched = 0, length = -1, n;
       while (true) {
-         try {
-            n = src.read(buf);
-         } catch (EOFException truncated) {
-            if (!recoverGzip || events + blerCounterReports == eventsAtStart + blerAtStart) throw truncated;
-            incompleteGzipParts++;
-            output.write("{\"source\":\"nsg.import_warning\",\"part\":" + parts +
-               ",\"byteOffset\":" + offset + ",\"reason\":\"incomplete_gzip\"}\n");
-            break;
-         }
          cells.mipc.flush(output, live ? "mtk.live" : "nsg");
          cells.meas.flush(output, live ? "mtk.live" : "nsg");
          cells.icd.flush(output, live ? "mtk.live" : "nsg");
@@ -641,6 +632,16 @@ final class DmfTrace {
          cells.ota.flush(output, live ? "mtk.live" : "nsg");
          cells.host.flush(output, live ? "mtk.live" : "nsg");
          cells.sip.flush(output, live ? "mtk.live" : "nsg");
+         cells.dsp.flushTx(output, live);
+         try {
+            n = src.read(buf);
+         } catch (EOFException truncated) {
+            if (!recoverGzip || events + blerCounterReports == eventsAtStart + blerAtStart) throw truncated;
+            incompleteGzipParts++;
+            output.write("{\"source\":\"nsg.import_warning\",\"part\":" + parts +
+               ",\"byteOffset\":" + offset + ",\"reason\":\"incomplete_gzip\"}\n");
+            break;
+         }
          if (n == -1) break;
          if (Thread.currentThread().isInterrupted()) throw new InterruptedIOException();
          scanned += n;

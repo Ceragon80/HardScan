@@ -83,6 +83,7 @@ final class RadioState {
         Carrier lastCard;
         long displaySince;
         LteL1Stream.Tx tx;
+        IcdScan.Bsr bsr;
         final List<Carrier> carriers = new ArrayList<>();
         final List<Neighbour> neighbours = new ArrayList<>();
         int handovers, releases;
@@ -208,6 +209,8 @@ final class RadioState {
         LteL1Stream.Tx tx = cells.dsp.tx[slot];
         m.displaySince=Math.max(cells.icd.screenSince,cells.icd.displayReset[slot]+1);
         if (tx != null && tx.at >= m.displaySince) m.tx = tx;
+        IcdScan.Bsr bsr = cells.icd.bsr(slot);
+        if (bsr != null && bsr.at >= m.displaySince) m.bsr = bsr;
         LteL1Stream.Carrier report = cells.dsp.lastMcs(slot, 0);
         if (report != null && report.displayMs >= m.displaySince) {
             m.mcsDl = report.displayMcs;

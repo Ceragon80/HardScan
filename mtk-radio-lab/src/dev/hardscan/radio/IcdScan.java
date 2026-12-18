@@ -58,6 +58,42 @@ final class IcdScan {
     private final long[][] goodMs = new long[2][8];
     private final String[] lastRow = new String[2];
     private final StringBuilder pending = new StringBuilder();
+    private static final int BSR = 0x1d64d; // P34: (0x7593 << 2) | 1, plus SIM slot.
+    private final Bsr[] bsr = new Bsr[2];
+
+    static final class Bsr {
+        final long at;
+        final int type, triggerMask, lcg, ce;
+        final boolean extended;
+
+        Bsr(long at, int type, int triggerMask, boolean extended, int ce) {
+            this.at = at; this.type = type; this.triggerMask = triggerMask; this.extended = extended; this.ce = ce;
+            lcg = type == 0 ? -1 : (ce >> 22) & 3;
+        }
+
+        int index(int group) { return type == 0 ? (ce >> (18 - 6 * group)) & 63 : (ce >> 16) & 63; }
+
+        String label() { return type == 0 ? "длинный" : type == 1 ? "короткий" : "усечённый"; }
+    }
+
+    Bsr bsr(int slot) { return bsr[slot]; }
+
+    private void bsr(byte[] r, int b, int n, int slot, long nowMs) {
+        if (n != 8 || (r[b] & 255) != 1) return;
+        int header = u16(r, b + 1), type = header >>> 14;
+        if (type == 3 || ((header >>> 10) & 15) > 9) return;
+        int flags = r[b + 3] & 255;
+        int ce = ((r[b + 4] & 255) << 16) | ((r[b + 5] & 255) << 8) | (r[b + 6] & 255);
+        Bsr v = new Bsr(nowMs, type, flags & 15, (flags & 16) != 0, ce);
+        bsr[slot] = v;
+        decoded++;
+        pending.append("{\"source\":\"%SRC%.lte_bsr\",\"sim\":").append(slot + 1)
+            .append(",\"elapsedMs\":").append(nowMs).append(",\"bsrType\":").append(type)
+            .append(",\"triggerMask\":").append(v.triggerMask).append(",\"extended\":").append(v.extended ? 1 : 0);
+        for (int group = 0; group < 4; group++)
+            if (type == 0 || group == v.lcg) pending.append(",\"lcg").append(group).append("Index\":").append(v.index(group));
+        pending.append("}\n");
+    }
 
     void record(byte[] r, int len, long nowMs) {
         if (len < 72 || (r[5] & 255) != 0 || u16(r, 14) != MSG) return;
@@ -89,6 +125,7 @@ final class IcdScan {
         else if (base == BEARERS && n >= 8) bearers(r, body, n, slot, nowMs);
         else if (base == RRC_STATE && n >= 3) rrcState(r, body, slot, nowMs);
         else if (base == PHR && n >= 4) phr(r, body, slot, nowMs);
+        else if (base == BSR) bsr(r, body, n, slot, nowMs);
         else if ((base == PDSCH0 || base == PDSCH1) && n >= 12) pdsch(r, body, base == PDSCH0 ? 0 : 1, slot, nowMs);
         else if (base == UL_TPUT && n >= 12) ulTput(r, body, slot, nowMs);
         else if (base == TA_EVENT && n >= 5) taEvent(r, body, slot, nowMs);
@@ -246,6 +283,7 @@ final class IcdScan {
 
     private void resetDisplay(int slot, long at) {
         displayReset[slot] = at;
+        bsr[slot] = null;
         java.util.Arrays.fill(previous[slot], null);
         for (int i=0;i<8;i++) {
             java.util.Arrays.fill(boundDl[slot][i], null);
@@ -836,6 +874,7 @@ final class IcdScan {
         }
         if (c.cc == 0 && (prior == null || prior.pci != c.pci || prior.earfcn != c.earfcn || prior.eci != c.eci)) {
             ulScreen[slot] = null;
+            if (prior != null) bsr[slot] = null;
             rxCurrent[slot] = false;
         }
         if (binding[slot] != 0 && (!matches(slot, c.cc, c.earfcn, c.pci)

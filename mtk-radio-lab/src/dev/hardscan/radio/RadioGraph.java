@@ -300,7 +300,7 @@ final class RadioGraph {
             p.text("Модуляция DL · оценка "+(sim.modDl==null || !mcs && !past?"—":sim.modDl+(past?age(sim.mcsUntil-5000):"")),x0,y,13*d,false,TEXT,GraphPainter.LEFT);
             y += 18*d;
             if (!sim.android) {
-                p.text("Tx · DSP · SIM "+(sim.slot+1)+"    ↺ последнее",x0,y,12*d,true,BLUE,GraphPainter.LEFT);
+                p.text("Передача UL · SIM "+(sim.slot+1)+"    ↺ последнее",x0,y,12*d,true,BLUE,GraphPainter.LEFT);
                 LteL1Stream.Tx tx = sim.tx;
                 for(int j=0;j<2;j++){
                     x=x0+j*(x1-x0)/2;
@@ -311,7 +311,22 @@ final class RadioGraph {
                     p.text(j==0?"PUSCH, дБм":"PUCCH, дБм",x,y+21*d,12*d,false,DIM,GraphPainter.LEFT);
                     p.text(ok?v+(old?age(at):""):"—",x,y+43*d,(old?13:18)*d,true,ok&&!old?TEXT:DIM,GraphPainter.LEFT);
                 }
-                y+=48*d;
+                y += 62*d;
+                IcdScan.Bsr bsr = sim.bsr;
+                boolean validBsr = bsr != null && frameMs >= bsr.at;
+                boolean oldBsr = validBsr && frameMs - bsr.at > 3000;
+                p.text("Очередь UL (BSR)",x0,y,12*d,true,BLUE,GraphPainter.LEFT);
+                p.text(validBsr ? bsr.label() + (bsr.extended ? " · расш." : "") + (oldBsr ? age(bsr.at) : "") : "нет данных",
+                       x1,y,12*d,false,DIM,GraphPainter.RIGHT);
+                if (validBsr) {
+                    y += 18*d;
+                    StringBuilder indices = new StringBuilder("Индекс LCG  ");
+                    for (int g=0;g<4;g++) if (bsr.type == 0 || bsr.lcg == g) {
+                        if (g > 0 && bsr.type == 0) indices.append("   ");
+                        indices.append(g).append(": ").append(bsr.index(g));
+                    }
+                    p.text(indices.toString(),x0,y,12*d,true,oldBsr ? DIM : TEXT,GraphPainter.LEFT);
+                }
                 y += 18*d;
             }
             p.text(sim.android ? "HO — · освобождений —" : "HO "+sim.handovers+" · освобождений "+sim.releases,x0,y,12*d,false,DIM,GraphPainter.LEFT);

@@ -555,7 +555,7 @@ public class CaCardTest {
         b.put(21,(byte)pusch).put(22,(byte)pucch).putShort(26,(short)slot);
         for(byte v:b.array())c.accept(v&255,now,null);
     }
-    static void txPower() throws IOException {
+    static void txPower() throws Exception {
         L1CellScan c=new L1CellScan();
         txFrame(c,1000,0,0,-8);txFrame(c,2000,1,-50,21);txFrame(c,2100,256,15,8);
         dspFrame(c,3000,0xb311,10,0,false,0);
@@ -576,10 +576,58 @@ public class CaCardTest {
         RadioState.Sim mixed=new RadioState.Sim();RadioState.lteExtras(mixed,c,0,4200);
         if(mixed.tx.pusch!=0 || mixed.tx.puschAt!=1000 || mixed.tx.pucch!=12 || mixed.tx.pucchAt!=4200)
             throw new AssertionError("independent PUSCH/PUCCH");
+        txFrame(c,4250,0,-50,-50);
+        StringWriter txLog = new StringWriter();
+        c.dsp.flushTx(txLog,true);
+        c.dsp.flushTx(txLog,true);
+        String[] txRows = txLog.toString().trim().split("\n");
+        if (txRows.length != 3) throw new AssertionError(txLog);
+        org.json.JSONObject first = new org.json.JSONObject(txRows[0]),
+            second = new org.json.JSONObject(txRows[1]), third = new org.json.JSONObject(txRows[2]);
+        if (first.getInt("puschDbm") != 0 || first.getInt("pucchDbm") != -8
+                || second.getInt("sim") != 2 || second.has("puschDbm") || second.getInt("pucchDbm") != 21
+                || third.getInt("elapsedMs") != 4200 || third.getInt("pucchDbm") != 12 || third.has("puschDbm")
+                || third.has("cc")) throw new AssertionError(txLog);
         c.icd.screenSince=2500;
         RadioState.Sim reset=new RadioState.Sim();RadioState.lteExtras(reset,c,1,3000);
         if(reset.tx!=null)throw new AssertionError("pre-reconnect power");
         System.out.println("PASS P34 DSP Tx PUSCH/PUCCH, SIM, signed zero, gaps and expiry");
+    }
+    static void bsrEvent(L1CellScan c, int slot, int version, int sf, int type, int flags, int ce, long at) {
+        ByteBuffer f = frame(0x1d64d, slot).putInt(20,16).put(56,(byte)version)
+            .putShort(57,(short)((type << 14) | (sf << 10))).put(59,(byte)flags)
+            .put(60,(byte)(ce >> 16)).put(61,(byte)(ce >> 8)).put(62,(byte)ce);
+        c.icd.record(f.array(),1100,at);
+    }
+    static void bsr() throws Exception {
+        L1CellScan c = new L1CellScan();
+        bsrEvent(c,0,1,9,0,17,(4 << 18) | (23 << 12) | (18 << 6) | 1,1000);
+        bsrEvent(c,1,1,0,2,2,(2 << 22),1100);
+        bsrEvent(c,1,2,0,1,0,0,1200); // Unsupported version.
+        bsrEvent(c,1,1,10,1,0,0,1300); // Invalid subframe.
+        bsrEvent(c,1,1,0,3,0,0,1400); // Reserved type.
+        RadioState.Snap s = new RadioState.Snap();
+        s.fromModem = true;
+        for (int i=0;i<2;i++) {
+            s.sims[i].slot=i; s.sims[i].tech="LTE"; RadioState.lteExtras(s.sims[i],c,i,5000);
+        }
+        if (s.sims[0].bsr.index(2) != 18 || s.sims[0].bsr.triggerMask != 1
+                || s.sims[1].bsr.index(2) != 0 || s.sims[1].bsr.lcg != 2) throw new AssertionError("BSR decoding");
+        java.util.List<String> labels = new java.util.ArrayList<>();
+        GraphPainter p = (GraphPainter)Proxy.newProxyInstance(GraphPainter.class.getClassLoader(),
+            new Class[]{GraphPainter.class},(o,m,args)->{if(m.getName().equals("text"))labels.add((String)args[0]);return 0f;});
+        s.nowMs=5100; RadioGraph.draw(p,s,320,1,null,1,false);
+        if (!labels.contains("Очередь UL (BSR)") || !labels.contains("усечённый ↺4с")
+                || !labels.contains("Индекс LCG  2: 0")) throw new AssertionError(labels);
+        StringWriter out = new StringWriter();
+        c.icd.flush(out,"mtk.live");
+        String[] rows = out.toString().trim().split("\n");
+        if (rows.length != 2 || !rows[0].contains("\"lcg3Index\":1") || !rows[1].contains("\"lcg2Index\":0")
+                || rows[1].contains("lcg0Index") || rows[1].contains("cellIndex")) throw new AssertionError(out);
+        ByteBuffer release = frame(0x1d809,1).put(57,(byte)5);
+        c.icd.record(release.array(),1100,5200);
+        if (c.icd.bsr(1)!=null || c.icd.bsr(0)==null) throw new AssertionError("RRC/SIM isolation");
+        System.out.println("PASS BSR V1 long/truncated, zero, age, SIM and invalid records");
     }
     static void dspMcs() throws IOException {
         L1CellScan cells=new L1CellScan();
@@ -655,7 +703,7 @@ public class CaCardTest {
 
     public static void main(String[] args) throws Exception {
         unassigned();
-        txPower();dspMcs();
+        txPower();bsr();dspMcs();
         pdschImport();
         imports();
         broadcastCard();

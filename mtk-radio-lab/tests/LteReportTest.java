@@ -19,17 +19,21 @@ public class LteReportTest {
         gate.write("{\"source\":\"mtk.live.lte_cc_meas\",\"sim\":2,\"carriers\":[{\"cc\":0,\"measured\":true,\"rsrp\":-99,\"pci\":\"PRIVATE\"}]}\n");
         gate.write("{\"source\":\"mtk.live.lte_pdsch_stats\",\"sim\":2,\"cellIndex\":1,\"bps\":20,\"tb\":3,\"elapsedMs\":42,\"apn\":\"PRIVATE\"}\n");
         gate.write("{\"source\":\"mtk.live.sip\",\"msg\":\"PRIVATE\"}\n");
+        gate.write("{\"source\":\"mtk.live.lte_tx_power\",\"sim\":2,\"dspTraceId\":5837,\"puschDbm\":0,\"pucchDbm\":-4,\"elapsedMs\":42,\"eci\":123}\n");
+        gate.write("{\"source\":\"mtk.live.lte_bsr\",\"sim\":1,\"bsrType\":1,\"lcg3Index\":0,\"extended\":1,\"elapsedMs\":43,\"imsi\":\"PRIVATE\"}\n");
         gate.write(end);
         gate.closeTarget();
         gate.write("discard during monitoring\n");
         LteReport.write(in, out);
         List<String> rows = Files.readAllLines(out.toPath());
         String data = rows.toString();
-        if (rows.size()!=4 || data.contains("PRIVATE") || data.contains("eci") || data.contains("tac")
+        if (rows.size()!=6 || data.contains("PRIVATE") || data.contains("eci") || data.contains("tac")
             || new JSONObject(rows.get(0)).getInt("dlBwKHz")!=15000
             || new JSONObject(rows.get(1)).getJSONArray("scells").getJSONObject(0).getInt("earfcn")!=3250
             || new JSONObject(rows.get(2)).getJSONArray("carriers").getJSONObject(0).getInt("rsrp")!=-99
-            || new JSONObject(rows.get(3)).getInt("sim")!=2 || new JSONObject(rows.get(3)).getInt("tb")!=3)
+            || new JSONObject(rows.get(3)).getInt("sim")!=2 || new JSONObject(rows.get(3)).getInt("tb")!=3
+            || new JSONObject(rows.get(4)).getInt("puschDbm")!=0 || new JSONObject(rows.get(4)).getInt("pucchDbm")!=-4
+            || new JSONObject(rows.get(5)).getInt("lcg3Index")!=0)
             throw new AssertionError(data);
         for (String invalid : new String[]{"", rows.get(0), end, rows.get(0)+"\n"+end+"{}\n", "broken\n"+end}) {
             Files.write(in.toPath(), invalid.getBytes("UTF-8"));
