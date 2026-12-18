@@ -312,6 +312,9 @@ final class RadioGraph {
         if (sim.lte()) {
             String modemTa=sim.android ? null : sim.ta!=null ? sim.ta : sim.lastTa;
             row("Timing Advance · модем",modemTa,sim.ta==null,sim.lastTaAt,"",x0,x1);
+            row("TA · ответ RAR",sim.android?null:sim.accessTa,sim.accessTaAt>0 && frameMs-sim.accessTaAt>3000,sim.accessTaAt,"",x0,x1);
+            y+=16*d;
+            if (!sim.android && modemTa==null && sim.accessTa==null) fit(sim.taDiagnostic,x0,x1,y,12*d,DIM);
             RadioState.Sim a=reference!=null?reference:sim.android&&!empty?sim:null;
             if (a != null && !a.lte()) a = null;
             String androidTa=a==null?null:a.ta!=null?a.ta:a.lastTa;
@@ -440,6 +443,16 @@ final class RadioGraph {
                 y +=17*d;
                 if(i<lines.length) fit(lines[i]+(sim.rlcUl==null && previousRlc!=null?age(previousRlc.at):""),x0,x1,y,13*d,TEXT);
             }
+            section("MAC UL · последнее окно 100 мс",x0);
+            IcdScan.UlGrant grant=sim.android ? null : sim.ulGrant;
+            if (grant!=null && frameMs<grant.at) grant=null;
+            boolean aged=grant!=null && frameMs-grant.at>3000;
+            long at=grant==null?0:grant.at;
+            row("Грантов UL",grant==null?null:Long.toString(grant.grants),aged,at,"",x0,x1);
+            row("Выдано / использовано",grant==null?null:grant.granted+" / "+grant.used,aged,at," Б",x0,x1);
+            row("Ожидает передачи UL",grant==null||grant.pending<0?null:Long.toString(grant.pending),aged,at," Б",x0,x1);
+            row("BSR доп. / об. / пер. / отм.",grant==null?null:grant.paddingBsr+" / "+grant.normalBsr
+                +" / "+grant.periodicBsr+" / "+grant.cancelledBsr,aged,at,"",x0,x1);
             RadioState.Carrier primary=sim.primaryCard;
             if(primary==null) for(RadioState.Carrier k:sim.carriers) if(k.primary || k.label.startsWith("PCell")) { primary=k; break; }
             section(primary!=null ? primary.label : "Ветви приёма PCell",x0);

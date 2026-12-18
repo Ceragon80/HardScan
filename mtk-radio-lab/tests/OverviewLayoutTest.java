@@ -17,7 +17,7 @@ public final class OverviewLayoutTest {
         return s;
     }
 
-    private static final String[] FIXED = {"Timing Advance · модем","Timing Advance · Android","RSRP","Скорость",
+    private static final String[] FIXED = {"Timing Advance · модем","Timing Advance · Android","TA · ответ RAR","MAC UL · последнее окно 100 мс","RSRP","Скорость",
             "Сигнал: RSRP и SINR","PUSCH, дБм","PUCCH, дБм","Очередь UL (BSR)","Несущие · Android","События · обе SIM"};
     private final Map<String,Float> rows = new HashMap<>();
     private final List<String> all = new ArrayList<>();

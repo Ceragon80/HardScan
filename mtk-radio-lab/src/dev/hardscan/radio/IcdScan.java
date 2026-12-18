@@ -117,7 +117,7 @@ final class IcdScan {
         else if (base == UL_RATE && n >= 8) rate(slot, false, u32(r, body + 4), nowMs);
         else if (base == PDN && n >= 16) apn(r, body, n, slot, nowMs);
         else if (base == UL_HARQ && n >= 12 + 132) ulHarq(r, body, n, slot, nowMs);
-        else if (base == UL_SCHED && n >= 32) ulSched(r, body, slot);
+        else if (base == UL_SCHED) ulSched(r, body, n, slot, nowMs);
         else if (base == UL_PDCP && n >= 8) ulPdcp(r, body, n, slot, nowMs);
         else if (base == MEAS_REPORT && n >= 308) measReport(r, body, n, slot, nowMs);
         else if (base == MEAS_CONFIG && n >= 4) measConfig(r, body, n, slot, nowMs);
@@ -128,8 +128,12 @@ final class IcdScan {
         else if (base == BSR) bsr(r, body, n, slot, nowMs);
         else if ((base == PDSCH0 || base == PDSCH1) && n >= 12) pdsch(r, body, base == PDSCH0 ? 0 : 1, slot, nowMs);
         else if (base == UL_TPUT && n >= 12) ulTput(r, body, slot, nowMs);
-        else if (base == TA_EVENT && n >= 5) taEvent(r, body, slot, nowMs);
-        else if (base == RACH_INFO && n >= 32) rachInfo(r, body, n, slot, nowMs);
+        else if (base == TA_EVENT || base == RACH_INFO || base == RACH_ATTEMPT) {
+            taReportAt[slot] = nowMs;
+            if (base == TA_EVENT && n >= 5) taEvent(r, body, slot, nowMs);
+            else if (base == RACH_INFO && n >= 32) rachInfo(r, body, n, slot, nowMs);
+            else if (base == RACH_ATTEMPT && n == 32 && (r[body] & 255) == 1) rachAttempt(r, body, slot, nowMs);
+        }
     }
 
     /** ICD records from the MDDB ICD document (stream code = (0x10000 + document code) << 2 | 1, SIM2 = +1):
@@ -139,7 +143,30 @@ final class IcdScan {
      *  TB number 10 (DL). Checked on 1796910299934: DL sum 56.4 Mbit/s against 54.7 Mbit/s of the IP rate. */
     static final int PDSCH0 = 0x5c01d, PDSCH1 = 0x5c021, UL_TPUT = 0x5c00d;
     /** ICD only with ICD+: EL2_MAC_Timing_Advance_Event 0x7588 and EL1_RACH_Information 0x7006 (MDDB layouts). */
-    static final int TA_EVENT = 0x1d621, RACH_INFO = 0x5c019;
+    static final int TA_EVENT = 0x1d621, RACH_INFO = 0x5c019, RACH_ATTEMPT = 0x1d605;
+    private final long[] taReportAt = new long[2];
+    private final AccessTa[] accessTa = new AccessTa[2];
+
+    private static final class AccessTa {
+        final long at;
+        final int value, earfcn, pci;
+        AccessTa(long at, int value, int earfcn, int pci) {
+            this.at = at; this.value = value; this.earfcn = earfcn; this.pci = pci;
+        }
+    }
+
+    /** P34 0x7581 v1, 32 bytes. RAR TA from a completed procedure is not a continuous applied TA. */
+    private void rachAttempt(byte[] r, int b, int slot, long nowMs) {
+        if (bits(r,b,63,1) == 0) return; // RAR Success
+        int value=(int)bits(r,b,52,11), pci=u16(r,b+10), earfcn=u16(r,b+12);
+        if (value>1282 || pci>503 || earfcn==0xffff) return;
+        accessTa[slot] = new AccessTa(nowMs,value,earfcn,pci);
+        decoded++;
+        pending.append("{\"source\":\"%SRC%.lte_rar_ta\",\"sim\":").append(slot+1)
+            .append(",\"elapsedMs\":").append(nowMs).append(",\"ta\":").append(value)
+            .append(",\"earfcn\":").append(earfcn).append(",\"pci\":").append(pci)
+            .append(",\"taMeters\":").append(Math.round(value*78.12)).append("}\n");
+    }
     /** [slot] N_TA in 16·Ts units from the RAR, then corrected by the MAC CE commands (cmd − 31); −1 unknown. */
     private final int[] taAbs = {-1, -1}, taCmds = new int[2], taLastCmd = {-1, -1}, taTimer = new int[2];
     private final long[] anchor = new long[2], taMs = new long[2], taBoundary = new long[2];
@@ -151,11 +178,12 @@ final class IcdScan {
         if ((r[b] & 0xff) != 1) return;
         int timer = (int) bits(r, b, 8, 14), cmd = (int) bits(r, b, 22, 6);
         decoded++;
+        boolean anchored = hasTaAnchor(slot, nowMs);
         taCmds[slot]++; taLastCmd[slot] = cmd; taTimer[slot] = timer; taMs[slot] = nowMs;
-        if (taAbs[slot] >= 0) taAbs[slot] = Math.max(0, Math.min(1282, taAbs[slot] + cmd - 31));
+        if (anchored) taAbs[slot] = Math.max(0, Math.min(1282, taAbs[slot] + cmd - 31));
         pending.append("{\"source\":\"%SRC%.lte_ta_command\",\"sim\":").append(slot + 1).append(",\"taCommand\":").append(cmd)
             .append(",\"adjust\":").append(cmd - 31).append(",\"timerSf\":").append(timer)
-            .append(taAbs[slot] >= 0 ? ",\"taEstimate\":" + taAbs[slot] : "").append(",\"elapsedMs\":").append(nowMs).append("}\n");
+            .append(anchored ? ",\"taEstimate\":" + taAbs[slot] : "").append(",\"elapsedMs\":").append(nowMs).append("}\n");
     }
 
     /** 0x7006 v1/v2: SFN 10 | SF 4 | res 10 | MSG1 (64/96) | MSG2 64 | MSG3 64 | MSG4 32; bit offsets after the u8 version. */
@@ -169,6 +197,7 @@ final class IcdScan {
         int power = (short) bits(r, b, m1 + 32, 16), prachCfg = (int) bits(r, b, m1 + 48, 6), format = (int) bits(r, b, m1 + 54, 3);
         boolean contentionFree = bits(r, b, m2 + 1, 1) != 0, taValid = bits(r, b, m2 + 19, 1) != 0;
         int ta = (int) bits(r, b, m2 + 20, 11);
+        taValid &= ta <= 1282;
         int mcs = (int) bits(r, b, m3 + 1, 5), nrb = (int) bits(r, b, m3 + 15, 7);
         int tpc = (byte) bits(r, b, m3 + 56, 8);
         boolean cr = bits(r, b, m4 + 1, 1) != 0;
@@ -193,10 +222,10 @@ final class IcdScan {
     /** TA and RACH lines (ICD+ only); false when the modem sent none. */
     boolean taText(StringBuilder t, int slot, long nowMs) {
         int len = t.length();
-        if (taAbs[slot] >= 0 || taMs[slot] != 0) {
+        if (taMs[slot] != 0) {
             t.append("  TA");
-            if (taAbs[slot] >= 0) t.append(String.format(Locale.ROOT, " ≈ %d (%.2f км; RAR + %d команд MAC)", taAbs[slot], taAbs[slot] * 0.07812, taCmds[slot]));
-            else t.append(": команд MAC ").append(taCmds[slot]).append(", RAR не было (абсолютный TA неизвестен)");
+            if (hasTaAnchor(slot, nowMs)) t.append(String.format(Locale.ROOT, " ≈ %d (%.2f км; RAR + %d команд MAC)", taAbs[slot], taAbs[slot] * 0.07812, taCmds[slot]));
+            else t.append(": команд MAC ").append(taCmds[slot]).append(", нет RAR для текущего подключения");
             if (taLastCmd[slot] >= 0) t.append(" · последняя команда ").append(taLastCmd[slot] - 31 >= 0 ? "+" : "").append(taLastCmd[slot] - 31)
                 .append(" · таймер ").append(taTimer[slot] == 0 ? "∞" : taTimer[slot] + " мс");
             t.append('\n');
@@ -284,6 +313,9 @@ final class IcdScan {
     private void resetDisplay(int slot, long at) {
         displayReset[slot] = at;
         bsr[slot] = null;
+        ulGrants[slot] = null;
+        clearUlBatch(slot);
+        bufShown[slot] = -1;
         java.util.Arrays.fill(previous[slot], null);
         for (int i=0;i<8;i++) {
             java.util.Arrays.fill(boundDl[slot][i], null);
@@ -673,17 +705,51 @@ final class IcdScan {
 
     static final int UL_HARQ = 0x5c229, UL_SCHED = 0x5c215, MEAS_REPORT = 0x5c405, MEAS_CONFIG = 0x1d859;
 
-    // 0x5c215, ~10 per second: u8 version | u8 UL TBs | u32 | u32 | u32 | u32 | u32 granted bytes | u32 sent bytes |
-    // u32 buffer (BSR) bytes. Summed here and written with the next 0x5c229 row.
-    private final long[] schedTb = new long[2], schedGrant = new long[2], schedSent = new long[2], schedBufMax = new long[2], bufShown = new long[2];
+    // P34 EL2_MAC_UL_TX_Statistics (0x7085): per SIM and nominal 100 ms window; bytes, not PRB.
+    static final class UlGrant {
+        final long at, granted, used, pending, paddingBsr, normalBsr, periodicBsr, cancelledBsr;
+        final int version, grants;
+
+        UlGrant(byte[] r, int b, int version, long at) {
+            this.version = version; this.at = at;
+            grants = u16(r,b+1) & 0xfff;
+            paddingBsr = u32(r,b+4); normalBsr = u32(r,b+8);
+            periodicBsr = u32(r,b+12); cancelledBsr = u32(r,b+16);
+            granted = u32(r,b+20); used = u32(r,b+24);
+            pending = version == 2 ? u32(r,b+28) : -1;
+        }
+    }
+
+    private final UlGrant[] ulGrants = new UlGrant[2];
+    UlGrant ulGrant(int slot) { return ulGrants[slot]; }
+
+    private final long[] schedTb = new long[2], schedGrant = new long[2], schedSent = new long[2], schedBufMax = {-1,-1};
+    private final long[] bufShown = {-1,-1};
     private final int[] schedN = new int[2];
 
-    private void ulSched(byte[] r, int b, int slot) {
+    private void ulSched(byte[] r, int b, int n, int slot, long nowMs) {
+        if (n <= 0) return;
+        int v = r[b] & 255;
+        if (!(v == 1 && n == 28 || v == 2 && n == 32)) return;
+        UlGrant value = new UlGrant(r,b,v,nowMs);
+        if (value.granted == 0xffffffffL || value.used > value.granted || value.pending == 0xffffffffL
+                || value.paddingBsr == 0xffffffffL || value.normalBsr == 0xffffffffL
+                || value.periodicBsr == 0xffffffffL || value.cancelledBsr == 0xffffffffL) return;
+        decoded++;
+        ulGrants[slot] = value;
         schedN[slot]++;
-        schedTb[slot] += r[b + 1] & 255;
-        schedGrant[slot] += u32(r, b + 20);
-        schedSent[slot] += u32(r, b + 24);
-        schedBufMax[slot] = Math.max(schedBufMax[slot], u32(r, b + 28));
+        schedTb[slot] += value.grants;
+        schedGrant[slot] += value.granted;
+        schedSent[slot] += value.used;
+        schedBufMax[slot] = Math.max(schedBufMax[slot],value.pending);
+        pending.append("{\"source\":\"%SRC%.lte_mac_ul_grant\",\"sim\":").append(slot+1)
+            .append(",\"elapsedMs\":").append(nowMs).append(",\"version\":").append(v).append(",\"periodMs\":100")
+            .append(",\"grants\":").append(value.grants).append(",\"grantBytes\":").append(value.granted)
+            .append(",\"sentBytes\":").append(value.used)
+            .append(",\"paddingBsr\":").append(value.paddingBsr).append(",\"normalBsr\":").append(value.normalBsr)
+            .append(",\"periodicBsr\":").append(value.periodicBsr).append(",\"cancelledBsr\":").append(value.cancelledBsr);
+        if (value.pending >= 0) pending.append(",\"pendingBytes\":").append(value.pending);
+        pending.append("}\n");
     }
 
     static final class MeasCell {
@@ -839,14 +905,28 @@ final class IcdScan {
         return at > 0 && at >= screenSince && now >= at && now - at <= FRESH_MS;
     }
 
+    private boolean hasTaAnchor(int slot, long now) {
+        return taAbs[slot] >= 0 && anchor[slot] > Math.max(lastHandover[slot], taBoundary[slot])
+                && anchor[slot] >= screenSince && now >= taMs[slot] && now >= anchor[slot];
+    }
+
     String timingAdvance(int slot, long now) {
-        return taAbs[slot] >= 0 && fresh(taMs[slot], now) && anchor[slot] >= screenSince ? "≈ " + taAbs[slot] : null;
+        return hasTaAnchor(slot, now) && fresh(taMs[slot], now) ? "≈ " + taAbs[slot] : null;
     }
 
     /** UI history only: a relative MAC command may update an absolute TA only after this connection's RAR. */
     void fillTimingAdvance(RadioState.Sim sim, int slot, long now) {
         long boundary = Math.max(lastHandover[slot], taBoundary[slot]);
-        if (taAbs[slot] < 0 || anchor[slot] <= boundary || anchor[slot] < screenSince || taMs[slot] > now
+        sim.taDiagnostic = taReportAt[slot] > 0 && taReportAt[slot] >= screenSince
+            ? "Отчёт получен, нет TA для текущей соты"
+            : "Нет отчётов TA в потоке модема";
+        AccessTa a=accessTa[slot];
+        if (a!=null && a.at>boundary && a.at>=screenSince && a.at<=now && sim.pcellMs>boundary
+                && fresh(sim.pcellMs,now) && sim.earfcn==a.earfcn && sim.pci==a.pci) {
+            sim.accessTa=a.value+" (≈ "+Math.round(a.value*78.12)+" м)";
+            sim.accessTaAt=a.at;
+        }
+        if (!hasTaAnchor(slot, now)
                 || sim.earfcn == RadioState.NONE || sim.pci < 0 || sim.pci > 503) return;
         String value = String.format(Locale.ROOT, "≈ %d (≈ %d м)", taAbs[slot], Math.round(taAbs[slot] * 78.12));
         if (fresh(taMs[slot], now)) {
@@ -1077,14 +1157,20 @@ final class IcdScan {
         harqPer[slot] = per.toString();
         if (schedN[slot] > 0) {
             row.append(",\"grants\":").append(schedTb[slot]).append(",\"grantBytes\":").append(schedGrant[slot])
-                .append(",\"sentBytes\":").append(schedSent[slot]).append(",\"bufferMaxBytes\":").append(schedBufMax[slot]);
+                .append(",\"sentBytes\":").append(schedSent[slot]);
+            if (schedBufMax[slot] >= 0) row.append(",\"bufferMaxBytes\":").append(schedBufMax[slot]);
             bufShown[slot] = schedBufMax[slot];
-            schedN[slot] = 0;
-            schedTb[slot] = schedGrant[slot] = schedSent[slot] = schedBufMax[slot] = 0;
+            clearUlBatch(slot);
         }
         harqMs[slot] = nowMs;
         lteRows++;
         pending.append(row).append(",\"elapsedMs\":").append(nowMs).append("}\n");
+    }
+
+    private void clearUlBatch(int slot) {
+        schedN[slot] = 0;
+        schedTb[slot] = schedGrant[slot] = schedSent[slot] = 0;
+        schedBufMax[slot] = -1;
     }
 
     private final long[] harqData = new long[2], rlcNack = new long[2], rlcStatus = new long[2], rlcUnrec = new long[2];
@@ -1339,7 +1425,7 @@ final class IcdScan {
         if (fresh(dlMs[slot], nowMs) || fresh(ulMs[slot], nowMs))
             t.append(String.format(Locale.ROOT, "DL %s  UL %s Мбит/с\n", speed(dlBps[slot], dlMs[slot], nowMs), speed(ulBps[slot], ulMs[slot], nowMs)));
         if (harqMs[slot] != 0 && nowMs - harqMs[slot] <= FRESH_MS && harqTb[slot] > 0)
-            t.append(rlcLine(slot)).append(String.format(Locale.ROOT, " · буфер до %d КБ\n", bufShown[slot] / 1024));
+            t.append(rlcLine(slot)).append(bufShown[slot] >= 0 ? String.format(Locale.ROOT, " · буфер до %d КБ\n", bufShown[slot] / 1024) : "\n");
         if (phText[slot] != null && nowMs - phMs[slot] <= FRESH_MS) t.append("PHR ").append(phText[slot]).append('\n');
         return true;
     }
@@ -1680,7 +1766,7 @@ final class IcdScan {
             if (caMs[slot] != 0 && nowMs - caMs[slot] <= FRESH_MS * 6 && caText[slot].length() > 0) t.append("  CA: ").append(caText[slot]).append('\n');
             if (rate) t.append(String.format(Locale.ROOT, "  DL %s Мбит/с  UL %s Мбит/с\n", speed(dlBps[slot], dlMs[slot], nowMs), speed(ulBps[slot], ulMs[slot], nowMs)));
             if (harqMs[slot] != 0 && nowMs - harqMs[slot] <= FRESH_MS && harqTb[slot] > 0)
-                t.append("  ").append(rlcLine(slot)).append(String.format(Locale.ROOT, " · буфер до %d КБ\n", bufShown[slot] / 1024));
+                t.append("  ").append(rlcLine(slot)).append(bufShown[slot] >= 0 ? String.format(Locale.ROOT, " · буфер до %d КБ\n", bufShown[slot] / 1024) : "\n");
             if (harqMs[slot] != 0 && nowMs - harqMs[slot] <= FRESH_MS && harqPer[slot] != null && !harqPer[slot].isEmpty())
                 t.append("    по каналам: ").append(harqPer[slot]).append('\n');
             if (pdcpMs[slot] != 0 && nowMs - pdcpMs[slot] <= FRESH_MS && pdcpText[slot] != null && !pdcpText[slot].isEmpty())

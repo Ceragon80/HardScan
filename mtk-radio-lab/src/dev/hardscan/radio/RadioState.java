@@ -80,8 +80,8 @@ final class RadioState {
         double dlMbps = -1, ulMbps = -1;
         // GSM (in a call or idle)
         int rxlev = NONE, rxqual = NONE, ci = NONE, c1 = NONE;
-        String codec, ta, lastTa;
-        long taAt, lastTaAt;
+        String codec, ta, lastTa, accessTa, taDiagnostic;
+        long taAt, lastTaAt, accessTaAt;
         // LTE, computed (1.58): path loss = SIB2 referenceSignalPower − RSRP; Tx ≈ Pcmax − PHR; DL modulation by MCS.
         int pathLoss = NONE, txDbm = NONE, mcsDl = NONE;
         long mcsUntil;
@@ -92,6 +92,7 @@ final class RadioState {
         long displaySince;
         LteL1Stream.Tx tx;
         IcdScan.Bsr bsr;
+        IcdScan.UlGrant ulGrant;
         final List<Carrier> carriers = new ArrayList<>();
         final List<Neighbour> neighbours = new ArrayList<>();
         int handovers, releases;
@@ -220,6 +221,8 @@ final class RadioState {
         if (tx != null && tx.at >= m.displaySince) m.tx = tx;
         IcdScan.Bsr bsr = cells.icd.bsr(slot);
         if (bsr != null && bsr.at >= m.displaySince) m.bsr = bsr;
+        IcdScan.UlGrant grant = cells.icd.ulGrant(slot);
+        if (grant != null && grant.at >= m.displaySince) m.ulGrant = grant;
         LteL1Stream.Carrier report = cells.dsp.lastMcs(slot, 0);
         if (report != null && report.displayMs >= m.displaySince) {
             m.mcsDl = report.displayMcs;
