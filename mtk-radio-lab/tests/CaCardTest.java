@@ -318,6 +318,35 @@ public class CaCardTest {
         RadioGraph.draw(p,s,320,1,null,slot,true);
         return out.toString();
     }
+    static void lastValues(){
+        scan=new IcdScan();
+        send(frame(0x5c401,0).putInt(60,2850).putShort(88,(short)22).put(69,(byte)200).putInt(84,1),1000);
+        for(int i=0;i<9;i++){
+            int at=1100+8000*i;
+            send(frame(0x415f,0).putShort(76,(short)22).putInt(80,2850).putShort(244,(short)-88)
+                .putShort(254,(short)(i==0?0:-1)).putShort(258,(short)1),at);
+            RadioState.Carrier k=snap(at).sims[0].carriers.get(0);
+            if(k.bwMHz!=20 || k.time[3]!=1100 || k.shown[3]!=0 || k.time[5]!=at)throw new AssertionError("independent CC");
+        }
+        send(frame(0x415f,0).putShort(76,(short)22).putInt(80,2850),66000);
+        RadioState.Carrier empty=snap(66000).sims[0].carriers.get(0);
+        if(empty.bwMHz!=20 || empty.time[3]!=1100 || empty.active || !empty.label.contains("B7*"))
+            throw new AssertionError("empty report");
+        send(frame(0x5c401,0).putInt(60,2850).putShort(88,(short)22).putInt(84,2),66100);
+        send(frame(0x415f,0).putShort(76,(short)22).putInt(80,2850).putShort(244,(short)-89).putShort(254,(short)-1),66200);
+        RadioState.Carrier changed=snap(66200).sims[0].carriers.get(0);
+        if(changed.bwMHz>0 || changed.time[3]!=0)throw new AssertionError("ECI reuse");
+        scan=new IcdScan();configure(188,0,1000);
+        send(frame(0x5c021,0).putInt(56,3|1<<22).putInt(60,777).putShort(65,(short)64),1200);
+        send(frame(0x5c021,0).putInt(56,4|1<<22).putInt(60,999),1500);
+        if(!cwPage(snap(5300),0).contains("777 бит/с ↺4с"))throw new AssertionError("unbound overwrite");
+        send(frame(0x5c021,0).putInt(56,3|1<<22),5400);
+        if(!cwPage(snap(5400),0).contains("CW1 · 0 бит/с|BLER 0 % ↺4с"))throw new AssertionError("BLER held");
+        send(frame(0x5c401,0).putInt(60,-1).putShort(88,(short)-1),5500);
+        if(cwPage(snap(5501),0).contains("бит/с"))throw new AssertionError("release");
+        scan=new IcdScan();
+        System.out.println("PASS last LTE metrics, 60s identity, per-field time, ECI, release and unbound CW");
+    }
     static void cwRows(){
         scan=new IcdScan(); configure(188,1,1000);
         send(frame(0x5c01d,0).putInt(56,3).putInt(60,80).putShort(65,(short)64),1000);
@@ -332,7 +361,7 @@ public class CaCardTest {
         send(frame(0x5c01d,0).putInt(56,3|1<<22).putInt(60,111),3000);
         RadioState.Snap next=snap(3000);next.nowMs=4101;
         result=cwPage(next,0);
-        if(!result.endsWith("CW0 · 111 бит/с|BLER —|CW1 · —|BLER —|") || result.contains("900 бит"))throw new AssertionError(result);
+        if(!result.endsWith("CW0 · 111 бит/с|BLER —|CW1 · 200 бит/с ↺3с|BLER 25 % ↺3с|") || !result.contains("900 бит/с ↺3с"))throw new AssertionError(result);
         send(frame(0x5c01d,0).putInt(56,3|1<<22),4200);
         if(!cwPage(snap(4200),0).contains("CW0 · 0 бит/с|BLER —|") || snap(4200).sims[0].carriers.get(1).rxUntil!=6000)
             throw new AssertionError("secondary zero");
@@ -540,9 +569,13 @@ public class CaCardTest {
         for(int i=0;i<3;i++){
             labels.clear();s.nowMs=i==0?4000:4001;RadioGraph.draw(p,s,320,1,null,i%2,false);
             int pos=labels.indexOf("PUSCH, дБм");
-            if(pos<0 || !(i==0?"0":"—").equals(labels.get(pos+1)) ||
-                !(i==0?"-8":i==1?"21":"—").equals(labels.get(pos+3)))throw new AssertionError(labels);
+            if(pos<0 || !(i==0?"0":i==2?"0 ↺3с":"—").equals(labels.get(pos+1)) ||
+                !(i==0?"-8":i==1?"21":"-8 ↺3с").equals(labels.get(pos+3)))throw new AssertionError(labels);
         }
+        txFrame(c,4200,0,-50,12);
+        RadioState.Sim mixed=new RadioState.Sim();RadioState.lteExtras(mixed,c,0,4200);
+        if(mixed.tx.pusch!=0 || mixed.tx.puschAt!=1000 || mixed.tx.pucch!=12 || mixed.tx.pucchAt!=4200)
+            throw new AssertionError("independent PUSCH/PUCCH");
         c.icd.screenSince=2500;
         RadioState.Sim reset=new RadioState.Sim();RadioState.lteExtras(reset,c,1,3000);
         if(reset.tx!=null)throw new AssertionError("pre-reconnect power");
@@ -578,8 +611,8 @@ public class CaCardTest {
         for(long now:new long[]{6200,11201}){
             s.nowMs=now;labels.clear();RadioGraph.draw(p,s,320,1,null,0,false);
             int j=labels.indexOf("MCS DL · максимум в отчёте");
-            if(j<0 || !(now==6200?"0":"—").equals(labels.get(j+1)) ||
-                !labels.contains("Модуляция DL · оценка "+(now==6200?"QPSK":"—")))throw new AssertionError(labels);
+            if(j<0 || !(now==6200?"0":"0 ↺5с").equals(labels.get(j+1)) ||
+                !labels.contains("Модуляция DL · оценка "+(now==6200?"QPSK":"QPSK ↺5с")))throw new AssertionError(labels);
         }
         log.getBuffer().setLength(0);
         dsp.maybeWrite(log,"mtk.live.l1_lte",11201,1000,true);
@@ -605,7 +638,7 @@ public class CaCardTest {
         identityBoundary();
         metadata();
         networkCard();
-        cwRows();carrierPage();
+        lastValues();cwRows();carrierPage();
         liveCc();
         tabs();
         sources();

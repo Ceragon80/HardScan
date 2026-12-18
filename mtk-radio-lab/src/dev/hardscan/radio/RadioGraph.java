@@ -41,6 +41,7 @@ final class RadioGraph {
 
     private float carrierPage(RadioState.Snap s, int slot) {
         RadioState.Sim sim = s.sims[slot];
+        frameMs=s.nowMs;
         float x = 22*d;
         y = 8*d;
         section("SIM " + (slot+1) + " · LTE · " + (s.fromModem ? "модем" : "Android"), x);
@@ -50,6 +51,7 @@ final class RadioGraph {
             return y+60*d;
         }
         List<RadioState.Carrier> cards = sim.carriers;
+        if(cards.isEmpty() && sim.lastCard!=null) cards=java.util.Collections.singletonList(sim.lastCard);
         if (cards.isEmpty()) {
             RadioState.Carrier blank = new RadioState.Carrier();
             blank.primary = sim.modemUlUntil>0 && sim.earfcn != RadioState.NONE && sim.pci != RadioState.NONE;
@@ -74,35 +76,48 @@ final class RadioGraph {
                 RadioState.DlRow row = k.dl[cw];
                 boolean valid = row != null && s.nowMs >= row.at && s.nowMs-row.at <= 3000 && s.nowMs <= k.configUntil;
                 y += 18*d;
-                p.text("CW"+cw+" · "+(valid ? row.bps+" бит/с" : "—"),
-                    x,y,12*d,false,valid?TEXT:DIM,GraphPainter.LEFT);
-                p.text("BLER "+(valid && row.tb>0 ? row.bler+" %" : "—"),
-                    width-x,y,12*d,false,DIM,GraphPainter.RIGHT);
+                RadioState.DlRow err=k.errors[cw];
+                boolean current=valid && err==row;
+                p.text("CW"+cw+" · "+(row==null?"—":row.bps+" бит/с"+(valid?"":age(row.at))),
+                    x,y,11*d,false,valid?TEXT:DIM,GraphPainter.LEFT);
+                p.text("BLER "+(err==null?"—":err.bler+" %"+(current?"":age(err.at))),
+                    width-x,y,11*d,false,current?TEXT:DIM,GraphPainter.RIGHT);
             }
             y += 18*d;
             p.text(k.primary && (fresh || sim.modemUlUntil>0 && s.nowMs<=sim.modemUlUntil) && band!=null && band[4]>0 ? "UL EARFCN "+(sim.earfcn+18000)+(s.nowMs<=sim.modemUlUntil && sim.modemUlUntil>0
                     ? " · модем" : " · расчёт FDD") : "UL EARFCN —",x,y,12*d,false,BLUE,GraphPainter.LEFT);
             y += 24*d;
             p.text("Сигнал",x,y,13*d,true,BLUE,GraphPainter.LEFT);
+            history=k; start=0;
             metricRow(fresh, new String[]{"RSRP, дБм","RSRQ, дБ","SINR, дБ"}, k.rsrp,k.rsrq,k.sinr);
             y += 21*d;
             p.text("MIMO · DL",x,y,13*d,true,BLUE,GraphPainter.LEFT);
+            start=3;
             metricRow(fresh, new String[]{"CQI CW0","CQI CW1","RI","TM"}, k.cqi0,k.cqi1,k.ri,k.tm);
             y += 20*d;
+            history=null;
             p.text("Rx0–3",x,y,13*d,true,BLUE,GraphPainter.LEFT);
             String[] rows = {k.rxPower,k.rxSinr,k.rxRssi};
             String[] names = {"RSRP, дБм","SINR, дБ","RSSI, дБм"};
             for (int n=0;n<3;n++) {
                 y += 17*d;
                 p.text(names[n],x,y,12*d,false,DIM,GraphPainter.LEFT);
-                p.text(fresh && rows[n]!=null ? rows[n] : "— / — / — / —",width-x,y,12*d,false,TEXT,GraphPainter.RIGHT);
+                boolean current=fresh && rows[n]!=null;
+                String line=current ? rows[n] : k.lastRx[n]!=null ? "↺ "+k.lastRx[n] : "— / — / — / —";
+                p.text(line,width-x,y,12*d,false,current?TEXT:DIM,GraphPainter.RIGHT);
             }
             y = bottom;
         }
         y += 22*d;
+        p.text("↺ последнее · * диапазон по EARFCN",x,y,12*d,false,DIM,GraphPainter.LEFT);
+        y+=18*d;
         p.text("RI — индикатор ранга из отчёта",x,y,12*d,false,DIM,GraphPainter.LEFT);
         return y+20*d;
     }
+
+    private RadioState.Carrier history;
+    private int start;
+    private String age(long at) { return " ↺"+Math.max(0,(frameMs-at)/1000)+"с"; }
 
     private void metricRow(boolean fresh, String[] labels, int... values) {
         for (int j=0;j<labels.length;j++) {
@@ -110,7 +125,10 @@ final class RadioGraph {
             int v=values[j];
             boolean ok=fresh && v!=RadioState.NONE && v!=-255 && v!=255;
             p.text(labels[j],x,y+21*d,12*d,false,DIM,GraphPainter.LEFT);
-            p.text(ok?String.valueOf(v):"—",x,y+43*d,18*d,true,ok?TEXT:DIM,GraphPainter.LEFT);
+            int field=start==2 ? (j==0?-1:j==1?3:5) : start+j;
+            boolean old=!ok && history!=null && field>=0 && history.time[field]>0;
+            String val=ok?String.valueOf(v):old?history.shown[field]+age(history.time[field]):"—";
+            p.text(val,x,y+43*d,(old?11:18)*d,true,ok?TEXT:DIM,GraphPainter.LEFT);
         }
         y += 48*d;
     }
@@ -239,9 +257,11 @@ final class RadioGraph {
             gauge("SS-RSRQ", sim.rsrq, "дБ", -20, -3, new int[]{-18, -15, -12, -10}, false, x0, x1);
             gauge("SS-SINR", sim.sinr, "дБ", -10, 30, new int[]{0, 5, 13, 20}, false, x0, x1);
         } else if (lte) {
+            history=sim.primaryCard; start=0;
             gauge("RSRP", sim.rsrp, "дБм", -140, -44, new int[]{-110, -100, -90, -80}, false, x0, x1);
             gauge("RSRQ", sim.rsrq, "дБ", -20, -3, new int[]{-18, -15, -12, -10}, false, x0, x1);
             gauge("SINR", sim.sinr, "дБ", -10, 30, new int[]{0, 5, 13, 20}, false, x0, x1);
+            history=null;
         } else {
             gauge("RxLev", sim.rxlev, "дБм", -110, -48, new int[]{-100, -90, -80, -70}, false, x0, x1);
             if (sim.rxqual != RadioState.NONE) gauge("RxQual", sim.rxqual, "", 0, 7, new int[]{6, 5, 4, 2}, true, x0, x1);
@@ -250,20 +270,31 @@ final class RadioGraph {
         // Small values.
         java.util.List<String> chips = new java.util.ArrayList<>();
         if (sim.lte()) {
+            history=sim.primaryCard; start=2;
             metricRow(true,new String[]{"RSSI, дБм","CQI","RI"},sim.rssi,sim.cqi,sim.ri);
+            history=null;
             metricRow(true,new String[]{"BLER DL, %","BLER UL, %"},sim.blerDl,sim.blerUl);
-            boolean mcs = !sim.android && sim.mcsDl != RadioState.NONE && frameMs <= sim.mcsUntil;
+            boolean mcs = !sim.android && !sim.mcsMissing && sim.mcsDl != RadioState.NONE && frameMs <= sim.mcsUntil;
             y += 18*d;
             p.text("MCS DL · максимум в отчёте",x0,y,13*d,false,TEXT,GraphPainter.LEFT);
-            p.text(mcs ? String.valueOf(sim.mcsDl) : "—",x1,y,14*d,true,TEXT,GraphPainter.RIGHT);
+            boolean past=!mcs && !sim.android && sim.mcsDl!=RadioState.NONE;
+            p.text(mcs ? String.valueOf(sim.mcsDl) : past ? sim.mcsDl+age(sim.mcsUntil-5000) : "—",x1,y,(past?11:14)*d,true,mcs?TEXT:DIM,GraphPainter.RIGHT);
             y += 18*d;
-            p.text("Модуляция DL · оценка "+(!mcs || sim.modDl==null?"—":sim.modDl),x0,y,13*d,false,TEXT,GraphPainter.LEFT);
+            p.text("Модуляция DL · оценка "+(sim.modDl==null || !mcs && !past?"—":sim.modDl+(past?age(sim.mcsUntil-5000):"")),x0,y,13*d,false,TEXT,GraphPainter.LEFT);
             y += 18*d;
             if (!sim.android) {
-                p.text("Tx · DSP · SIM "+(sim.slot+1),x0,y,12*d,true,BLUE,GraphPainter.LEFT);
+                p.text("Tx · DSP · SIM "+(sim.slot+1)+"    ↺ последнее",x0,y,12*d,true,BLUE,GraphPainter.LEFT);
                 LteL1Stream.Tx tx = sim.tx;
-                metricRow(tx != null && tx.fresh(frameMs), new String[]{"PUSCH, дБм","PUCCH, дБм"},
-                        tx == null ? RadioState.NONE : tx.pusch, tx == null ? RadioState.NONE : tx.pucch);
+                for(int j=0;j<2;j++){
+                    x=x0+j*(x1-x0)/2;
+                    long at=tx==null?0:j==0?tx.puschAt:tx.pucchAt;
+                    int v=tx==null?RadioState.NONE:j==0?tx.pusch:tx.pucch;
+                    boolean ok=v!=RadioState.NONE && at>=sim.displaySince && frameMs>=at;
+                    boolean old=ok && (frameMs-at>3000 || at<tx.at);
+                    p.text(j==0?"PUSCH, дБм":"PUCCH, дБм",x,y+21*d,12*d,false,DIM,GraphPainter.LEFT);
+                    p.text(ok?v+(old?age(at):""):"—",x,y+43*d,(old?13:18)*d,true,ok&&!old?TEXT:DIM,GraphPainter.LEFT);
+                }
+                y+=48*d;
                 y += 18*d;
             }
             p.text(sim.android ? "HO — · освобождений —" : "HO "+sim.handovers+" · освобождений "+sim.releases,x0,y,12*d,false,DIM,GraphPainter.LEFT);
@@ -370,6 +401,10 @@ final class RadioGraph {
         p.text(name, x0, base, 14 * d, false, DIM, GraphPainter.LEFT);
         int col = v == RadioState.NONE ? GRAY : zoneColor(v, th, inverted);
         String val = v == RadioState.NONE ? "—" : String.valueOf(v);
+        if(history!=null && start<3){
+            if(v==RadioState.NONE && history.time[start]>0)val=history.shown[start]+age(history.time[start]);
+            start++;
+        }
         float uw = unit.isEmpty() ? 0 : p.measure(" " + unit, 13 * d, false);
         if (uw > 0) p.text(" " + unit, x1, base, 13 * d, false, DIM, GraphPainter.RIGHT);
         p.text(val, x1 - uw, base, 22 * d, true, col, GraphPainter.RIGHT);

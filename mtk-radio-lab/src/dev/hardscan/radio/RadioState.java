@@ -21,7 +21,25 @@ final class RadioState {
     }
 
     static final class Carrier {
-        final DlRow[] dl = new DlRow[2];
+        final DlRow[] dl = new DlRow[2], errors = new DlRow[2];
+        int channel,pci;
+        long observed;
+        final String[] lastRx=new String[3];
+        final int[] shown=new int[7];
+        final long[] time=new long[7];
+        void remember(Carrier old) {
+            String[] rx={rxPower,rxSinr,rxRssi};
+            for(int i=0;i<3;i++) lastRx[i]=rx[i]!=null || old==null ? rx[i] : old.lastRx[i];
+            int[] values={rsrp,rsrq,sinr,cqi0,cqi1,ri,tm};
+            for(int i=0;i<values.length;i++){
+                int v=values[i];
+                if(measuredUntil>0 && v!=NONE && v!=255 && v!=-255){
+                    shown[i]=v; time[i]=observed;
+                } else if(old!=null){
+                    shown[i]=old.shown[i];time[i]=old.time[i];
+                }
+            }
+        }
         String label, rxPower, rxSinr, rxRssi;
         boolean primary;
         int cqi0 = NONE, cqi1 = NONE, ri = NONE, tm = NONE;
@@ -58,7 +76,11 @@ final class RadioState {
         // LTE, computed (1.58): path loss = SIB2 referenceSignalPower − RSRP; Tx ≈ Pcmax − PHR; DL modulation by MCS.
         int pathLoss = NONE, txDbm = NONE, mcsDl = NONE;
         long mcsUntil;
+        boolean mcsMissing;
         String modDl;
+        Carrier primaryCard;
+        Carrier lastCard;
+        long displaySince;
         LteL1Stream.Tx tx;
         final List<Carrier> carriers = new ArrayList<>();
         final List<Neighbour> neighbours = new ArrayList<>();
@@ -183,12 +205,14 @@ final class RadioState {
             m.txDbm = Math.min(pcmax, pcmax - ph);   // PHR = Pcmax − P_PUSCH; negative PHR: power-limited at Pcmax
         }
         LteL1Stream.Tx tx = cells.dsp.tx[slot];
-        if (tx != null && tx.at >= cells.icd.screenSince && tx.fresh(nowMs)) m.tx = tx;
-        LteL1Stream.Carrier report = cells.dsp.mcsReport(slot, 0, nowMs);
-        if (report != null && report.mcsMs >= cells.icd.screenSince) {
-            m.mcsDl = report.mcs;
-            m.mcsUntil = report.mcsMs + 5000;
-            m.modDl = modulation(report.mcs, Boolean.TRUE.equals(cells.ota.meas[slot].qam256));
+        m.displaySince=Math.max(cells.icd.screenSince,cells.icd.displayReset[slot]+1);
+        if (tx != null && tx.at >= m.displaySince) m.tx = tx;
+        LteL1Stream.Carrier report = cells.dsp.lastMcs(slot, 0);
+        if (report != null && report.displayMs >= m.displaySince) {
+            m.mcsDl = report.displayMcs;
+            m.mcsUntil = report.displayMs + 5000;
+            m.mcsMissing = report.mcs<0;
+            m.modDl = modulation(report.displayMcs, Boolean.TRUE.equals(cells.ota.meas[slot].qam256));
         }
     }
 

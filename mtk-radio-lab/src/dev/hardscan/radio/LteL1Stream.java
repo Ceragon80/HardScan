@@ -23,9 +23,13 @@ final class LteL1Stream {
     // P34 EL1 EM PWR INFO: signed dBm, signed 16-bit SIM. No proven cell identity.
     static final class Tx {
         final int pusch, pucch;
-        final long at;
-        Tx(int pusch, int pucch, long at) {
-            this.pusch = valid(pusch); this.pucch = valid(pucch); this.at = at;
+        final long at, puschAt, pucchAt;
+        Tx(int pusch, int pucch, long at, Tx old) {
+            this.at=at;
+            this.pusch=valid(pusch)==RadioState.NONE && old!=null ? old.pusch : valid(pusch);
+            this.pucch=valid(pucch)==RadioState.NONE && old!=null ? old.pucch : valid(pucch);
+            puschAt=valid(pusch)==RadioState.NONE && old!=null ? old.puschAt : at;
+            pucchAt=valid(pucch)==RadioState.NONE && old!=null ? old.pucchAt : at;
         }
         private static int valid(int v) { return v > -50 && v <= 26 ? v : RadioState.NONE; }
         boolean fresh(long now) { return now >= at && now - at <= 3000; }
@@ -45,7 +49,8 @@ final class LteL1Stream {
         long tput1, tput2, maxTb;
         long crcOne, crcMedium, crcLong, crcConsecutive;
         boolean crcSeen, tbSeen;
-        long lastMs, mcsMs;
+        long lastMs, mcsMs, displayMs;
+        int displayMcs=-1;
         boolean mcsPending;
 
         boolean freshMcs(long now) {
@@ -61,6 +66,10 @@ final class LteL1Stream {
     private final Map<Integer, Carrier> carriers = new TreeMap<>();
 
     /** Last PDSCH MCS of a carrier while fresh (5 s), else -1. */
+    synchronized Carrier lastMcs(int sim,int cc) {
+        Carrier k=carriers.get(sim*16+cc);
+        return k!=null && k.displayMcs>=0 ? k : null;
+    }
     synchronized Carrier mcsReport(int sim, int cc, long nowMs) {
         Carrier k = carriers.get(sim * 16 + cc);
         return k != null && k.freshMcs(nowMs) ? k : null;
@@ -95,7 +104,7 @@ final class LteL1Stream {
         int id = (int) u(0, 2);
         if (id == 0x16cd && normalHead && need == 10) {
             int slot = s16(8);
-            if (slot == 0 || slot == 1) tx[slot] = new Tx(p[3], p[4], nowMs);
+            if (slot == 0 || slot == 1) tx[slot] = new Tx(p[3], p[4], nowMs, tx[slot]);
             return;
         }
         int expected = -1;
@@ -120,6 +129,7 @@ final class LteL1Stream {
                     if (k.mcs > 31) k.mcs = -1;
                     k.mcsMs = nowMs;
                     k.mcsPending = k.mcs >= 0;
+                    if(k.mcsPending){ k.displayMs=nowMs; k.displayMcs=k.mcs; }
                     k.maxTb = u(9, 4);
                 }
                 break;
