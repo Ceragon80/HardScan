@@ -344,6 +344,12 @@ public class CaCardTest {
         if(!cwPage(snap(5400),0).contains("CW1 · 0 бит/с|BLER 0 % ↺4с"))throw new AssertionError("BLER held");
         send(frame(0x5c401,0).putInt(60,-1).putShort(88,(short)-1),5500);
         if(cwPage(snap(5501),0).contains("бит/с"))throw new AssertionError("release");
+        scan=new IcdScan();configure(188,0,1000);
+        send(frame(0x5c021,0).putInt(56,3|1<<22).putInt(60,777).putShort(65,(short)64),1200);
+        RadioState.Snap aged = snap(12001);
+        if (!cwPage(aged,0).contains("777 бит/с ↺10с") || aged.sims[0].carriers.get(1).rxUntil >= aged.nowMs)
+            throw new AssertionError("stale CC report hid retained SCell PDSCH or showed it active");
+        if (cwPage(aged,1).contains("777 бит/с")) throw new AssertionError("cross-SIM retention");
         scan=new IcdScan();
         System.out.println("PASS last LTE metrics, 60s identity, per-field time, ECI, release and unbound CW");
     }

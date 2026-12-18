@@ -29,6 +29,33 @@ final class RawTee extends FilterInputStream {
     private boolean keep, tail;
     private long limit, total;
     private long dspCopied;
+    private static final long NANOS_PER_MS = 1_000_000L;
+    private boolean started, dspSeen, writingDsp;
+    private long startedNs, dspOmittedMs, dspOmittedOffset, dspStartOffset, dspFrames;
+    private String dspReason;
+
+    static final class DspStatus {
+        final String status, reason;
+        final long atMs, archiveOffset, retainedFrames;
+
+        DspStatus(String status, String reason, long atMs, long archiveOffset, long retainedFrames) {
+            this.status = status;
+            this.reason = reason;
+            this.atMs = atMs;
+            this.archiveOffset = archiveOffset;
+            this.retainedFrames = retainedFrames;
+        }
+    }
+
+    synchronized DspStatus dspStatus() {
+        return new DspStatus(!started ? "not_created" : dspReason != null ? "cutoff"
+                : dspSeen ? "retained" : "absent", dspReason, dspOmittedMs, dspOmittedOffset, dspFrames);
+    }
+
+    private void startArchiveClock() {
+        started = true;
+        startedNs = System.nanoTime();
+    }
 
     RawTee(InputStream in, File target) throws IOException {
         this(in, target, LIMIT, TOTAL);
@@ -41,6 +68,7 @@ final class RawTee extends FilterInputStream {
         out = new BufferedOutputStream(new GZIPOutputStream(new FileOutputStream(target), 65536) {
             { def.setLevel(Deflater.BEST_SPEED); }
         }, 65536);
+        startArchiveClock();
     }
 
     /** No file yet: the copy starts with {@link #target}. */
@@ -52,6 +80,9 @@ final class RawTee extends FilterInputStream {
     synchronized void target(File f, long limit, long total) throws IOException {
         finish();
         copied = filtered = dspCopied = 0;
+        started = dspSeen = writingDsp = false;
+        dspReason = null;
+        dspOmittedMs = dspOmittedOffset = dspStartOffset = dspFrames = 0;
         hn = 0;
         rem = 0;
         keep = tail = false;
@@ -61,6 +92,7 @@ final class RawTee extends FilterInputStream {
         out = new BufferedOutputStream(new GZIPOutputStream(new FileOutputStream(f), 65536) {
             { def.setLevel(Deflater.BEST_SPEED); }
         }, 65536);
+        startArchiveClock();
     }
 
     static File forLog(File log) {
@@ -88,6 +120,10 @@ final class RawTee extends FilterInputStream {
                 if (keep) write(b, off, k);
                 off += k;
                 rem -= k;
+                if (rem == 0 && writingDsp) {
+                    dspFrames++;
+                    writingDsp = false;
+                }
                 continue;
             }
             byte c = b[off++];
@@ -102,23 +138,39 @@ final class RawTee extends FilterInputStream {
             long length = (hdr[4] & 255) | (hdr[5] & 255) << 8 | (hdr[6] & 255) << 16 | (long) (hdr[7] & 255) << 24;
             if (hdr[8] != 0x10 || length > MAX_FRAME) continue;
             long frameBytes = 16 + length;
+            boolean dsp = (hdr[9] & 255) == 0x96;
+            if (dsp) dspSeen = true;
             if (frameBytes > limit - copied) tail = true;
             if (!tail) {
                 keep = frameBytes <= total - copied;
             } else {
-                boolean dsp = (hdr[9] & 255) == 0x96;
                 long dspBudget = (total - limit) / 4;
                 // Stop DSP at the first frame that does not fit; do not splice its byte stream.
                 keep = length <= MAX_TAIL_FRAME && frameBytes <= total - copied && (hdr[9] == 0
                         || (dsp && frameBytes <= dspBudget - dspCopied));
                 if (dsp) dspCopied = keep ? dspCopied + frameBytes : dspBudget;
             }
+            if (dsp && !keep && dspReason == null) {
+                omitDsp(tail && length > MAX_TAIL_FRAME ? "frame_size"
+                        : frameBytes > total - copied ? "archive_limit" : "dsp_budget", copied);
+            }
             if (keep) {
+                if (dsp) {
+                    writingDsp = length != 0;
+                    dspStartOffset = copied;
+                }
                 write(hdr, 0, 16);
+                if (dsp && length == 0) dspFrames++;
                 if (tail) filtered++;
             }
             rem = length;
         }
+    }
+
+    private void omitDsp(String reason, long offset) {
+        dspReason = reason;
+        dspOmittedMs = (System.nanoTime() - startedNs) / NANOS_PER_MS;
+        dspOmittedOffset = offset;
     }
 
     private void write(byte[] b, int off, int n) throws IOException {
@@ -130,6 +182,7 @@ final class RawTee extends FilterInputStream {
         if (out == null) return;
         OutputStream o = out;
         out = null;
+        if (writingDsp && dspReason == null) omitDsp("incomplete_frame", dspStartOffset);
         o.close();
     }
 

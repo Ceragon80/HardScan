@@ -79,14 +79,23 @@ final class LiveSession {
     synchronized void stopRecording() throws IOException {
         if(!gate.recording())return;
         String result;synchronized(report){result=report.toString();}
-        try{
-            gate.write(new JSONObject().put("source","mtk.session").put("timeMs",System.currentTimeMillis())
-                .put("recordSeconds",(System.currentTimeMillis()-recordStartMs)/1000).put("result",result).toString()+"\n");
-        }catch(org.json.JSONException ignored){}
+        IOException rawFailure = null;
         try {
-            gate.closeTarget();
+            if (rawTee != null) rawTee.finish();
+        } catch (IOException e) { rawFailure = e; }
+        try {
+            // Modem parsing can still write; nothing may interleave with the footer or follow it.
+            synchronized (gate) {
+                try {
+                    if (rawFailure == null) LteReport.writeRawDspStatus(gate, rawTee);
+                    gate.write(new JSONObject().put("source","mtk.session").put("timeMs",System.currentTimeMillis())
+                        .put("recordSeconds",(System.currentTimeMillis()-recordStartMs)/1000).put("result",result).toString()+"\n");
+                } catch (org.json.JSONException ignored) { }
+                gate.closeTarget();
+            }
             pendingRecord=null;
             if(rawTee!=null)rawTee.target(null,0,0);
+            if (rawFailure != null) throw rawFailure;
             closed(true);
         } catch(IOException e){ if(!gate.recording())closed(false); throw e; }
     }
@@ -138,7 +147,7 @@ final class LiveSession {
                     }catch(IOException ignored){}
                 });
                 diagnostic.start();
-                // Long captures: the full stream only for the first 16 MB, then stream 0x00 (ICD, internal messages) up to 256 MB.
+                // Long captures: bounded whole-frame prefix, then streams 0x00 and 0x96.
                 RawTee raw=new RawTee(p.getInputStream());
                 synchronized(this){
                     if(file!=null){
@@ -218,9 +227,15 @@ final class LiveSession {
             log.write(new JSONObject().put("source","mtk.live.sib_cache_saved").put("save",SibCache.saveStatus).toString()+"\n");
             if(startEpochMs!=0)for(String l:ModemFilter.emdloggerLog(startEpochMs))
                 log.write(new JSONObject().put("source","mtk.live.emdlogger_log").put("line",l).toString()+"\n");
-            log.write(summary.toString()+"\n");
-            log.flush();
-            synchronized(this){gate.closeTarget();closed(true);}
+            synchronized(this){
+                if (gate.recording()) {
+                    LteReport.writeRawDspStatus(log, rawTee);
+                    log.write(summary.toString()+"\n");
+                    log.flush();
+                    gate.closeTarget();
+                    closed(true);
+                }
+            }
             observer.done(result);
         }catch(Exception e){closed(false);observer.done("Ошибка журнала: "+e.getMessage());}
     }

@@ -27,6 +27,54 @@ final class LteReport {
         return result;
     }
 
+    private static final String RAW_DSP = "mtk.live.raw_dsp_status";
+
+    static void writeRawDspStatus(Writer out, RawTee raw) throws IOException, JSONException {
+        RawTee.DspStatus value = raw == null ? null : raw.dspStatus();
+        JSONObject row = new JSONObject().put("source", RAW_DSP)
+            .put("status", value == null ? "not_created" : value.status)
+            .put("retainedFrames", value == null ? 0 : value.retainedFrames);
+        if (value != null && value.reason != null)
+            row.put("reason", value.reason).put("firstOmittedAtMs", value.atMs)
+                .put("firstOmittedArchiveOffsetBytes", value.archiveOffset);
+        writeRow(out, row);
+    }
+
+    private static JSONObject cleanRawDspStatus(JSONObject src) throws JSONException {
+        String status = src.optString("status");
+        if (!"retained".equals(status) && !"absent".equals(status)
+                && !"cutoff".equals(status) && !"not_created".equals(status)) return null;
+        JSONObject row = boundedCounters(src, "retainedFrames");
+        if (!row.has("retainedFrames")) return null;
+        if ("cutoff".equals(status)) {
+            String reason = src.optString("reason");
+            if (!"dsp_budget".equals(reason) && !"frame_size".equals(reason)
+                    && !"archive_limit".equals(reason) && !"incomplete_frame".equals(reason)) return null;
+            JSONObject cutoff = boundedCounters(src, "firstOmittedAtMs firstOmittedArchiveOffsetBytes");
+            if (cutoff.length() != 2) return null;
+            row.put("reason", reason).put("firstOmittedAtMs", cutoff.get("firstOmittedAtMs"))
+                .put("firstOmittedArchiveOffsetBytes", cutoff.get("firstOmittedArchiveOffsetBytes"));
+        }
+        return row.put("source", RAW_DSP).put("status", status);
+    }
+
+    private static JSONObject boundedCounters(JSONObject src, String keys) throws JSONException {
+        JSONObject row = new JSONObject();
+        for (String key : keys.split(" ")) {
+            Object value = src.opt(key);
+            if (value instanceof Integer || value instanceof Long) {
+                long n = ((Number)value).longValue();
+                if (n >= 0 && n <= 0xffffffffL) row.put(key, n);
+            }
+        }
+        return row;
+    }
+
+    private static void writeRow(Writer out, JSONObject row) throws IOException {
+        out.write(row.toString());
+        out.write('\n');
+    }
+
     static void write(File input, File output) throws IOException, JSONException {
         boolean ended = false;
         int rows = 0;
@@ -40,6 +88,11 @@ final class LteReport {
                 String tag = src.optString("source");
                 if ("mtk.session".equals(tag)) {
                     ended = src.has("result") && src.opt("timeMs") instanceof Number;
+                    continue;
+                }
+                if (RAW_DSP.equals(tag)) {
+                    JSONObject diagnostic = cleanRawDspStatus(src);
+                    if (diagnostic != null) writeRow(out, diagnostic);
                     continue;
                 }
                 String keys;
@@ -72,8 +125,7 @@ final class LteReport {
                     }
                     dst.put(name, clean);
                 }
-                out.write(dst.toString());
-                out.write('\n');
+                writeRow(out, dst);
                 rows++;
             }
             if (!ended || rows == 0) throw new IOException("Нет завершённого LTE-отчёта");

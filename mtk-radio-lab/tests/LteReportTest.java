@@ -35,6 +35,29 @@ public class LteReportTest {
             || new JSONObject(rows.get(4)).getInt("puschDbm")!=0 || new JSONObject(rows.get(4)).getInt("pucchDbm")!=-4
             || new JSONObject(rows.get(5)).getInt("lcg3Index")!=0)
             throw new AssertionError(data);
+        // A genuine RawTee cutoff goes through the same GateWriter and export used on device.
+        in.delete();
+        File rawFile = dir.resolve("raw.gz").toFile();
+        byte[] dsp = {(byte)0xac,(byte)0xca,(byte)0xef,0x10,0,0,0,0,0x10,(byte)0x96,0,0,0,0,0,0};
+        gate.open(in);
+        gate.write(rows.get(0) + "\n");
+        try (RawTee raw = new RawTee(new ByteArrayInputStream(dsp))) {
+            raw.target(rawFile, 0, 40);
+            while (raw.read() != -1) { }
+            raw.finish();
+            LteReport.writeRawDspStatus(gate, raw);
+        }
+        gate.write("{\"source\":\"mtk.live.raw_dsp_status\",\"status\":\"cutoff\",\"reason\":\"PRIVATE\",\"retainedFrames\":0}\n");
+        gate.write(end);
+        gate.closeTarget();
+        LteReport.write(in, out);
+        List<String> diagnostics = Files.readAllLines(out.toPath());
+        JSONObject dspStatus = new JSONObject(diagnostics.get(1));
+        if (diagnostics.size() != 2 || diagnostics.toString().contains("PRIVATE") || dspStatus.has("sim")
+                || !"cutoff".equals(dspStatus.getString("status")) || !"dsp_budget".equals(dspStatus.getString("reason"))
+                || dspStatus.getLong("retainedFrames") != 0 || dspStatus.getLong("firstOmittedArchiveOffsetBytes") != 0
+                || dspStatus.getLong("firstOmittedAtMs") < 0) throw new AssertionError(diagnostics.toString());
+        Files.delete(rawFile.toPath());
         for (String invalid : new String[]{"", rows.get(0), end, rows.get(0)+"\n"+end+"{}\n", "broken\n"+end}) {
             Files.write(in.toPath(), invalid.getBytes("UTF-8"));
             try { LteReport.write(in,out); throw new AssertionError("accepted invalid input"); }

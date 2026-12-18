@@ -44,6 +44,24 @@ public final class RawTeeTest {
         }
     }
 
+    private static void diagnostic(File f, byte[] input, long limit, long total,
+                                   String status, String reason, long retained, long offset) throws IOException {
+        try (RawTee tee = new RawTee(new ByteArrayInputStream(input))) {
+            if (!"not_created".equals(tee.dspStatus().status)) throw new AssertionError("no raw target");
+            tee.target(f, limit, total);
+            byte[] chunk = new byte[8192];
+            while (tee.read(chunk) != -1) { }
+            tee.finish();
+            RawTee.DspStatus a = tee.dspStatus();
+            if (!status.equals(a.status) || !java.util.Objects.equals(reason, a.reason)
+                    || retained != a.retainedFrames || offset != a.archiveOffset || a.atMs < 0)
+                throw new AssertionError(a.status + "/" + a.reason + "@" + a.archiveOffset);
+            tee.target(f, limit, total);
+            if (!"absent".equals(tee.dspStatus().status) || tee.dspStatus().retainedFrames != 0)
+                throw new AssertionError("new recording inherited DSP state");
+        }
+    }
+
     public static void main(String[] args) throws IOException {
         File f = Files.createTempFile("rawtee-test", ".gz").toFile();
         try {
@@ -61,6 +79,13 @@ public final class RawTeeTest {
             byte[] bigOther = frame(0x52, Arrays.copyOf(dsp, (1 << 20) + 1));
             check(f, 0, 256, concat(bigOther, msg), msg);
             check(f, 1 << 21, 1 << 22, concat(bigOther, msg), concat(bigOther, msg));
+            diagnostic(f, fixture, 26, 256, "retained", null, 1, 0);
+            diagnostic(f, msg, 26, 256, "absent", null, 0, 0);
+            diagnostic(f, concat(dsp, biggerDsp, dsp, msg), 0, 256, "cutoff", "dsp_budget", 1, 28);
+            diagnostic(f, concat(msg, frame(0x96, new byte[(1 << 20) + 1])), 0, 8 << 20,
+                    "cutoff", "frame_size", 0, 20);
+            diagnostic(f, concat(msg, msg, dsp), 0, 40, "cutoff", "archive_limit", 0, 40);
+            diagnostic(f, Arrays.copyOf(dsp, dsp.length - 1), 0, 256, "cutoff", "incomplete_frame", 0, 0);
         } finally {
             Files.deleteIfExists(f.toPath());
         }

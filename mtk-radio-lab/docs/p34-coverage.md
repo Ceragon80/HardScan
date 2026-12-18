@@ -26,6 +26,30 @@ is not established. PMI and actual transmission rank are not verified here;
 RI is not a substitute. The table is about these recorded files, not all
 messages the hardware could emit.
 
+## PRB, PMI and transmission layers
+
+The P34 power-control `rb` field has no confirmed direction or aggregation
+window in the current captures. Bandwidth, TB size, and BSR do not establish
+allocated PRB. Do not expose it as PRB without a matching allocation reference
+for the same SIM, carrier, direction and interval. The older NSG comparison
+was not synchronized to the same report window.
+
+RI is an indicator from a report, not a count of layers used for that PDSCH.
+A codeword count does not resolve the number of layers. PMI is a separate
+reported index interpreted with transmission mode and CSI configuration;
+do not infer it from RI or CQI.
+
+A verification should join by SIM, carrier and report window, and cover idle,
+downlink and uplink. Keep distinct: explicit zero, absent report, assigned
+resource units, and averaging interval. Compare PMI only against an explicit
+CSI report and actual layers only against a confirmed per-transmission field
+or unambiguous DCI mapping. No new PRB, PMI or layer metric is exported now.
+
+- [3GPP TS 36.213, §§7.1.6 and 7.2](https://www.etsi.org/deliver/etsi_ts/136200_136299/136213/14.16.00_60/ts_136213v141600p.pdf)
+  specifies resource allocation and CSI reporting.
+- [3GPP TS 36.211, §6.3.3.2](https://www.etsi.org/deliver/etsi_ts/136200_136299/136211/18.00.02_60/ts_136211v180002p.pdf)
+  specifies codeword-to-layer mapping.
+
 References:
 
 - The matching P34 MDDB and its repository ICD document export provide the binary

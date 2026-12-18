@@ -106,7 +106,7 @@ final class LtePowerMcs {
             }
             if (cqi != null) t.append("  CQI CW0 ").append(fmt(cqi, "")).append('\n');
             // DMF rank_indicator is rank − 1: its shares matched the ICD 0x415f rank (2/3/4) in recording 1796910299934
-            if (ri != null) t.append(String.format(Locale.ROOT, "  Rank %d (5 с: %d…%d, ср %.1f)\n", ri[0] + 1, ri[1] + 1, ri[3] + 1, ri[2] / 10.0 + 1));
+            if (ri != null) t.append(String.format(Locale.ROOT, "  RI из отчёта %d (5 с: %d…%d, ср %.1f)\n", ri[0] + 1, ri[1] + 1, ri[3] + 1, ri[2] / 10.0 + 1));
             int[] q0 = stats("rsrq_rx0"), q1 = stats("rsrq_rx1"), p0 = stats("rsrp_rx0"), p1 = stats("rsrp_rx1");
             if (p0 != null && p1 != null) t.append(String.format(Locale.ROOT, "  RSRP Rx0 / Rx1 %d / %d дБм (ср %.1f / %.1f)\n", p0[0], p1[0], p0[2] / 10.0, p1[2] / 10.0));
             if (q0 != null && q1 != null) t.append(String.format(Locale.ROOT, "  RSRQ Rx0 / Rx1 %d / %d дБ (ср %.1f / %.1f)\n", q0[0], q1[0], q0[2] / 10.0, q1[2] / 10.0));

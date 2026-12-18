@@ -1496,7 +1496,7 @@ final class IcdScan {
             }
             for (int[] c : caCells[slot]) {
                 boolean have = false;
-                for (Cc x : carriers[slot]) if (x.earfcn == c[1] && x.pci == c[2]) have = true;
+                if (meas) for (Cc x : carriers[slot]) if (x.earfcn == c[1] && x.pci == c[2]) have = true;
                 if (have) continue;
                 RadioState.Carrier k = new RadioState.Carrier();
                 mark(k, slot, c[0], c[1], c[2], nowMs);
