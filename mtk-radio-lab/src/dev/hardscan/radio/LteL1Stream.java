@@ -20,6 +20,18 @@ final class LteL1Stream {
     static final int RX_INFO = 0x1c0e, CRC_FAIL = 0x1c1d, OS_RSRP = 0xb041, TB_INFO = 0xb304, SNR_BLER = 0xb311;
     private static final int[][] LENGTHS = {{RX_INFO, 14}, {CRC_FAIL, 17}, {OS_RSRP, 9}, {TB_INFO, 20}, {SNR_BLER, 10}};
 
+    // P34 EL1 EM PWR INFO: signed dBm, signed 16-bit SIM. No proven cell identity.
+    static final class Tx {
+        final int pusch, pucch;
+        final long at;
+        Tx(int pusch, int pucch, long at) {
+            this.pusch = valid(pusch); this.pucch = valid(pucch); this.at = at;
+        }
+        private static int valid(int v) { return v > -50 && v <= 26 ? v : RadioState.NONE; }
+        boolean fresh(long now) { return now >= at && now - at <= 3000; }
+    }
+    final Tx[] tx = new Tx[2];
+    private boolean normalHead;
     private int state, need, fill; // 0 head, 1 length, 2 body
     private final byte[] p = new byte[64];
     long records, decoded;
@@ -59,6 +71,7 @@ final class LteL1Stream {
         if (state == 0) {
             if (c == 7) return;
             if ((c & 7) == 0) return; // not a record head, wait
+            normalHead = (c & 7) == 1;
             state = 1;
             return;
         }
@@ -80,6 +93,11 @@ final class LteL1Stream {
     private void record(long nowMs) {
         if (need < 3) return;
         int id = (int) u(0, 2);
+        if (id == 0x16cd && normalHead && need == 10) {
+            int slot = s16(8);
+            if (slot == 0 || slot == 1) tx[slot] = new Tx(p[3], p[4], nowMs);
+            return;
+        }
         int expected = -1;
         for (int[] l : LENGTHS) if (l[0] == id) expected = l[1];
         if (expected < 0 || need - 2 != expected) return;

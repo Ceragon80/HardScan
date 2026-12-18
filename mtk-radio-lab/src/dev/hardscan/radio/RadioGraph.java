@@ -259,6 +259,13 @@ final class RadioGraph {
             y += 18*d;
             p.text("Модуляция DL · оценка "+(!mcs || sim.modDl==null?"—":sim.modDl),x0,y,13*d,false,TEXT,GraphPainter.LEFT);
             y += 18*d;
+            if (!sim.android) {
+                p.text("Tx · DSP · SIM "+(sim.slot+1),x0,y,12*d,true,BLUE,GraphPainter.LEFT);
+                LteL1Stream.Tx tx = sim.tx;
+                metricRow(tx != null && tx.fresh(frameMs), new String[]{"PUSCH, дБм","PUCCH, дБм"},
+                        tx == null ? RadioState.NONE : tx.pusch, tx == null ? RadioState.NONE : tx.pucch);
+                y += 18*d;
+            }
             p.text(sim.android ? "HO — · освобождений —" : "HO "+sim.handovers+" · освобождений "+sim.releases,x0,y,12*d,false,DIM,GraphPainter.LEFT);
         }
         if (!sim.lte()) {
@@ -272,7 +279,7 @@ final class RadioGraph {
         if (sim.roam != null) chips.add(sim.roam);
         if (sim.homeNetwork != null) chips.add(sim.homeNetwork);
         if (sim.ta != null) chips.add("TA " + sim.ta);
-        if (sim.txDbm != RadioState.NONE) chips.add("Tx ≈" + sim.txDbm + " дБм");
+        if (sim.txDbm != RadioState.NONE) chips.add("Tx по PHR ≈" + sim.txDbm + " дБм");
         if (sim.pathLoss != RadioState.NONE) chips.add("PL " + sim.pathLoss + " дБ");
         if (sim.c1 != RadioState.NONE) chips.add("C1 " + sim.c1);
         if (sim.extra != null) chips.add(sim.extra);

@@ -519,6 +519,35 @@ public class CaCardTest {
         b.put(20,(byte)simCc).put(21,(byte)(pdsch?2:0)).put(26,(byte)mcs);
         for(byte v:b.array())cells.accept(v&255,now,null);
     }
+    static void txFrame(L1CellScan c,long now,int slot,int pusch,int pucch)throws IOException {
+        ByteBuffer b=ByteBuffer.allocate(28).order(ByteOrder.LITTLE_ENDIAN);
+        b.putInt(0,0x10efcaac).putInt(4,12).put(8,(byte)16).put(9,(byte)0x96);
+        b.put(16,(byte)1).put(17,(byte)10).putShort(18,(short)0x16cd);
+        b.put(21,(byte)pusch).put(22,(byte)pucch).putShort(26,(short)slot);
+        for(byte v:b.array())c.accept(v&255,now,null);
+    }
+    static void txPower() throws IOException {
+        L1CellScan c=new L1CellScan();
+        txFrame(c,1000,0,0,-8);txFrame(c,2000,1,-50,21);txFrame(c,2100,256,15,8);
+        dspFrame(c,3000,0xb311,10,0,false,0);
+        RadioState.Snap s=new RadioState.Snap();s.fromModem=true;
+        for(int i=0;i<2;i++){
+            s.sims[i].slot=i;s.sims[i].tech="LTE";RadioState.lteExtras(s.sims[i],c,i,3000);
+        }
+        java.util.List<String> labels=new java.util.ArrayList<>();
+        GraphPainter p=(GraphPainter)Proxy.newProxyInstance(GraphPainter.class.getClassLoader(),
+            new Class[]{GraphPainter.class},(o,m,args)->{if(m.getName().equals("text"))labels.add((String)args[0]);return 0f;});
+        for(int i=0;i<3;i++){
+            labels.clear();s.nowMs=i==0?4000:4001;RadioGraph.draw(p,s,320,1,null,i%2,false);
+            int pos=labels.indexOf("PUSCH, дБм");
+            if(pos<0 || !(i==0?"0":"—").equals(labels.get(pos+1)) ||
+                !(i==0?"-8":i==1?"21":"—").equals(labels.get(pos+3)))throw new AssertionError(labels);
+        }
+        c.icd.screenSince=2500;
+        RadioState.Sim reset=new RadioState.Sim();RadioState.lteExtras(reset,c,1,3000);
+        if(reset.tx!=null)throw new AssertionError("pre-reconnect power");
+        System.out.println("PASS P34 DSP Tx PUSCH/PUCCH, SIM, signed zero, gaps and expiry");
+    }
     static void dspMcs() throws IOException {
         L1CellScan cells=new L1CellScan();
         LteL1Stream dsp=cells.dsp;
@@ -569,7 +598,7 @@ public class CaCardTest {
         System.out.println("PASS DSP RX_INFO MCS expiry, report maximum, zero, SIM, CC, graph and both exports");
     }
     public static void main(String[] args) throws Exception {
-        dspMcs();
+        txPower();dspMcs();
         pdschImport();
         imports();
         broadcastCard();

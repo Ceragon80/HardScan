@@ -35,7 +35,7 @@
 
 Нужные, но **не включённые** штатным фильтром: EL2_MAC_Timing_Advance_Event 0x7588 (поток 0x1d621: команда TA MAC CE,
 SFN/подкадр), EL1_RACH_Information 0x7006, EL2_MAC_RACH_Attempt_Event 0x7581, EL2_MAC_DL/UL_Transport_Block 0x7083/0x7084
-(MCS/PRB по TB), EL1_TX_PDpower_Report 0x7019, EL1_Physical_Configuration 0x7018. Полный фильтр (PLS_PS_ONLY) набор ICD
+(размер DL TB / UL grant в байтах, без прямых полей MCS и PRB), EL1_TX_PDpower_Report 0x7019, EL1_Physical_Configuration 0x7018. Полный фильтр (PLS_PS_ONLY) набор ICD
 не меняет. Включаются битовой картой ICD в фильтре (см. `tools/mddb_tool.py filters`): бит n группы g → код (g << 8) | n.
 
 ## Как включить (1.22, ICD+)

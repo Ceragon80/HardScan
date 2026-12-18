@@ -59,6 +59,7 @@ final class RadioState {
         int pathLoss = NONE, txDbm = NONE, mcsDl = NONE;
         long mcsUntil;
         String modDl;
+        LteL1Stream.Tx tx;
         final List<Carrier> carriers = new ArrayList<>();
         final List<Neighbour> neighbours = new ArrayList<>();
         int handovers, releases;
@@ -181,6 +182,8 @@ final class RadioState {
             int pcmax = si != null && si.pMax != Integer.MIN_VALUE ? Math.min(23, si.pMax) : 23;
             m.txDbm = Math.min(pcmax, pcmax - ph);   // PHR = Pcmax − P_PUSCH; negative PHR: power-limited at Pcmax
         }
+        LteL1Stream.Tx tx = cells.dsp.tx[slot];
+        if (tx != null && tx.at >= cells.icd.screenSince && tx.fresh(nowMs)) m.tx = tx;
         LteL1Stream.Carrier report = cells.dsp.mcsReport(slot, 0, nowMs);
         if (report != null && report.mcsMs >= cells.icd.screenSince) {
             m.mcsDl = report.mcs;
