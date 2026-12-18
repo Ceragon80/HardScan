@@ -11,6 +11,7 @@ import java.util.List;
 final class RadioState {
     static final int NONE = Integer.MIN_VALUE;
     static final int HISTORY = 180;
+    static final long LAST_IDENTITY_MS = 300000;
 
     static final class DlRow {
         final long at, bps, bler, ibler, tb;
@@ -64,6 +65,8 @@ final class RadioState {
         String service, roam, homeNetwork, registration;
         int eci = NONE, tac = NONE;
         long modemUlUntil, pcellMs, identitySince, registrationUntil;
+        int lastEci = NONE, lastTac = NONE;
+        long lastIdentityAt;
         List<String> broadcast;
         long broadcastUntil;
         int band = NONE, earfcn = NONE, pci = NONE;

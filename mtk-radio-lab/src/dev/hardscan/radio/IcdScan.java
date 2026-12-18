@@ -392,6 +392,7 @@ final class IcdScan {
     private static final String[] RRC_RU = {"неактивно", "?", "ожидание", "подключение", "соединение", "освобождение"};
     private static final String[] RRC_NAMES = {"INACTIVE", "?1", "IDLE", "CONNECTING", "CONNECTED", "RELEASING"};
     private final int[] rrc = {-1, -1}, rrcCause = new int[2];
+    private final long[] identityRrcBoundary = new long[2];
     private final long[] rrcTick = {-1, -1}, setupTick = {-1, -1}, lossTick = {-1, -1};
     private final long[] failTick = {-1, -1}, failSeries = new long[2];
     private final int[] seriesLen = new int[2];
@@ -466,6 +467,8 @@ final class IcdScan {
         if (sincePrev >= 0 && sincePrev < 3600000) row.append(",\"sincePrevMs\":").append(Math.round(sincePrev));
         row.append(extra);
         pending.append(row).append(",\"elapsedMs\":").append(nowMs).append("}\n");
+        if (state == 4 && (cause == 0x16 || cause == 0x21 || cause == 0xff))
+            identityRrcBoundary[slot] = nowMs;
         if (state != 4) invalidate(slot, nowMs);
         if (state == 4 && rrc[slot] != 4) unassignedSince[slot] = nowMs;
         rrc[slot] = state;
@@ -1388,6 +1391,21 @@ final class IcdScan {
                 m.modemUlUntil = pc.seen + FRESH_MS;
             if (pc.eci > 0 && pc.eci < 0x10000000L) m.eci = (int)pc.eci;
             if (pc.tac > 0 && pc.tac < 0xffff) m.tac = pc.tac;
+        }
+        CellId older = cellIds[slot].get(0);
+        // Identity is historical only while the matching measured PCell spans the same uninterrupted epoch.
+        if (!id && meas && rrc[slot] == 4 && rrcMs[slot] >= screenSince && older != null && !older.superseded
+                && older.seen >= screenSince && older.seen > lastHandover[slot]
+                && older.seen > displayReset[slot] && older.seen > identityRrcBoundary[slot]
+                && servingSince[slot] > 0 && servingSince[slot] <= older.seen
+                && nowMs - older.seen <= RadioState.LAST_IDENTITY_MS) {
+            for (Cc c : carriers[slot]) if (c.index == 0 && c.measured
+                    && c.earfcn == older.earfcn && c.pci == older.pci) {
+                if (older.eci > 0 && older.eci < 0x10000000L) m.lastEci = (int)older.eci;
+                if (older.tac > 0 && older.tac < 0xffff) m.lastTac = older.tac;
+                m.lastIdentityAt = older.seen;
+                break;
+            }
         }
         RadioState.Carrier last=previous[slot][0];
         if(!meas && pc!=null && last!=null && last.observed>=screenSince && last.channel==pc.earfcn && last.pci==pc.pci) {

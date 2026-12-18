@@ -240,6 +240,46 @@ public class CaCardTest {
         scan=new IcdScan();RadioState.reset();
         System.out.println("PASS release, same-buffer callback, reused PCI and independent identities");
     }
+    static void modemIdentityGap() {
+        for (int boundary = 0; boundary < 11; boundary++) {
+            L1CellScan cells = new L1CellScan(); scan = cells.icd;
+            if (boundary != 10) send(frame(IcdScan.RRC_STATE,0).put(57,(byte)4).put(58,(byte)0x20),999);
+            for (long at = 1000; at <= 301000; at += 1000) {
+                if (boundary == 5 && at >= 59000 && at <= 70000) continue;
+                send(frame(0x415f,0).putShort(76,(short)202).putInt(80,1724).putShort(244,(short)-89),at);
+                if (at == 1000) send(frame(0x5c401,0).putInt(60,1724).putShort(88,(short)202)
+                    .putShort(74,(short)77).putInt(84,12345),1001);
+                if (at == 60000) {
+                    if (boundary == 1) send(frame(IcdScan.HANDOVER,0),60001);
+                    if (boundary == 2) send(frame(0x5c401,0).putInt(60,-1).putShort(88,(short)-1),60001);
+                    if (boundary == 3) send(frame(0x5c401,0).putInt(60,1724).putShort(88,(short)202)
+                        .putShort(74,(short)88).putInt(84,23456),60001);
+                    if (boundary == 4) scan.screenSince=60001;
+                    if (boundary == 6) send(frame(0x415f,0).putShort(76,(short)203)
+                        .putInt(80,1724).putShort(244,(short)-89),60001);
+                    if (boundary >= 7 && boundary <= 9) send(frame(IcdScan.RRC_STATE,0).put(57,(byte)4)
+                        .put(58,(byte)(boundary == 7 ? 0x16 : boundary == 8 ? 0x21 : 0xff)),60001);
+                }
+            }
+            RadioState.Snap modem=RadioState.update(cells,null,0,301000);
+            RadioState.Snap view=RadioState.merge(modem,null,0,301000);
+            RadioState.Sim sim=view.sims[0];
+            if (sim.lastEci != (boundary == 0 ? 12345 : RadioState.NONE)
+                    || sim.eci != RadioState.NONE || view.sims[1].lastEci != RadioState.NONE)
+                throw new AssertionError("identity boundary " + boundary);
+            if (boundary != 0) continue;
+            java.util.List<String> labels=new java.util.ArrayList<>();
+            GraphPainter p=(GraphPainter)Proxy.newProxyInstance(GraphPainter.class.getClassLoader(),
+                new Class[]{GraphPainter.class},(o,m,args)->{if(m.getName().equals("text"))labels.add((String)args[0]);return 0f;});
+            RadioGraph.draw(p,view,360,1,null,0);
+            if (!labels.contains("ECI 12345 · TAC 77") || !labels.contains("eNB 48-57")
+                    || !labels.contains("Последние ECI/TAC · модем ↺299с")) throw new AssertionError(labels);
+            labels.clear();
+            RadioGraph.draw(p,RadioState.merge(modem,null,0,301002),360,1,null,0);
+            if (!labels.contains("ECI — · TAC —")) throw new AssertionError(labels);
+        }
+        System.out.println("PASS last modem ECI/TAC, age, timeout, SIM, handover, release, conflicting ECI and reconnect");
+    }
     static void metadata(){
         L1CellScan c=new L1CellScan();scan=c.icd;
         send(frame(0x415f,1).putShort(76,(short)11).putInt(80,1201).putShort(244,(short)-89),1000);
@@ -714,7 +754,7 @@ public class CaCardTest {
         imports();
         broadcastCard();
         identityBoundary();
-        metadata();
+        metadata(); modemIdentityGap();
         networkCard();
         lastValues();cwRows();carrierPage();
         liveCc();

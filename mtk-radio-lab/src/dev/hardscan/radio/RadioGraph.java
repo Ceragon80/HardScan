@@ -251,17 +251,21 @@ final class RadioGraph {
                     : meta != null ? meta.networkCode + " (Android)" : "нет данных";
                 p.text("Регистрация · " + reg, x0, y, 13 * d, false, TEXT, GraphPainter.LEFT);
             }
-            int eci = sim.eci > 0 || meta == null ? sim.eci : meta.eci;
-            int tac = sim.tac > 0 || meta == null ? sim.tac : meta.tac;
+            boolean historical = !sim.android && meta == null && sim.lastIdentityAt > 0 && frameMs >= sim.lastIdentityAt
+                    && frameMs - sim.lastIdentityAt <= RadioState.LAST_IDENTITY_MS;
+            int eci = sim.eci > 0 ? sim.eci : meta != null ? meta.eci : historical ? sim.lastEci : RadioState.NONE;
+            int tac = sim.tac > 0 ? sim.tac : meta != null ? meta.tac : historical ? sim.lastTac : RadioState.NONE;
+            String source = meta != null ? " (Android)" : "";
             y += 16 * d;
-            p.text("ECI " + (eci > 0 ? eci : "—") + (eci != sim.eci ? " (Android)" : "")
-                + " · TAC " + (tac > 0 ? tac : "—") + (tac != sim.tac ? " (Android)" : ""),
+            p.text("ECI " + (eci > 0 ? eci : "—") + (eci > 0 && eci != sim.eci ? source : "")
+                + " · TAC " + (tac > 0 ? tac : "—") + (tac > 0 && tac != sim.tac ? source : ""),
                 x0, y, 12 * d, false, DIM, GraphPainter.LEFT);
-            if (eci <= 0) { y += 16 * d; p.text("eNB —",x0,y,13*d,false,DIM,GraphPainter.LEFT); }
-            if (eci > 0) {
+            y += 16 * d;
+            p.text("eNB " + (eci > 0 ? (eci >> 8) + "-" + (eci & 255) : "—")
+                    + (eci > 0 && eci != sim.eci ? source : ""), x0, y, 13 * d, false, DIM, GraphPainter.LEFT);
+            if (historical && (eci > 0 || tac > 0)) {
                 y += 16 * d;
-                p.text("eNB " + (eci >> 8) + "-" + (eci & 255) + (eci != sim.eci ? " (Android)" : ""),
-                    x0, y, 13 * d, false, DIM, GraphPainter.LEFT);
+                p.text("Последние ECI/TAC · модем" + age(sim.lastIdentityAt), x0, y, 12 * d, false, DIM, GraphPainter.LEFT);
             }
         }
         y += 10 * d;
