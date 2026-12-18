@@ -12,22 +12,21 @@ import java.util.zip.GZIPOutputStream;
 
 /**
  * Copies the modem stream into a gzip file for offline decoding of the binary frames.
- * The first {@link #LIMIT} bytes are copied as they are. Afterwards, keep stream 0x00 (internal messages and L1 cells)
- * and stream 0x96 (DSP, including LTE Tx power), within the configured total. DSP may use at most
- * one quarter of the remaining budget; once exhausted, later DSP frames are omitted. Frames: AC CA EF 10 | u32 length | u8 | u8 stream |
- * 6 bytes | body. The cut at {@link #LIMIT} falls inside a frame; the copy then resumes at the next frame
- * header, which offline readers find by its magic.
+ * Starting at the first valid frame, copy whole frames from all streams up to {@link #LIMIT}.
+ * At the next frame, switch permanently to the filtered tail: stream 0x00 (ICD/L1) and bounded
+ * stream 0x96 (DSP), within the configured total. Do not cut a frame at the mode transition.
+ * Frames: AC CA EF 10 | u32 length | 0x10 | u8 stream | 6 bytes | body.
  */
 final class RawTee extends FilterInputStream {
     static final long LIMIT = 64L * 1024 * 1024, TOTAL = 192L * 1024 * 1024;
-    private static final int MAX_FRAME = 1 << 20;
+    private static final int MAX_TAIL_FRAME = 1 << 20, MAX_FRAME = 16 << 20;
     private static final byte[] MAGIC = {(byte) 0xac, (byte) 0xca, (byte) 0xef, 0x10};
     private OutputStream out;
     long copied, filtered;
     private final byte[] hdr = new byte[16];
     private int hn;
     private long rem;
-    private boolean keep;
+    private boolean keep, tail;
     private long limit, total;
     private long dspCopied;
 
@@ -55,7 +54,7 @@ final class RawTee extends FilterInputStream {
         copied = filtered = dspCopied = 0;
         hn = 0;
         rem = 0;
-        keep = false;
+        keep = tail = false;
         this.limit = limit;
         this.total = total;
         if (f == null) return;
@@ -82,13 +81,6 @@ final class RawTee extends FilterInputStream {
 
     private synchronized void tee(byte[] b, int off, int n) throws IOException {
         if (out == null) return;
-        if (copied < limit) {
-            int k = (int) Math.min(n, limit - copied);
-            out.write(b, off, k);
-            copied += k;
-            off += k;
-            n -= k;
-        }
         int end = off + n;
         while (off < end && out != null) {
             if (rem > 0) {
@@ -108,17 +100,22 @@ final class RawTee extends FilterInputStream {
             if (hn < 16) continue;
             hn = 0;
             long length = (hdr[4] & 255) | (hdr[5] & 255) << 8 | (hdr[6] & 255) << 16 | (long) (hdr[7] & 255) << 24;
-            if (length > MAX_FRAME) continue;
+            if (hdr[8] != 0x10 || length > MAX_FRAME) continue;
             long frameBytes = 16 + length;
-            boolean dsp = (hdr[9] & 255) == 0x96;
-            long dspBudget = (total - limit) / 4;
-            // Stop DSP at the first frame that does not fit; do not splice its byte stream.
-            keep = frameBytes <= total - copied && (hdr[9] == 0
-                    || (dsp && frameBytes <= dspBudget - dspCopied));
-            if (dsp) dspCopied = keep ? dspCopied + frameBytes : dspBudget;
+            if (frameBytes > limit - copied) tail = true;
+            if (!tail) {
+                keep = frameBytes <= total - copied;
+            } else {
+                boolean dsp = (hdr[9] & 255) == 0x96;
+                long dspBudget = (total - limit) / 4;
+                // Stop DSP at the first frame that does not fit; do not splice its byte stream.
+                keep = length <= MAX_TAIL_FRAME && frameBytes <= total - copied && (hdr[9] == 0
+                        || (dsp && frameBytes <= dspBudget - dspCopied));
+                if (dsp) dspCopied = keep ? dspCopied + frameBytes : dspBudget;
+            }
             if (keep) {
                 write(hdr, 0, 16);
-                filtered++;
+                if (tail) filtered++;
             }
             rem = length;
         }

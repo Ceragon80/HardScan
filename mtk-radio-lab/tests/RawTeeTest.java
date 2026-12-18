@@ -6,9 +6,14 @@ import java.util.Arrays;
 import java.util.zip.GZIPInputStream;
 
 public final class RawTeeTest {
-    private static byte[] frame(int stream, int marker) {
-        return new byte[]{(byte) 0xac, (byte) 0xca, (byte) 0xef, 0x10, 4, 0, 0, 0, 0x10, (byte) stream,
-                0, 0, 0, 0, 0, 0, (byte) marker, 0, 0, 0};
+    private static byte[] frame(int stream, byte[] payload) {
+        byte[] frame = new byte[16 + payload.length];
+        byte[] header = {(byte) 0xac, (byte) 0xca, (byte) 0xef, 0x10,
+                (byte) payload.length, (byte) (payload.length >>> 8), (byte) (payload.length >>> 16), 0,
+                0x10, (byte) stream};
+        System.arraycopy(header, 0, frame, 0, header.length);
+        System.arraycopy(payload, 0, frame, 16, payload.length);
+        return frame;
     }
 
     private static byte[] concat(byte[]... parts) throws IOException {
@@ -18,28 +23,44 @@ public final class RawTeeTest {
     }
 
     private static void check(File f, long limit, long total, byte[] input, byte[] wanted) throws IOException {
-        try (RawTee tee = new RawTee(new ByteArrayInputStream(input))) {
-            tee.target(f, limit, total);
-            byte[] split = new byte[7];
-            while (tee.read(split) != -1) { }
-        }
-        try (InputStream in = new GZIPInputStream(new FileInputStream(f))) {
-            if (!Arrays.equals(wanted, in.readAllBytes())) throw new AssertionError("raw archive differs");
+        for (int chunk : new int[]{1, 7, 8192}) {
+            try (RawTee tee = new RawTee(new ByteArrayInputStream(input))) {
+                tee.target(f, limit, total);
+                ByteArrayOutputStream forwarded = new ByteArrayOutputStream();
+                if (chunk == 1) {
+                    int c;
+                    while ((c = tee.read()) != -1) forwarded.write(c);
+                } else {
+                    byte[] split = new byte[chunk];
+                    int n;
+                    while ((n = tee.read(split)) != -1) forwarded.write(split, 0, n);
+                }
+                if (!Arrays.equals(input, forwarded.toByteArray())) throw new AssertionError("live stream differs");
+            }
+            try (InputStream in = new GZIPInputStream(new FileInputStream(f))) {
+                if (!Arrays.equals(wanted, in.readAllBytes()))
+                    throw new AssertionError("raw archive differs for " + limit + "/" + total + " @ " + chunk);
+            }
         }
     }
 
     public static void main(String[] args) throws IOException {
         File f = Files.createTempFile("rawtee-test", ".gz").toFile();
         try {
-            byte[] prefix = new byte[8], dsp = frame(0x96, 1), other = frame(0x52, 2), msg = frame(0, 3);
-            check(f, 8, 88, concat(prefix, dsp, other, dsp, msg, msg, msg, msg),
-                    concat(prefix, dsp, msg, msg, msg));
-            check(f, 8, 88, concat(prefix, msg, other, msg, msg, msg, msg),
-                    concat(prefix, msg, msg, msg, msg));
-            check(f, 8, 87, concat(prefix, dsp, msg, msg, msg, msg), concat(prefix, msg, msg, msg));
-            byte[] bigger = Arrays.copyOf(dsp, 32);
-            bigger[4] = 16;
-            check(f, 8, 88, concat(prefix, bigger, dsp, msg), concat(prefix, msg));
+            byte[] partialStart = {0, 0, (byte) 0xac, 0};
+            byte[] msg = frame(0, new byte[4]), other = frame(0x52, new byte[4]);
+            byte[] firstMsg = frame(0, new byte[20]);
+            byte[] dsp = frame(0x96, new byte[]{1, 10, (byte) 0xcd, 0x16, 0, 20, -7, 0, 0, 0, 0, 0});
+            byte[] fixture = concat(firstMsg, dsp, msg);
+            check(f, 26, 256, concat(partialStart, fixture), fixture);
+            check(f, 20, 256, concat(partialStart, other, other, fixture), concat(other, fixture));
+            check(f, 20, 100, concat(partialStart, other, msg, msg, msg, msg, msg),
+                    concat(other, msg, msg, msg, msg));
+            byte[] biggerDsp = frame(0x96, new byte[30]);
+            check(f, 0, 256, concat(dsp, biggerDsp, dsp, msg), concat(dsp, msg));
+            byte[] bigOther = frame(0x52, Arrays.copyOf(dsp, (1 << 20) + 1));
+            check(f, 0, 256, concat(bigOther, msg), msg);
+            check(f, 1 << 21, 1 << 22, concat(bigOther, msg), concat(bigOther, msg));
         } finally {
             Files.deleteIfExists(f.toPath());
         }
