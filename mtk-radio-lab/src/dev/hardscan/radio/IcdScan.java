@@ -129,7 +129,7 @@ final class IcdScan {
         else if ((base == PDSCH0 || base == PDSCH1) && n >= 12) pdsch(r, body, base == PDSCH0 ? 0 : 1, slot, nowMs);
         else if (base == UL_TPUT && n >= 12) ulTput(r, body, slot, nowMs);
         else if (base == TA_EVENT && n >= 5) taEvent(r, body, slot, nowMs);
-        else if (base == RACH_INFO && n >= 33) rachInfo(r, body, n, slot, nowMs);
+        else if (base == RACH_INFO && n >= 32) rachInfo(r, body, n, slot, nowMs);
     }
 
     /** ICD records from the MDDB ICD document (stream code = (0x10000 + document code) << 2 | 1, SIM2 = +1):
@@ -142,7 +142,7 @@ final class IcdScan {
     static final int TA_EVENT = 0x1d621, RACH_INFO = 0x5c019;
     /** [slot] N_TA in 16·Ts units from the RAR, then corrected by the MAC CE commands (cmd − 31); −1 unknown. */
     private final int[] taAbs = {-1, -1}, taCmds = new int[2], taLastCmd = {-1, -1}, taTimer = new int[2];
-    private final long[] anchor = new long[2], taMs = new long[2];
+    private final long[] anchor = new long[2], taMs = new long[2], taBoundary = new long[2];
     private String[] rachText = new String[2];
     private final long[] rachMs = new long[2];
 
@@ -318,6 +318,7 @@ final class IcdScan {
     }
 
     private void mark(RadioState.Carrier k, int slot, int index, int channel, int pci, long now) {
+        k.index=index;
         if (index<0 || index>=8 || binding[slot]==0 || binding[slot]<screenSince || !matches(slot,index,channel,pci)) return;
         for(int cw=0;cw<2;cw++){
             k.dl[cw]=boundDl[slot][index][cw];
@@ -470,6 +471,8 @@ final class IcdScan {
         if (state == 4 && (cause == 0x16 || cause == 0x21 || cause == 0xff))
             identityRrcBoundary[slot] = nowMs;
         if (state != 4) invalidate(slot, nowMs);
+        if (state == 0 || state == 2 || state == 3 || state == 5 || identityRrcBoundary[slot] == nowMs)
+            taBoundary[slot] = nowMs;
         if (state == 4 && rrc[slot] != 4) unassignedSince[slot] = nowMs;
         rrc[slot] = state;
         rrcCause[slot] = cause;
@@ -840,6 +843,22 @@ final class IcdScan {
         return taAbs[slot] >= 0 && fresh(taMs[slot], now) && anchor[slot] >= screenSince ? "≈ " + taAbs[slot] : null;
     }
 
+    /** UI history only: a relative MAC command may update an absolute TA only after this connection's RAR. */
+    void fillTimingAdvance(RadioState.Sim sim, int slot, long now) {
+        long boundary = Math.max(lastHandover[slot], taBoundary[slot]);
+        if (taAbs[slot] < 0 || anchor[slot] <= boundary || anchor[slot] < screenSince || taMs[slot] > now
+                || sim.earfcn == RadioState.NONE || sim.pci < 0 || sim.pci > 503) return;
+        String value = String.format(Locale.ROOT, "≈ %d (≈ %d м)", taAbs[slot], Math.round(taAbs[slot] * 78.12));
+        if (fresh(taMs[slot], now)) {
+            sim.ta = value;
+            sim.taAt = taMs[slot];
+        } else if (rrc[slot] == 4 && rrcMs[slot] >= screenSince && sim.pcellMs > boundary
+                && fresh(sim.pcellMs, now)) {
+            sim.lastTa = value;
+            sim.lastTaAt = taMs[slot];
+        }
+    }
+
     private String speed(long bps, long at, long now) {
         return fresh(at, now) ? String.format(Locale.ROOT, "%.2f", bps / 1e6) : "—";
     }
@@ -875,7 +894,9 @@ final class IcdScan {
             java.util.Arrays.fill(reception[slot],0);
             java.util.Arrays.fill(goodCc[slot],null);
         }
-        if (c.cc == 0 && (prior == null || prior.pci != c.pci || prior.earfcn != c.earfcn || prior.eci != c.eci)) {
+        if (c.cc == 0 && (prior == null || prior.pci != c.pci || prior.earfcn != c.earfcn || prior.eci != c.eci
+                || prior.tac != c.tac || prior.mcc != c.mcc || prior.mnc != c.mnc)) {
+            if (prior != null) taBoundary[slot] = nowMs;
             ulScreen[slot] = null;
             if (prior != null) bsr[slot] = null;
             rxCurrent[slot] = false;
@@ -886,6 +907,7 @@ final class IcdScan {
             // Invalidate the measurement even when release and CC share the same buffer clock.
             resetDisplay(slot,nowMs);
             servingSince[slot] = 0;
+            taBoundary[slot] = nowMs;
             CellId old = cellIds[slot].remove(0);
             bearerSet[slot].clear();
             voiceStreak[slot].clear();
@@ -1208,7 +1230,10 @@ final class IcdScan {
         }
         if (list.isEmpty()) return;
         for (Cc old : carriers[slot]) for (Cc next : list)
-            if (old.index == next.index && (old.pci != next.pci || old.earfcn != next.earfcn)) ulScreen[slot] = null;
+            if (old.index == next.index && (old.pci != next.pci || old.earfcn != next.earfcn)) {
+                ulScreen[slot] = null;
+                if (old.index == 0) taBoundary[slot] = nowMs;
+            }
         rxCurrent[slot] = true;
         CellId serving = cellIds[slot].get(0);
         if (serving != null) for (Cc c : list)
@@ -1398,7 +1423,7 @@ final class IcdScan {
                 && older.seen >= screenSince && older.seen > lastHandover[slot]
                 && older.seen > displayReset[slot] && older.seen > identityRrcBoundary[slot]
                 && servingSince[slot] > 0 && servingSince[slot] <= older.seen
-                && nowMs - older.seen <= RadioState.LAST_IDENTITY_MS) {
+                && nowMs >= older.seen) {
             for (Cc c : carriers[slot]) if (c.index == 0 && c.measured
                     && c.earfcn == older.earfcn && c.pci == older.pci) {
                 if (older.eci > 0 && older.eci < 0x10000000L) m.lastEci = (int)older.eci;
@@ -1433,8 +1458,10 @@ final class IcdScan {
                 double[] band = RadioState.lteBand(c.earfcn);
                 if (k.primary && band != null && band[4] > 0) {
                     int pair = c.earfcn + 18000;
-                    if (c.ulEarfcn == pair)
+                    if (c.ulEarfcn == pair) {
+                        k.ulReportedAt=ms[slot];
                         m.modemUlUntil = Math.max(m.modemUlUntil, k.measuredUntil);
+                    }
                 }
                 if (c.raw[0] >= 1 && c.raw[0] <= 10) k.tm = c.raw[0];
                 if (c.raw[3] >= 1 && c.raw[3] <= 8) k.ri = c.raw[3];

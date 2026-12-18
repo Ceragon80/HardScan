@@ -11,7 +11,6 @@ import java.util.List;
 final class RadioState {
     static final int NONE = Integer.MIN_VALUE;
     static final int HISTORY = 180;
-    static final long LAST_IDENTITY_MS = 300000;
 
     static final class DlRow {
         final long at, bps, bler, ibler, tb;
@@ -23,14 +22,19 @@ final class RadioState {
 
     static final class Carrier {
         final DlRow[] dl = new DlRow[2], errors = new DlRow[2];
-        int channel,pci;
-        long observed;
+        int index=-1,channel,pci;
+        long observed,ulReportedAt;
         final String[] lastRx=new String[3];
+        final long[] rxTime=new long[3];
         final int[] shown=new int[7];
         final long[] time=new long[7];
         void remember(Carrier old) {
+            if(ulReportedAt==0 && old!=null)ulReportedAt=old.ulReportedAt;
             String[] rx={rxPower,rxSinr,rxRssi};
-            for(int i=0;i<3;i++) lastRx[i]=rx[i]!=null || old==null ? rx[i] : old.lastRx[i];
+            for(int i=0;i<3;i++) {
+                if(rx[i]!=null) { lastRx[i]=rx[i]; rxTime[i]=observed; }
+                else if(old!=null) { lastRx[i]=old.lastRx[i]; rxTime[i]=old.rxTime[i]; }
+            }
             int[] values={rsrp,rsrq,sinr,cqi0,cqi1,ri,tm};
             for(int i=0;i<values.length;i++){
                 int v=values[i];
@@ -76,7 +80,8 @@ final class RadioState {
         double dlMbps = -1, ulMbps = -1;
         // GSM (in a call or idle)
         int rxlev = NONE, rxqual = NONE, ci = NONE, c1 = NONE;
-        String codec, ta;
+        String codec, ta, lastTa;
+        long taAt, lastTaAt;
         // LTE, computed (1.58): path loss = SIB2 referenceSignalPower − RSRP; Tx ≈ Pcmax − PHR; DL modulation by MCS.
         int pathLoss = NONE, txDbm = NONE, mcsDl = NONE;
         long mcsUntil;
@@ -106,6 +111,7 @@ final class RadioState {
 
     static final class Snap {
         final Sim[] metadata = new Sim[2];
+        final Sim[] androidReference = new Sim[2];
         long nowMs;
         boolean fromModem;
         int dataSlot = -1;
@@ -167,7 +173,7 @@ final class RadioState {
                 if ("2G".equals(m.tech) && m.earfcn == NONE && cells.gsmIdle.campArfcn(slot) > 0) m.earfcn = cells.gsmIdle.campArfcn(slot);
             }
             if (m.lte()) {
-                m.ta = cells.icd.timingAdvance(slot, nowMs);
+                cells.icd.fillTimingAdvance(m, slot, nowMs);
                 cells.icd.broadcast(m, slot, nowMs, cells.ota.broadcast[slot]);
                 m.registration = cells.mipc.registrationCode(slot, m, nowMs);
                 m.registrationUntil = cells.mipc.registrationUntil(slot);
@@ -316,6 +322,7 @@ final class RadioState {
             r.slot = slot;
             r.data = slot == s.dataSlot;
             s.sims[slot] = r;
+            if (android != null) s.androidReference[slot] = android[slot];
             if (s.fromModem && android != null && r.lte() && r.pcellMs > 0 && nowMs - r.pcellMs <= 10000 && nowMs - r.identitySince >= 0) {
                 Sim a = android[slot], other = android[1-slot];
                 if (a != null && a.slot == slot && a.lte() && a.networkCode != null && a.eci > 0 && a.tac > 0

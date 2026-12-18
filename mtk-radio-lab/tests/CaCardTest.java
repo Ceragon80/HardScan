@@ -244,7 +244,7 @@ public class CaCardTest {
         for (int boundary = 0; boundary < 11; boundary++) {
             L1CellScan cells = new L1CellScan(); scan = cells.icd;
             if (boundary != 10) send(frame(IcdScan.RRC_STATE,0).put(57,(byte)4).put(58,(byte)0x20),999);
-            for (long at = 1000; at <= 301000; at += 1000) {
+            for (long at = 1000; at <= 361000; at += 1000) {
                 if (boundary == 5 && at >= 59000 && at <= 70000) continue;
                 send(frame(0x415f,0).putShort(76,(short)202).putInt(80,1724).putShort(244,(short)-89),at);
                 if (at == 1000) send(frame(0x5c401,0).putInt(60,1724).putShort(88,(short)202)
@@ -261,8 +261,8 @@ public class CaCardTest {
                         .put(58,(byte)(boundary == 7 ? 0x16 : boundary == 8 ? 0x21 : 0xff)),60001);
                 }
             }
-            RadioState.Snap modem=RadioState.update(cells,null,0,301000);
-            RadioState.Snap view=RadioState.merge(modem,null,0,301000);
+            RadioState.Snap modem=RadioState.update(cells,null,0,361000);
+            RadioState.Snap view=RadioState.merge(modem,null,0,361000);
             RadioState.Sim sim=view.sims[0];
             if (sim.lastEci != (boundary == 0 ? 12345 : RadioState.NONE)
                     || sim.eci != RadioState.NONE || view.sims[1].lastEci != RadioState.NONE)
@@ -273,9 +273,9 @@ public class CaCardTest {
                 new Class[]{GraphPainter.class},(o,m,args)->{if(m.getName().equals("text"))labels.add((String)args[0]);return 0f;});
             RadioGraph.draw(p,view,360,1,null,0);
             if (!labels.contains("ECI 12345 · TAC 77") || !labels.contains("eNB 48-57")
-                    || !labels.contains("Последние ECI/TAC · модем ↺299с")) throw new AssertionError(labels);
+                    || !labels.contains("Последние ECI/TAC · модем ↺359с")) throw new AssertionError(labels);
             labels.clear();
-            RadioGraph.draw(p,RadioState.merge(modem,null,0,301002),360,1,null,0);
+            RadioGraph.draw(p,RadioState.merge(modem,null,0,371001),360,1,null,0);
             if (!labels.contains("ECI — · TAC —")) throw new AssertionError(labels);
         }
         System.out.println("PASS last modem ECI/TAC, age, timeout, SIM, handover, release, conflicting ECI and reconnect");
@@ -402,12 +402,12 @@ public class CaCardTest {
         send(frame(0x5c021,1).putInt(56,3|1<<22).putInt(60,999),1200);
         RadioState.Snap first=snap(1200);
         String result=cwPage(first,0);
-        if(!result.equals("CW0 · 900 бит/с|BLER 0 %|CW1 · —|BLER —|CW0 · —|BLER —|CW1 · 200 бит/с|BLER 25 %|"))
+        if(!result.startsWith("CW0 · 900 бит/с|BLER 0 %|CW1 · —|BLER —|CW0 · —|BLER —|CW1 · 200 бит/с|BLER 25 %|"))
             throw new AssertionError(result);
         send(frame(0x5c01d,0).putInt(56,3|1<<22).putInt(60,111),3000);
         RadioState.Snap next=snap(3000);next.nowMs=4101;
         result=cwPage(next,0);
-        if(!result.endsWith("CW0 · 111 бит/с|BLER —|CW1 · 200 бит/с ↺3с|BLER 25 % ↺3с|") || !result.contains("900 бит/с ↺3с"))throw new AssertionError(result);
+        if(!result.contains("CW0 · 111 бит/с|BLER —|CW1 · 200 бит/с ↺3с|BLER 25 % ↺3с|") || !result.contains("900 бит/с ↺3с"))throw new AssertionError(result);
         send(frame(0x5c01d,0).putInt(56,3|1<<22),4200);
         if(!cwPage(snap(4200),0).contains("CW0 · 0 бит/с|BLER —|") || snap(4200).sims[0].carriers.get(1).rxUntil!=6000)
             throw new AssertionError("secondary zero");
@@ -481,7 +481,7 @@ public class CaCardTest {
             positions.clear();RadioGraph.draw(grid,sample,320,1,null,0,false);
             if(chart!=positions.get("Скорость") || signal!=positions.get("RSRP"))throw new AssertionError(positions);
         }
-        s.fromModem=false;RadioGraph.draw(p,s,360,1,null,0,true);
+        labels.clear();s.fromModem=false;RadioGraph.draw(p,s,360,1,null,0,true);
         if(labels.contains("12") || labels.contains("-90") || labels.toString().contains("18525"))throw new AssertionError(labels);
         scan=new IcdScan();RadioState.reset();
         System.out.println("PASS LTE carrier page, CW0 zero, CW1, stable grid, release, RI, TM, RSSI, UL validation, dual SIM and expiry");

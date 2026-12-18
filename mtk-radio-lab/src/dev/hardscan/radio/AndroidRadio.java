@@ -26,6 +26,8 @@ final class AndroidRadio {
     private final java.util.Map<Integer, Object> listeners = new java.util.HashMap<>();
     /** Fresh CellInfo per subscription from requestCellInfoUpdate: getAllCellInfo alone returns a cache that can stay old. */
     private static final java.util.Map<Integer, List<CellInfo>> fresh = new java.util.concurrent.ConcurrentHashMap<>();
+    private final RadioState.Sim[] lastTa = new RadioState.Sim[2];
+    private final int[] taSub = {-1, -1};
     private final java.util.Map<Integer, Long> asked = new java.util.HashMap<>();
 
     AndroidRadio(Context c) {
@@ -66,9 +68,12 @@ final class AndroidRadio {
             } catch (RuntimeException e) {
                 // a SIM going away or a permission change: leave this SIM empty
             }
+            holdTa(m, info.getSubscriptionId(), nowMs);
             if (m.data && !m.empty()) { m.dlMbps = dl; m.ulMbps = ul; }
             if (!m.lte() && m.plmn == null && info.getCarrierName() != null && !m.empty()) m.plmn = info.getCarrierName().toString();
         }
+        for (int slot = 0; slot < out.length; slot++)
+            if (!out[slot].lte()) { lastTa[slot] = null; taSub[slot] = -1; }
         // A neighbour that is the other SIM's serving cell is not this SIM's neighbour.
         for (int s = 0; s < 2; s++) {
             RadioState.Sim o = out[1 - s];
@@ -155,6 +160,33 @@ final class AndroidRadio {
         }
     }
 
+    private void holdTa(RadioState.Sim s, int sub, long now) {
+        RadioState.Sim old = lastTa[s.slot];
+        if (taSub[s.slot] != sub || !sameTaCell(s, old)) lastTa[s.slot] = old = null;
+        if (s.ta != null && s.taAt > 0 && s.taAt <= now && now - s.taAt <= 10000) {
+            lastTa[s.slot] = s;
+            taSub[s.slot] = sub;
+        } else if (old != null) {
+            s.ta = null;
+            s.lastTa = old.ta;
+            s.lastTaAt = old.taAt;
+        } else if (s.ta != null && s.taAt > 0 && s.taAt <= now) {
+            s.lastTa = s.ta;
+            s.lastTaAt = s.taAt;
+            s.ta = null;
+        }
+    }
+
+    static boolean sameTaCell(RadioState.Sim a, RadioState.Sim b) {
+        return b != null && a.slot == b.slot && a.lte() && b.lte() && a.eci > 0 && a.eci == b.eci
+            && a.tac > 0 && a.tac == b.tac && a.earfcn != RadioState.NONE && a.earfcn == b.earfcn
+            && a.pci >= 0 && a.pci == b.pci && a.networkCode != null && a.networkCode.equals(b.networkCode);
+    }
+
+    private static String lteTa(int ta) {
+        return ta >= 0 && ta < 1282 ? String.format(java.util.Locale.ROOT, "%d ≈ %.0f м", ta, ta * AndroidLteTa.METERS_PER_UNIT) : null;
+    }
+
     private static void fill(RadioState.Sim m, TelephonyManager tm, boolean single, List<CellInfo> latest) {
         ServiceState ss = Build.VERSION.SDK_INT >= 33 ? tm.getServiceState(2) : tm.getServiceState();
         CellIdentity ps = null, cs = null;
@@ -183,15 +215,17 @@ final class AndroidRadio {
             if (c.getCi() > 0 && c.getCi() < 0x10000000) m.eci = c.getCi();
             if (c.getTac() > 0 && c.getTac() < 65535) m.tac = c.getTac();
             // Only a unique primary from this subscription's callback, confirmed by its WWAN registration.
+            String cellInfoTa = null;
             if (latest != null && id == ps && m.networkCode != null && m.eci > 0 && m.tac > 0) {
                 for (CellInfo item : latest) {
                     if (!(item instanceof CellInfoLte) || !item.isRegistered()
                             || item.getCellConnectionStatus() != CellInfo.CONNECTION_PRIMARY_SERVING) continue;
-                    if (m.pcellMs != 0) { m.pcellMs = 0; break; }
+                    if (m.pcellMs != 0) { m.pcellMs = 0; cellInfoTa = null; break; }
                     CellIdentityLte x = ((CellInfoLte)item).getCellIdentity();
                     if (x.getCi() != m.eci || x.getTac() != m.tac || x.getPci() != m.pci || x.getEarfcn() != m.earfcn
                             || !m.networkCode.equals(x.getMccString() + " " + x.getMncString())) break;
                     m.pcellMs = item.getTimestampMillis();
+                    cellInfoTa = lteTa(((CellInfoLte)item).getCellSignalStrength().getTimingAdvance());
                 }
             }
             // Shared CellInfo can match both subscriptions on the same sector.
@@ -203,8 +237,14 @@ final class AndroidRadio {
                 if (ok(s.getRssnr())) m.sinr = s.getRssnr();
                 if (ok(s.getRssi())) m.rssi = s.getRssi();
                 if (ok(s.getCqi())) m.cqi = s.getCqi();
-                int ta = s.getTimingAdvance();
-                if (ok(ta) && ta >= 0 && ta < 1282) m.ta = String.format(java.util.Locale.ROOT, "%d ≈ %.0f м", ta, ta * AndroidLteTa.METERS_PER_UNIT);
+                m.ta = lteTa(s.getTimingAdvance());
+                if (m.ta != null) m.taAt = single && own instanceof CellInfoLte
+                    && s == ((CellInfoLte) own).getCellSignalStrength() ? own.getTimestampMillis()
+                    : sig == null ? 0 : sig.getTimestampMillis();
+            }
+            if (cellInfoTa != null && (m.ta == null || m.pcellMs > m.taAt)) {
+                m.ta = cellInfoTa;
+                m.taAt = m.pcellMs;
             }
             CellSignalStrengthNr nr = first(sig, CellSignalStrengthNr.class);
             if (nr != null && ok(nr.getSsRsrp())) m.extra = "5G NR SS-RSRP " + nr.getSsRsrp() + (ok(nr.getSsSinr()) ? " · SINR " + nr.getSsSinr() : "");
