@@ -918,8 +918,8 @@ final class IcdScan {
     void fillTimingAdvance(RadioState.Sim sim, int slot, long now) {
         long boundary = Math.max(lastHandover[slot], taBoundary[slot]);
         sim.taDiagnostic = taReportAt[slot] > 0 && taReportAt[slot] >= screenSince
-            ? "Отчёт получен, нет TA для текущей соты"
-            : "Нет отчётов TA в потоке модема";
+            ? "Отчёт ICD получен, нет TA для текущей соты"
+            : "Нет отчётов TA по ICD/RAR";
         AccessTa a=accessTa[slot];
         if (a!=null && a.at>boundary && a.at>=screenSince && a.at<=now && sim.pcellMs>boundary
                 && fresh(sim.pcellMs,now) && sim.earfcn==a.earfcn && sim.pci==a.pci) {
@@ -937,6 +937,30 @@ final class IcdScan {
             sim.lastTa = value;
             sim.lastTaAt = taMs[slot];
         }
+    }
+
+    long emTaEpoch(int slot) {
+        return Math.max(screenSince,Math.max(servingSince[slot],
+                Math.max(lastHandover[slot],Math.max(displayReset[slot],taBoundary[slot]))+1));
+    }
+
+    /** Source module 101 is generic: this requires fresh, distinct PCell evidence from both SIMs. */
+    int emTaSlot(int earfcn,int pci,long now) {
+        int match=-1;
+        for(int slot=0;slot<2;slot++) {
+            if(!rxCurrent[slot] || ms[slot]<emTaEpoch(slot) || now<ms[slot] || now-ms[slot]>4000) return -1;
+            Cc pc=null;
+            for(Cc c:carriers[slot]) if(c.index==0 && c.measured && c.pci<=503) {
+                if(pc!=null) return -1;
+                pc=c;
+            }
+            if(pc==null) return -1;
+            if(pc.earfcn==earfcn && pc.pci==pci) {
+                if(match>=0) return -1;
+                match=slot;
+            }
+        }
+        return match;
     }
 
     private String speed(long bps, long at, long now) {

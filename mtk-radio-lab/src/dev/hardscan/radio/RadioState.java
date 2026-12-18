@@ -81,7 +81,8 @@ final class RadioState {
         // GSM (in a call or idle)
         int rxlev = NONE, rxqual = NONE, ci = NONE, c1 = NONE;
         String codec, ta, lastTa, accessTa, taDiagnostic;
-        long taAt, lastTaAt, accessTaAt;
+        long taAt, lastTaAt, accessTaAt, emMacTaAt;
+        int emMacTa = NONE;
         // LTE, computed (1.58): path loss = SIB2 referenceSignalPower − RSRP; Tx ≈ Pcmax − PHR; DL modulation by MCS.
         int pathLoss = NONE, txDbm = NONE, mcsDl = NONE;
         long mcsUntil;
@@ -113,6 +114,7 @@ final class RadioState {
     static final class Snap {
         final Sim[] metadata = new Sim[2];
         final Sim[] androidReference = new Sim[2];
+        EmLteScan.Sample unassignedEmTa;
         long nowMs;
         boolean fromModem;
         int dataSlot = -1;
@@ -181,6 +183,7 @@ final class RadioState {
             }
             if (cells.sip.codec != null && cells.sip.slot == slot) m.codec = cells.sip.codec;
         }
+        cells.em.fill(s,cells.icd);
         s.events = cells.events.recent(8);
         boolean second = lastPointMs < 0 || nowMs - lastPointMs >= 1000 || nowMs < lastPointMs;
         for (int slot = 0; slot < 2; slot++) {
@@ -317,7 +320,7 @@ final class RadioState {
         if (wasModem != s.fromModem) clearUi();
         wasModem = s.fromModem;
         s.dataSlot = androidData >= 0 ? androidData : s.fromModem ? modem.dataSlot : -1;
-        if (s.fromModem) s.events = modem.events;
+        if (s.fromModem) { s.events = modem.events; s.unassignedEmTa = modem.unassignedEmTa; }
         for (int slot = 0; slot < 2; slot++) {
             Sim r = s.fromModem ? modem.sims[slot] : android == null ? null : android[slot];
             if (r == null) r = new Sim();

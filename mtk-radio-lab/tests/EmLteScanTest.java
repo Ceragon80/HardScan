@@ -1,0 +1,84 @@
+package dev.hardscan.radio;
+
+import java.io.*;
+import java.nio.*;
+import java.nio.file.Files;
+import org.json.JSONObject;
+
+public final class EmLteScanTest {
+    private static void cc(L1CellScan c,int slot,int earfcn,int pci,long at) {
+        byte[] bytes=CaCardTest.frame(0x415f,slot).putShort(76,(short)pci)
+            .putInt(80,earfcn).putShort(244,(short)-98).array();
+        c.icd.record(bytes,bytes.length,at);
+    }
+
+    private static ByteBuffer report(int earfcn,int pci,int ta,int running) {
+        return ByteBuffer.allocate(EmLteScan.SIZE).order(ByteOrder.LITTLE_ENDIAN)
+            .putInt(0,(EmLteScan.SIZE<<8)|0x13).putInt(16,101).putInt(20,16715).putInt(24,3712)
+            .putInt(56,245).put(3272,(byte)running).putInt(3276,ta).putShort(3292,(short)earfcn).putInt(3296,pci);
+    }
+
+    private static byte[] transport(byte[] b,int at,int n) {
+        return ByteBuffer.allocate(n+16).order(ByteOrder.LITTLE_ENDIAN)
+            .putInt(0x10efcaac).putInt(n).putInt(0x10).putInt(0x10efcaac^0x10^n).put(b,at,n).array();
+    }
+
+    private static void send(L1CellScan c,ByteBuffer r,long now) throws IOException {
+        byte[] b=r.array();
+        // Entire diagnostic record can cross an outer DMF block and read boundary.
+        for(int at=0;at<b.length;at+=347)
+            for(byte x:transport(b,at,Math.min(347,b.length-at))) c.accept(x&255,now,null);
+    }
+
+    private static void check(boolean ok,String message) {
+        if(!ok) throw new AssertionError(message);
+    }
+
+    public static void main(String[] args) throws Exception {
+        L1CellScan c=new L1CellScan();
+        cc(c,0,525,54,1000);
+        send(c,report(525,54,7,1),1010);
+        cc(c,1,3048,340,1020);
+        RadioState.Snap s=RadioState.update(c,null,0,1020);
+        check(s.unassignedEmTa!=null && s.unassignedEmTa.ta==7 && s.sims[0].emMacTa==RadioState.NONE,
+            "do not reassign the first observation retroactively");
+        send(c,report(525,54,7,1),1030);
+        send(c,report(3048,340,0,1),1031);
+        s=RadioState.update(c,null,0,1040);
+        check(s.unassignedEmTa==null && s.sims[0].emMacTa==7 && s.sims[1].emMacTa==0,"unique PCell and measured zero");
+        send(c,report(525,54,8,1).putInt(24,9),1041);
+        send(c,report(525,54,2047,1),1042);
+        send(c,report(525,54,9,1).putInt(56,246),1042);
+        byte[] wrong=transport(report(525,54,9,1).array(),0,EmLteScan.SIZE);
+        wrong[12]^=1;
+        for(byte v:wrong) c.accept(v&255,1042,null);
+        check(RadioState.update(c,null,0,1043).sims[0].emMacTa==7,"wrong layout or sentinel cannot update");
+        send(c,report(3048,340,99,0),1044);
+        check(RadioState.update(c,null,0,1045).sims[1].emMacTa==RadioState.NONE,"alignment stopped");
+        cc(c,0,525,55,1050);
+        cc(c,0,525,54,1060);
+        check(RadioState.update(c,null,0,1070).sims[0].emMacTa==RadioState.NONE,"reused PCI never restores old TA");
+        cc(c,1,525,54,1080);
+        send(c,report(525,54,10,1),1081);
+        s=RadioState.update(c,null,0,1090);
+        check(s.unassignedEmTa!=null && s.unassignedEmTa.ta==10 && s.sims[0].emMacTa==RadioState.NONE
+            && s.sims[1].emMacTa==RadioState.NONE,"same PCell on both SIMs is ambiguous");
+        c.icd.screenSince=1091;
+        s=RadioState.update(c,null,0,1092);
+        check(s.unassignedEmTa==null && s.sims[0].emMacTa==RadioState.NONE,"stream reset");
+        StringWriter w=new StringWriter();
+        c.em.flush(w,"mtk.live");
+        java.nio.file.Path dir=Files.createTempDirectory("em-p34");
+        File raw=dir.resolve("full.jsonl").toFile(), clean=dir.resolve("lte.jsonl").toFile();
+        Files.write(raw.toPath(),(w+"{\"source\":\"mtk.session\",\"timeMs\":1,\"result\":\"\"}\n").getBytes("UTF-8"));
+        LteReport.write(raw,clean);
+        int matched=0, unknown=0;
+        for(String row:Files.readAllLines(clean.toPath())) {
+            JSONObject r=new JSONObject(row);
+            if(r.has("sim")) matched++; else unknown++;
+        }
+        check(matched==2 && unknown==2,"clean export keeps attribution only when proved");
+        Files.delete(clean.toPath()); Files.delete(raw.toPath()); Files.delete(dir);
+        System.out.println("PASS framed EM MAC TA, cell attribution, validity, aging and exports");
+    }
+}

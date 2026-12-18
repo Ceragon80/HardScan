@@ -626,6 +626,7 @@ final class DmfTrace {
          cells.mipc.flush(output, live ? "mtk.live" : "nsg");
          cells.meas.flush(output, live ? "mtk.live" : "nsg");
          cells.icd.flush(output, live ? "mtk.live" : "nsg");
+         cells.em.flush(output, live ? "mtk.live" : "nsg");
          cells.gsm.flush(output, live ? "mtk.live" : "nsg");
          cells.gsmIdle.flush(output, live ? "mtk.live" : "nsg");
          cells.rat.flush(output, live ? "mtk.live" : "nsg");

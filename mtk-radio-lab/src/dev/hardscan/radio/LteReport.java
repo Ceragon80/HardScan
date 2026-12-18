@@ -95,6 +95,16 @@ final class LteReport {
                     if (diagnostic != null) writeRow(out, diagnostic);
                     continue;
                 }
+                if ("mtk.live.lte_em_mac_ta".equals(tag)) {
+                    JSONObject em=boundedCounters(src,"elapsedMs earfcn pci ta");
+                    if (em.length()==4 && em.getLong("earfcn")<65535 && em.getLong("pci")<=503 && em.getLong("ta")<=1282) {
+                        int sim=src.optInt("sim",-1);
+                        if (sim==1 || sim==2) em.put("sim",sim);
+                        writeRow(out,em.put("source",tag));
+                        rows++;
+                    }
+                    continue;
+                }
                 String keys;
                 switch (tag) {
                     case "mtk.live.lte_cell_identity": keys = "cc band earfcn pci dlBwKHz ulBwKHz"; break;

@@ -30,6 +30,7 @@ final class L1CellScan {
     // block demultiplexer
     private int magic, headerLeft, header0, stream;
     private long blockLeft;
+    private boolean emBlock;
     private final byte[] head = new byte[12];
     // record assembler (stream 0x00 only)
     private int recState; // 0 wait 0x15, 1..4 length bytes, 5 body
@@ -38,6 +39,7 @@ final class L1CellScan {
     private final byte[] rec = new byte[16384];
 
     long blocks, records, cellRecords, rejected;
+    final EmLteScan em = new EmLteScan();
     final LteL1Stream dsp = new LteL1Stream();
     final RadioEvents events = new RadioEvents();
     final MipcScan mipc = new MipcScan(events);
@@ -78,6 +80,9 @@ final class L1CellScan {
                 stream = head[5] & 255;
                 if (header0 != 0x10 || blockLeft > (16 << 20)) blockLeft = 0;
                 else blocks++;
+                emBlock = stream == 0 && header0 == 0x10 && blockLeft > 0
+                    && head32(8) == ((int)blockLeft ^ head32(4) ^ 0x10efcaac);
+                if (stream == 0 && !emBlock) em.breakFrame();
             }
             return;
         }
@@ -85,6 +90,7 @@ final class L1CellScan {
             blockLeft--;
             if (stream == 0) {
                 host.accept(c, nowMs);
+                if (emBlock) em.accept(c, nowMs, icd);
                 record(c, nowMs, sink);
                 sip.slot = mipc.volteCall(1) ? 1 : mipc.volteCall(0) ? 0 : mipc.callActive(1) != mipc.callActive(0) ? (mipc.callActive(1) ? 1 : 0) : sip.slot;
                 sip.accept(c, nowMs);
@@ -100,6 +106,10 @@ final class L1CellScan {
         } else {
             magic = c == MAGIC[0] ? 1 : 0;
         }
+    }
+
+    private int head32(int at) {
+        return (head[at]&255) | ((head[at+1]&255)<<8) | ((head[at+2]&255)<<16) | ((head[at+3]&255)<<24);
     }
 
     private void record(int c, long nowMs, Sink sink) throws IOException {

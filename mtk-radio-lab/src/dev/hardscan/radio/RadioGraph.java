@@ -183,8 +183,12 @@ final class RadioGraph {
     }
 
     private long frameMs;
+    private boolean sourceModem;
+    private EmLteScan.Sample unassignedEmTa;
     private float all(RadioState.Snap s, String hint, int selected) {
         frameMs = s == null ? 0 : s.nowMs;
+        sourceModem = s != null && s.fromModem;
+        unassignedEmTa = sourceModem ? s.unassignedEmTa : null;
         float m = 10 * d;
         y = m;
         // The selected SIM keeps its overview grid even before the first LTE sample.
@@ -242,6 +246,8 @@ final class RadioGraph {
         Recorder rec = new Recorder(p);
         RadioGraph inner = new RadioGraph(rec, width, d);
         inner.frameMs = frameMs;
+        inner.sourceModem = sourceModem;
+        inner.unassignedEmTa = unassignedEmTa;
         inner.y = top + pad;
         inner.previous = overview == null || empty ? null : overview.cell(sim.slot);
         inner.simContent(sim, hist, x0, x1, meta,reference,empty,events);
@@ -314,7 +320,18 @@ final class RadioGraph {
             row("Timing Advance · модем",modemTa,sim.ta==null,sim.lastTaAt,"",x0,x1);
             row("TA · ответ RAR",sim.android?null:sim.accessTa,sim.accessTaAt>0 && frameMs-sim.accessTaAt>3000,sim.accessTaAt,"",x0,x1);
             y+=16*d;
-            if (!sim.android && modemTa==null && sim.accessTa==null) fit(sim.taDiagnostic,x0,x1,y,12*d,DIM);
+            boolean validEm = sourceModem && !sim.android && validEmTa(sim.emMacTa,sim.emMacTaAt);
+            if (!sim.android && modemTa==null && sim.accessTa==null && !validEm)
+                fit(sim.taDiagnostic,x0,x1,y,12*d,DIM);
+            row("TA · модем (EM MAC)",validEm?String.valueOf(sim.emMacTa):null,
+                    validEm && frameMs-sim.emMacTaAt>3000,sim.emMacTaAt,"",x0,x1);
+            EmLteScan.Sample unassigned=unassignedEmTa;
+            boolean unbound=unassigned!=null && validEmTa(unassigned.ta,unassigned.at);
+            row("EM MAC · SIM не определена",unbound?String.valueOf(unassigned.ta):null,
+                    unbound && frameMs-unassigned.at>3000,unbound?unassigned.at:0,"",x0,x1);
+            y+=16*d;
+            p.text("Сота EM MAC · EARFCN / PCI "+(unbound?unassigned.earfcn+" / "+unassigned.pci:"— / —"),
+                    x0,y,12*d,false,DIM,GraphPainter.LEFT);
             RadioState.Sim a=reference!=null?reference:sim.android&&!empty?sim:null;
             if (a != null && !a.lte()) a = null;
             String androidTa=a==null?null:a.ta!=null?a.ta:a.lastTa;
@@ -561,6 +578,9 @@ final class RadioGraph {
         float size=12*d;
         while(size>9*d && p.measure(shown,size,false)>free) size-=d;
         p.text(shown,x1,y,size,false,raw==null||historical?DIM:TEXT,GraphPainter.RIGHT);
+    }
+    private boolean validEmTa(int ta, long at) {
+        return ta >= 0 && ta != RadioState.NONE && at > 0 && at <= frameMs;
     }
     private void cachedRow(String name,int raw,String unit,boolean estimate,float x0,float x1){
         OverviewHistory.Reading last=old(name);
