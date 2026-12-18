@@ -12,9 +12,9 @@ import java.util.zip.GZIPOutputStream;
 
 /**
  * Copies the modem stream into a gzip file for offline decoding of the binary frames.
- * The first {@link #LIMIT} bytes are copied as they are. After that only the frames of stream 0x00
- * (internal messages and the L1 cell trace) are kept, up to {@link #TOTAL} bytes written, so a long
- * capture still has its internal messages to the end. Frames: AC CA EF 10 | u32 length | u8 | u8 stream |
+ * The first {@link #LIMIT} bytes are copied as they are. Afterwards, keep stream 0x00 (internal messages and L1 cells)
+ * and stream 0x96 (DSP, including LTE Tx power), within the configured total. DSP may use at most
+ * one quarter of the remaining budget; once exhausted, later DSP frames are omitted. Frames: AC CA EF 10 | u32 length | u8 | u8 stream |
  * 6 bytes | body. The cut at {@link #LIMIT} falls inside a frame; the copy then resumes at the next frame
  * header, which offline readers find by its magic.
  */
@@ -29,6 +29,7 @@ final class RawTee extends FilterInputStream {
     private long rem;
     private boolean keep;
     private long limit, total;
+    private long dspCopied;
 
     RawTee(InputStream in, File target) throws IOException {
         this(in, target, LIMIT, TOTAL);
@@ -51,7 +52,7 @@ final class RawTee extends FilterInputStream {
     /** Switches the copy to a new file (null: stop copying); the previous file is closed first. */
     synchronized void target(File f, long limit, long total) throws IOException {
         finish();
-        copied = filtered = 0;
+        copied = filtered = dspCopied = 0;
         hn = 0;
         rem = 0;
         keep = false;
@@ -108,7 +109,13 @@ final class RawTee extends FilterInputStream {
             hn = 0;
             long length = (hdr[4] & 255) | (hdr[5] & 255) << 8 | (hdr[6] & 255) << 16 | (long) (hdr[7] & 255) << 24;
             if (length > MAX_FRAME) continue;
-            keep = hdr[9] == 0 && copied + 16 + length <= total;
+            long frameBytes = 16 + length;
+            boolean dsp = (hdr[9] & 255) == 0x96;
+            long dspBudget = (total - limit) / 4;
+            // Stop DSP at the first frame that does not fit; do not splice its byte stream.
+            keep = frameBytes <= total - copied && (hdr[9] == 0
+                    || (dsp && frameBytes <= dspBudget - dspCopied));
+            if (dsp) dspCopied = keep ? dspCopied + frameBytes : dspBudget;
             if (keep) {
                 write(hdr, 0, 16);
                 filtered++;

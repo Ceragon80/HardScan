@@ -37,8 +37,8 @@ if [ "${GITHUB_ACTIONS:-}" = true ]; then
   test -n "$auth"
   classes=${auth%/dev/hardscan/radio/CloudAuth.class}
   java -m jdk.compiler/com.sun.tools.javac.Main -encoding UTF-8 -proc:none -cp "$classes:$framework" \
-    -d "$out/host-tests" tests/{CloudAuthTest,CloudTest,LteReportTest,ManualExportTest,CaCardTest}.java
-  for test in CloudAuthTest CloudTest LteReportTest ManualExportTest CaCardTest; do
+    -d "$out/host-tests" tests/{CloudAuthTest,CloudTest,LteReportTest,ManualExportTest,CaCardTest,RawTeeTest}.java
+  for test in CloudAuthTest CloudTest LteReportTest ManualExportTest CaCardTest RawTeeTest; do
     java -cp "$out/host-tests:$classes:$framework" "dev.hardscan.radio.$test" intents
   done
 fi
