@@ -24,6 +24,12 @@ final class OtaScan {
     private final StringBuilder pending = new StringBuilder();
     private final ArrayDeque<String> recent = new ArrayDeque<>();
     private long firstMs = -1;
+    @SuppressWarnings("unchecked")
+    private final ArrayDeque<String>[] expertLteSignal = new ArrayDeque[]{new ArrayDeque<>(), new ArrayDeque<>()};
+    private final java.text.SimpleDateFormat expertClock = new java.text.SimpleDateFormat("HH:mm:ss.SSS", Locale.ROOT);
+    private final int[][] expertRachConfig = new int[2][];
+    private final int[] expertRachEarfcn = {-1,-1}, expertRachPci = {-1,-1};
+    private final long[] expertRachAt = new long[2];
     /** Offline analysis only (-Dota.debug): hex of every message. Never set in the app. */
     private static final boolean DEBUG = System.getProperty("ota.debug") != null;
     long messages, duplicates;
@@ -187,6 +193,10 @@ final class OtaScan {
                 } else if (name.startsWith("System Information:")) {
                     LteSib.Result si = LteSib.decode(r, d, n);
                     extra = si.json.toString();
+                    if (si.rachConfig != null && expertRrcModule(module) && earfcn >= 0 && pci >= 0) {
+                        expertRachConfig[slot] = si.rachConfig;
+                        expertRachEarfcn[slot] = earfcn; expertRachPci[slot] = pci; expertRachAt[slot] = nowMs;
+                    }
                     String cell = earfcn + "/" + pci;
                     if (!cell.equals(sibCell[slot])) { java.util.Arrays.fill(sibs[slot], null); sib1[slot] = null; }
                     sibCell[slot] = cell;
@@ -303,6 +313,10 @@ final class OtaScan {
                 synchronized (recent) {
                     if (name.startsWith("Deactivate")) bearers[slot].remove(ebi);
                     else if (nas[1].contains("QCI")) bearers[slot].put(ebi, nas[1]);
+                    if ((module == 0x131 || module == 0x132) && ebi >= 5 && ebi <= 15) {
+                        if (name.startsWith("Deactivate")) expertQci[slot].remove(ebi);
+                        else if (nas.length>2) expertQci[slot].put(ebi, Integer.parseInt(nas[2]));
+                    }
                 }
                 if (nas[1].contains("QCI 1 ") || name.startsWith("Deactivate")) eventText = "LTE " + name.replace(" Request", "") + ": " + nas[1];
             }
@@ -338,6 +352,10 @@ final class OtaScan {
         synchronized (recent) {
             recent.addLast(line);
             while (recent.size() > HISTORY) recent.removeFirst();
+            if ((lte && expertRrcModule(module)) || (type == 0x321 && expertNasModule(module))) {
+                String expertTime = expertClock.format(new java.util.Date());
+                addLimited(expertLteSignal[slot], (ul ? "↑ " : "↓ ") + name + "\n" + expertTime, 48);
+            }
             if (rrcLine != null) addLimited(rrcHistory[slot], line, 14);
         }
     }
@@ -347,6 +365,14 @@ final class OtaScan {
      *  ESM: bearers of SIM2's VoLTE calls (MegaFon APN, QCI 1) came from 0x132 in 1796811252820 / 1796834235003, so 0x131
      *  is taken as SIM1 (not seen yet: SIM1 has no VoLTE). */
     private static final int[] BASES = {0x2d6, 0x2d8, 0x2da, 0x2de, 0x14f, 0x161, 0x133, 0x111, 0x122, 0x131};
+
+    private static boolean expertRrcModule(int module) {
+        return module >= 0x2d6 && module <= 0x2db || module == 0x2de || module == 0x2df;
+    }
+
+    private static boolean expertNasModule(int module) {
+        return module == 0x14f || module == 0x150 || module == 0x131 || module == 0x132;
+    }
 
     private static int slot(int module) {
         for (int b : BASES) if (module == b || module == b + 1) return module - b;
@@ -400,6 +426,12 @@ final class OtaScan {
     /** EPS bearers per SIM seen in this recording: EBI → "EBI n QCI q (…) · GBR …". */
     @SuppressWarnings("unchecked")
     private final java.util.TreeMap<Integer, String>[] bearers = new java.util.TreeMap[]{new java.util.TreeMap<>(), new java.util.TreeMap<>()};
+    @SuppressWarnings("unchecked")
+    private final java.util.TreeMap<Integer, Integer>[] expertQci = new java.util.TreeMap[]{new java.util.TreeMap<>(), new java.util.TreeMap<>()};
+
+    java.util.Map<Integer, Integer> expertBearers(int slot) {
+        synchronized (recent) { return new java.util.TreeMap<>(expertQci[slot]); }
+    }
     /** 2G access procedure and (E)GPRS coding per SIM (GSM page). */
     final GsmAccess gsmAccess = new GsmAccess();
 
@@ -446,6 +478,15 @@ final class OtaScan {
             }
         }
         return t.length() > len;
+    }
+
+    java.util.List<String> expertSignal(int slot) {
+        synchronized (recent) { return new java.util.ArrayList<>(expertLteSignal[slot]); }
+    }
+
+    int[] expertRachConfig(int slot,int earfcn,int pci,long since) {
+        return expertRachAt[slot]>=since && expertRachEarfcn[slot]==earfcn && expertRachPci[slot]==pci
+            ?expertRachConfig[slot]:null;
     }
 
     /** Signalling list, filtered: LTE (RRC + NAS) or GSM. */

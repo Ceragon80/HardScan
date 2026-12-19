@@ -23,6 +23,7 @@ final class RadioGraphView extends View implements GraphPainter {
     private String hint;
     private int slot;
     private boolean carriers;
+    private int expert=-1;
     private boolean resetScroll;
     private final OverviewHistory overview = new OverviewHistory();
     java.util.function.Supplier<ScreenAudit> screenAudit;
@@ -30,6 +31,19 @@ final class RadioGraphView extends View implements GraphPainter {
     private final Rect visible = new Rect();
     private String source = "android_only";
 
+
+    void showExpert(int page) {
+        if (expert != page) resetScroll=true;
+        expert=page;
+        setContentDescription(page<0?null:ExpertLte.TITLES[page]);
+        requestLayout();
+        invalidate();
+    }
+
+    private float render(float width) {
+        return expert>=0?ExpertLte.draw(this,snap,overview,slot,expert,width,density)
+            :RadioGraph.draw(this,snap,width,density,hint,slot,carriers,overview);
+    }
 
     void showCarriers(boolean on) {
         if (on != carriers) resetScroll = true;
@@ -66,7 +80,7 @@ final class RadioGraphView extends View implements GraphPainter {
     @Override protected void onMeasure(int w, int h) {
         int width = MeasureSpec.getSize(w);
         canvas = null;
-        float height = RadioGraph.draw(this, snap, width, density, hint, slot, carriers, overview);
+        float height = render(width);
         // Keep the scroll range across gaps, without retaining any previous readings.
         if (!resetScroll && getParent() instanceof android.widget.ScrollView) {
             View scroll = (View)getParent();
@@ -85,7 +99,7 @@ final class RadioGraphView extends View implements GraphPainter {
         try {
             canvas = c;
             c.drawColor(RadioGraph.BG);
-            RadioGraph.draw(this, snap, getWidth(), density, hint, slot, carriers, overview);
+            render(getWidth());
             if(displayed!=null) writeScreen(audit);
         } finally {
             canvas = null;
@@ -96,15 +110,15 @@ final class RadioGraphView extends View implements GraphPainter {
     private void writeScreen(ScreenAudit audit) {
         try {
             RadioState.Sim sim=snap.sims[slot];
-            JSONObject meta=new JSONObject().put("sim",slot+1).put("pane",carriers?"carriers":"overview")
+            JSONObject meta=new JSONObject().put("sim",slot+1).put("pane",expert>=0?"lte_"+ExpertLte.KEYS[expert]:carriers?"carriers":"overview")
                 .put("source",source).put("values",displayed);
             if(sim.earfcn>=0) meta.put("earfcn",sim.earfcn);
             if(sim.pci>=0) meta.put("pci",sim.pci);
-            if(!carriers) {
+            if(expert==7 || expert<0&&!carriers) {
                 JSONObject ta=displayed.optJSONObject("ta_em");
                 String shown=ta==null?"—":ta.optString("shown","—");
                 String reason=!snap.fromModem?"not_modem":!sim.empty()&&!sim.lte()?"not_lte"
-                    : !"—".equals(shown)?shown.contains("↺")?"last_value":"shown":sim.emMacTaReason;
+                    : !"—".equals(shown)&&!ExpertLte.NA.equals(shown)?shown.contains("↺")?"last_value":"shown":sim.emMacTaReason;
                 meta.put("taReason",reason);
                 if(snap.unassignedEmTa!=null) meta.put("emEarfcn",snap.unassignedEmTa.earfcn)
                     .put("emPci",snap.unassignedEmTa.pci);

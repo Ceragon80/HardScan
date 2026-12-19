@@ -129,7 +129,10 @@ public final class RadioActivity extends Activity {
     private static final String UI_PREFS="ui", DEV_MODE="dev_mode";
     private LinearLayout devPage, normalPage;
     private RadioGraphView graph;
-    private TextView normalStatus, startButton, recordButton;
+    private TextView normalStatus, startButton, recordButton, expertDots;
+    private ScrollView graphScroll;
+    private int radioPanel; // -2 overview, -1 carriers, 0..11 LTE expert
+
     private boolean connectWanted, monitorSession;
     private long recordStartedMs, liveStartedMs;
     private boolean devMode, resumed;
@@ -170,7 +173,33 @@ public final class RadioActivity extends Activity {
         normalStatus.setEllipsize(android.text.TextUtils.TruncateAt.END);
         normalStatus.setPadding(ph,0,ph,(int)(4*dp));
         normalPage.addView(normalStatus);
-        ScrollView sc=new ScrollView(this);sc.setFillViewport(true);
+        ScrollView sc=new ScrollView(this) {
+            private float downX,downY;
+            private boolean swiping;
+            @Override public boolean dispatchTouchEvent(android.view.MotionEvent e) {
+                int a=e.getActionMasked();
+                if(a==android.view.MotionEvent.ACTION_DOWN) {
+                    downX=e.getX();downY=e.getY();swiping=false;
+                } else if(a==android.view.MotionEvent.ACTION_MOVE && radioPanel>=0) {
+                    float x=e.getX()-downX,y=e.getY()-downY;
+                    if(!swiping&&Math.abs(x)>22*dp&&Math.abs(x)>1.65f*Math.abs(y)) {
+                        swiping=true;
+                        android.view.MotionEvent cancel=android.view.MotionEvent.obtain(e);
+                        cancel.setAction(android.view.MotionEvent.ACTION_CANCEL);
+                        super.dispatchTouchEvent(cancel);cancel.recycle();
+                    }
+                    if(swiping)return true;
+                } else if(a==android.view.MotionEvent.ACTION_UP && swiping) {
+                    float x=e.getX()-downX;
+                    if(Math.abs(x)>50*dp)setRadioPanel(Math.max(0,Math.min(ExpertLte.TITLES.length-1,radioPanel+(x<0?1:-1))));
+                    swiping=false;
+                    return true;
+                }
+                return super.dispatchTouchEvent(e) || a==android.view.MotionEvent.ACTION_DOWN;
+            }
+        };
+        sc.setFillViewport(true);
+        graphScroll=sc;
         graph=new RadioGraphView(this);
         graph.screenAudit=()->liveSession==null?null:liveSession.screenAudit;
         LinearLayout tabs=new LinearLayout(this);
@@ -189,28 +218,58 @@ public final class RadioActivity extends Activity {
                     setPill(simTabs[j],"SIM "+(j+1),j==slot?RadioGraph.BLUE:0xff2a303a,true);
                     simTabs[j].setTextColor(j==slot?0xff0e1116:RadioGraph.TEXT);
                 }
-                sc.scrollTo(0,0);
                 getPreferences(0).edit().putInt("displaySlot",slot).apply();
             });
         }
         simTabs[getPreferences(0).getInt("displaySlot",0)==1?1:0].performClick();
-        TextView detail=pill("Несущие",0xff2a303a,RadioGraph.TEXT);
+        TextView detail=pill("Экран ▾",0xff2a303a,RadioGraph.TEXT);
         detail.setTextSize(14);
         detail.setPadding((int)(6*dp),(int)(9*dp),(int)(6*dp),(int)(9*dp));
         LinearLayout.LayoutParams detailLp=new LinearLayout.LayoutParams(0,-2,1.2f);
         detailLp.leftMargin=(int)(8*dp);
         tabs.addView(detail,detailLp);
-        detail.setOnClickListener(v->{
-            boolean on=!detail.isSelected();
-            detail.setSelected(on);
-            setPill(detail,on?"Обзор":"Несущие",on?RadioGraph.BLUE:0xff2a303a,true);
-            detail.setTextColor(on?0xff0e1116:RadioGraph.TEXT);
-            graph.showCarriers(on);
-            sc.scrollTo(0,0);
-        });
+        detail.setOnClickListener(v->chooseRadioPanel());
         normalPage.addView(tabs);
         sc.addView(graph,new FrameLayout.LayoutParams(-1,-2));
         normalPage.addView(sc,new LinearLayout.LayoutParams(-1,0,1));
+        expertDots=new TextView(this);
+        expertDots.setGravity(Gravity.CENTER);
+        expertDots.setTextSize(15);
+        expertDots.setMinHeight((int)(34*dp));
+        expertDots.setOnClickListener(v->chooseRadioPanel());
+        normalPage.addView(expertDots,new LinearLayout.LayoutParams(-1,-2));
+        int saved=getPreferences(0).getInt("radioPanel",0);
+        setRadioPanel(Math.max(-2,Math.min(ExpertLte.TITLES.length-1,saved)));
+    }
+
+    private void chooseRadioPanel() {
+        String[] names=new String[ExpertLte.TITLES.length+2];
+        names[0]="Обзор · Radio Lab";
+        names[1]="Несущие · Radio Lab";
+        System.arraycopy(ExpertLte.TITLES,0,names,2,ExpertLte.TITLES.length);
+        new android.app.AlertDialog.Builder(this).setTitle("Экран Radio Lab")
+            .setSingleChoiceItems(names,radioPanel+2,(d,w)->{setRadioPanel(w-2);d.dismiss();})
+            .setNegativeButton("Закрыть",null).show();
+    }
+
+    private void setRadioPanel(int page) {
+        radioPanel=page;
+        graph.showCarriers(page==-1);
+        graph.showExpert(page);
+        graphScroll.scrollTo(0,0);
+        expertDots.setVisibility(page>=0?View.VISIBLE:View.GONE);
+        if(page>=0) {
+            android.text.SpannableStringBuilder s=new android.text.SpannableStringBuilder();
+            for(int i=0;i<ExpertLte.TITLES.length;i++) {
+                if(i>0)s.append("  ");
+                int at=s.length();
+                s.append("●");
+                s.setSpan(new android.text.style.ForegroundColorSpan(i==page?0xff13c5dd:0xff505050),at,s.length(),0);
+            }
+            expertDots.setText(s);
+            expertDots.setContentDescription(ExpertLte.TITLES[page]+": "+(page+1)+" из "+ExpertLte.TITLES.length+". Выбрать экран");
+        }
+        getPreferences(0).edit().putInt("radioPanel",page).apply();
     }
 
     private TextView pill(String text,int bg,int fg){

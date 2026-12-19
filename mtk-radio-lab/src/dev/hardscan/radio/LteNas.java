@@ -9,7 +9,7 @@ import java.util.Locale;
 final class LteNas {
     private LteNas() {}
 
-    /** {json fields, text} or null. */
+    /** {json fields, text[, QCI for a validated EPS QoS IE]} or null. */
     static String[] decode(String name, byte[] r, int d, int n) {
         try {
             if ((r[d] & 15) == 2 && n >= 3) return esm(r, d, d + n);
@@ -54,7 +54,9 @@ final class LteNas {
             j.append(",\"mbrUlKbps\":").append(mu).append(",\"mbrDlKbps\":").append(md).append(",\"gbrUlKbps\":").append(gu).append(",\"gbrDlKbps\":").append(gd);
             t.append(" · GBR ").append(gu).append('/').append(gd).append(" кбит/с");
         }
-        return new String[]{j.toString(), t.toString()};
+        return len>=1 && qos+1+len<=end && q>0
+            ?new String[]{j.toString(), t.toString(), Integer.toString(q)}
+            :new String[]{j.toString(), t.toString()};
     }
 
     /** Bit rate (9.9.4.3, octets 4–7): 1–63 kbps, 64–568 in 8 kbps steps, 576–8640 in 64 kbps steps; 0xff = 0. */

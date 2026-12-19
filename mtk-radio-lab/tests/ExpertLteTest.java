@@ -1,0 +1,62 @@
+package dev.hardscan.radio;
+
+import java.util.LinkedHashMap;
+import java.util.HashMap;
+import java.util.Map;
+import org.json.JSONObject;
+
+public final class ExpertLteTest {
+    private static final class Painter implements GraphPainter {
+        final Map<String, Float> labels = new LinkedHashMap<>();
+        final Map<String,String> samples = new HashMap<>();
+        public void rect(float l,float t,float r,float b,float radius,int color) {}
+        public void line(float x,float y,float x1,float y1,float width,int color) {}
+        public void polyline(float[] xy,int n,float w,int c) {}
+        public void polygon(float[] xy,int n,int c) {}
+        public float measure(String s,float size,boolean bold) { return s.length()*size*.53f; }
+        public float text(String s,float x,float y,float size,boolean bold,int color,int align) {
+            float width=measure(s,size,bold);
+            float left=align==CENTER?x-width/2:align==RIGHT?x-width:x;
+            check(left>=0 && left+width<=321,"overflow: "+s);
+            labels.putIfAbsent(s,y);
+            return width;
+        }
+        public void observation(String key,String value,float y) { samples.put(key,value); }
+    }
+    private static void check(boolean good,String why) { if(!good)throw new AssertionError(why); }
+    private static Painter paint(RadioState.Snap snap,int slot,int page) {
+        Painter p=new Painter();
+        ExpertLte.draw(p,snap,null,slot,page,320,1);
+        return p;
+    }
+    public static void main(String[] args) throws Exception {
+        RadioState.Snap snap=new RadioState.Snap();
+        snap.nowMs=6000;
+        snap.fromModem=true;
+        RadioState.Sim a=snap.sims[0],b=snap.sims[1];
+        a.tech=b.tech="LTE";a.earfcn=525;b.earfcn=1575;a.pci=54;b.pci=56;
+        a.emMacTa=0;a.emMacTaAt=2000;b.emMacTa=11;b.emMacTaAt=5999;
+        a.rsrp=-111;b.rsrp=-105;
+        a.dlMbps=0;a.ulMbps=-1;
+        for(int page=0;page<ExpertLte.TITLES.length;page++){
+            Painter empty=paint(null,0,page),filled=paint(snap,0,page);
+            check(empty.labels.containsKey(ExpertLte.TITLES[page]),"missing expert panel "+page);
+            check(empty.labels.containsKey("n/a")&&filled.labels.containsKey("-111 dBm"),"fixed fields "+page);
+            check(empty.labels.get("RSRP").equals(filled.labels.get("RSRP")), "layout jumps with input "+page);
+            Painter two=paint(snap,1,page);
+            check(two.labels.containsKey("-105 dBm")&&!two.labels.containsKey("-111 dBm"),"wrong SIM "+page);
+        }
+        Painter one=paint(snap,0,7),two=paint(snap,1,7);
+        check("0 ↺4с".equals(one.samples.get("ta_em"))&&"11".equals(two.samples.get("ta_em")),"TA age/zero/SIM");
+        check("n/a".equals(paint(null,0,7).samples.get("ta_em")),"TA missing not zero");
+        check(paint(snap,0,9).labels.containsKey("0.00 Mbps"),"measured zero throughput");
+        RadioState.Carrier c=new RadioState.Carrier();
+        c.measuredUntil=6500;c.ri=2;c.tm=4;a.primaryCard=c;
+        Painter spatial=paint(snap,0,5);
+        check(spatial.labels.containsKey("RI (reported)")&&spatial.labels.containsKey("2")&&!spatial.labels.containsKey("Rank 2"),"RI is not actual Rank");
+        JSONObject event=new JSONObject("{\"source\":\"mtk.live.ui_state\",\"elapsedMs\":1,\"screen\":{\"sim\":1,\"source\":\"modem\",\"pane\":\"lte_cells\",\"values\":{\"ta_em\":{\"shown\":\"n/a\",\"visible\":true},\"private\":{\"shown\":\"123\"}}}}");
+        JSONObject values=UiScreenTrace.export(event).getJSONObject("screen").getJSONObject("values");
+        check(values.length()==1&&"missing".equals(values.getJSONObject("ta_em").getString("state")),"typed export and n/a");
+        System.out.println("PASS 12 LTE panels, 320 dp bounds, two SIMs, TA age and zero, RI separation, audited n/a");
+    }
+}

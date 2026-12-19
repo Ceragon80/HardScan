@@ -1,0 +1,406 @@
+package dev.hardscan.radio;
+
+import java.util.List;
+import java.util.Locale;
+
+/** Fixed expert pages. All readings come from the selected slot; unsupported counters are not guessed. */
+final class ExpertLte {
+    static final String NA="n/a";
+    static final String[] TITLES={"LTE Cell Graphing","LTE RACH Analysis","EUTRA Sessions","LTE MIMO",
+        "LTE CA Matrix UL","LTE MIMO Spatial","LTE CA Matrix DL","LTE Cell Table",
+        "LTE Cell Configurations","LTE Data Metrics","LTE Dedicated Mode","Signaling"};
+    static final String[] KEYS={"graph","rach","sessions","mimo","ca_ul","spatial","ca_dl","cells","config","data","dedicated","signaling"};
+    private static final int BG=0xff131313, CARD=0xff414141, DIM=0xff9a9a9a, TEXT=0xffe1e1e1, GRID=0xff343434;
+    private static final int BLUE=0xff249dcc, RED=0xffe34d51, AMBER=0xffffbc41, VIOLET=0xffab6cd0, GREEN=0xff88b324;
+    private final GraphPainter p;
+    private final float w,d;
+    private final RadioState.Snap snap;
+    private final RadioState.Sim s,meta;
+    private final RadioState.Carrier pc,sc;
+    private final OverviewHistory.Cell last;
+    private final int slot;
+    private final long now;
+    private float y;
+
+    static float draw(GraphPainter p,RadioState.Snap snap,OverviewHistory history,int slot,int page,float width,float density) {
+        return new ExpertLte(p,snap,history,slot,width,density).draw(page);
+    }
+    private ExpertLte(GraphPainter p,RadioState.Snap snap,OverviewHistory history,int slot,float w,float d) {
+        this.p=p; this.snap=snap; this.w=w; this.d=d; this.slot=slot; now=snap==null?0:snap.nowMs;
+        RadioState.Sim m=snap==null?null:snap.sims[slot];
+        s=m!=null&&m.lte()?m:new RadioState.Sim();
+        meta=snap==null?null:snap.metadata[slot];
+        last=history==null?null:history.cell(slot);
+        RadioState.Carrier a=s.primaryCard,b=null;
+        for(RadioState.Carrier c:s.carriers) {
+            if(c.primary) { if(a==null) a=c; }
+            else if(b==null || c.index<=1 && b.index>1) b=c;
+        }
+        pc=a; sc=b;
+    }
+    private float draw(int page) {
+        p.rect(0,0,w,720*d,0,BG);
+        y=3*d;
+        p.rect(3*d,y,w-3*d,y+82*d,4*d,CARD);
+        String rsrp=held("RSRP",s.rsrp," dBm"), sinr=held("SINR",s.sinr," dB");
+        grid(new String[]{"EARFCN","PCI","RSRP","SINR"},new String[]{positive(s.earfcn),pci(s.pci),
+            rsrp,sinr},new int[]{0,0,AMBER,AMBER},40);
+        p.observation("rsrp",rsrp,y-9*d);p.observation("sinr",sinr,y-9*d);
+        grid(new String[]{"PLMN","Band","TAC","ECellID"},new String[]{plmn(),band(),positive(tac()),positive(eci())},null,40);
+        y+=10*d;
+        title(TITLES[page]);
+        switch(page) {
+            case 0: chart("Сигнал и мощность",new String[]{"RSRP","RSRP S1","RSSI","RSSI S1","SINR","SINR S1","PUSCH TxPower"},
+                new String[]{"dBm","dBm","dBm","dBm","dB","dB","dBm"},
+                new int[]{BLUE,0xff59bdd7,RED,0xffbc2929,AMBER,0xffff8f20,VIOLET},false); break;
+            case 1: rach(); break;
+            case 2: sessions(); break;
+            case 3: mimo(); break;
+            case 4: matrix(true); break;
+            case 5: spatial(); break;
+            case 6: matrix(false); break;
+            case 7: cells(); break;
+            case 8: config(); break;
+            case 9: data(); break;
+            case 10: dedicated(); break;
+            case 11: signaling(); break;
+            default: throw new IllegalArgumentException("page");
+        }
+        return y+14*d;
+    }
+    private void title(String name) {
+        y+=24*d; text(name,w/2,y,21,true,TEXT,GraphPainter.CENTER,w-12*d); y+=13*d;
+    }
+    private void text(String t,float x,float yy,float size,boolean bold,int color,int align,float available) {
+        if(t==null||t.isEmpty())t=NA;
+        float q=size*d;
+        while(q>8*d && p.measure(t,q,bold)>available)q-=d/2;
+        p.text(t,x,yy,q,bold,color,align);
+    }
+    private void grid(String[] keys,String[] vals,int[] colors,int height) {
+        float c=w/keys.length;
+        for(int i=0;i<keys.length;i++) {
+            float mid=(i+.5f)*c;
+            text(keys[i],mid,y+13*d,12,false,DIM,GraphPainter.CENTER,c-8*d);
+            int col=colors==null?0:colors[i];
+            if(col!=0) {
+                float f=meter(keys[i],vals[i]);
+                if(f>=0)bar(i*c+4*d,y+17*d,c-8*d,18*d,f,col);
+            }
+            text(vals[i],mid,y+31*d,14,false,TEXT,GraphPainter.CENTER,c-10*d);
+        }
+        y+=height*d;
+    }
+    private void pair(String a,String av,String b,String bv) {
+        grid(new String[]{a,b},new String[]{av,bv},null,42);
+    }
+    private static int muted(int col) { return 0xff000000|((col&0x00fefefe)>>>1); }
+    private void row(String label,String... vals) {
+        float left=.41f*w, col=(w-left)/vals.length;
+        text(label,8*d,y+17*d,13,false,DIM,GraphPainter.LEFT,left-12*d);
+        for(int i=0;i<vals.length;i++) {
+            float f=meter(label,vals[i]);
+            if(f>=0)bar(left+i*col+3*d,y+3*d,col-6*d,19*d,f,
+                label.contains("TxPower")?RED:label.contains("Error")||label.contains("BLER")?(f<.2f?GREEN:AMBER):
+                label.equals("SINR")?AMBER:BLUE);
+            text(vals[i],left+(i+.5f)*col,y+17*d,14,false,TEXT,GraphPainter.CENTER,col-6*d);
+        }
+        y+=25*d;
+    }
+    private void bar(float x,float y,float width,float height,float f,int color) {
+        p.rect(x,y,x+width,y+height,2*d,0xff1a1a1a);
+        p.rect(x,y,x+Math.max(2*d,width*f),y+height,2*d,muted(color));
+    }
+    private static float meter(String label,String v) {
+        if(v==null||NA.equals(v)||v.contains(" / "))return -1;
+        float min,max;
+        if(label.equals("RSRP")){ min=-140;max=-75; }
+        else if(label.equals("SINR")){ min=-10;max=30; }
+        else if(label.contains("TxPower")){ min=-30;max=26; }
+        else if(label.contains("Error")||label.contains("BLER")){ min=0;max=100; }
+        else if(label.equals("MCS")){ min=0;max=31; }
+        else return -1;
+        try { return Math.max(0,Math.min(1,(Float.parseFloat(v.split(" ",2)[0])-min)/(max-min))); }
+        catch(NumberFormatException ignored) { return -1; }
+    }
+    private void heads(String... names) { row("",names); }
+    private void legend(String caption) { text(caption,9*d,y+13*d,11,false,DIM,GraphPainter.LEFT,w-18*d); y+=21*d; }
+    private static boolean valid(int v) { return v!=RadioState.NONE&&v!=-255&&v!=255; }
+    static String metric(int v,String unit) { return valid(v)?v+unit:NA; }
+    private static String positive(int v) { return v>=0?Integer.toString(v):NA; }
+    private static String pci(int v) { return v>=0&&v<=503?String.format(Locale.ROOT,"%03d / %d",v,v%3):NA; }
+    private static String val(String v) { return v==null||v.trim().isEmpty()||v.equals("—")?NA:v; }
+    private String timed(String v,long at) { return NA.equals(v)||at<=0||at>now?NA:now-at<=3000?v:v+" ↺"+(now-at)/1000+"с"; }
+    private String held(String k,int v,String unit) {
+        if(valid(v))return metric(v,unit);
+        OverviewHistory.Reading r=last==null?null:last.get(k);
+        return r==null?NA:timed(r.value+unit,r.at);
+    }
+    private String heldRate(String k,double v) {
+        if(v>=0)return rate(v);
+        OverviewHistory.Reading r=last==null?null:last.get(k);
+        return r==null?NA:timed(rate((Double)r.value),r.at);
+    }
+    private int eci() { return s.eci>0?s.eci:meta!=null&&meta.eci>0?meta.eci:s.lastEci; }
+    private int tac() { return s.tac>0?s.tac:meta!=null&&meta.tac>0?meta.tac:s.lastTac; }
+    private String plmn() { return val(s.networkCode!=null?s.networkCode:meta==null?null:meta.networkCode); }
+    private int bandNumber() {
+        if(s.band>0)return s.band;
+        double[] b=RadioState.lteBand(s.earfcn);
+        return b==null?RadioState.NONE:(int)b[0];
+    }
+    private String band() { int b=bandNumber();return b>0?String.format(Locale.ROOT,"B%02d",b):NA; }
+    private String bw() { return bw(s.bwMHz>0?s.bwMHz:pc==null?0:pc.bwMHz); }
+    private static String bw(double v) { return v>0?RadioState.mhz(v)+" MHz":NA; }
+    private static String rate(double v) { return v>=0&&Double.isFinite(v)?String.format(Locale.ROOT,"%.2f Mbps",v):NA; }
+    private static String ph(int v) { return valid(v)?v+" %":NA; }
+    private String dlFreq() { double f=RadioState.dlMHz("LTE",s.earfcn);return Double.isNaN(f)?NA:s.earfcn+" / "+RadioState.mhz(f)+" MHz"; }
+    private static String channel(RadioState.Carrier c) { return c!=null&&c.index>=0?positive(c.channel)+" / "+positive(c.pci):NA; }
+    private String cField(RadioState.Carrier c,int i,String unit) {
+        if(c==null)return NA;
+        int[] current={c.rsrp,c.rsrq,c.sinr,c.cqi0,c.cqi1,c.ri,c.tm};
+        if(valid(current[i])&&c.measuredUntil>=now&&c.measuredUntil>0)return metric(current[i],unit);
+        return c.time[i]>0 ? timed(metric(c.shown[i],unit),c.time[i]):NA;
+    }
+    private String cw(RadioState.Carrier c,int cw,boolean bler) {
+        if(c==null)return NA;
+        RadioState.DlRow row=bler?c.errors[cw]:c.dl[cw];
+        if(row==null||!row.bound||row.at>now||row.at<=0||now-row.at>RadioState.STREAM_TIMEOUT||bler&&row.tb<=0)return NA;
+        return timed(bler?row.bler+" %":rate(row.bps/1e6),row.at);
+    }
+    private String mod() {
+        if(s.mcsDl<0||s.mcsUntil<=0||now>s.mcsUntil||s.mcsMissing)return NA;
+        return val(s.modDl);
+    }
+    private String mcs() { return s.mcsDl>=0&&s.mcsUntil>0&&now<=s.mcsUntil&&!s.mcsMissing?""+s.mcsDl:NA; }
+    private String tx(boolean pucch) {
+        LteL1Stream.Tx t=s.tx;
+        if(t==null)return NA;
+        long at=pucch?t.pucchAt:t.puschAt;
+        return at<s.displaySince?NA:timed(metric(pucch?t.pucch:t.pusch," dBm"),at);
+    }
+    private static String[] splitRx(String r) {
+        String[] a={NA,NA};
+        if(r==null)return a;
+        String[] words=r.split(" / ");
+        for(int i=0;i<2&&i<words.length;i++)a[i]=val(words[i]);
+        return a;
+    }
+    private String[] rx(RadioState.Carrier c,int i) {
+        if(c==null)return splitRx(null);
+        String[] r={c.rxPower,c.rxSinr,c.rxRssi};
+        String[] v=splitRx(r[i]==null?c.lastRx[i]:r[i]);
+        if(r[i]==null) for(int j=0;j<2;j++)v[j]=timed(v[j],c.rxTime[i]);
+        return v;
+    }
+    private void rx(String label,int i) {
+        String[] a=rx(pc,i),b=rx(sc,i);
+        row(label,a[0],a[1],b[0],b[1]);
+    }
+    private void mimo() {
+        heads("PCC Rx0","PCC Rx1","SCC Rx0","SCC Rx1");
+        row("eNB Tx / Dev. Rx",NA,NA,NA,NA);
+        rx("RSSI, dBm",2); rx("SINR, dB",1); rx("RSRP, dBm",0);
+        row("RSRQ, dB",NA,NA,NA,NA);
+        title("eNB TX Antenna Differences");
+        heads("Frame Timing Rx1/Rx2","Difference");
+        row(positive(s.earfcn),NA,NA);
+        row(sc==null?NA:positive(sc.channel),NA,NA);
+        emptyChart("Carrier 1 · Carrier 2","dB");
+    }
+    private void spatial() {
+        pair("Spatial Rank",NA,"Band",band());
+        pair("TM Mode DL",cField(pc,6,""),"PMI",NA);
+        row("RI (reported)",cField(pc,5,""));
+        grid(new String[]{"Rank 1 Usage","Rank 2 Usage","Rank 3 Usage","Rank 4 Usage"},
+            new String[]{NA,NA,NA,NA},null,41);
+        emptyChart("Rank1 / Rank2 / Rank3 / Rank4 Usage","%");
+    }
+    private void matrix(boolean ul) {
+        if(!ul) {
+            int observed=0;
+            for(RadioState.Carrier c:s.carriers)
+                if(c.active && c.measuredUntil>0 && now<=c.measuredUntil)observed++;
+            legend(observed>0?"Измеренных несущих: "+observed:"Измеренных несущих: "+NA);
+        } else row("UL_CA",NA);
+        heads("Downlink","Uplink");
+        row("Throughput",heldRate("DL",s.dlMbps),heldRate("UL",s.ulMbps));
+        row("RB",NA,NA);row("MCS",mcs(),NA);row("Modulation",mod(),NA);
+        row("Rx/Tx Error · BLER SIM",held("BLER DL",s.blerDl," %"),held("BLER UL",s.blerUl," %"));
+        heads("PCell","SCell");
+        if(ul) {
+            row("EARFCN",pc!=null&&pc.ulReportedAt>0&&now-pc.ulReportedAt<=RadioState.STREAM_TIMEOUT?positive(pc.channel+18000):NA,NA);
+            row("Band/Width",NA,NA);row("TxPower · PUSCH SIM",tx(false),NA);row("ReTx Rate",NA,NA);
+            for(String key:new String[]{"RB","Antennas","Hopping","Modulation","MCS","CQI","16Q Usage","64Q Usage","256Q Usage","Throughput"})row(key,NA,NA);
+        } else {
+            row("EARFCN/PCI",s.earfcn>=0&&s.pci>=0?s.earfcn+" / "+s.pci:NA,channel(sc));
+            row("Band/Width",combine(band(),bw()),sc==null?NA:combine(band(sc.channel),bw(sc.bwMHz)));
+            row("SINR",held("SINR",s.sinr," dB"),cField(sc,2," dB"));
+            row("Ant. eNB Tx/Dev. Rx",NA,NA);
+            row("Trans. Mode",cField(pc,6,""),cField(sc,6,""));
+            row("BLER CW0 / CW1",combine(cw(pc,0,true),cw(pc,1,true)),combine(cw(sc,0,true),cw(sc,1,true)));
+            row("Rank",NA,NA);row("RI (reported)",cField(pc,5,""),cField(sc,5,""));
+            row("Thpt Cwd0",cw(pc,0,false),cw(sc,0,false));row("Thpt Cwd1",cw(pc,1,false),cw(sc,1,false));
+            row("RB",NA,NA);row("CQI Cwd0/1",combine(cField(pc,3,""),cField(pc,4,"")),combine(cField(sc,3,""),cField(sc,4,"")));
+            row("Mod. 0/1",NA,NA);row("Thpt",sumCw(pc),sumCw(sc));
+            row("Rank3 Usage",NA,NA);row("Rank4 Usage",NA,NA);
+        }
+    }
+    private String sumCw(RadioState.Carrier c) {
+        if(c==null||NA.equals(cw(c,0,false))||NA.equals(cw(c,1,false))||c.dl[0].at!=c.dl[1].at)return NA;
+        return timed(rate((c.dl[0].bps+c.dl[1].bps)/1e6),c.dl[0].at);
+    }
+    private static String combine(String a,String b) { return NA.equals(a)&&NA.equals(b)?NA:a+" / "+b; }
+    private static String band(int f) {
+        double[] b=RadioState.lteBand(f);return b==null?NA:"B"+(int)b[0];
+    }
+    private void cells() {
+        row("LTE Band",band());row("Antenna eNB Tx/Dev. Rx",NA);
+        row("EARFCN/Freq DL",dlFreq());row("Bandwidth",bw());row("Carrier RSSI",held("RSSI",s.rssi," dBm"));
+        row("PUSCH/PUCCH TxPower",tx(false),tx(true));row("PDSCH BLER · SIM",held("BLER DL",s.blerDl," %"));
+        String ta=timed(positive(s.emMacTa),s.emMacTaAt);
+        row("Timing Advance · EM MAC",ta);
+        p.observation("ta_em",ta,y-8*d);
+        row("Timing Advance · RAR",timed(val(s.accessTa),s.accessTaAt));
+        RadioState.Sim a=snap==null?null:snap.androidReference[slot];
+        String android=a!=null&&a.lte()&&a.earfcn>=0&&a.earfcn==s.earfcn&&a.pci>=0&&a.pci==s.pci?
+            timed(val(a.ta!=null?a.ta:a.lastTa),a.ta!=null?a.taAt:a.lastTaAt):NA;
+        row("Timing Advance · Android",android);
+        title("Serving & Neighbour Cells");
+        cellRow("","Band","EARFCN","PCI","RSRP","RSRQ",true);
+        cellRow("P",band(),positive(s.earfcn),pci(s.pci),held("RSRP",s.rsrp,""),held("RSRQ",s.rsrq,""),false);
+        for(int i=0;i<8;i++) {
+            RadioState.Neighbour n=i<s.neighbours.size()?s.neighbours.get(i):null;
+            String[] ids=n==null||n.label==null?new String[0]:n.label.split("/");
+            int fc=ids.length>=2?number(ids[0]):RadioState.NONE, id=ids.length>=2?number(ids[1]):RadioState.NONE;
+            cellRow("N",band(fc),positive(fc),pci(id),n==null?NA:metric(n.level,""),n==null?NA:metric(n.quality,""),false);
+        }
+    }
+    private static int number(String s) { try{return Integer.parseInt(s.trim());}catch(NumberFormatException e){return RadioState.NONE;} }
+    private void cellRow(String t,String b,String f,String pci,String l,String q,boolean head) {
+        String[] cells={t,b,f,pci,l,q};float[] x={.035f,.145f,.315f,.515f,.715f,.90f};
+        for(int i=0;i<cells.length;i++)if(!cells[i].isEmpty())text(cells[i],x[i]*w,y+17*d,head?11:13,false,head?DIM:TEXT,GraphPainter.CENTER,w*.16f);
+        p.line(6*d,y+22*d,w-6*d,y+22*d,0.6f*d,GRID);
+        y+=24*d;
+    }
+    private void config() {
+        double[] b=RadioState.lteBand(s.earfcn);
+        String duplex=b==null?NA:b[4]==0?"TDD":b[4]>0?"FDD":"SDL";
+        pair("Duplex Mode",duplex,"3GPP Band Number",band());
+        grid(new String[]{"MME Group","MME Code","TMSI"},new String[]{NA,NA,NA},null,43);
+        grid(new String[]{"Phy Cell ID","PhyCellID Group","PhyID"},
+            new String[]{positive(s.pci),s.pci>=0?positive(s.pci/3):NA,s.pci>=0?positive(s.pci%3):NA},null,43);
+        pair("EARFCN / Frequency DL",dlFreq(),"Bandwidth DL",bw());
+        pair("Cell ID",positive(eci()),"eNB/Cell",eci()>0?(eci()>>8)+" / "+(eci()&255):NA);
+        pair("Frame Timing Rx1",NA,"Frame Timing Rx2",NA);
+        pair("S1 Frame Timing Rx1",NA,"S1 Frame Timing Rx2",NA);
+        pair("APN",NA,"AMBR DL/UL",NA);
+        row("P-CSCF #1",NA);row("P-CSCF #2",NA);row("Bands",NA);
+    }
+    private void data() {
+        pair("Thput DL",heldRate("DL",s.dlMbps),"Thput UL",heldRate("UL",s.ulMbps));
+        heads("EARFCN","B/W","Thput","BLER");
+        row("D · SIM",positive(s.earfcn),combine(band(),bw()),heldRate("DL",s.dlMbps),held("BLER DL",s.blerDl," %"));
+        row("U · SIM",pc!=null&&pc.ulReportedAt>0&&now-pc.ulReportedAt<=RadioState.STREAM_TIMEOUT?positive(pc.channel+18000):NA,
+            NA,heldRate("UL",s.ulMbps),held("BLER UL",s.blerUl," %"));
+        chart("Скорость",new String[]{"Thput DL","Thput UL"},new String[]{"Mbps","Mbps"},new int[]{RED,BLUE},true);
+    }
+    private void dedicated() {
+        grid(new String[]{"Norm DL CP","Ext DL CP","Current UL CP"},new String[]{NA,NA,NA},null,42);
+        grid(new String[]{"RS SINR","PUSCH TxPower","PUCCH TxPower"},new String[]{held("SINR",s.sinr," dB"),tx(false),tx(true)},null,42);
+        grid(new String[]{"QPSK DL","16QAM DL","64QAM DL","QPSK UL","16QAM UL","64QAM UL"},
+            new String[]{NA,NA,NA,NA,NA,NA},null,42);
+        grid(new String[]{"256QAM DL","1024QAM DL","256QAM UL"},new String[]{NA,NA,NA},null,42);
+        emptyChart("64QAM / 256QAM / 1024QAM DL", "%");
+        legend("64QAM / 256QAM UL · Resource Blocks: "+NA);
+    }
+    private void emptyChart(String names,String unit) {
+        legend(names+" · "+unit);
+        float top=y+6*d,height=198*d;plotGrid(top,height);
+        text(NA,w/2,top+height/2,17,false,DIM,GraphPainter.CENTER,w-10*d);y=top+height+17*d;
+    }
+    private void plotGrid(float top,float height) {
+        for(int i=0;i<=6;i++) {
+            float x=20*d+(w-30*d)*i/6;
+            p.line(x,top,x,top+height,0.8f*d,GRID);
+            text(i==6?"0":"−"+(60-i*10),x,top+height+13*d,9,false,DIM,GraphPainter.CENTER,29*d);
+        }
+        for(int i=0;i<=4;i++)p.line(20*d,top+height*i/4,w-10*d,top+height*i/4,0.8f*d,GRID);
+    }
+    private void chart(String caption,String[] labels,String[] units,int[] colors,boolean speed) {
+        legend(caption+" · 60 с");
+        List<RadioState.Point> points=snap==null?java.util.Collections.emptyList():snap.history[slot];
+        boolean[] known=new boolean[labels.length];
+        double max=1;
+        for(RadioState.Point q:points) if(q.ms>=now-60000&&q.ms<=now) {
+            if(speed&&q.lte) {
+                known[0]|=q.dl>=0;known[1]|=q.ul>=0;
+                max=Math.max(max,Math.ceil(Math.max(q.dl,q.ul)));
+            } else if(!speed)for(int k=0;k<known.length;k++)known[k]|=q.rf[k]!=RadioState.NONE;
+        }
+        for(int i=0;i<labels.length;i+=2) {
+            for(int j=i;j<Math.min(labels.length,i+2);j++) {
+                float x=w/2*(j%2)+12*d;
+                p.rect(x,y+4*d,x+8*d,y+11*d,1*d,colors[j]);
+                text(labels[j]+" · "+(known[j]?units[j]:NA),x+12*d,y+11*d,11,false,TEXT,GraphPainter.LEFT,w/2-28*d);
+            }
+            y+=16*d;
+        }
+        float top=y+7*d,height=250*d; plotGrid(top,height);
+        boolean any=false;
+        for(int k=0;k<labels.length;k++) {
+            float lastX=0,lastY=0;long lastT=-1;
+            double min=speed?0:k==4||k==5?-20:k==6?-30:-140;
+            double hi=speed?max:k==4||k==5?35:k==6?26:-40;
+            for(RadioState.Point q:points) {
+                if(q.ms<now-60000||q.ms>now)continue;
+                double value=speed?(!q.lte?-1:k==0?q.dl:q.ul):q.rf[k];
+                if(value==RadioState.NONE||speed&&value<0){lastT=-1;continue;}
+                float x=(float)(20*d+(w-30*d)*(q.ms-(now-60000))/60000);
+                float yy=(float)(top+height*(1-(Math.max(min,Math.min(hi,value))-min)/(hi-min)));
+                if(lastT>=0&&q.ms-lastT<=2200) {
+                    p.line(lastX,lastY,x,lastY,1.3f*d,colors[k]);p.line(x,lastY,x,yy,1.3f*d,colors[k]);
+                } else p.rect(x-d,yy-d,x+d,yy+d,d,colors[k]);
+                lastX=x;lastY=yy;lastT=q.ms;any=true;
+            }
+        }
+        if(speed)for(int i=0;i<=4;i++)text(RadioState.mhz(max*(4-i)/4),21*d,top+height*i/4-2*d,9,false,DIM,GraphPainter.LEFT,44*d);
+        else legendAt("RSRP/RSSI −140…−40 dBm · SINR −20…35 dB · Tx −30…26 dBm",top+height+31*d);
+        if(!any)text(NA,w/2,top+height/2,17,false,DIM,GraphPainter.CENTER,w-10*d);
+        y=top+height+(speed?20:38)*d;
+    }
+    private void legendAt(String text,float at) { text(text,8*d,at,10,false,DIM,GraphPainter.LEFT,w-16*d); }
+    private ExpertLteEvents events() { return snap==null||snap.expertEvents==null?ExpertLteEvents.EMPTY:snap.expertEvents; }
+    private void rach() {
+        String[] a=events().rach(slot);
+        grid(new String[]{"RRC State"},new String[]{!NA.equals(at(a,0))?at(a,0):val(s.rrc)},null,44);
+        grid(new String[]{"Reason"},new String[]{at(a,1)},null,44);
+        pair("C-RNTI",at(a,2),"RA-RNTI",at(a,3));
+        pair("Initial Tx Power",at(a,4),"Current Tx Power",at(a,5));
+        pair("Max Preambles",at(a,6),"Preamble Step",at(a,7));
+        pair("Retry Counter",at(a,8),"Access Delay",at(a,9));
+        grid(new String[]{"Type"},new String[]{at(a,10)},null,44);
+        grid(new String[]{"Result"},new String[]{at(a,11)},null,44);
+        grid(new String[]{"Contention Resolution Timer"},new String[]{at(a,12)},null,44);
+    }
+    private void sessions() {
+        row("GUTI",NA); String[][] a=events().sessions(slot);
+        for(int i=0;i<3;i++) {
+            title("Session #"+(i+1));String[] b=i<a.length?a[i]:new String[0];
+            grid(new String[]{"Context","QCI","BearerID","State"},new String[]{at(b,0),at(b,1),at(b,2),at(b,3)},null,42);
+            pair("APN",at(b,4),"AMBR DL/UL",at(b,5));row("PDN IP",at(b,6));
+        }
+    }
+    private static String at(String[] a,int i) { return i<a.length?val(a[i]):NA; }
+    private void signaling() {
+        List<String> a=events().signaling(slot);
+        for(int i=0;i<14;i++) {
+            String[] parts=i<a.size()?a.get(i).split("\n",2):new String[0];
+            p.rect(7*d,y+4*d,40*d,y+33*d,2*d,i<a.size()?0xff526c79:0xff222222);
+            text("LTE",23*d,y+23*d,11,false,TEXT,GraphPainter.CENTER,30*d);
+            text(at(parts,0),48*d,y+16*d,14,false,TEXT,GraphPainter.LEFT,w-56*d);
+            if(parts.length>1)text(parts[1],48*d,y+31*d,11,false,DIM,GraphPainter.LEFT,w-56*d);
+            p.line(6*d,y+37*d,w-6*d,y+37*d,.7f*d,GRID);y+=38*d;
+        }
+    }
+}

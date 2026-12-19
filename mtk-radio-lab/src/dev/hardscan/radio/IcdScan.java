@@ -172,6 +172,29 @@ final class IcdScan {
     private final long[] anchor = new long[2], taMs = new long[2], taBoundary = new long[2];
     private String[] rachText = new String[2];
     private final long[] rachMs = new long[2];
+    private final String[][] expertRach = new String[2][];
+    private final long[] expertRachEpoch = new long[2];
+
+    String[] expertRach(int slot,long now,OtaScan ota) {
+        String[] out = new String[13];
+        if (fresh(rrcMs[slot],now) && rrc[slot]>=0 && rrc[slot]!=1) {
+            out[0] = RRC_NAMES[rrc[slot]];
+            if (rrc[slot]==3 || (rrc[slot]==4 && rrcCause[slot]==0x20)) out[1] = "Connection Request";
+        }
+        if (expertRach[slot]!=null && expertRachEpoch[slot]==emTaEpoch(slot) && fresh(rachMs[slot],now)) {
+            // A MSG1 report does not establish that it was the first attempt.
+            out[5] = expertRach[slot][0]; out[10] = expertRach[slot][1]; out[11] = expertRach[slot][2];
+        }
+        Cc pc=emPcell(slot);
+        if (pc!=null && fresh(ms[slot],now)) {
+            int[] cfg=ota.expertRachConfig(slot,pc.earfcn,pc.pci,screenSince);
+            if (cfg!=null) {
+                if(cfg[0]>0) out[6] = Integer.toString(cfg[0]);
+                out[7] = cfg[1] + " дБ"; out[12] = cfg[2] + " мс";
+            }
+        }
+        return out;
+    }
 
     /** 0x7588 v1: timer 14 (subframes, 0 = infinity) | TA command 6 | SF 4 | SFN 10. */
     private void taEvent(byte[] r, int b, int slot, long nowMs) {
@@ -215,6 +238,10 @@ final class IcdScan {
             t.append(" · MSG3 MCS ").append(mcs).append(", ").append(nrb).append(" RB"); }
         if (v4) { j.append(",\"contention\":\"").append(cr ? "success" : "fail").append('"'); t.append(" · MSG4 ").append(cr ? "успех" : "неудача"); }
         rachText[slot] = t.toString(); rachMs[slot] = nowMs;
+        expertRachEpoch[slot] = emTaEpoch(slot);
+        expertRach[slot] = new String[]{v1 && power>=-70 && power<=50 ? power+" дБм":null,
+            v2?(contentionFree?"Contention Free":"Contention Based"):null,
+            v4?(cr?"Success":"Failure"):null};
         pending.append(j).append(",\"elapsedMs\":").append(nowMs).append("}\n");
         if (v2 && taValid) events.add(nowMs, slot, "RACH: " + t);
     }

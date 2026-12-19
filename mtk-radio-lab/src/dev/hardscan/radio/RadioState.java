@@ -110,6 +110,20 @@ final class RadioState {
         long ms;
         int rsrp = NONE, sinr = NONE, rxlev = NONE;
         double dl = -1, ul = -1;
+        boolean lte;
+        final int[] rf = {NONE,NONE,NONE,NONE,NONE,NONE,NONE}; // RSRP/S1, RSSI/S1, SINR/S1, PUSCH
+        void expert(Sim m,long now) {
+            lte=m.lte();
+            if(!lte)return;
+            rf[0]=validRf(m.rsrp); rf[2]=validRf(m.rssi); rf[4]=validRf(m.sinr);
+            for(Carrier c:m.carriers)if(c.index==1&&c.active&&c.measuredUntil>0&&now<=c.measuredUntil) {
+                rf[1]=validRf(c.rsrp);rf[5]=validRf(c.sinr);
+                break;
+            }
+            if(m.tx!=null&&m.tx.puschAt>0&&m.tx.puschAt>=m.displaySince&&now>=m.tx.puschAt&&now-m.tx.puschAt<=3000)
+                rf[6]=m.tx.pusch;
+        }
+        private static int validRf(int v) { return v==-255||v==255?NONE:v; }
     }
 
     static final class Snap {
@@ -123,6 +137,7 @@ final class RadioState {
         List<String> events = new ArrayList<>();
         /** GPS line of the screen (Android location), or null. */
         String gps;
+        ExpertLteEvents expertEvents;
         @SuppressWarnings("unchecked")
         final List<Point>[] history = new List[]{new ArrayList<Point>(), new ArrayList<Point>()};
     }
@@ -186,6 +201,7 @@ final class RadioState {
         }
         cells.em.fill(s,cells.icd);
         s.events = cells.events.recent(8);
+        s.expertEvents = ExpertLteEvents.capture(cells,nowMs);
         boolean second = lastPointMs < 0 || nowMs - lastPointMs >= 1000 || nowMs < lastPointMs;
         for (int slot = 0; slot < 2; slot++) {
             List<Point> h = hist[slot];
@@ -198,6 +214,7 @@ final class RadioState {
                 p.rxlev = m.rxlev;
                 p.dl = m.dlMbps;
                 p.ul = m.ulMbps;
+                p.expert(m,nowMs);
                 h.add(p);
                 while (h.size() > HISTORY) h.remove(0);
             }
@@ -321,7 +338,7 @@ final class RadioState {
         if (wasModem != s.fromModem) clearUi();
         wasModem = s.fromModem;
         s.dataSlot = androidData >= 0 ? androidData : s.fromModem ? modem.dataSlot : -1;
-        if (s.fromModem) { s.events = modem.events; s.unassignedEmTa = modem.unassignedEmTa; }
+        if (s.fromModem) { s.events = modem.events; s.unassignedEmTa = modem.unassignedEmTa; s.expertEvents = modem.expertEvents; }
         for (int slot = 0; slot < 2; slot++) {
             Sim r = s.fromModem ? modem.sims[slot] : android == null ? null : android[slot];
             if (r == null) r = new Sim();
@@ -353,6 +370,7 @@ final class RadioState {
                 p.rxlev = m.rxlev;
                 p.dl = m.dlMbps;
                 p.ul = m.ulMbps;
+                p.expert(m,nowMs);
                 h.add(p);
                 while (h.size() > HISTORY) h.remove(0);
             }

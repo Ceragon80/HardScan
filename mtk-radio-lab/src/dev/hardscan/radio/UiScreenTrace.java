@@ -18,16 +18,21 @@ final class UiScreenTrace {
         "tx_phr","path_loss","ul_grants","ul_bytes","ul_pending","bsr_counts","bsr_lcg",
         "rscp","ecno","ss_rsrp","ss_rsrq","ss_sinr","rxlev","rxqual","ci"));
     private static final Pattern VALUE=Pattern.compile(
-        "(?:[0-9 .,:+/%~—−≈↺()\u00b7-]|QPSK|(?:16|64|256)QAM|дБм|дБ|Мбит/с|бит/с|МГц|м|Б|с){1,64}");
+        "(?:[0-9 .,:+/%~—−≈↺()\u00b7-]|QPSK|(?:16|64|256)QAM|dBm|dB|Mbps|MHz|дБм|дБ|Мбит/с|бит/с|МГц|м|Б|с){1,64}");
 
     static boolean accepts(String key,String shown) {
         String base=key.matches("cc[0-7]_[a-z0-9_]+")?key.substring(4):key;
-        if(!METRICS.contains(base) || shown==null || shown.length()>64 || !VALUE.matcher(shown).matches()) return false;
-        return !oneOf(base,"ta_em","ta_unassigned") || shown.matches("—|[0-9]{1,4}( ↺[0-9]+с)?");
+        if(!METRICS.contains(base) || shown==null || shown.length()>64 || !ExpertLte.NA.equals(shown) && !VALUE.matcher(shown).matches()) return false;
+        return !oneOf(base,"ta_em","ta_unassigned") || shown.matches("—|n/a|[0-9]{1,4}( ↺[0-9]+с)?");
     }
 
     static String state(String shown) {
-        return shown.contains("↺") ? "last" : "—".equals(shown) ? "missing" : shown.contains("—") ? "partial" : "value";
+        return shown.contains("↺") ? "last" : ("—".equals(shown)||ExpertLte.NA.equals(shown)) ? "missing" : shown.contains("—") ? "partial" : "value";
+    }
+
+    private static boolean expertPane(String pane) {
+        for(String page:ExpertLte.KEYS)if(pane.equals("lte_"+page))return true;
+        return false;
     }
 
     private static boolean oneOf(String value,String... choices) {
@@ -49,7 +54,7 @@ final class UiScreenTrace {
         long at=row.optLong("elapsedMs",-1);
         int sim=s.optInt("sim",-1);
         String pane=s.optString("pane"), source=s.optString("source"), why=s.optString("taReason");
-        if(at<0 || sim<1 || sim>2 || !oneOf(pane,"overview","carriers")
+        if(at<0 || sim<1 || sim>2 || !oneOf(pane,"overview","carriers") && !expertPane(pane)
                 || !oneOf(source,"modem","android_waiting","android_stale","android_only")) return null;
         JSONObject safe=new JSONObject().put("sim",sim).put("pane",pane).put("source",source);
         if(oneOf(why,"shown","last_value","not_modem","not_lte","no_confirmed_report","connection_changed",

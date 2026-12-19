@@ -20,6 +20,7 @@ final class LteSib {
         /** SIB2 uplink power control: referenceSignalPower, p0-NominalPUSCH (dBm), alpha; MIN_VALUE when absent. */
         int rsPowerDbm = Integer.MIN_VALUE, p0PuschDbm = Integer.MIN_VALUE; double alpha = -1;
         final StringBuilder geran = new StringBuilder();
+        int[] rachConfig;
     }
 
     private static final int[] Q_HYST = {0, 1, 2, 3, 4, 5, 6, 8, 10, 12, 14, 16, 18, 20, 22, 24};
@@ -155,6 +156,7 @@ final class LteSib {
             rsPower, pB, p0Pusch, alpha, p0Pucch, pagingCycle, nB, qam64 ? "да" : "нет"));
         t.append(String.format(Locale.ROOT, "\n      T300 %d, T301 %d, T310 %d, N310 %d, T311 %d, N311 %d мс/раз", t300, t301, t310, n310, t311, n311));
         if (ulEarfcn >= 0 || ulRb >= 0) t.append(" · UL ").append(ulEarfcn >= 0 ? ulEarfcn + " " : "").append(ulRb >= 0 ? ulRb + " RB" : "");
+        out.rachConfig = new int[]{transMax, step, crTimer};
         out.text[0] = t.toString();
         out.json.append(j);
     }
