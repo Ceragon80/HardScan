@@ -201,7 +201,10 @@ final class ExpertLte {
         heads("PCC Rx0","PCC Rx1","SCC Rx0","SCC Rx1");
         row("eNB Tx / Dev. Rx",NA,NA,NA,NA);
         rx("RSSI, dBm",2); rx("SINR, dB",1); rx("RSRP, dBm",0);
-        row("RSRQ, dB",NA,NA,NA,NA);
+        L1CellScan.RxRsrq rq=s.rxRsrq;
+        String q0=rq==null?NA:timed(metric(rq.rx0,""),rq.at), q1=rq==null?NA:timed(metric(rq.rx1,""),rq.at);
+        row("RSRQ, dB",q0,q1,NA,NA);
+        p.observation("rsrq_rx0",q0,y-8*d);p.observation("rsrq_rx1",q1,y-8*d);
         title("eNB TX Antenna Differences");
         heads("Frame Timing Rx1/Rx2","Difference");
         row(positive(s.earfcn),NA,NA);
@@ -210,7 +213,9 @@ final class ExpertLte {
     }
     private void spatial() {
         pair("Spatial Rank",NA,"Band",band());
-        pair("TM Mode DL",cField(pc,6,""),"PMI",NA);
+        String pmi=phy(2);
+        pair("TM Mode DL",cField(pc,6,""),"PMI0 · EM",pmi);
+        p.observation("pmi0",pmi,y-11*d);
         row("RI (reported)",cField(pc,5,""));
         grid(new String[]{"Rank 1 Usage","Rank 2 Usage","Rank 3 Usage","Rank 4 Usage"},
             new String[]{NA,NA,NA,NA},null,41);
@@ -225,13 +230,17 @@ final class ExpertLte {
         } else row("UL_CA",NA);
         heads("Downlink","Uplink");
         row("Throughput",heldRate("DL",s.dlMbps),heldRate("UL",s.ulMbps));
-        row("RB",NA,NA);row("MCS",mcs(),NA);row("Modulation",mod(),NA);
+        String dlRb=phy(0),ulRb=phy(1);
+        row("RB PCell · EM",dlRb,ulRb);
+        p.observation("rb_dl",dlRb,y-8*d);p.observation("rb_ul",ulRb,y-8*d);
+        row("MCS",mcs(),NA);row("Modulation",mod(),NA);
         row("Rx/Tx Error · BLER SIM",held("BLER DL",s.blerDl," %"),held("BLER UL",s.blerUl," %"));
         heads("PCell","SCell");
         if(ul) {
             row("EARFCN",pc!=null&&pc.ulReportedAt>0&&now-pc.ulReportedAt<=RadioState.STREAM_TIMEOUT?positive(pc.channel+18000):NA,NA);
             row("Band/Width",NA,NA);row("TxPower · PUSCH SIM",tx(false),NA);row("ReTx Rate",NA,NA);
-            for(String key:new String[]{"RB","Antennas","Hopping","Modulation","MCS","CQI","16Q Usage","64Q Usage","256Q Usage","Throughput"})row(key,NA,NA);
+            row("RB · EM",ulRb,NA);
+            for(String key:new String[]{"Antennas","Hopping","Modulation","MCS","CQI","16Q Usage","64Q Usage","256Q Usage","Throughput"})row(key,NA,NA);
         } else {
             row("EARFCN/PCI",s.earfcn>=0&&s.pci>=0?s.earfcn+" / "+s.pci:NA,channel(sc));
             row("Band/Width",combine(band(),bw()),sc==null?NA:combine(band(sc.channel),bw(sc.bwMHz)));
@@ -241,11 +250,19 @@ final class ExpertLte {
             row("BLER CW0 / CW1",combine(cw(pc,0,true),cw(pc,1,true)),combine(cw(sc,0,true),cw(sc,1,true)));
             row("Rank",NA,NA);row("RI (reported)",cField(pc,5,""),cField(sc,5,""));
             row("Thpt Cwd0",cw(pc,0,false),cw(sc,0,false));row("Thpt Cwd1",cw(pc,1,false),cw(sc,1,false));
-            row("RB",NA,NA);row("CQI Cwd0/1",combine(cField(pc,3,""),cField(pc,4,"")),combine(cField(sc,3,""),cField(sc,4,"")));
+            row("RB · EM",dlRb,NA);row("CQI Cwd0/1",combine(cField(pc,3,""),cField(pc,4,"")),combine(cField(sc,3,""),cField(sc,4,"")));
             row("Mod. 0/1",NA,NA);row("Thpt",sumCw(pc),sumCw(sc));
             row("Rank3 Usage",NA,NA);row("Rank4 Usage",NA,NA);
         }
     }
+    private String phy(int metric) {
+        EmLteScan.Phy a=s.emPhy;
+        if(a==null)return NA;
+        if(metric==0)return timed(positive(a.dlRb),a.dlAt);
+        if(metric==1)return timed(positive(a.ulRb),a.ulAt);
+        return timed(positive(a.pmi0),a.pmiAt);
+    }
+
     private String sumCw(RadioState.Carrier c) {
         if(c==null||NA.equals(cw(c,0,false))||NA.equals(cw(c,1,false))||c.dl[0].at!=c.dl[1].at)return NA;
         return timed(rate((c.dl[0].bps+c.dl[1].bps)/1e6),c.dl[0].at);

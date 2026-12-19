@@ -83,6 +83,8 @@ final class RadioState {
         String codec, ta, lastTa, accessTa, taDiagnostic;
         long taAt, lastTaAt, accessTaAt, emMacTaAt;
         int emMacTa = NONE;
+        EmLteScan.Phy emPhy;
+        L1CellScan.RxRsrq rxRsrq;
         String emMacTaReason = "no_confirmed_report";
         // LTE, computed (1.58): path loss = SIB2 referenceSignalPower − RSRP; Tx ≈ Pcmax − PHR; DL modulation by MCS.
         int pathLoss = NONE, txDbm = NONE, mcsDl = NONE;
@@ -192,6 +194,7 @@ final class RadioState {
                 if ("2G".equals(m.tech) && m.earfcn == NONE && cells.gsmIdle.campArfcn(slot) > 0) m.earfcn = cells.gsmIdle.campArfcn(slot);
             }
             if (m.lte()) {
+                m.rxRsrq=cells.pcellRsrq(m,slot,nowMs);
                 cells.icd.fillTimingAdvance(m, slot, nowMs);
                 cells.icd.broadcast(m, slot, nowMs, cells.ota.broadcast[slot]);
                 m.registration = cells.mipc.registrationCode(slot, m, nowMs);

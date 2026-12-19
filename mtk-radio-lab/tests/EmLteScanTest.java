@@ -82,7 +82,49 @@ public final class EmLteScanTest {
         check(RadioState.update(c,null,0,5800).sims[1].emMacTa==RadioState.NONE,"return to a reused PCI needs new confirmation");
     }
 
+    private static ByteBuffer phy(int earfcn,int pci,int dl,int ul,int pmi,boolean active) {
+        return ByteBuffer.allocate(2128).order(ByteOrder.LITTLE_ENDIAN)
+            .putInt(0,(2128<<8)|0x13).putInt(16,101).putInt(20,16735).putInt(24,2076).putInt(56,249)
+            .put(60,(byte)1).put(61,(byte)1).putShort(72,(short)pci).putInt(76,earfcn)
+            .putShort(270,(short)dl).putShort(272,(short)(active?1:0)).put(301,(byte)pmi)
+            .putShort(1206,(short)ul).putShort(1208,(short)(active?1:0));
+    }
+    private static void rx(L1CellScan c,int v0,int v1,long at) throws IOException {
+        byte[] bytes=ByteBuffer.allocate(35).order(ByteOrder.LITTLE_ENDIAN)
+            .put(0,(byte)0x15).putInt(1,35).put(5,(byte)1).put(6,(byte)0xf8).put(7,(byte)0xf9)
+            .putInt(8,0x3090004b).put(16,(byte)1).putShort(17,(short)21625).putShort(21,(short)54)
+            .putShort(23,(short)-111).putShort(25,(short)-114).putShort(31,(short)v0).putShort(33,(short)v1).array();
+        for(byte x:transport(bytes,0,bytes.length))c.accept(x&255,at,cell->{});
+    }
+    private static void phyAndRx() throws IOException {
+        L1CellScan c=new L1CellScan();
+        cc(c,0,525,54,1000);
+        send(c,phy(525,54,10,3,0,true),1010);
+        rx(c,-11,-12,1011);
+        cc(c,1,1575,56,1020);
+        RadioState.Snap s=RadioState.update(c,null,0,1021);
+        check(s.sims[0].emPhy==null&&s.sims[0].rxRsrq==null,"do not bind early samples retroactively");
+        send(c,phy(525,54,10,3,0,true),1030);
+        send(c,phy(1575,56,6,9,1,true),1031);
+        rx(c,-11,-12,1032);
+        s=RadioState.update(c,null,0,1040);
+        check(s.sims[0].emPhy.dlRb==10&&s.sims[0].emPhy.ulRb==3&&s.sims[0].emPhy.pmi0==0,"active PHY and measured zero PMI");
+        check(s.sims[1].emPhy.dlRb==6&&s.sims[1].emPhy.ulRb==9&&s.sims[1].emPhy.pmi0==1,"second SIM independently");
+        check(s.sims[0].rxRsrq.rx0==-11&&s.sims[0].rxRsrq.rx1==-12&&s.sims[1].rxRsrq==null,"distinct Rx readings");
+        send(c,phy(525,54,0,0,255,false),1042);
+        send(c,phy(525,54,99,99,1,true).putInt(56,248),1043);
+        s=RadioState.update(c,null,0,1044);
+        check(s.sims[0].emPhy.dlAt==1030&&s.sims[0].emPhy.pmi0==0,"idle and wrong layout must not refresh");
+        cc(c,1,525,54,1050);
+        s=RadioState.update(c,null,0,1051);
+        check(s.sims[0].emPhy==null&&s.sims[0].rxRsrq==null,"two SIMs on one cell invalidate screen binding");
+        cc(c,0,525,55,1060);cc(c,0,525,54,1070);cc(c,1,1575,56,1071);
+        s=RadioState.update(c,null,0,1072);
+        check(s.sims[0].emPhy==null&&s.sims[0].rxRsrq==null,"new epoch with reused PCI cannot show old readings");
+    }
+
     public static void main(String[] args) throws Exception {
+        phyAndRx();
         secondaryCarrierRefresh();
         incompleteCarrierReport();
         L1CellScan c=new L1CellScan();

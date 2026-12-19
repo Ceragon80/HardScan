@@ -53,6 +53,27 @@ final class L1CellScan {
     final SipScan sip = new SipScan(events);
     private final Map<Long, Cell> cells = new HashMap<>();
 
+    private final RxRsrq[] rxRsrq=new RxRsrq[2];
+
+    static final class RxRsrq {
+        final int rx0,rx1,earfcn,pci;
+        final long at,epoch;
+        RxRsrq(int rx0,int rx1,int earfcn,int pci,long at,long epoch) {
+            this.rx0=rx0;this.rx1=rx1;this.earfcn=earfcn;this.pci=pci;this.at=at;this.epoch=epoch;
+        }
+    }
+
+    private static int validRsrq(int power,int quality) {
+        return power>-140&&power<0&&quality>=-35&&quality<=0?quality:RadioState.NONE;
+    }
+
+    RxRsrq pcellRsrq(RadioState.Sim sim,int slot,long now) {
+        RxRsrq v=rxRsrq[slot];
+        return v!=null && sim.lte() && v.earfcn==sim.earfcn && v.pci==sim.pci && v.epoch==icd.emTaEpoch(slot)
+                && now>=v.at && now-v.at<=RadioState.STREAM_TIMEOUT
+                && icd.emTaSlot(v.earfcn,v.pci,now)==slot?v:null;
+    }
+
     static final class Cell {
         final int band, freq100k, pci, earfcn;
         int rsrp0, rsrp1, rssi0, rssi1, rsrq0, rsrq1, count;
@@ -194,6 +215,12 @@ final class L1CellScan {
         cell.rssi1 = s16(29);
         cell.rsrq0 = s16(31);
         cell.rsrq1 = s16(33);
+        int slot=icd.emTaSlot(cell.earfcn,cell.pci,nowMs);
+        if(slot>=0) {
+            int q0=validRsrq(cell.rsrp0,cell.rsrq0),q1=validRsrq(cell.rsrp1,cell.rsrq1);
+            if(q0!=RadioState.NONE||q1!=RadioState.NONE)
+                rxRsrq[slot]=new RxRsrq(q0,q1,cell.earfcn,cell.pci,nowMs,icd.emTaEpoch(slot));
+        }
         cell.count++;
         cell.lastMs = nowMs;
         cellRecords++;

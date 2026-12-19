@@ -38,6 +38,13 @@ public final class ExpertLteTest {
         a.emMacTa=0;a.emMacTaAt=2000;b.emMacTa=11;b.emMacTaAt=5999;
         a.rsrp=-111;b.rsrp=-105;
         a.dlMbps=0;a.ulMbps=-1;
+        a.emPhy=new EmLteScan.Phy(525,54,1,10,3,0,5999,5999,5999);
+        a.rxRsrq=new L1CellScan.RxRsrq(-11,-12,525,54,5999,1);
+        check("10".equals(paint(snap,0,6).samples.get("rb_dl")),"RB DL reaches expert page");
+        check("3".equals(paint(snap,0,4).samples.get("rb_ul")),"RB UL reaches expert page");
+        check("0".equals(paint(snap,0,5).samples.get("pmi0")),"PMI zero reaches expert page");
+        check("-11".equals(paint(snap,0,3).samples.get("rsrq_rx0"))&&"-12".equals(paint(snap,0,3).samples.get("rsrq_rx1")),"both distinct RSRQ reach chart");
+        check("n/a".equals(paint(snap,1,4).samples.get("rb_ul"))&&"n/a".equals(paint(snap,1,3).samples.get("rsrq_rx0")),"no cross-slot rendering");
         for(int page=0;page<ExpertLte.TITLES.length;page++){
             Painter empty=paint(null,0,page),filled=paint(snap,0,page);
             check(empty.labels.containsKey(ExpertLte.TITLES[page]),"missing expert panel "+page);
