@@ -86,8 +86,9 @@ final class EmLteScan {
                 sim.emMacTaReason="connection_changed";
                 continue;
             }
-            if(sample.at>snap.nowMs || sim.pcellMs<=0 || snap.nowMs<sim.pcellMs
-                    || snap.nowMs-sim.pcellMs>RadioState.STREAM_TIMEOUT) {
+            boolean measured=sim.pcellMs>0 && snap.nowMs>=sim.pcellMs
+                    && snap.nowMs-sim.pcellMs<=RadioState.STREAM_TIMEOUT;
+            if(sample.at>snap.nowMs || !measured && !icd.emPcellForDisplay(slot,sample.earfcn,sample.pci,snap.nowMs)) {
                 sim.emMacTaReason="pcell_unconfirmed";
                 continue;
             }

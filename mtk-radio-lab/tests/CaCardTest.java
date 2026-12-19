@@ -563,7 +563,7 @@ public class CaCardTest {
         RadioState.Sim[] a={new RadioState.Sim(),new RadioState.Sim()};
         a[0].tech=a[1].tech="LTE";a[0].rsrp=-80;a[1].rsrp=-105;
         if(RadioState.merge(null,a,1,100).sims[1].rsrp!=-105)throw new AssertionError("Android");
-        LiveSession session=new LiveSession(null);
+        LiveSession session=new LiveSession(null,0);
         if(session.snapshot(true)!=null)throw new AssertionError("waiting");
         scan=new IcdScan();
         configure(31,1,1000);

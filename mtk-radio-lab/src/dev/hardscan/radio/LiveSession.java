@@ -12,8 +12,9 @@ import org.json.JSONObject;
 
 final class LiveSession {
     private final Context app;
+    private final long requestedAtMs;
     private File active;
-    LiveSession(Context app){this.app=app;}
+    LiveSession(Context app,long requestedAtMs){this.app=app;this.requestedAtMs=requestedAtMs;}
     private synchronized void opened(File f) throws IOException {
         if(active!=null || finished || f.length()!=0) throw new IOException("Запись уже завершена или файл занят");
         synchronized(DriveRest.PAYLOAD){CloudJob.recording.incrementAndGet();}
@@ -39,6 +40,7 @@ final class LiveSession {
     private long stopRequestedAtMs;
     private boolean finished;
     private volatile RadioState.Snap screen;
+    volatile boolean helperStarted;
     private long lastBytes;
     synchronized RadioState.Snap snapshot(boolean root){return !root || finished || stopRequestedBy!=null ? null : screen;}
     private final SpeedTestEvents speedTestEvents=new SpeedTestEvents();
@@ -119,9 +121,6 @@ final class LiveSession {
             try{
                 if(!new File(executable).canExecute())throw new IOException("Нет ARM64-компонента");
                 if(!executable.matches("[a-zA-Z0-9_./~=+:-]+"))throw new IOException("Путь APK не распознан");
-                ModemFilter.State filter=ModemFilter.status();
-                log.write(filter.json()+"\n");
-                String inst=ModemFilter.lastInstall;if(inst!=null)log.write(inst+"\n");
                 startEpochMs=System.currentTimeMillis()-2000;
                 String icdArg="";
                 if(context.getSharedPreferences(ModemFilter.PREFS,0).getBoolean(ModemFilter.ICD_PLUS,false)){
@@ -129,15 +128,31 @@ final class LiveSession {
                     if(f!=null&&f.getPath().matches("[a-zA-Z0-9_./-]+"))icdArg=" '"+f.getPath()+"'";
                     log.write(new JSONObject().put("source","mtk.live.icd_plus").put("file",f==null?"нет блоков ICD":f.getName()).put("bytes",f==null?0:f.length()).toString()+"\n");
                 }
-                synchronized(report){report.append("icd_plus=").append(icdArg.isEmpty()?"off":"on").append('\n');}
-                synchronized(report){report.append("emd_verbose=").append(context.getSharedPreferences(ModemFilter.PREFS,0).getBoolean(ModemFilter.EMD_VERBOSE,false)?"on":"off").append(" logmuch=").append(ModemFilter.prop("persist.vendor.mdlog1.logmuch")).append(" emdlogger_pid=").append(ModemFilter.pid("emdlogger")).append('\n');}
-                synchronized(report){report.append("modem_filter=").append(filter.mode()).append("\ncapture_seconds=").append(seconds).append('\n');}
+                synchronized(report){report.append("icd_plus=").append(icdArg.isEmpty()?"off":"on")
+                    .append("\ncapture_seconds=").append(seconds).append('\n');}
                 gate.endHeader();
                 Process p;
                 synchronized(this){
                     if(stopRequestedBy!=null)throw new IOException("Замер отменён");
                     helper=new ProcessBuilder("su","-c","exec '"+executable+"' "+seconds+icdArg).start();p=helper;
+                    helperStarted=true;
                 }
+                // Root checks here are read-only metadata, not prerequisites for starting the stream.
+                Thread startupInfo=new Thread(()->{
+                    ModemFilter.State filter=ModemFilter.status();
+                    try {
+                        gate.appendHeader(filter.json()+"\n");
+                        String inst=ModemFilter.lastInstall;
+                        if(inst!=null)gate.appendHeader(inst+"\n");
+                    } catch(IOException ignored) { }
+                    String verbose=ModemFilter.prop("persist.vendor.mdlog1.logmuch"), pid=ModemFilter.pid("emdlogger");
+                    synchronized(report){report.append("emd_verbose=")
+                        .append(context.getSharedPreferences(ModemFilter.PREFS,0).getBoolean(ModemFilter.EMD_VERBOSE,false)?"on":"off")
+                        .append(" logmuch=").append(verbose).append(" emdlogger_pid=").append(pid)
+                        .append("\nmodem_filter=").append(filter.mode()).append('\n');}
+                },"mtk-startup-info");
+                startupInfo.setDaemon(true);
+                startupInfo.start();
                 Thread watchdog=new Thread(()->{
                     try{Thread.sleep(seconds*1000L+25000);requestStop("watchdog");
                         Thread.sleep(10000);if(p.isAlive())p.destroy();
@@ -251,8 +266,11 @@ final class LiveSession {
         if(reader.scanned>lastBytes){
             if(screen!=null && nowMs-screen.nowMs>RadioState.STREAM_TIMEOUT)
                 reader.cells.icd.screenSince=nowMs;
+            boolean first=lastBytes==0;
             lastBytes=reader.scanned;
             screen=RadioState.update(reader.cells,gsm,reader.dataPs,nowMs);
+            if(first) gate.appendHeader("{\"source\":\"mtk.live.first_modem_snapshot\",\"elapsedMs\":"+nowMs
+                +",\"startupMs\":"+Math.max(0,nowMs-requestedAtMs)+"}\n");
         }
         if(filesDir!=null)SibCache.saveIfDue(filesDir);
         if(nowMs-lastPowerLog>=5000){

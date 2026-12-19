@@ -20,6 +20,12 @@ final class GateWriter extends Writer {
 
     synchronized void endHeader() { headerOpen = false; }
 
+    /** Diagnostic metadata may finish after capture starts, but is also kept for future recordings. */
+    synchronized void appendHeader(String line) throws IOException {
+        header.append(line);
+        if (target != null) target.write(line);
+    }
+
     synchronized void open(File f) throws IOException {
         closeTarget();
         target = new BufferedWriter(new OutputStreamWriter(new FileOutputStream(f), StandardCharsets.UTF_8));

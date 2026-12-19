@@ -946,17 +946,37 @@ final class IcdScan {
                 Math.max(emCaBoundary[slot],Math.max(lastHandover[slot],taBoundary[slot]))+1));
     }
 
+    private Cc emPcell(int slot) {
+        Cc found=null;
+        for(Cc c:carriers[slot]) if(c.index==0) {
+            if(found!=null || c.pci<0 || c.pci>503) return null;
+            found=c;
+        }
+        return found;
+    }
+
+    /** A partial report can confirm continuity, not replace the timestamp of the last signal measurement. */
+    private boolean emPcellFresh(int slot,Cc pc,long now,long after,long maxAge) {
+        if(pc==null || !rxCurrent[slot] || ms[slot]<after || now<ms[slot]) return false;
+        if(pc.measured) return now-ms[slot]<=maxAge;
+        Cc good=goodCc[slot][0];
+        long at=goodMs[slot][0];
+        return good!=null && good.earfcn==pc.earfcn && good.pci==pc.pci
+                && at>=after && now>=at && now-at<=maxAge;
+    }
+
+    boolean emPcellForDisplay(int slot,int earfcn,int pci,long now) {
+        Cc pc=emPcell(slot);
+        return pc!=null && pc.earfcn==earfcn && pc.pci==pci
+                && emPcellFresh(slot,pc,now,emTaEpoch(slot),RadioState.STREAM_TIMEOUT);
+    }
+
     /** Source module 101 is generic: this requires fresh, distinct PCell evidence from both SIMs. */
     int emTaSlot(int earfcn,int pci,long now) {
         int match=-1;
         for(int slot=0;slot<2;slot++) {
-            if(!rxCurrent[slot] || ms[slot]<Math.max(emTaEpoch(slot),displayReset[slot]+1) || now<ms[slot] || now-ms[slot]>4000) return -1;
-            Cc pc=null;
-            for(Cc c:carriers[slot]) if(c.index==0 && c.measured && c.pci<=503) {
-                if(pc!=null) return -1;
-                pc=c;
-            }
-            if(pc==null) return -1;
+            Cc pc=emPcell(slot);
+            if(!emPcellFresh(slot,pc,now,Math.max(emTaEpoch(slot),displayReset[slot]+1),4000)) return -1;
             if(pc.earfcn==earfcn && pc.pci==pci) {
                 if(match>=0) return -1;
                 match=slot;
@@ -1623,9 +1643,11 @@ final class IcdScan {
                 }
             }
             m.carriers.add(k);
+            if (c.index == 0 && c.pci >= 0 && c.pci <= 503 && m.earfcn == RadioState.NONE) {
+                m.earfcn = c.earfcn; m.pci = c.pci;
+            }
             if (c.index != 0 || !c.measured) continue;
             if (servingSince[slot] > 0 && ms[slot] >= servingSince[slot] && ms[slot] > lastHandover[slot] && c.pci <= 503) { m.pcellMs = ms[slot]; m.identitySince = Math.max(m.identitySince, servingSince[slot]); }
-            if (m.earfcn == RadioState.NONE) { m.earfcn = c.earfcn; m.pci = c.pci; }
             m.rsrp = c.rsrp;
             if (c.rsrq != -255 && c.rsrq != 255) m.rsrq = c.rsrq;
             if (c.sinr != -255 && c.sinr != 255) m.sinr = c.sinr;

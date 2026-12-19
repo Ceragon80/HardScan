@@ -318,7 +318,10 @@ public final class RadioActivity extends Activity {
         long now=SystemClock.elapsedRealtime();
         RadioState.Snap snap=RadioState.merge(modem,android,androidRadio.dataSlot,now);
         normalStatus.setText(snap.fromModem?"Источник: модем · "+state.getText():
-                running?"Источник: Android · ждём поток модема":"Источник: Android · "+state.getText());
+                !running?"Источник: Android · "+state.getText()
+                :modem!=null?"Источник: Android · пауза потока модема"
+                :"Источник: Android · "+(liveSession.helperStarted?"ждём первые данные модема":"запускаем захват")
+                    +" · "+Math.max(0,(now-liveStartedMs)/1000)+" с");
         snap.gps=androidRadio.gpsLine(now);
         String hint=!missingPermissions().isEmpty()?"Нет разрешений на геолокацию и телефон: Android не сообщает соты":snap.fromModem?"Нет свежих измерений модема":"Нет данных Android о сети. Нажмите «Подключиться к модему» (нужен root)";
         String displaySource=snap.fromModem?"modem":!running?"android_only"
@@ -603,9 +606,9 @@ public final class RadioActivity extends Activity {
             log=file;getPreferences(0).edit().putString("last",file.getName()).apply();
         }
         monitorSession=monitor;liveStartedMs=SystemClock.elapsedRealtime();
-        LiveSession session=new LiveSession(getApplicationContext());session.seconds=seconds;liveSession=session;
+        LiveSession session=new LiveSession(getApplicationContext(),liveStartedMs);session.seconds=seconds;liveSession=session;
         toggle.setEnabled(false);openTrace.setEnabled(false);export.setEnabled(false);exportRaw.setEnabled(false);root.setEnabled(false);
-        liveButton.setText("Остановить живой MTK");state.setText(monitor?"Подключение к модему (root, emdlogger)…":"Запрос root и состояния emdlogger… · замер "+(seconds<60?seconds+" с":seconds/60+" мин"));
+        liveButton.setText("Остановить живой MTK");state.setText(monitor?"Запускаем захват модема…":"Запрос root и состояния emdlogger… · замер "+(seconds<60?seconds+" с":seconds/60+" мин"));
         NsgPages.latest=new String[NsgPages.NAMES.length];RadioState.reset();
         dashboard=LteDashboard.render(Collections.emptyMap(),"","","—","","—",null,null,null,null,null,"","");showPage();debug.setText("");
         if(android.os.Build.VERSION.SDK_INT>=33&&checkSelfPermission("android.permission.POST_NOTIFICATIONS")!=PackageManager.PERMISSION_GRANTED)

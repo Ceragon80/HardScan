@@ -7,8 +7,12 @@ import org.json.JSONObject;
 
 public final class EmLteScanTest {
     private static void cc(L1CellScan c,int slot,int earfcn,int pci,long at) {
+        cc(c,slot,earfcn,pci,at,-98);
+    }
+
+    private static void cc(L1CellScan c,int slot,int earfcn,int pci,long at,int rsrp) {
         byte[] bytes=CaCardTest.frame(0x415f,slot).putShort(76,(short)pci)
-            .putInt(80,earfcn).putShort(244,(short)-98).array();
+            .putInt(80,earfcn).putShort(244,(short)rsrp).array();
         c.icd.record(bytes,bytes.length,at);
     }
 
@@ -57,8 +61,30 @@ public final class EmLteScanTest {
         check(RadioState.update(c,null,0,4301).sims[0].emMacTa==RadioState.NONE,"CA with a different PCell must invalidate the old TA");
     }
 
+    private static void incompleteCarrierReport() throws IOException {
+        L1CellScan c=new L1CellScan();
+        cc(c,0,525,54,1000); cc(c,1,1575,56,1000);
+        send(c,report(1575,56,11,1),1010);
+        cc(c,1,1575,56,2000,-255);
+        RadioState.Sim held=RadioState.update(c,null,0,2100).sims[1];
+        check(held.emMacTa==11 && held.emMacTaAt==1010,"same PCell without RSRP preserves previously verified TA");
+        send(c,report(1575,56,10,1),2200);
+        RadioState.Sim refreshed=RadioState.update(c,null,0,2300).sims[1];
+        check(refreshed.emMacTa==10 && refreshed.emMacTaAt==2200,"fresh matching PCell evidence can still bind direct TA");
+        cc(c,1,1575,56,5100,-255); cc(c,0,525,54,5200);
+        send(c,report(1575,56,9,1),5250);
+        RadioState.Snap stale=RadioState.update(c,null,0,5300);
+        check(stale.sims[1].emMacTaAt==2200 && stale.unassignedEmTa.ta==9,"old signal evidence cannot bind a new TA");
+        cc(c,1,1575,57,5400,-255);
+        check(RadioState.update(c,null,0,5500).sims[1].emMacTa==RadioState.NONE,"unmeasured changed PCell must not retain old TA");
+        cc(c,1,1575,56,5600,-255);
+        send(c,report(1575,56,11,1),5700);
+        check(RadioState.update(c,null,0,5800).sims[1].emMacTa==RadioState.NONE,"return to a reused PCI needs new confirmation");
+    }
+
     public static void main(String[] args) throws Exception {
         secondaryCarrierRefresh();
+        incompleteCarrierReport();
         L1CellScan c=new L1CellScan();
         cc(c,0,525,54,1000);
         send(c,report(525,54,7,1),1010);

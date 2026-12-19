@@ -123,10 +123,32 @@ public final class ScreenAuditTest {
         row(out.toString().split("\n"), 0, 1);
     }
 
+    private static void lateStartupMetadata() throws Exception {
+        java.nio.file.Path first=java.nio.file.Files.createTempFile("screen-first",".jsonl");
+        java.nio.file.Path second=java.nio.file.Files.createTempFile("screen-second",".jsonl");
+        try(GateWriter gate=new GateWriter()) {
+            gate.write("app\n");
+            gate.open(first.toFile());
+            gate.endHeader();
+            gate.write("stream\n");
+            gate.appendHeader("metadata\n");
+            gate.closeTarget();
+            gate.appendHeader("first-frame-delay\n");
+            gate.open(second.toFile());
+            gate.closeTarget();
+            expect(java.nio.file.Files.readString(first).equals("app\nstream\nmetadata\n"),"metadata can arrive after streaming");
+            expect(java.nio.file.Files.readString(second).equals("app\nmetadata\nfirst-frame-delay\n"),"next recording retains startup facts, not old samples");
+        } finally {
+            java.nio.file.Files.deleteIfExists(first);
+            java.nio.file.Files.deleteIfExists(second);
+        }
+    }
+
     public static void main(String[] args) throws Exception {
         session();
         overflow();
         doesNotBlockOnOutput();
+        lateStartupMetadata();
         System.out.println("ScreenAuditTest OK");
     }
 }
