@@ -34,7 +34,31 @@ public final class EmLteScanTest {
         if(!ok) throw new AssertionError(message);
     }
 
+    private static void ca(L1CellScan c,int channel,int pci,long at) {
+        byte[] bytes=CaCardTest.frame(IcdScan.CA_CONFIG,0).put(59,(byte)1)
+            .putInt(60,channel).putShort(64,(short)pci)
+            .putInt(76,3250).putShort(80,(short)351).putInt(96,1).array();
+        c.icd.record(bytes,bytes.length,at);
+    }
+
+    private static void secondaryCarrierRefresh() throws IOException {
+        L1CellScan c=new L1CellScan();
+        cc(c,0,525,54,1000); cc(c,1,3048,340,1000);
+        send(c,report(525,54,7,1),1010);
+        check(RadioState.update(c,null,0,1100).sims[0].emMacTa==7,"before CA update");
+        ca(c,525,54,1500);
+        RadioState.Sim retained=RadioState.update(c,null,0,4200).sims[0];
+        check(retained.emMacTa==7 && retained.emMacTaAt==1010,"SCell reconfiguration must not erase or refresh TA for the unchanged PCell");
+        send(c,report(525,54,9,1),4201);
+        RadioState.Snap notReassigned=RadioState.update(c,null,0,4202);
+        check(notReassigned.sims[0].emMacTa==7 && notReassigned.unassignedEmTa!=null &&
+              notReassigned.unassignedEmTa.ta==9,"retaining confirmed history must not loosen attribution for new TA");
+        ca(c,525,55,4300);
+        check(RadioState.update(c,null,0,4301).sims[0].emMacTa==RadioState.NONE,"CA with a different PCell must invalidate the old TA");
+    }
+
     public static void main(String[] args) throws Exception {
+        secondaryCarrierRefresh();
         L1CellScan c=new L1CellScan();
         cc(c,0,525,54,1000);
         send(c,report(525,54,7,1),1010);

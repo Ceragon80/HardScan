@@ -5,8 +5,12 @@ import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.RectF;
+import android.graphics.Rect;
 import android.graphics.Typeface;
 import android.view.View;
+import android.os.SystemClock;
+import org.json.JSONObject;
+import org.json.JSONException;
 
 /** Android view of the graphic screen: RadioGraph drawn on a Canvas; its height follows the content. */
 final class RadioGraphView extends View implements GraphPainter {
@@ -21,6 +25,11 @@ final class RadioGraphView extends View implements GraphPainter {
     private boolean carriers;
     private boolean resetScroll;
     private final OverviewHistory overview = new OverviewHistory();
+    java.util.function.Supplier<ScreenAudit> screenAudit;
+    private JSONObject displayed;
+    private final Rect visible = new Rect();
+    private String source = "android_only";
+
 
     void showCarriers(boolean on) {
         if (on != carriers) resetScroll = true;
@@ -45,7 +54,8 @@ final class RadioGraphView extends View implements GraphPainter {
         stroke.setStrokeJoin(Paint.Join.ROUND);
     }
 
-    void show(RadioState.Snap s, String hint) {
+    void show(RadioState.Snap s, String hint, String source) {
+        this.source=source;
         snap = s;
         if (s != null) overview.update(s);
         this.hint = hint;
@@ -67,10 +77,48 @@ final class RadioGraphView extends View implements GraphPainter {
     }
 
     @Override protected void onDraw(Canvas c) {
-        canvas = c;
-        c.drawColor(RadioGraph.BG);
-        RadioGraph.draw(this, snap, getWidth(), density, hint, slot, carriers, overview);
-        canvas = null;
+        ScreenAudit audit=screenAudit==null?null:screenAudit.get();
+        if(audit!=null && audit.active() && snap!=null) {
+            if(!getLocalVisibleRect(visible)) visible.setEmpty();
+            displayed=new JSONObject();
+        }
+        try {
+            canvas = c;
+            c.drawColor(RadioGraph.BG);
+            RadioGraph.draw(this, snap, getWidth(), density, hint, slot, carriers, overview);
+            if(displayed!=null) writeScreen(audit);
+        } finally {
+            canvas = null;
+            displayed = null;
+        }
+    }
+
+    private void writeScreen(ScreenAudit audit) {
+        try {
+            RadioState.Sim sim=snap.sims[slot];
+            JSONObject meta=new JSONObject().put("sim",slot+1).put("pane",carriers?"carriers":"overview")
+                .put("source",source).put("values",displayed);
+            if(sim.earfcn>=0) meta.put("earfcn",sim.earfcn);
+            if(sim.pci>=0) meta.put("pci",sim.pci);
+            if(!carriers) {
+                JSONObject ta=displayed.optJSONObject("ta_em");
+                String shown=ta==null?"—":ta.optString("shown","—");
+                String reason=!snap.fromModem?"not_modem":!sim.empty()&&!sim.lte()?"not_lte"
+                    : !"—".equals(shown)?shown.contains("↺")?"last_value":"shown":sim.emMacTaReason;
+                meta.put("taReason",reason);
+                if(snap.unassignedEmTa!=null) meta.put("emEarfcn",snap.unassignedEmTa.earfcn)
+                    .put("emPci",snap.unassignedEmTa.pci);
+            }
+            audit.accept(SystemClock.elapsedRealtime(),meta.toString());
+        } catch(JSONException ignored) { /* Typed telemetry must not break drawing. */ }
+    }
+
+    @Override public void observation(String key,String shown,float baseline) {
+        if(displayed==null || !UiScreenTrace.accepts(key,shown)) return;
+        try {
+            displayed.put(key,new JSONObject().put("shown",shown)
+                .put("visible",baseline>=visible.top && baseline<visible.bottom).put("state",UiScreenTrace.state(shown)));
+        } catch(JSONException ignored) {}
     }
 
     public void rect(float l, float t, float r, float b, float radius, int argb) {

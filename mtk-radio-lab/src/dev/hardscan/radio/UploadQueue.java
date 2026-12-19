@@ -156,6 +156,11 @@ final class UploadQueue {
                 if(end) throw new Permanent();
                 JSONObject row=new JSONObject(line);
                 String tag=row.optString("source");
+                if(tag.startsWith("mtk.live.ui_state")) {
+                    JSONObject screen=UiScreenTrace.export(row);
+                    if(screen!=null) { out.write(screen.toString()); out.write('\n'); }
+                    continue;
+                }
                 JSONObject copy=new JSONObject().put("source",tag);
                 if("mtk.session".equals(tag)) {
                     copy.put("timeMs",row.getLong("timeMs")).put("result",""); end=true;

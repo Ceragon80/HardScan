@@ -172,6 +172,7 @@ public final class RadioActivity extends Activity {
         normalPage.addView(normalStatus);
         ScrollView sc=new ScrollView(this);sc.setFillViewport(true);
         graph=new RadioGraphView(this);
+        graph.screenAudit=()->liveSession==null?null:liveSession.screenAudit;
         LinearLayout tabs=new LinearLayout(this);
         tabs.setPadding(ph,0,ph,(int)(6*dp));
         TextView[] simTabs={pill("SIM 1",RadioGraph.BLUE,RadioGraph.TEXT),pill("SIM 2",RadioGraph.BLUE,RadioGraph.TEXT)};
@@ -311,14 +312,18 @@ public final class RadioActivity extends Activity {
         String clock=t>=3600?String.format(java.util.Locale.ROOT,"%d:%02d:%02d",t/3600,t/60%60,t%60):String.format(java.util.Locale.ROOT,"%02d:%02d",t/60,t%60);
         setPill(recordButton,rec?"■ Завершить "+clock:"● Запись",rec?RadioGraph.RED:0xff2a303a,running);
         if(androidRadio==null)androidRadio=new AndroidRadio(getApplicationContext());
+        RadioState.Sim[] android=androidRadio.read(SystemClock.elapsedRealtime());
+        RadioState.Snap modem=running?liveSession.snapshot(root.isChecked()):null;
+        // The worker can publish during the Android poll. Read the clock after taking both snapshots.
         long now=SystemClock.elapsedRealtime();
-        RadioState.Sim[] android=androidRadio.read(now);
-        RadioState.Snap snap=RadioState.merge(running?liveSession.snapshot(root.isChecked()):null,android,androidRadio.dataSlot,now);
+        RadioState.Snap snap=RadioState.merge(modem,android,androidRadio.dataSlot,now);
         normalStatus.setText(snap.fromModem?"Источник: модем · "+state.getText():
                 running?"Источник: Android · ждём поток модема":"Источник: Android · "+state.getText());
         snap.gps=androidRadio.gpsLine(now);
         String hint=!missingPermissions().isEmpty()?"Нет разрешений на геолокацию и телефон: Android не сообщает соты":snap.fromModem?"Нет свежих измерений модема":"Нет данных Android о сети. Нажмите «Подключиться к модему» (нужен root)";
-        graph.show(snap,hint);
+        String displaySource=snap.fromModem?"modem":!running?"android_only"
+            :modem==null?"android_waiting":"android_stale";
+        graph.show(snap,hint,displaySource);
     }
     /** Shows which emdlogger filter is installed and offers the full one or the stock one back. */
     private void modemFilter(){

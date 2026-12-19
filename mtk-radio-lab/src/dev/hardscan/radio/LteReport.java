@@ -105,6 +105,11 @@ final class LteReport {
                     }
                     continue;
                 }
+                if (tag.startsWith("mtk.live.ui_state")) {
+                    JSONObject screen=UiScreenTrace.export(src);
+                    if (screen!=null) { writeRow(out,screen); if ("mtk.live.ui_state".equals(tag)) rows++; }
+                    continue;
+                }
                 String keys;
                 switch (tag) {
                     case "mtk.live.lte_cell_identity": keys = "cc band earfcn pci dlBwKHz ulBwKHz"; break;

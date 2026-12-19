@@ -939,16 +939,18 @@ final class IcdScan {
         }
     }
 
+    private final long[] emCaBoundary = new long[2];
+
     long emTaEpoch(int slot) {
         return Math.max(screenSince,Math.max(servingSince[slot],
-                Math.max(lastHandover[slot],Math.max(displayReset[slot],taBoundary[slot]))+1));
+                Math.max(emCaBoundary[slot],Math.max(lastHandover[slot],taBoundary[slot]))+1));
     }
 
     /** Source module 101 is generic: this requires fresh, distinct PCell evidence from both SIMs. */
     int emTaSlot(int earfcn,int pci,long now) {
         int match=-1;
         for(int slot=0;slot<2;slot++) {
-            if(!rxCurrent[slot] || ms[slot]<emTaEpoch(slot) || now<ms[slot] || now-ms[slot]>4000) return -1;
+            if(!rxCurrent[slot] || ms[slot]<Math.max(emTaEpoch(slot),displayReset[slot]+1) || now<ms[slot] || now-ms[slot]>4000) return -1;
             Cc pc=null;
             for(Cc c:carriers[slot]) if(c.index==0 && c.measured && c.pci<=503) {
                 if(pc!=null) return -1;
@@ -1066,6 +1068,14 @@ final class IcdScan {
         int count = r[b + 3] & 255;
         invalidate(slot, nowMs);
         if (count > 7 || 20 + 24 * count > n) return;
+        long channel=u32(r,b+4);
+        int pci=u16(r,b+8);
+        if(channel<=65534 && pci<=503) {
+            for(Cc c:carriers[slot]) if(c.index==0 && (c.earfcn!=channel || c.pci!=pci)) {
+                emCaBoundary[slot]=nowMs;
+                break;
+            }
+        }
         decoded++;
         StringBuilder row = new StringBuilder("{\"source\":\"%SRC%.lte_ca_config\",\"sim\":").append(slot + 1)
             .append(",\"icd\":\"0x5c415\",\"pcell\":{\"earfcn\":").append(u32(r, b + 4)).append(",\"pci\":").append(u16(r, b + 8))

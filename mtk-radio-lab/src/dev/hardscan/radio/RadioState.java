@@ -83,6 +83,7 @@ final class RadioState {
         String codec, ta, lastTa, accessTa, taDiagnostic;
         long taAt, lastTaAt, accessTaAt, emMacTaAt;
         int emMacTa = NONE;
+        String emMacTaReason = "no_confirmed_report";
         // LTE, computed (1.58): path loss = SIB2 referenceSignalPower − RSRP; Tx ≈ Pcmax − PHR; DL modulation by MCS.
         int pathLoss = NONE, txDbm = NONE, mcsDl = NONE;
         long mcsUntil;

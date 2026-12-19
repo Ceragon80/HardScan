@@ -1,0 +1,73 @@
+package dev.hardscan.radio;
+
+import org.json.JSONException;
+import org.json.JSONObject;
+import java.util.Arrays;
+import java.util.HashSet;
+import java.util.Iterator;
+import java.util.Set;
+import java.util.regex.Pattern;
+
+/** Only explicitly selected measurements formatted by the renderer; no free text or GPS. */
+final class UiScreenTrace {
+    private static final Set<String> METRICS=new HashSet<>(Arrays.asList(
+        "ta_icd","ta_rar","ta_em","ta_unassigned","ta_android","ta_gsm",
+        "rsrp","rsrq","sinr","rssi","cqi","cqi0","cqi1","ri","tm","bler_dl","bler_ul",
+        "mcs_dl","mod_dl","pusch","pucch","dl","ul","rsrp_rx","sinr_rx","rssi_rx","bw",
+        "cw0_bps","cw1_bps","cw0_bler","cw1_bler",
+        "tx_phr","path_loss","ul_grants","ul_bytes","ul_pending","bsr_counts","bsr_lcg",
+        "rscp","ecno","ss_rsrp","ss_rsrq","ss_sinr","rxlev","rxqual","ci"));
+    private static final Pattern VALUE=Pattern.compile(
+        "(?:[0-9 .,:+/%~—−≈↺()\u00b7-]|QPSK|(?:16|64|256)QAM|дБм|дБ|Мбит/с|бит/с|МГц|м|Б|с){1,64}");
+
+    static boolean accepts(String key,String shown) {
+        String base=key.matches("cc[0-7]_[a-z0-9_]+")?key.substring(4):key;
+        if(!METRICS.contains(base) || shown==null || shown.length()>64 || !VALUE.matcher(shown).matches()) return false;
+        return !oneOf(base,"ta_em","ta_unassigned") || shown.matches("—|[0-9]{1,4}( ↺[0-9]+с)?");
+    }
+
+    static String state(String shown) {
+        return shown.contains("↺") ? "last" : "—".equals(shown) ? "missing" : shown.contains("—") ? "partial" : "value";
+    }
+
+    private static boolean oneOf(String value,String... choices) {
+        for(String choice:choices) if(choice.equals(value)) return true;
+        return false;
+    }
+
+    static JSONObject export(JSONObject row) throws JSONException {
+        String tag=row.optString("source");
+        if("mtk.live.ui_state_overflow".equals(tag)) {
+            long loss=row.optLong("dropped",-1);
+            long at=row.optLong("elapsedMs",-1);
+            return loss>0 && loss<=Integer.MAX_VALUE && at>=0 ? new JSONObject().put("source",tag)
+                .put("elapsedMs",at).put("dropped",loss) : null;
+        }
+        if(!"mtk.live.ui_state".equals(tag)) return null;
+        JSONObject s=row.optJSONObject("screen");
+        if(s==null) return null;
+        long at=row.optLong("elapsedMs",-1);
+        int sim=s.optInt("sim",-1);
+        String pane=s.optString("pane"), source=s.optString("source"), why=s.optString("taReason");
+        if(at<0 || sim<1 || sim>2 || !oneOf(pane,"overview","carriers")
+                || !oneOf(source,"modem","android_waiting","android_stale","android_only")) return null;
+        JSONObject safe=new JSONObject().put("sim",sim).put("pane",pane).put("source",source);
+        if(oneOf(why,"shown","last_value","not_modem","not_lte","no_confirmed_report","connection_changed",
+                "pcell_unconfirmed","ta_stopped","sim_unconfirmed")) safe.put("taReason",why);
+        for(String key:new String[]{"earfcn","pci","emEarfcn","emPci"}) {
+            int v=s.optInt(key,-1);
+            if(v>=0 && v<=(key.endsWith("Pci")||"pci".equals(key)?1007:262143)) safe.put(key,v);
+        }
+        JSONObject values=s.optJSONObject("values"), kept=new JSONObject();
+        if(values!=null) for(Iterator<String> it=values.keys();it.hasNext() && kept.length()<120;) {
+            String key=it.next();
+            JSONObject value=values.optJSONObject(key);
+            String shown=value==null?null:value.optString("shown",null);
+            if(accepts(key,shown)) kept.put(key,new JSONObject().put("shown",shown)
+                    .put("visible",value.optBoolean("visible")).put("state",state(shown)));
+        }
+        return new JSONObject().put("source",tag).put("elapsedMs",at).put("screen",safe.put("values",kept));
+    }
+
+    private UiScreenTrace() {}
+}

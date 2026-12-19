@@ -17,11 +17,12 @@ final class LiveSession {
     private synchronized void opened(File f) throws IOException {
         if(active!=null || finished || f.length()!=0) throw new IOException("Запись уже завершена или файл занят");
         synchronized(DriveRest.PAYLOAD){CloudJob.recording.incrementAndGet();}
-        try {gate.open(f);active=f;}
+        try {gate.open(f);active=f;screenAudit.start();}
         catch(IOException e){CloudJob.recording.decrementAndGet();throw e;}
     }
     private synchronized void closed(boolean success) {
         if(active==null)return;
+        screenAudit.cancel();
         File f=active;
         active=null;
         try { if(success) CloudJob.enqueue(app,f,true); }
@@ -59,6 +60,7 @@ final class LiveSession {
     /** Capture length in seconds, passed to the native helper (10..3600). */
     int seconds=30;
     private final GateWriter gate=new GateWriter();
+    final ScreenAudit screenAudit=new ScreenAudit();
     private RawTee rawTee;
     private File pendingRecord;
     private final StringBuilder report=new StringBuilder();
@@ -86,6 +88,7 @@ final class LiveSession {
         try {
             // Modem parsing can still write; nothing may interleave with the footer or follow it.
             synchronized (gate) {
+                screenAudit.finish(gate);
                 try {
                     if (rawFailure == null) LteReport.writeRawDspStatus(gate, rawTee);
                     gate.write(new JSONObject().put("source","mtk.session").put("timeMs",System.currentTimeMillis())
@@ -229,6 +232,7 @@ final class LiveSession {
                 log.write(new JSONObject().put("source","mtk.live.emdlogger_log").put("line",l).toString()+"\n");
             synchronized(this){
                 if (gate.recording()) {
+                    screenAudit.finish(log);
                     LteReport.writeRawDspStatus(log, rawTee);
                     log.write(summary.toString()+"\n");
                     log.flush();
@@ -242,6 +246,7 @@ final class LiveSession {
     private static long lastPowerLog;
     private static volatile File filesDir;
     private String overview(DmfTrace reader,AndroidGsmCell gsm,long nowMs,Writer log) throws IOException {
+        synchronized(gate) { screenAudit.drain(log); }
         NsgPages.update(reader.cells,gsm,reader.dataPs,reader.powerMcs,nowMs);
         if(reader.scanned>lastBytes){
             if(screen!=null && nowMs-screen.nowMs>RadioState.STREAM_TIMEOUT)

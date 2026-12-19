@@ -10,7 +10,7 @@ final class EmLteScan {
     private final byte[] frame=new byte[SIZE];
     private int pos;
     private final Sample[] assigned=new Sample[2];
-    private final long[] assignedEpoch=new long[2];
+    private final long[] assignedEpoch=new long[2], stoppedEpoch={-1,-1};
     private Sample unassigned;
     private final StringBuilder pending=new StringBuilder();
 
@@ -43,7 +43,10 @@ final class EmLteScan {
         int running=frame[3272]&255, ta=u32(3276), earfcn=u16(3292), pci=u32(3296);
         if(earfcn==0xffff || pci<0 || pci>503 || running>1) return;
         if(running==0) {
-            for(int i=0;i<2;i++) if(sameCell(assigned[i],earfcn,pci)) assigned[i]=null;
+            for(int i=0;i<2;i++) if(sameCell(assigned[i],earfcn,pci)) {
+                stoppedEpoch[i]=assignedEpoch[i];
+                assigned[i]=null;
+            }
             if(sameCell(unassigned,earfcn,pci)) unassigned=null;
             return;
         }
@@ -71,9 +74,23 @@ final class EmLteScan {
         for(int slot=0;slot<2;slot++) {
             RadioState.Sim sim=snap.sims[slot];
             Sample sample=assigned[slot];
-            if(!sim.lte() || !sameCell(sample,sim.earfcn,sim.pci) || sample.at>snap.nowMs
-                    || assignedEpoch[slot]!=icd.emTaEpoch(slot) || sim.pcellMs<=0 || snap.nowMs<sim.pcellMs
-                    || snap.nowMs-sim.pcellMs>RadioState.STREAM_TIMEOUT) continue;
+            long epoch=icd.emTaEpoch(slot);
+            if(sample==null) {
+                if(stoppedEpoch[slot]==epoch) sim.emMacTaReason="ta_stopped";
+                else if(sameCell(unassigned,sim.earfcn,sim.pci) && unassigned.at>=icd.screenSince
+                        && snap.nowMs>=unassigned.at && snap.nowMs-unassigned.at<=RadioState.STREAM_TIMEOUT)
+                    sim.emMacTaReason="sim_unconfirmed";
+                continue;
+            }
+            if(!sim.lte() || !sameCell(sample,sim.earfcn,sim.pci) || assignedEpoch[slot]!=epoch) {
+                sim.emMacTaReason="connection_changed";
+                continue;
+            }
+            if(sample.at>snap.nowMs || sim.pcellMs<=0 || snap.nowMs<sim.pcellMs
+                    || snap.nowMs-sim.pcellMs>RadioState.STREAM_TIMEOUT) {
+                sim.emMacTaReason="pcell_unconfirmed";
+                continue;
+            }
             sim.emMacTa=sample.ta;
             sim.emMacTaAt=sample.at;
         }

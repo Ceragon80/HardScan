@@ -21,5 +21,8 @@ interface GraphPainter {
     /** Text with its baseline at y; returns the width drawn. */
     float text(String s, float x, float y, float size, boolean bold, int argb, int align);
 
+    /** Observation after formatting a radio measurement; no effect on the painter itself. */
+    default void observation(String key, String shown, float baseline) {}
+
     float measure(String s, float size, boolean bold);
 }

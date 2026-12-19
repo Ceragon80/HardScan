@@ -16,6 +16,7 @@ final class RadioGraph {
 
     private final GraphPainter p;
     private final float d, width;
+    private String carrierPrefix = "";
     private float y;
     private OverviewHistory overview;
     private OverviewHistory.Cell previous;
@@ -67,6 +68,7 @@ final class RadioGraph {
         }
         double[] band = RadioState.lteBand(sim.earfcn);
         for (int i=0; i<cards.length; i++) {
+            carrierPrefix = "cc"+i+"_";
             RadioState.Carrier k = cards[i];
             if (k == null) {
                 k = new RadioState.Carrier();
@@ -84,7 +86,9 @@ final class RadioGraph {
             p.rect(10*d,top,width-10*d,bottom,14*d,CARD);
             y = top+23*d;
             p.text(k.label,x,y,14*d,true,TEXT,GraphPainter.LEFT);
-            p.text((k.bwMHz>0 ? RadioState.mhz(k.bwMHz) : "—")+" МГц",width-x,y,13*d,false,BLUE,GraphPainter.RIGHT);
+            String widthShown=(k.bwMHz>0 ? RadioState.mhz(k.bwMHz) : "—")+" МГц";
+            p.text(widthShown,width-x,y,13*d,false,BLUE,GraphPainter.RIGHT);
+            observed("bw",widthShown,y);
             y += 22*d;
             p.text(rx ? "DL · Приём PDSCH" : "DL · Нет свежего подтверждения PDSCH",
                     x,y,12*d,false,rx?GREEN:DIM,GraphPainter.LEFT);
@@ -94,10 +98,12 @@ final class RadioGraph {
                 y += 18*d;
                 RadioState.DlRow err=k.errors[cw];
                 boolean current=valid && err==row;
-                p.text("CW"+cw+" · "+(row==null?"—":row.bps+" бит/с"+(valid?"":age(row.at))),
-                    x,y,11*d,false,valid?TEXT:DIM,GraphPainter.LEFT);
-                p.text("BLER "+(err==null?"—":err.bler+" %"+(current?"":age(err.at))),
-                    width-x,y,11*d,false,current?TEXT:DIM,GraphPainter.RIGHT);
+                String bps=row==null?"—":row.bps+" бит/с"+(valid?"":age(row.at));
+                String bler=err==null?"—":err.bler+" %"+(current?"":age(err.at));
+                p.text("CW"+cw+" · "+bps,x,y,11*d,false,valid?TEXT:DIM,GraphPainter.LEFT);
+                p.text("BLER "+bler,width-x,y,11*d,false,current?TEXT:DIM,GraphPainter.RIGHT);
+                observed("cw"+cw+"_bps",bps,y);
+                observed("cw"+cw+"_bler",bler,y);
             }
             y += 18*d;
             String ul="—";
@@ -125,6 +131,7 @@ final class RadioGraph {
                 boolean current=fresh && rows[n]!=null;
                 String line=current ? rows[n] : k.lastRx[n]!=null ? k.lastRx[n]+age(k.rxTime[n]) : "— / — / — / —";
                 p.text(line,width-x,y,12*d,false,current?TEXT:DIM,GraphPainter.RIGHT);
+                observed(n==0?"rsrp_rx":n==1?"sinr_rx":"rssi_rx",line,y);
             }
             y = bottom;
             // Keep the unbound rows reachable without scrolling past every empty SCell.
@@ -178,6 +185,7 @@ final class RadioGraph {
             String val=ok?String.valueOf(v):old?history.shown[field]+age(history.time[field])
                     :prior==null?"—":prior.value+age(prior.at);
             p.text(val,x,y+43*d,(old || prior!=null ? 11 : 18)*d,true,ok?TEXT:DIM,GraphPainter.LEFT);
+            observed(metricKey(labels[j]),val,y+43*d);
         }
         y += 48*d;
     }
@@ -373,9 +381,13 @@ final class RadioGraph {
             y += 18*d;
             p.text("MCS DL · максимум в отчёте",x0,y,13*d,false,TEXT,GraphPainter.LEFT);
             boolean past=!mcs && !sim.android && sim.mcsDl!=RadioState.NONE;
-            p.text(mcs ? String.valueOf(sim.mcsDl) : past ? sim.mcsDl+age(sim.mcsUntil-5000) : "—",x1,y,(past?11:14)*d,true,mcs?TEXT:DIM,GraphPainter.RIGHT);
+            String mcsShown=mcs ? String.valueOf(sim.mcsDl) : past ? sim.mcsDl+age(sim.mcsUntil-5000) : "—";
+            p.text(mcsShown,x1,y,(past?11:14)*d,true,mcs?TEXT:DIM,GraphPainter.RIGHT);
+            observed("mcs_dl",mcsShown,y);
             y += 18*d;
-            p.text("Модуляция DL · оценка "+(sim.modDl==null || !mcs && !past?"—":sim.modDl+(past?age(sim.mcsUntil-5000):"")),x0,y,13*d,false,TEXT,GraphPainter.LEFT);
+            String modShown=sim.modDl==null || !mcs && !past?"—":sim.modDl+(past?age(sim.mcsUntil-5000):"");
+            p.text("Модуляция DL · оценка "+modShown,x0,y,13*d,false,TEXT,GraphPainter.LEFT);
+            observed("mod_dl",modShown,y);
             y += 18*d;
             {
                 p.text("Передача UL · SIM "+(sim.slot+1)+"    ↺ последнее",x0,y,12*d,true,BLUE,GraphPainter.LEFT);
@@ -387,7 +399,9 @@ final class RadioGraph {
                     boolean ok=v!=RadioState.NONE && at>=sim.displaySince && frameMs>=at;
                     boolean old=ok && (frameMs-at>3000 || at<tx.at);
                     p.text(j==0?"PUSCH, дБм":"PUCCH, дБм",x,y+21*d,12*d,false,DIM,GraphPainter.LEFT);
-                    p.text(ok?v+(old?age(at):""):"—",x,y+43*d,(old?13:18)*d,true,ok&&!old?TEXT:DIM,GraphPainter.LEFT);
+                    String power=ok?v+(old?age(at):""):"—";
+                    p.text(power,x,y+43*d,(old?13:18)*d,true,ok&&!old?TEXT:DIM,GraphPainter.LEFT);
+                    observed(j==0?"pusch":"pucch",power,y+43*d);
                 }
                 y += 62*d;
                 IcdScan.Bsr bsr = sim.android ? null : sim.bsr;
@@ -404,7 +418,11 @@ final class RadioGraph {
                         indices.append(g).append(": ").append(bsr.index(g));
                     }
                     p.text(indices.toString(),x0,y,12*d,true,oldBsr ? DIM : TEXT,GraphPainter.LEFT);
-                } else p.text("Индекс LCG  —",x0,y,12*d,false,DIM,GraphPainter.LEFT);
+                    observed("bsr_lcg",indices.substring("Индекс LCG  ".length())+(oldBsr?age(bsr.at):""),y);
+                } else {
+                    p.text("Индекс LCG  —",x0,y,12*d,false,DIM,GraphPainter.LEFT);
+                    observed("bsr_lcg","—",y);
+                }
                 y += 18*d;
             }
             p.text(sim.android ? "HO — · освобождений —" : "HO "+sim.handovers+" · освобождений "+sim.releases,x0,y,12*d,false,DIM,GraphPainter.LEFT);
@@ -578,7 +596,49 @@ final class RadioGraph {
         float size=12*d;
         while(size>9*d && p.measure(shown,size,false)>free) size-=d;
         p.text(shown,x1,y,size,false,raw==null||historical?DIM:TEXT,GraphPainter.RIGHT);
+        observed(metricKey(label),shown,y);
     }
+    private void observed(String key,String shown,float y) {
+        if(key!=null) p.observation(carrierPrefix+key,shown,y);
+    }
+
+    private static String metricKey(String label) {
+        switch(label) {
+            case "Timing Advance · модем": return "ta_icd";
+            case "TA · ответ RAR": return "ta_rar";
+            case "TA · модем (EM MAC)": return "ta_em";
+            case "EM MAC · SIM не определена": return "ta_unassigned";
+            case "Timing Advance · Android": return "ta_android";
+            case "Timing Advance (TA)": return "ta_gsm";
+            case "RSRP": case "RSRP, дБм": return "rsrp";
+            case "RSRQ": case "RSRQ, дБ": return "rsrq";
+            case "SINR": case "SINR, дБ": return "sinr";
+            case "RSSI, дБм": return "rssi";
+            case "CQI": return "cqi";
+            case "CQI CW0": return "cqi0";
+            case "CQI CW1": return "cqi1";
+            case "RI": return "ri";
+            case "TM": return "tm";
+            case "BLER DL, %": return "bler_dl";
+            case "BLER UL, %": return "bler_ul";
+            case "Tx по PHR": return "tx_phr";
+            case "Path Loss": return "path_loss";
+            case "Грантов UL": return "ul_grants";
+            case "Выдано / использовано": return "ul_bytes";
+            case "Ожидает передачи UL": return "ul_pending";
+            case "BSR доп. / об. / пер. / отм.": return "bsr_counts";
+            case "RSCP": return "rscp";
+            case "Ec/No": return "ecno";
+            case "SS-RSRP": return "ss_rsrp";
+            case "SS-RSRQ": return "ss_rsrq";
+            case "SS-SINR": return "ss_sinr";
+            case "RxLev": return "rxlev";
+            case "RxQual": return "rxqual";
+            case "C/I": return "ci";
+            default: return null;
+        }
+    }
+
     private boolean validEmTa(int ta, long at) {
         return ta >= 0 && ta != RadioState.NONE && at > 0 && at <= frameMs;
     }
@@ -606,6 +666,7 @@ final class RadioGraph {
         float uw = unit.isEmpty() ? 0 : p.measure(" " + unit, 13 * d, false);
         if (uw > 0) p.text(" " + unit, x1, base, 13 * d, false, DIM, GraphPainter.RIGHT);
         p.text(val, x1 - uw, base, (v==RadioState.NONE && !val.equals("—") ? 16 : 22)*d, true, col, GraphPainter.RIGHT);
+        observed(metricKey(name),val,base);
         float bt = base + 7 * d, bb = bt + 10 * d;
         float w = x1 - x0;
         // Zones (dim), from the bad end on the left.
@@ -703,6 +764,7 @@ final class RadioGraph {
         String val=rate(last==null?rate:(Double)last.value);
         p.text(val,left+16*d,base,24*d,true,last==null&&rate>=0?TEXT:DIM,GraphPainter.LEFT);
         p.text(last==null?"Мбит/с":"Мбит/с"+age(last.at),right-4*d,base+12*d,10*d,false,DIM,GraphPainter.RIGHT);
+        observed("DL".equals(key)?"dl":"ul",val+(last==null?"":age(last.at)),base);
     }
 
     private void signalChart(List<RadioState.Point> hist, boolean lte, float x0, float x1, boolean g3) {
@@ -879,6 +941,9 @@ final class RadioGraph {
         public float text(String s, float x, float y, float size, boolean bold, int argb, int align) {
             ops.add(() -> to.text(s, x, y, size, bold, argb, align));
             return to.measure(s, size, bold);
+        }
+        public void observation(String key,String shown,float baseline) {
+            ops.add(() -> to.observation(key,shown,baseline));
         }
         public float measure(String s, float size, boolean bold) { return to.measure(s, size, bold); }
     }
