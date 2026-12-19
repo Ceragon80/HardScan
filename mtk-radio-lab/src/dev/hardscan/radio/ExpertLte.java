@@ -323,7 +323,7 @@ final class ExpertLte {
         chart("Скорость",new String[]{"Thput DL","Thput UL"},new String[]{"Mbps","Mbps"},new int[]{RED,BLUE},true);
     }
     private void dedicated() {
-        grid(new String[]{"Norm DL CP","Ext DL CP","Current UL CP"},new String[]{NA,NA,NA},null,42);
+        grid(new String[]{"Norm DL CP","Ext DL CP","UL CP · SIB2"},new String[]{NA,NA,at(events().rach(slot),14)},null,42);
         grid(new String[]{"RS SINR","PUSCH TxPower","PUCCH TxPower"},new String[]{held("SINR",s.sinr," dB"),tx(false),tx(true)},null,42);
         grid(new String[]{"QPSK DL","16QAM DL","64QAM DL","QPSK UL","16QAM UL","64QAM UL"},
             new String[]{NA,NA,NA,NA,NA,NA},null,42);
@@ -395,10 +395,11 @@ final class ExpertLte {
         pair("C-RNTI",at(a,2),"RA-RNTI",at(a,3));
         pair("Initial Tx Power",at(a,4),"Current Tx Power",at(a,5));
         pair("Max Preambles",at(a,6),"Preamble Step",at(a,7));
-        pair("Retry Counter",at(a,8),"Access Delay",at(a,9));
+        pair("Preamble TX Count · MAC",at(a,8),"Access Delay",at(a,9));
         grid(new String[]{"Type"},new String[]{at(a,10)},null,44);
         grid(new String[]{"Result"},new String[]{at(a,11)},null,44);
-        grid(new String[]{"Contention Resolution Timer"},new String[]{at(a,12)},null,44);
+        pair("Contention Resolution Timer",at(a,12),"RAR Window · SIB2",at(a,13));
+        grid(new String[]{"Предыдущий успешный доступ · отчёт UE / этой SIM"},new String[]{at(a,15)},null,47);
     }
     private void sessions() {
         row("GUTI",NA); String[][] a=events().sessions(slot);

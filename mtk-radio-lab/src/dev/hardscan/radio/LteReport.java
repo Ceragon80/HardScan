@@ -115,6 +115,7 @@ final class LteReport {
                     case "mtk.live.lte_cell_identity": keys = "cc band earfcn pci dlBwKHz ulBwKHz"; break;
                     case "mtk.live.lte_bsr": keys = "bsrType triggerMask extended lcg0Index lcg1Index lcg2Index lcg3Index"; break;
                     case "mtk.live.lte_mac_ul_grant": keys = "version periodMs grants grantBytes sentBytes pendingBytes paddingBsr normalBsr periodicBsr cancelledBsr"; break;
+                    case "mtk.live.lte_rach_outcome": keys = "preambleTxCount resultCode contentionBased rarReceived"; break;
                     case "mtk.live.lte_rar_ta": keys = "earfcn pci ta taMeters"; break;
                     case "mtk.live.lte_tx_power": keys = "dspTraceId puschDbm pucchDbm"; break;
                     case "mtk.live.lte_pdsch_stats": keys = "cellIndex codeword bps tb blerPct iblerPct"; break;

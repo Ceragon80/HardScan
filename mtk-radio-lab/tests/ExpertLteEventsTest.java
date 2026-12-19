@@ -16,7 +16,33 @@ public final class ExpertLteEventsTest {
         if(!expected.equals(got)) throw new AssertionError(expected+" ≠ "+got);
     }
 
+    private static void previousAccess() {
+        L1CellScan cells=new L1CellScan();
+        ota(cells,0x2d7,0x2c2,1000,0x58,0x20,0); // UEInformationResponse, one preamble, no contention.
+        ota(cells,0x999,0x2c2,1010,0x58,0x20,0x0c); // Not a verified SIM stack.
+        ota(cells,0x2d6,0x2c2,1020,0x58,0x27,0xfc); // Out-of-range count.
+        ExpertLteEvents s=ExpertLteEvents.capture(cells,2000);
+        same("n/a",s.rach(0)[15]);same("1 · без коллизии · 1 с назад",s.rach(1)[15]);
+        same("n/a",s.rach(1)[8]); // Not a current MAC attempt count.
+        same("n/a",s.rach(1)[9]); // No timing information in this report.
+    }
+
+    private static void macFailure() {
+        L1CellScan cells=new L1CellScan();
+        ByteBuffer cfg=CaCardTest.frame(IcdScan.CA_MEAS,0).putShort(76,(short)54)
+            .putInt(80,525).putShort(244,(short)-105);
+        cells.icd.record(cfg.array(),cfg.capacity(),1000);
+        ByteBuffer e=CaCardTest.frame(IcdScan.RACH_ATTEMPT,0).putInt(20,40).put(56,(byte)1)
+            .put(57,(byte)3).put(58,(byte)9).putShort(66,(short)54).putShort(68,(short)525);
+        cells.icd.record(e.array(),e.capacity(),1010);
+        ExpertLteEvents s=ExpertLteEvents.capture(cells,1100);
+        same("3",s.rach(0)[8]);same("Failure at MSG2",s.rach(0)[11]);same("Contention Based",s.rach(0)[10]);
+        same("n/a",s.rach(1)[11]);same("n/a",s.rach(0)[9]);
+        if(RadioState.update(cells,null,0,1100).sims[0].accessTa!=null)throw new AssertionError("failure cannot supply TA");
+    }
+
     public static void main(String[] args) {
+        previousAccess();macFailure();
         L1CellScan cells=new L1CellScan();
         ota(cells,0x2d6,0x2c2,1000,8); // UL-DCCH C1 Measurement Report
         ota(cells,0x2d7,0x2c1,1100,64); // UL-CCCH Connection Request

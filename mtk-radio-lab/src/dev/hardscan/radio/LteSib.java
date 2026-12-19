@@ -156,7 +156,7 @@ final class LteSib {
             rsPower, pB, p0Pusch, alpha, p0Pucch, pagingCycle, nB, qam64 ? "да" : "нет"));
         t.append(String.format(Locale.ROOT, "\n      T300 %d, T301 %d, T310 %d, N310 %d, T311 %d, N311 %d мс/раз", t300, t301, t310, n310, t311, n311));
         if (ulEarfcn >= 0 || ulRb >= 0) t.append(" · UL ").append(ulEarfcn >= 0 ? ulEarfcn + " " : "").append(ulRb >= 0 ? ulRb + " RB" : "");
-        out.rachConfig = new int[]{transMax, step, crTimer};
+        out.rachConfig = new int[]{transMax, step, crTimer, window, extendedCp?1:0};
         out.text[0] = t.toString();
         out.json.append(j);
     }

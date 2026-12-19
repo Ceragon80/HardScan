@@ -104,6 +104,20 @@ final class OtaScan {
     }
     long reports;
     final long[] lastReleaseMs = new long[2];
+    static final class RachUe {
+        final int preambles;
+        final boolean contention;
+        final long at;
+        RachUe(int preambles, boolean contention, long at) {
+            this.preambles=preambles;this.contention=contention;this.at=at;
+        }
+    }
+    private final RachUe[] rachUe=new RachUe[2];
+    RachUe expertRachUe(int slot,long now,long since) {
+        RachUe v=rachUe[slot];
+        return v!=null&&v.at>=since&&now>=v.at?v:null;
+    }
+
     /** Last UE Information Response (RACH / RLF / connection-failure report) per SIM, for the RACH/RRC page. */
     final String[] lastUeInfo = new String[2];
     /** Short text of the last RLF / connection-failure report per SIM (for the summary page). */
@@ -243,10 +257,13 @@ final class OtaScan {
                 if (rc.handover != null) eventText = "RRC: хэндовер → " + rc.handover;
             }
         } else if (type == 0x2c2 && name.equals("UE Information Response")) {
-            String[] u = LteMeas.ueInfo(r, d, n);
+            int[] rachSummary={0,0};
+            String[] u = LteMeas.ueInfo(r, d, n, rachSummary);
             if (u != null) {
                 extra = u[0];
                 detail = u[1];
+                if (expertRrcModule(module)&&rachSummary[0]>0)
+                    rachUe[slot]=new RachUe(rachSummary[0],rachSummary[1]!=0,nowMs);
                 if (u[2] != null) eventText = u[2];
                 if (u[2] != null) synchronized (recent) { lastFailure[slot] = String.format(Locale.ROOT, "%.0f с записи · ", (nowMs - (firstMs < 0 ? nowMs : firstMs)) / 1000.0) + u[2].replaceFirst("^Отчёт о сбое: ", ""); }
                 synchronized (recent) { lastUeInfo[slot] = String.format(Locale.ROOT, "%.1f с: ", (nowMs - (firstMs < 0 ? nowMs : firstMs)) / 1000.0) + u[1]; }

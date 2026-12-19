@@ -155,11 +155,35 @@ final class IcdScan {
         }
     }
 
-    /** P34 0x7581 v1, 32 bytes. RAR TA from a completed procedure is not a continuous applied TA. */
+    private final RachOutcome[] rachOutcome=new RachOutcome[2];
+    private static final String[] RACH_RESULT={"Success","Failure at MSG2","CR timer expired","CR failure","Aborted"};
+
+    private static final class RachOutcome {
+        final long at,epoch;
+        final int earfcn,pci,tries,result;
+        final boolean contention;
+        RachOutcome(long at,long epoch,int earfcn,int pci,int tries,int result,boolean contention) {
+            this.at=at;this.epoch=epoch;this.earfcn=earfcn;this.pci=pci;
+            this.tries=tries;this.result=result;this.contention=contention;
+        }
+    }
+
+    /** P34 0x7581 v1, 32 bytes. Failure can occur without RAR or Timing Advance. */
     private void rachAttempt(byte[] r, int b, int slot, long nowMs) {
-        if (bits(r,b,63,1) == 0) return; // RAR Success
-        int value=(int)bits(r,b,52,11), pci=u16(r,b+10), earfcn=u16(r,b+12);
-        if (value>1282 || pci>503 || earfcn==0xffff) return;
+        int pci=u16(r,b+10),earfcn=u16(r,b+12);
+        if (pci>503 || earfcn==0xffff) return;
+        int tries=r[b+1]&255,result=(int)bits(r,b,16,3);
+        boolean contention=bits(r,b,19,1)!=0,rar=bits(r,b,63,1)!=0;
+        if (result<RACH_RESULT.length) {
+            rachOutcome[slot]=new RachOutcome(nowMs,emTaEpoch(slot),earfcn,pci,tries,result,contention);
+            pending.append("{\"source\":\"%SRC%.lte_rach_outcome\",\"sim\":").append(slot+1)
+                .append(",\"elapsedMs\":").append(nowMs).append(",\"preambleTxCount\":").append(tries)
+                .append(",\"resultCode\":").append(result).append(",\"contentionBased\":").append(contention)
+                .append(",\"rarReceived\":").append(rar).append("}\n");
+        }
+        if(!rar)return; // Do not interpret the TA slot in a failed RAR.
+        int value=(int)bits(r,b,52,11);
+        if(value>1282)return;
         accessTa[slot] = new AccessTa(nowMs,value,earfcn,pci);
         decoded++;
         pending.append("{\"source\":\"%SRC%.lte_rar_ta\",\"sim\":").append(slot+1)
@@ -176,7 +200,7 @@ final class IcdScan {
     private final long[] expertRachEpoch = new long[2];
 
     String[] expertRach(int slot,long now,OtaScan ota) {
-        String[] out = new String[13];
+        String[] out = new String[16];
         if (fresh(rrcMs[slot],now) && rrc[slot]>=0 && rrc[slot]!=1) {
             out[0] = RRC_NAMES[rrc[slot]];
             if (rrc[slot]==3 || (rrc[slot]==4 && rrcCause[slot]==0x20)) out[1] = "Connection Request";
@@ -187,12 +211,20 @@ final class IcdScan {
         }
         Cc pc=emPcell(slot);
         if (pc!=null && fresh(ms[slot],now)) {
+            RachOutcome a=rachOutcome[slot];
+            if(a!=null&&fresh(a.at,now)&&a.epoch==emTaEpoch(slot)&&a.earfcn==pc.earfcn&&a.pci==pc.pci) {
+                if(a.tries>0)out[8]=Integer.toString(a.tries);
+                out[10]=a.contention?"Contention Based":"Contention Free";out[11]=RACH_RESULT[a.result];
+            }
             int[] cfg=ota.expertRachConfig(slot,pc.earfcn,pc.pci,screenSince);
             if (cfg!=null) {
                 if(cfg[0]>0) out[6] = Integer.toString(cfg[0]);
                 out[7] = cfg[1] + " дБ"; out[12] = cfg[2] + " мс";
+                if(cfg.length>=5) { out[13]=cfg[3]+" мс";out[14]=cfg[4]!=0?"Extended CP":"Normal CP"; }
             }
         }
+        OtaScan.RachUe ue=ota.expertRachUe(slot,now,screenSince);
+        if(ue!=null)out[15]=ue.preambles+" · "+(ue.contention?"коллизия была":"без коллизии")+" · "+(now-ue.at)/1000+" с назад";
         return out;
     }
 

@@ -832,7 +832,7 @@ final class LteMeas {
      * connection-establishment failure report. Layout checked with pycrate (RRCLTE) on the captures. C-RNTI and the
      * UE location (locationInfo) are skipped, never written. Returns {json, text, event or null}; null if not this message.
      */
-    static String[] ueInfo(byte[] r, int d, int n) {
+    static String[] ueInfo(byte[] r, int d, int n, int[] rachSummary) {
         OtaScan.Bits b = new OtaScan.Bits(r, d, n);
         StringBuilder j = new StringBuilder(), t = new StringBuilder();
         String[] ev = {null};
@@ -843,8 +843,12 @@ final class LteMeas {
             boolean rach = b.flag(), rlf = b.flag(), nce = b.flag();
             if (rach) {
                 int pre = b.read(8) + 1; boolean cont = b.flag();
-                j.append(",\"rachPreambles\":").append(pre).append(",\"rachContention\":").append(cont);
-                add(t, "RACH: преамбул " + pre + (cont ? ", конфликт" : ""));
+                if(pre<=200) {
+                    j.append(",\"rachPreambles\":").append(pre).append(",\"rachContention\":").append(cont);
+                    add(t, "RACH: преамбул " + pre + (cont ? ", конфликт" : ""));
+                    rachSummary[0]=pre;
+                    rachSummary[1]=cont?1:0;
+                }
             }
             if (rlf) rlfReport(b, j, t, ev);
             if (nce) {
