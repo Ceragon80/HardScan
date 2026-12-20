@@ -45,6 +45,23 @@ public final class ExpertLteTest {
         check("0".equals(paint(snap,0,5).samples.get("pmi0")),"PMI zero reaches expert page");
         check("-11".equals(paint(snap,0,3).samples.get("rsrq_rx0"))&&"-12".equals(paint(snap,0,3).samples.get("rsrq_rx1")),"both distinct RSRQ reach chart");
         check("n/a".equals(paint(snap,1,4).samples.get("rb_ul"))&&"n/a".equals(paint(snap,1,3).samples.get("rsrq_rx0")),"no cross-slot rendering");
+        check("10".equals(paint(snap,0,10).samples.get("rb_dl"))
+            &&"3".equals(paint(snap,0,10).samples.get("rb_ul"))
+            &&"n/a".equals(paint(snap,1,10).samples.get("rb_ul")),"Dedicated Mode shows measured PCell RB by SIM");
+        RadioState.Sim android=new RadioState.Sim();
+        android.tech="LTE";android.slot=0;android.earfcn=525;android.pci=54;android.bwMHz=10;android.pcellMs=5980;
+        snap.metadata[0]=android;
+        check("B01 / 10 MHz".equals(paint(snap,0,9).samples.get("cc0_bandwidth"))
+            &&"Android".equals(paint(snap,0,9).samples.get("cc0_bandwidth_source"))
+            &&UiScreenTrace.accepts("cc0_bandwidth_source","Android"),"authenticated width and source reach display audit");
+        check("n/a".equals(paint(snap,1,9).samples.get("cc0_bandwidth_source")),"no cross-SIM bandwidth");
+        a.bwMHz=15;
+        check("B01 / 15 MHz".equals(paint(snap,0,9).samples.get("cc0_bandwidth")),"modem width wins");
+        a.bwMHz=0; a.displaySince=5981;
+        check("B01 / n/a".equals(paint(snap,0,9).samples.get("cc0_bandwidth")),"old cell epoch width withheld");
+        a.displaySince=0;android.pci=55;
+        check("B01 / n/a".equals(paint(snap,0,9).samples.get("cc0_bandwidth")),"other cell width withheld");
+        snap.metadata[0]=null;
         for(int page=0;page<ExpertLte.TITLES.length;page++){
             Painter empty=paint(null,0,page),filled=paint(snap,0,page);
             check(empty.labels.containsKey(ExpertLte.TITLES[page]),"missing expert panel "+page);
@@ -91,12 +108,31 @@ public final class ExpertLteTest {
             check("37 %".equals(matrix.samples.get("cc3_cw0_bler")) && "0 %".equals(matrix.samples.get("cc2_cw1_bler"))
                 && "n/a".equals(matrix.samples.get("cc1_cw0_bler")),"each CC and CW carries its own BLER, including measured zero");
         }
+        for(int i=1;i<=3;i++){
+            RadioState.Carrier cc=a.carriers.get(i);
+            cc.measuredUntil=6500; cc.observed=5990;
+            cc.sinr=10+i; cc.tm=3+i; cc.ri=2; cc.cqi0=5+i; cc.cqi1=8+i;
+        }
+        Painter dlMatrix=paint(snap,0,6);
+        for(int i=1;i<=3;i++) {
+            String cc="cc"+i+"_";
+            check((10+i+" dB").equals(dlMatrix.samples.get(cc+"sinr"))
+                &&Integer.toString(3+i).equals(dlMatrix.samples.get(cc+"tm"))
+                &&Integer.toString(5+i).equals(dlMatrix.samples.get(cc+"cqi0"))
+                &&Integer.toString(8+i).equals(dlMatrix.samples.get(cc+"cqi1"))
+                &&"2".equals(dlMatrix.samples.get(cc+"ri")),"separate detailed metrics for "+cc);
+            check(dlMatrix.labels.containsKey(10+i+" dB"),"detailed SINR drawn for "+cc);
+        }
+        check(!paint(snap,1,6).samples.containsKey("cc3_sinr"),"no detailed SCell on other SIM");
+        a.displaySince=5991;
+        check(!paint(snap,0,6).samples.containsKey("cc3_sinr"),"no detailed SCell from earlier epoch");
+        a.displaySince=1550;
         snap.nowMs=8991;
         for(int page:new int[]{4,6,9}) {
             Painter matrix=paint(snap,0,page);
             check(matrix.labels.containsKey("DL SCell: настроено 3 · в работе: 0")
                 &&!matrix.samples.containsKey("cc1_channel")&&!matrix.samples.containsKey("cc2_channel")
-                &&!matrix.samples.containsKey("cc3_channel"),"expired reception hides only SCell rows");
+                &&!matrix.samples.containsKey("cc3_channel")&&!matrix.samples.containsKey("cc3_sinr"),"expired reception hides only SCell rows");
         }
         snap.nowMs=6000;
         check(UiScreenTrace.accepts("cc3_ca_rx","Приём PDSCH")&&!UiScreenTrace.accepts("cc3_ca_rx","PRIVATE"),"CA diagnostics allowlist");

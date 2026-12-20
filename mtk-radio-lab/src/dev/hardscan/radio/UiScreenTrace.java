@@ -24,6 +24,7 @@ final class UiScreenTrace {
 
     static boolean accepts(String key,String shown) {
         switch(key) {
+            case "cc0_bandwidth_source": return oneOf(shown,"n/a","Android","модем");
             case "rach_result": return oneOf(shown,"n/a","Success","Failure","Failure at MSG2","CR timer expired","CR failure","Aborted");
             case "rach_type": return oneOf(shown,"n/a","Contention Based","Contention Free");
             case "rach_mac_status": return oneOf(shown,"n/a","Shown","No MAC report","Report stale","Connection changed","PCell unconfirmed","Different PCell");

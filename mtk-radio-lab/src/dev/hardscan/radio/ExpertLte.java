@@ -154,7 +154,18 @@ final class ExpertLte {
         return b==null?RadioState.NONE:(int)b[0];
     }
     private String band() { int b=bandNumber();return b>0?String.format(Locale.ROOT,"B%02d",b):NA; }
-    private String bw() { return bw(s.bwMHz>0?s.bwMHz:pc==null?0:pc.bwMHz); }
+    private double directBw() { return s.bwMHz>0?s.bwMHz:pc==null?0:pc.bwMHz; }
+    private boolean androidBw() {
+        return directBw()<=0 && !s.android && meta!=null && meta.bwMHz>0 && meta.slot==slot
+            && meta.earfcn==s.earfcn && meta.pci==s.pci && meta.pcellMs>=s.displaySince
+            && meta.pcellMs>0 && meta.pcellMs<=now && now-meta.pcellMs<=RadioState.STREAM_TIMEOUT;
+    }
+    private String bw() { return bw(androidBw()?meta.bwMHz:directBw()); }
+    private void bwSource() {
+        String source=androidBw()||s.android&&directBw()>0?"Android":directBw()>0?"модем":NA;
+        row("Источник полосы PCell",source);
+        p.observation("cc0_bandwidth_source",source,y-8*d);
+    }
     private static String bw(double v) { return v>0?RadioState.mhz(v)+" MHz":NA; }
     private static String rate(double v) { return v>=0&&Double.isFinite(v)?v>0&&v<.01?"<0.01 Mbps":String.format(Locale.ROOT,"%.2f Mbps",v):NA; }
     private static String ph(int v) { return valid(v)?v+" %":NA; }
@@ -240,10 +251,8 @@ final class ExpertLte {
         p.observation("mod_dl",mod,y-8*d);
         row("Rx/Tx Error · BLER SIM",held("BLER DL",s.blerDl," %"),held("BLER UL",s.blerUl," %"));
         carrierRoster();
-        RadioState.Carrier secondary=ul?null:firstReceivingSecondary();
-        if(secondary==null) heads("PCell");
-        else heads("PCell","SCell "+secondary.index);
         if(ul) {
+            heads("PCell");
             row("EARFCN",pc!=null&&pc.ulReportedAt>0&&now-pc.ulReportedAt<=RadioState.STREAM_TIMEOUT?positive(pc.channel+18000):NA);
             row("Band/Width",NA);
             String pusch=tx(false),pucch=tx(true);
@@ -258,29 +267,40 @@ final class ExpertLte {
             row("RB · EM",ulRb);
             for(String key:new String[]{"Antennas","Hopping","Modulation","MCS","CQI","16Q Usage","64Q Usage","256Q Usage","Throughput"})row(key,NA);
         } else {
-            matrixRow(secondary,"EARFCN/PCI",s.earfcn>=0&&s.pci>=0?s.earfcn+" / "+s.pci:NA,channel(secondary));
-            matrixRow(secondary,"Band/Width",combine(band(),bw()),secondary==null?NA:combine(band(secondary.channel),bw(secondary.bwMHz)));
-            matrixRow(secondary,"SINR",held("SINR",s.sinr," dB"),cField(secondary,2," dB"));
-            matrixRow(secondary,"Ant. eNB Tx/Dev. Rx",NA,NA);
-            matrixRow(secondary,"Trans. Mode",cField(pc,6,""),cField(secondary,6,""));
-            matrixRow(secondary,"BLER CW0 / CW1",combine(cw(pc,0,true),cw(pc,1,true)),combine(cw(secondary,0,true),cw(secondary,1,true)));
-            matrixRow(secondary,"Rank",NA,NA);matrixRow(secondary,"RI (reported)",cField(pc,5,""),cField(secondary,5,""));
-            matrixRow(secondary,"Thpt Cwd0",cw(pc,0,false),cw(secondary,0,false));matrixRow(secondary,"Thpt Cwd1",cw(pc,1,false),cw(secondary,1,false));
-            matrixRow(secondary,"RB · EM",dlRb,NA);matrixRow(secondary,"CQI Cwd0/1",combine(cField(pc,3,""),cField(pc,4,"")),combine(cField(secondary,3,""),cField(secondary,4,"")));
-            matrixRow(secondary,"Mod. 0/1",NA,NA);matrixRow(secondary,"Thpt",sumCw(pc),sumCw(secondary));
-            matrixRow(secondary,"Rank3 Usage",NA,NA);matrixRow(secondary,"Rank4 Usage",NA,NA);
+            dlCarrierDetails(0,pc,dlRb);
+            for(int i=1;i<ca.length;i++)
+                if(sawPdsch(ca[i]))dlCarrierDetails(i,ca[i],NA);
             unboundPrimary();
         }
     }
 
-    private void matrixRow(RadioState.Carrier secondary,String label,String a,String b) {
-        if(secondary==null) row(label,a);
-        else row(label,a,b);
+    private void dlCarrierDetails(int index,RadioState.Carrier c,String rb) {
+        boolean primary=index==0;
+        heads(primary?"PCell":"SCell "+index);
+        row("EARFCN/PCI",primary?(s.earfcn>=0&&s.pci>=0?s.earfcn+" / "+s.pci:NA):channel(c));
+        row("Band/Width",primary?combine(band(),bw()):combine(band(c.channel),bw(c.bwMHz)));
+        carrierMetric(index,"sinr","SINR",primary?held("SINR",s.sinr," dB"):cField(c,2," dB"));
+        row("Ant. eNB Tx/Dev. Rx",NA);
+        carrierMetric(index,"tm","Trans. Mode",cField(c,6,""));
+        row("BLER CW0 / CW1",combine(cw(c,0,true),cw(c,1,true)));
+        row("Rank",NA);
+        carrierMetric(index,"ri","RI (reported)",cField(c,5,""));
+        row("Thpt Cwd0",cw(c,0,false));
+        row("Thpt Cwd1",cw(c,1,false));
+        row("RB · EM",rb);
+        String q0=cField(c,3,""),q1=cField(c,4,"");
+        row("CQI Cwd0/1",combine(q0,q1));
+        p.observation("cc"+index+"_cqi0",q0,y-8*d);
+        p.observation("cc"+index+"_cqi1",q1,y-8*d);
+        row("Mod. 0/1",NA);
+        row("Thpt",sumCw(c));
+        row("Rank3 Usage",NA);
+        row("Rank4 Usage",NA);
     }
 
-    private RadioState.Carrier firstReceivingSecondary() {
-        for(int i=1;i<ca.length;i++) if(sawPdsch(ca[i]))return ca[i];
-        return null;
+    private void carrierMetric(int index,String key,String label,String value) {
+        row(label,value);
+        p.observation("cc"+index+"_"+key,value,y-8*d);
     }
 
     private void caSummary() {
@@ -308,7 +328,7 @@ final class ExpertLte {
     }
 
     private boolean positivePdsch(RadioState.DlRow r) {
-        return r!=null && r.bound && r.at>0 && r.at<=now && now-r.at<=3000 && (r.tb>0 || r.bps>0);
+        return r!=null && r.bound && r.at>0 && r.at>=s.displaySince && r.at<=now && now-r.at<=3000 && (r.tb>0 || r.bps>0);
     }
 
     private void carrierRoster() {
@@ -328,6 +348,7 @@ final class ExpertLte {
             p.observation("cc"+i+"_channel",identity,y-8*d);
             p.observation("cc"+i+"_dl_freq",freq,y-8*d);
             p.observation("cc"+i+"_bandwidth",tail,y-8*d);
+            if(i==0)bwSource();
             String configured=c!=null&&c.configured?"Настроена":NA;
             String measured=c!=null&&c.active && c.measuredUntil>0 && now<=c.measuredUntil?"Измерена":NA;
             String received=sawPdsch(c)?"Приём PDSCH":NA;
@@ -363,7 +384,7 @@ final class ExpertLte {
     }
     private void cells() {
         row("LTE Band",band());row("Antenna eNB Tx/Dev. Rx",NA);
-        row("EARFCN/Freq DL",dlFreq());row("Bandwidth",bw());row("Carrier RSSI",held("RSSI",s.rssi," dBm"));
+        row("EARFCN/Freq DL",dlFreq());row("Bandwidth",bw());bwSource();row("Carrier RSSI",held("RSSI",s.rssi," dBm"));
         row("PUSCH/PUCCH TxPower",tx(false),tx(true));row("PDSCH BLER · SIM",held("BLER DL",s.blerDl," %"));
         String ta=timed(positive(s.emMacTa),s.emMacTaAt);
         row("Timing Advance · EM MAC",ta);
@@ -398,6 +419,7 @@ final class ExpertLte {
         grid(new String[]{"Phy Cell ID","PhyCellID Group","PhyID"},
             new String[]{positive(s.pci),s.pci>=0?positive(s.pci/3):NA,s.pci>=0?positive(s.pci%3):NA},null,43);
         pair("EARFCN / Frequency DL",dlFreq(),"Bandwidth DL",bw());
+        bwSource();
         pair("Cell ID",positive(eci()),"eNB/Cell",eci()>0?(eci()>>8)+" / "+(eci()&255):NA);
         pair("Frame Timing Rx1",NA,"Frame Timing Rx2",NA);
         pair("S1 Frame Timing Rx1",NA,"S1 Frame Timing Rx2",NA);
@@ -439,7 +461,11 @@ final class ExpertLte {
             new String[]{NA,NA,NA,NA,NA,NA},null,42);
         grid(new String[]{"256QAM DL","1024QAM DL","256QAM UL"},new String[]{NA,NA,NA},null,42);
         emptyChart("64QAM / 256QAM / 1024QAM DL", "%");
-        legend("64QAM / 256QAM UL · Resource Blocks: "+NA);
+        legend("64QAM / 256QAM UL · %");
+        String dl=phy(0),ul=phy(1);
+        heads("Downlink","Uplink");
+        row("RB PCell · EM",dl,ul);
+        p.observation("rb_dl",dl,y-8*d);p.observation("rb_ul",ul,y-8*d);
     }
     private void emptyChart(String names,String unit) {
         legend(names+" · "+unit);
