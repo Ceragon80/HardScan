@@ -269,6 +269,7 @@ final class ExpertLte {
             matrixRow(secondary,"RB · EM",dlRb,NA);matrixRow(secondary,"CQI Cwd0/1",combine(cField(pc,3,""),cField(pc,4,"")),combine(cField(secondary,3,""),cField(secondary,4,"")));
             matrixRow(secondary,"Mod. 0/1",NA,NA);matrixRow(secondary,"Thpt",sumCw(pc),sumCw(secondary));
             matrixRow(secondary,"Rank3 Usage",NA,NA);matrixRow(secondary,"Rank4 Usage",NA,NA);
+            unboundPrimary();
         }
     }
 
@@ -412,6 +413,24 @@ final class ExpertLte {
             NA,heldRate("UL",s.ulMbps),held("BLER UL",s.blerUl," %"));
         carrierRoster();
         chart("Скорость",new String[]{"Thput DL","Thput UL"},new String[]{"Mbps","Mbps"},new int[]{RED,BLUE},true);
+        unboundPrimary();
+    }
+
+    private void unboundPrimary() {
+        String[] rates={NA,NA}, bler={NA,NA};
+        for(int i=0;i<2;i++) {
+            RadioState.DlRow r=s.unassignedDl[i]; // Only the modem's CC0 index, not a frequency assignment.
+            if(r==null||r.bound||r.at<=s.displaySince||r.at>now||now-r.at>RadioState.STREAM_TIMEOUT)continue;
+            if((r.tb>0||r.bps>0)&&NA.equals(cw(pc,i,false))) rates[i]=timed(rate(r.bps/1e6),r.at);
+            if(r.tb>0&&NA.equals(cw(pc,i,true))) bler[i]=timed(r.bler+" %",r.at);
+        }
+        if(NA.equals(rates[0])&&NA.equals(rates[1])&&NA.equals(bler[0])&&NA.equals(bler[1]))return;
+        legend("PDSCH · CC0, частота не подтверждена");
+        heads("CW0","CW1");
+        row("DL",rates);
+        for(int i=0;i<2;i++) p.observation("unbound_cc0_cw"+i+"_bps",rates[i],y-8*d);
+        row("BLER",bler);
+        for(int i=0;i<2;i++) p.observation("unbound_cc0_cw"+i+"_bler",bler[i],y-8*d);
     }
     private void dedicated() {
         grid(new String[]{"Norm DL CP","Ext DL CP","UL CP · SIB2"},new String[]{NA,NA,at(events().rach(slot),14)},null,42);

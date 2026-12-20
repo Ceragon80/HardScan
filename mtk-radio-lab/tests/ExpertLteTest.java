@@ -100,6 +100,25 @@ public final class ExpertLteTest {
         }
         snap.nowMs=6000;
         check(UiScreenTrace.accepts("cc3_ca_rx","Приём PDSCH")&&!UiScreenTrace.accepts("cc3_ca_rx","PRIVATE"),"CA diagnostics allowlist");
+        b.unassignedDl[0]=new RadioState.DlRow(5550,27352,0,0,14,false);
+        b.unassignedDl[1]=new RadioState.DlRow(5550,21448,0,0,3,false);
+        b.unassignedDl[2]=new RadioState.DlRow(5550,20000,7,0,2,false);
+        for(int page:new int[]{6,9}) {
+            Painter recent=paint(snap,1,page);
+            check(recent.labels.containsKey("PDSCH · CC0, частота не подтверждена")
+                &&"0 %".equals(recent.samples.get("unbound_cc0_cw0_bler"))
+                &&"0 %".equals(recent.samples.get("unbound_cc0_cw1_bler"))
+                &&"0.03 Mbps".equals(recent.samples.get("unbound_cc0_cw0_bps"))
+                &&"0.02 Mbps".equals(recent.samples.get("unbound_cc0_cw1_bps")),"field counts shown without frequency");
+            check("n/a".equals(recent.samples.get("cc0_cw0_bler"))
+                &&!recent.samples.containsKey("cc1_channel")
+                &&!paint(snap,0,page).samples.containsKey("unbound_cc0_cw0_bler"),"no frequency, SCell or SIM reassignment");
+        }
+        b.unassignedDl[0]=new RadioState.DlRow(5550,27352,0,0,0,false);
+        check("n/a".equals(paint(snap,1,9).samples.get("unbound_cc0_cw0_bler")),"no TB cannot display zero BLER");
+        b.displaySince=5551;
+        check(!paint(snap,1,9).samples.containsKey("unbound_cc0_cw0_bler"),"no fallback from earlier context");
+        check(UiScreenTrace.accepts("unbound_cc0_cw0_bler","0 %"),"audit retains unbound zero");
         Painter one=paint(snap,0,7),two=paint(snap,1,7);
         check("0 ↺4с".equals(one.samples.get("ta_em"))&&"11".equals(two.samples.get("ta_em")),"TA age/zero/SIM");
         check("n/a".equals(paint(null,0,7).samples.get("ta_em")),"TA missing not zero");
