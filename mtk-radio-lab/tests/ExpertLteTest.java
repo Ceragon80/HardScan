@@ -66,12 +66,27 @@ public final class ExpertLteTest {
         for(int page:new int[]{4,6,9}) {
             Painter matrix=paint(snap,0,page);
             check("0 / 0".equals(matrix.samples.get("cc0_channel")),"valid zero channel and PCI");
-            check("3250 / 1".equals(matrix.samples.get("cc1_channel"))&&"2670 MHz".equals(matrix.samples.get("cc1_dl_freq")),"SCell1 channel and computed MHz");
-            check("Измерена".equals(matrix.samples.get("cc1_ca_meas"))&&"n/a".equals(matrix.samples.get("cc1_ca_rx")),"measurement is not PDSCH");
+            check(matrix.labels.containsKey("DL SCell: настроено 3 · в работе: 1"),"separate configured and receiving counts");
+            check(!matrix.samples.containsKey("cc1_channel")&&!matrix.labels.containsKey("SCell 1"),"measured-only SCell hidden");
             check("Настроена".equals(matrix.samples.get("cc2_ca_config"))&&"Приём PDSCH".equals(matrix.samples.get("cc2_ca_rx"))&&"0.00 Mbps".equals(matrix.samples.get("cc2_cw1_bps")),"zero rate with transport blocks");
-            check("3623 / 3".equals(matrix.samples.get("cc3_channel"))&&"n/a".equals(matrix.samples.get("cc3_ca_rx")),"fourth carrier and unbound data");
-            check("n/a".equals(paint(snap,1,page).samples.get("cc3_channel")),"no cross-SIM carrier");
+            check(!matrix.samples.containsKey("cc3_channel")&&!matrix.labels.containsKey("SCell 3"),"unbound SCell hidden");
+            check(!paint(snap,1,page).samples.containsKey("cc2_channel"),"no cross-SIM carrier");
         }
+        a.carriers.get(1).dl[0]=new RadioState.DlRow(5990,10000,0,0,1,true);
+        a.carriers.get(3).errors[0]=new RadioState.DlRow(5990,0,0,0,1,true);
+        for(int page:new int[]{4,6,9}) {
+            Painter matrix=paint(snap,0,page);
+            check(matrix.labels.containsKey("DL SCell: настроено 3 · в работе: 3"),"three receiving SCells");
+            check("2670 MHz".equals(matrix.samples.get("cc1_dl_freq"))&&matrix.samples.containsKey("cc3_channel"),"all receiving frequencies shown");
+        }
+        snap.nowMs=8991;
+        for(int page:new int[]{4,6,9}) {
+            Painter matrix=paint(snap,0,page);
+            check(matrix.labels.containsKey("DL SCell: настроено 3 · в работе: 0")
+                &&!matrix.samples.containsKey("cc1_channel")&&!matrix.samples.containsKey("cc2_channel")
+                &&!matrix.samples.containsKey("cc3_channel"),"expired reception hides only SCell rows");
+        }
+        snap.nowMs=6000;
         check(UiScreenTrace.accepts("cc3_ca_rx","Приём PDSCH")&&!UiScreenTrace.accepts("cc3_ca_rx","PRIVATE"),"CA diagnostics allowlist");
         Painter one=paint(snap,0,7),two=paint(snap,1,7);
         check("0 ↺4с".equals(one.samples.get("ta_em"))&&"11".equals(two.samples.get("ta_em")),"TA age/zero/SIM");
