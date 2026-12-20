@@ -172,11 +172,11 @@ final class ExpertLte {
         if(row==null||!row.bound||row.at>now||row.at<=0||now-row.at>RadioState.STREAM_TIMEOUT||bler&&row.tb<=0)return NA;
         return timed(bler?row.bler+" %":rate(row.bps/1e6),row.at);
     }
-    private String mod() {
-        if(s.mcsDl<0||s.mcsUntil<=0||now>s.mcsUntil||s.mcsMissing)return NA;
-        return val(s.modDl);
+    private String dlMcs(String value) {
+        long at=s.mcsUntil-5000;
+        if(NA.equals(value)||s.mcsDl<0||at<=0||at>now||at<s.displaySince)return NA;
+        return s.mcsMissing||now>s.mcsUntil?value+" ↺"+(now-at)/1000+"с":value;
     }
-    private String mcs() { return s.mcsDl>=0&&s.mcsUntil>0&&now<=s.mcsUntil&&!s.mcsMissing?""+s.mcsDl:NA; }
     private String tx(boolean pucch) {
         LteL1Stream.Tx t=s.tx;
         if(t==null)return NA;
@@ -233,7 +233,11 @@ final class ExpertLte {
         String dlRb=phy(0),ulRb=phy(1);
         row("RB PCell · EM",dlRb,ulRb);
         p.observation("rb_dl",dlRb,y-8*d);p.observation("rb_ul",ulRb,y-8*d);
-        row("MCS",mcs(),NA);row("Modulation",mod(),NA);
+        String mcs=dlMcs(positive(s.mcsDl)),mod=dlMcs(val(s.modDl));
+        row("MCS · максимум отчёта",mcs,NA);
+        p.observation("mcs_dl",mcs,y-8*d);
+        row("Modulation · оценка",mod,NA);
+        p.observation("mod_dl",mod,y-8*d);
         row("Rx/Tx Error · BLER SIM",held("BLER DL",s.blerDl," %"),held("BLER UL",s.blerUl," %"));
         carrierRoster();
         RadioState.Carrier secondary=ul?null:firstReceivingSecondary();
@@ -241,7 +245,16 @@ final class ExpertLte {
         else heads("PCell","SCell "+secondary.index);
         if(ul) {
             row("EARFCN",pc!=null&&pc.ulReportedAt>0&&now-pc.ulReportedAt<=RadioState.STREAM_TIMEOUT?positive(pc.channel+18000):NA);
-            row("Band/Width",NA);row("TxPower · PUSCH SIM",tx(false));row("ReTx Rate",NA);
+            row("Band/Width",NA);
+            String pusch=tx(false),pucch=tx(true);
+            row("TxPower · PUSCH SIM",pusch);
+            p.observation("pusch",pusch,y-8*d);
+            row("TxPower · PUCCH SIM",pucch);
+            p.observation("pucch",pucch,y-8*d);
+            row("ReTx Rate",NA);
+            String rlc=timed(val(s.rlcRetx),s.rlcRetxAt);
+            row("Повторы PDU · RLC UL · SIM",rlc);
+            p.observation("rlc_retx",rlc,y-8*d);
             row("RB · EM",ulRb);
             for(String key:new String[]{"Antennas","Hopping","Modulation","MCS","CQI","16Q Usage","64Q Usage","256Q Usage","Throughput"})row(key,NA);
         } else {
@@ -325,6 +338,10 @@ final class ExpertLte {
             row("DL · CW0 / CW1",r0,r1);
             p.observation("cc"+i+"_cw0_bps",r0,y-8*d);
             p.observation("cc"+i+"_cw1_bps",r1,y-8*d);
+            String e0=cw(c,0,true),e1=cw(c,1,true);
+            row("BLER · CW0 / CW1",e0,e1);
+            p.observation("cc"+i+"_cw0_bler",e0,y-8*d);
+            p.observation("cc"+i+"_cw1_bler",e1,y-8*d);
         }
     }
     private String phy(int metric) {

@@ -70,8 +70,7 @@ final class L1CellScan {
     RxRsrq pcellRsrq(RadioState.Sim sim,int slot,long now) {
         RxRsrq v=rxRsrq[slot];
         return v!=null && sim.lte() && v.earfcn==sim.earfcn && v.pci==sim.pci && v.epoch==icd.emTaEpoch(slot)
-                && now>=v.at && now-v.at<=RadioState.STREAM_TIMEOUT
-                && icd.emTaSlot(v.earfcn,v.pci,now)==slot?v:null;
+                && now>=v.at && icd.showAssignedPcell(slot,v.earfcn,v.pci,now)?v:null;
     }
 
     static final class Cell {

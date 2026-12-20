@@ -53,6 +53,15 @@ public final class ExpertLteTest {
             Painter two=paint(snap,1,page);
             check(two.labels.containsKey("-105 dBm")&&!two.labels.containsKey("-111 dBm"),"wrong SIM "+page);
         }
+        a.mcsDl=11;a.mcsUntil=6500;a.modDl="16QAM";a.mcsMissing=true;
+        check("11 ↺4с".equals(paint(snap,0,6).samples.get("mcs_dl"))&&"16QAM ↺4с".equals(paint(snap,0,4).samples.get("mod_dl")),"missing report preserves last MCS and estimated modulation");
+        a.mcsMissing=false;a.mcsUntil=5900;
+        check("11 ↺5с".equals(paint(snap,0,6).samples.get("mcs_dl")),"expired MCS is marked historical");
+        a.displaySince=1550;
+        check("n/a".equals(paint(snap,0,6).samples.get("mcs_dl")),"no MCS from earlier cell");
+        a.tx=new LteL1Stream.Tx(20,-7,5999,null);
+        check("20 dBm".equals(paint(snap,0,4).samples.get("pusch"))&&"-7 dBm".equals(paint(snap,0,4).samples.get("pucch")),"both independently validated UL power readings reach matrix and audit");
+        check("n/a".equals(paint(snap,1,4).samples.get("pucch")),"no cross-SIM PUCCH");
         int[] channels={0,3250,6338,3623};
         for(int i=0;i<4;i++){
             RadioState.Carrier cc=new RadioState.Carrier();
@@ -73,11 +82,14 @@ public final class ExpertLteTest {
             check(!paint(snap,1,page).samples.containsKey("cc2_channel"),"no cross-SIM carrier");
         }
         a.carriers.get(1).dl[0]=new RadioState.DlRow(5990,10000,0,0,1,true);
-        a.carriers.get(3).errors[0]=new RadioState.DlRow(5990,0,0,0,1,true);
+        a.carriers.get(3).errors[0]=new RadioState.DlRow(5990,0,37,0,1,true);
+        a.carriers.get(2).errors[1]=new RadioState.DlRow(5990,0,0,0,1,true);
         for(int page:new int[]{4,6,9}) {
             Painter matrix=paint(snap,0,page);
             check(matrix.labels.containsKey("DL SCell: настроено 3 · в работе: 3"),"three receiving SCells");
             check("2670 MHz".equals(matrix.samples.get("cc1_dl_freq"))&&matrix.samples.containsKey("cc3_channel"),"all receiving frequencies shown");
+            check("37 %".equals(matrix.samples.get("cc3_cw0_bler")) && "0 %".equals(matrix.samples.get("cc2_cw1_bler"))
+                && "n/a".equals(matrix.samples.get("cc1_cw0_bler")),"each CC and CW carries its own BLER, including measured zero");
         }
         snap.nowMs=8991;
         for(int page:new int[]{4,6,9}) {

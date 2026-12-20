@@ -121,6 +121,19 @@ public final class EmLteScanTest {
         cc(c,0,525,55,1060);cc(c,0,525,54,1070);cc(c,1,1575,56,1071);
         s=RadioState.update(c,null,0,1072);
         check(s.sims[0].emPhy==null&&s.sims[0].rxRsrq==null,"new epoch with reused PCI cannot show old readings");
+        c=new L1CellScan();
+        cc(c,0,525,54,1000);cc(c,1,1575,56,1020);
+        send(c,phy(525,54,12,4,2,true),1075);
+        rx(c,-12,-13,1076);
+        cc(c,0,525,54,5300);
+        send(c,phy(525,54,77,15,3,true),5301);
+        rx(c,-19,-20,5302);
+        s=RadioState.update(c,null,0,5303);
+        check(s.sims[0].emPhy!=null&&s.sims[0].rxRsrq!=null&&s.sims[0].emPhy.dlRb==12&&s.sims[0].emPhy.dlAt==1075
+            &&s.sims[0].rxRsrq.rx0==-12&&s.sims[0].rxRsrq.at==1076,"keep previously bound data while other SIM is stale, never bind new samples");
+        cc(c,1,525,54,5310);
+        s=RadioState.update(c,null,0,5311);
+        check(s.sims[0].emPhy==null&&s.sims[0].rxRsrq==null,"new same-cell ambiguity hides cached data");
     }
 
     public static void main(String[] args) throws Exception {

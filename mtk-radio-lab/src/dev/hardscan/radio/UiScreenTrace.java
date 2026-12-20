@@ -15,7 +15,7 @@ final class UiScreenTrace {
         "rsrp","rsrq","sinr","rssi","rsrq_rx0","rsrq_rx1","rb_dl","rb_ul","pmi0","cqi","cqi0","cqi1","ri","tm","bler_dl","bler_ul",
         "mcs_dl","mod_dl","pusch","pucch","dl","ul","rsrp_rx","sinr_rx","rssi_rx","bw",
         "cw0_bps","cw1_bps","cw0_bler","cw1_bler","channel","dl_freq",
-        "tx_phr","path_loss","ul_grants","ul_bytes","ul_pending","bsr_counts","bsr_lcg",
+        "rlc_retx","tx_phr","path_loss","ul_grants","ul_bytes","ul_pending","bsr_counts","bsr_lcg",
         "rach_initial_power","rach_current_power","rach_max_preambles","rach_power_step","rach_preambles","rach_access_delay","rach_cr_timer","rach_rar_window",
         "rscp","ecno","ss_rsrp","ss_rsrq","ss_sinr","rxlev","rxqual","ci"));
     private static final Pattern VALUE=Pattern.compile(

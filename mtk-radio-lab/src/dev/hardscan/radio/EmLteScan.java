@@ -121,7 +121,7 @@ final class EmLteScan {
             RadioState.Sim sim=snap.sims[slot];
             Phy status=phy[slot];
             if(status!=null && sim.lte() && status.earfcn==sim.earfcn && status.pci==sim.pci
-                    && status.epoch==icd.emTaEpoch(slot) && icd.emTaSlot(status.earfcn,status.pci,snap.nowMs)==slot)
+                    && status.epoch==icd.emTaEpoch(slot) && icd.showAssignedPcell(slot,status.earfcn,status.pci,snap.nowMs))
                 sim.emPhy=status;
             Sample sample=assigned[slot];
             long epoch=icd.emTaEpoch(slot);

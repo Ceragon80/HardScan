@@ -524,8 +524,14 @@ public class CaCardTest {
             || !labels.contains("За 500 мс · повторы PDU 25.0%"))throw new AssertionError(labels);
         send(frame(0x5c229,0).putInt(60,1).putInt(64,500),1130);
         if(!snap(1130).sims[0].rlcUl.endsWith("PDU —"))throw new AssertionError();
+        RadioState.Snap held=snap(1130);
+        if(!"25.0 %".equals(held.sims[0].rlcRetx)||held.sims[0].rlcRetxAt!=1110||held.sims[1].rlcRetx!=null)
+            throw new AssertionError("empty RLC interval erased or refreshed the previous value");
+        ExpertLte.draw(p,held,null,0,4,360,1);
+        if(!labels.contains("25.0 %"))throw new AssertionError("RLC UL retransmission missing in expert matrix");
         send(ul.putInt(76,4).putInt(104,0).putInt(108,0),1140);
         if(!snap(1140).sims[0].rlcUl.endsWith("0.0%"))throw new AssertionError();
+        if(!"0.0 %".equals(snap(1140).sims[0].rlcRetx))throw new AssertionError("zero retransmissions lost");
         String line="RSRQ -14 дБ · SINR 0 дБ";
         if(!labels.contains(line) || !labels.contains("RSRQ — · SINR 11 дБ")
             || !labels.toString().contains("3250/31"))throw new AssertionError(labels);
@@ -536,7 +542,7 @@ public class CaCardTest {
         send(frame(0x5c401,0).put(57,(byte)1).putInt(60,3250).putShort(88,(short)32),1200);
         RadioGraph.draw(p,snap(1200),360,1,null,0);
         send(frame(0x5c401,0).putInt(60,1724).putShort(88,(short)22),1210);
-        if(snap(1210).sims[0].rlcUl!=null || labels.toString().contains("Rx0–3"))throw new AssertionError(labels);
+        if(snap(1210).sims[0].rlcUl!=null || snap(1210).sims[0].rlcRetx!=null || labels.toString().contains("Rx0–3"))throw new AssertionError(labels);
         System.out.println("PASS live Rx slots and RLC UL bytes, period, repeats and cell change");
         if(labels.contains(line))throw new AssertionError("stale CC");
         scan=new IcdScan();

@@ -83,6 +83,8 @@ final class RadioState {
         String codec, ta, lastTa, accessTa, taDiagnostic;
         long taAt, lastTaAt, accessTaAt, emMacTaAt;
         int emMacTa = NONE;
+        String rlcRetx;
+        long rlcRetxAt;
         EmLteScan.Phy emPhy;
         L1CellScan.RxRsrq rxRsrq;
         String emMacTaReason = "no_confirmed_report";

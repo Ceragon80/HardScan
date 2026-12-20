@@ -1042,6 +1042,13 @@ final class IcdScan {
                 && emPcellFresh(slot,pc,now,emTaEpoch(slot),RadioState.STREAM_TIMEOUT);
     }
 
+    /** Already attributed samples need serving-cell continuity, not fresh measurements from the other SIM. */
+    boolean showAssignedPcell(int slot,int earfcn,int pci,long now) {
+        Cc other=emPcell(1-slot);
+        return (other==null || other.earfcn!=earfcn || other.pci!=pci)
+                && emPcellForDisplay(slot,earfcn,pci,now);
+    }
+
     /** Source module 101 is generic: this requires fresh, distinct PCell evidence from both SIMs. */
     int emTaSlot(int earfcn,int pci,long now) {
         int match=-1;
@@ -1218,7 +1225,8 @@ final class IcdScan {
             .append(dl ? "0x5c241\",\"dlBps\":" : "0x5c245\",\"ulBps\":").append(bps).append(",\"elapsedMs\":").append(nowMs).append("}\n");
     }
 
-    private final long[] harqMs = new long[2];
+    private final long[] harqMs = new long[2], rlcRetxAt = new long[2];
+    private final String[] rlcRetx = new String[2];
     private final int[] harqTb = new int[2], harqNack = new int[2];
 
     /** 0x5c229 = EL2_RLC_UL_Stats, version 3 (MDDB ICD), once a second: u8 version | u24 unrecoverable errors (AM PDUs
@@ -1273,7 +1281,12 @@ final class IcdScan {
         ulScreen[slot] = validCounts ? "Новые " + newBytes + " Б · повторно " + repeatBytes + " Б\n"
             + "За " + period + " мс · повторы PDU "
             + (data > 0 ? String.format(Locale.ROOT, "%.1f%%", 100.0 * retx / data) : "—") : null;
-        if (data > 0) row.append(",\"retxPct\":").append(String.format(Locale.ROOT, "%.1f", 100.0 * retx / data));
+        if (validCounts && data > 0) {
+            String pct=String.format(Locale.ROOT, "%.1f", 100.0 * retx / data);
+            row.append(",\"retxPct\":").append(pct);
+            rlcRetx[slot]=pct+" %";
+            rlcRetxAt[slot]=nowMs;
+        }
         harqTb[slot] = (int) Math.min(Integer.MAX_VALUE, data * 1000 / period);
         harqNack[slot] = (int) retx;
         harqData[slot] = data;
@@ -1613,6 +1626,10 @@ final class IcdScan {
                 && !(fresh(ulMs[slot], nowMs) && ulBps[slot] > 0)) return;
         m.tech = "LTE";
         if (fresh(harqMs[slot], nowMs)) m.rlcUl = ulScreen[slot];
+        if (rlcRetxAt[slot]>0 && rlcRetxAt[slot]>=screenSince && rlcRetxAt[slot]>displayReset[slot] && nowMs>=rlcRetxAt[slot]) {
+            m.rlcRetx=rlcRetx[slot];
+            m.rlcRetxAt=rlcRetxAt[slot];
+        }
         if (rrc[slot] >= 0 && fresh(rrcMs[slot], nowMs)) m.rrc = RRC_RU[rrc[slot]];
         CellId pc = id ? cellIds[slot].get(0) : null;
         if (pc != null && (pc.superseded || pc.seen <= lastHandover[slot])) pc = null;
