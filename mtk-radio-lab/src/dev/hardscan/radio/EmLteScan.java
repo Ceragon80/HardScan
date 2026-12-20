@@ -98,6 +98,14 @@ final class EmLteScan {
         boolean goodUl=(frame[61]&255)==1&&(frame[71]&255)==0&&u16(1208)>0&&ul>0&&ul<=100;
         boolean goodPmi=trafficDl&&pmi<=3; // 0 is valid; 255 and unvalidated codes are not.
         if(!goodDl&&!goodUl&&!goodPmi)return;
+        pending.append("{\"source\":\"%SRC%.lte_em_phy\",\"sim\":").append(slot+1)
+            .append(",\"elapsedMs\":").append(now).append(",\"earfcn\":").append(earfcn)
+            .append(",\"pci\":").append(pci);
+        if(goodDl)pending.append(",\"dlRb\":").append(dl);
+        if(goodUl)pending.append(",\"ulRb\":").append(ul);
+        if(goodPmi)pending.append(",\"pmi0\":").append(pmi);
+        pending.append("}\n");
+
         phy[slot]=new Phy(earfcn,pci,epoch,goodDl?dl:old==null?RadioState.NONE:old.dlRb,
                 goodUl?ul:old==null?RadioState.NONE:old.ulRb,goodPmi?pmi:old==null?RadioState.NONE:old.pmi0,
                 goodDl?now:old==null?0:old.dlAt,goodUl?now:old==null?0:old.ulAt,goodPmi?now:old==null?0:old.pmiAt);

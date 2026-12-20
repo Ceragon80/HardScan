@@ -156,6 +156,12 @@ final class UploadQueue {
                 if(end) throw new Permanent();
                 JSONObject row=new JSONObject(line);
                 String tag=row.optString("source");
+                if("mtk.live.ota".equals(tag)||"mtk.live.raw_dsp_status".equals(tag)||"mtk.live.lte_rrc_state".equals(tag)) {
+                    JSONObject safe="mtk.live.ota".equals(tag)?LteReport.radioOta(row):
+                        "mtk.live.lte_rrc_state".equals(tag)?LteReport.rrcState(row):LteReport.cleanRawDspStatus(row);
+                    if(safe!=null) { out.write(safe.toString()); out.write('\n'); }
+                    continue;
+                }
                 if(tag.startsWith("mtk.live.ui_state")) {
                     JSONObject screen=UiScreenTrace.export(row);
                     if(screen!=null) { out.write(screen.toString()); out.write('\n'); }

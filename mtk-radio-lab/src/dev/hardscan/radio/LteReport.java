@@ -11,7 +11,7 @@ final class LteReport {
             Object value = src.opt(key);
             if (value instanceof Number && Math.abs(((Number)value).doubleValue()) <= 4294967295L)
                 dst.put(key, value);
-            if ("measured".equals(key) && value instanceof Boolean) dst.put(key, value);
+            if (value instanceof Boolean) dst.put(key, value);
         }
         return dst;
     }
@@ -40,7 +40,7 @@ final class LteReport {
         writeRow(out, row);
     }
 
-    private static JSONObject cleanRawDspStatus(JSONObject src) throws JSONException {
+    static JSONObject cleanRawDspStatus(JSONObject src) throws JSONException {
         String status = src.optString("status");
         if (!"retained".equals(status) && !"absent".equals(status)
                 && !"cutoff".equals(status) && !"not_created".equals(status)) return null;
@@ -70,6 +70,49 @@ final class LteReport {
         return row;
     }
 
+    /** Extract only typed, non-identifying diagnostics, never the original OTA object. */
+    static JSONObject radioOta(JSONObject src) throws JSONException {
+        int sim=src.optInt("sim",-1);
+        String module=src.optString("module");
+        if ((sim!=1 && sim!=2) || !module.matches(sim==1?"0x2d[68ae]":"0x2d[79bf]")) return null;
+        JSONObject row=boundedCounters(src,"elapsedMs");
+        if (!row.has("elapsedMs")) return null;
+        JSONObject sib=src.optJSONObject("sib2");
+        if (sib!=null && "0x2bd".equals(src.optString("type"))) {
+            int earfcn=src.optInt("earfcn",-1), pci=src.optInt("pci",-1);
+            if (earfcn<0 || earfcn>=65535 || pci<0 || pci>503) return null;
+            JSONObject safe=fields(sib,"preambles preamblesGroupA powerRampingStepDb preambleInitialTargetDbm preambleTransMax "
+                +"raResponseWindowSf macContentionResolutionSf maxHarqMsg3Tx modificationPeriodCoeff defaultPagingCycleRf "
+                +"rootSequenceIndex prachConfigIndex highSpeedFlag zeroCorrelationZone prachFreqOffset referenceSignalPowerDbm pB nSB "
+                +"puschHoppingOffset enable64QAM groupHopping groupAssignmentPusch sequenceHopping cyclicShift deltaPucchShift "
+                +"nRbCqi nCsAn n1PucchAn p0NominalPuschDbm p0NominalPucchDbm deltaPreambleMsg3Db extendedCp "
+                +"t300 t301 t310 n310 t311 n311 ulEarfcn ulBandwidthRb additionalSpectrumEmission timeAlignmentTimerSf");
+            return safe.length()>0 ? row.put("source","mtk.live.lte_sib2_config").put("sim",sim)
+                .put("earfcn",earfcn).put("pci",pci).put("sib2",safe) : null;
+        }
+        if ("0x2c2".equals(src.optString("type")) && "UE Information Response".equals(src.optString("msg"))) {
+            int n=src.optInt("rachPreambles",-1);
+            Object contention=src.opt("rachContention");
+            if (n>=1 && n<=200 && contention instanceof Boolean)
+                return row.put("source","mtk.live.lte_rach_ue_history").put("sim",sim)
+                    .put("preambleTxCount",n).put("contentionDetected",contention);
+        }
+        return null;
+    }
+
+    static JSONObject rrcState(JSONObject src) throws JSONException {
+        JSONObject row=fields(src,"sim elapsedMs sincePrevMs setupMs setupFailed series attempt afterFailures reestablishMs reselection earfcn pci");
+        if (!Integer.valueOf(1).equals(row.opt("sim")) && !Integer.valueOf(2).equals(row.opt("sim"))) return null;
+        for (String key : new String[]{"state","from"}) {
+            String state=src.optString(key);
+            if ("?1".equals(state) || state.matches("INACTIVE|IDLE|CONNECTING|CONNECTED|RELEASING")) row.put(key,state);
+        }
+        String cause=src.optString("cause"), purpose=src.optString("purpose");
+        if (cause.matches("0x[0-9a-f]{2}")) row.put("cause",cause);
+        if (purpose.matches("ответ на вызов из сети|данные|сигнализация|голос|0x[0-9a-f]{2}")) row.put("purpose",purpose);
+        return row.has("state") ? row.put("source","mtk.live.lte_rrc_state") : null;
+    }
+
     private static void writeRow(Writer out, JSONObject row) throws IOException {
         out.write(row.toString());
         out.write('\n');
@@ -88,6 +131,16 @@ final class LteReport {
                 String tag = src.optString("source");
                 if ("mtk.session".equals(tag)) {
                     ended = src.has("result") && src.opt("timeMs") instanceof Number;
+                    continue;
+                }
+                if ("mtk.live.ota".equals(tag)) {
+                    JSONObject safe=radioOta(src);
+                    if (safe!=null) { writeRow(out,safe); rows++; }
+                    continue;
+                }
+                if ("mtk.live.lte_rrc_state".equals(tag)) {
+                    JSONObject safe=rrcState(src);
+                    if (safe!=null) { writeRow(out,safe); rows++; }
                     continue;
                 }
                 if (RAW_DSP.equals(tag)) {
@@ -113,6 +166,12 @@ final class LteReport {
                 String keys;
                 switch (tag) {
                     case "mtk.live.lte_cell_identity": keys = "cc band earfcn pci dlBwKHz ulBwKHz"; break;
+                    case "mtk.live.lte_em_phy": keys = "earfcn pci dlRb ulRb pmi0"; break;
+                    case "mtk.live.lte_serving_meas": keys = "earfcn pci rsrp rsrq rssi sinr"; break;
+                    case "mtk.live.lte_throughput": keys = "dlBps ulBps"; break;
+                    case "mtk.live.lte_ul_stats": keys = "bps blerPct iblerPct"; break;
+                    case "mtk.live.lte_power_headroom": keys = "reports phDb minDb maxDb meanDb"; break;
+                    case "mtk.live.lte_rlc_ul": keys = "periodMs unrecoverable rbs grants grantBytes sentBytes bufferMaxBytes retxPct"; break;
                     case "mtk.live.lte_bsr": keys = "bsrType triggerMask extended lcg0Index lcg1Index lcg2Index lcg3Index"; break;
                     case "mtk.live.lte_mac_ul_grant": keys = "version periodMs grants grantBytes sentBytes pendingBytes paddingBsr normalBsr periodicBsr cancelledBsr"; break;
                     case "mtk.live.lte_rach_outcome": keys = "earfcn pci preambleTxCount resultCode contentionBased rarReceived"; break;
@@ -135,9 +194,23 @@ final class LteReport {
                         JSONObject item = items.getJSONObject(i);
                         JSONObject safe = fields(item, ca ? "index band earfcn pci" :
                             "cc earfcn pci measured rsrp rsrq sinr rank tm");
-                        if (!ca) for (String key : new String[]{"rssiRx","rsrpRx","sinrRx"}) {
-                            JSONArray a = item.optJSONArray(key);
-                            if (a != null) safe.put(key, antennas(a));
+                        if (!ca) {
+                            for (String key : new String[]{"rssiRx","rsrpRx","sinrRx"}) {
+                                JSONArray a = item.optJSONArray(key);
+                                if (a != null) safe.put(key, antennas(a));
+                            }
+                            Object ul=item.opt("ulEarfcn");
+                            if (ul instanceof Integer && (int)ul>=18000 && (int)ul<65535)
+                                safe.put("ulEarfcn",ul);
+                            JSONArray cqi=item.optJSONArray("cqi");
+                            if(cqi!=null) {
+                                JSONArray cw=new JSONArray();
+                                for(int k=0;k<Math.min(2,cqi.length());k++) {
+                                    Object q=cqi.opt(k);
+                                    cw.put(q instanceof Integer&&(int)q>=0&&(int)q<=15?q:JSONObject.NULL);
+                                }
+                                safe.put("cqi",cw);
+                            }
                         }
                         clean.put(safe);
                     }

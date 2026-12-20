@@ -63,6 +63,36 @@ public class LteReportTest {
             try { LteReport.write(in,out); throw new AssertionError("accepted invalid input"); }
             catch (IOException | org.json.JSONException expected) {}
         }
+        File journal=dir.resolve("journal.jsonl").toFile();
+        Files.write(in.toPath(),(
+            "{\"source\":\"mtk.live.ota\",\"sim\":2,\"module\":\"0x2d7\",\"type\":\"0x2bd\",\"elapsedMs\":42,\"earfcn\":525,\"pci\":54,\"hex\":\"PRIVATE\",\"sib2\":{\"preambleTransMax\":10,\"extendedCp\":false,\"imsi\":123}}\n"
+            +"{\"source\":\"mtk.live.ota\",\"sim\":2,\"module\":\"0x2d7\",\"type\":\"0x2c2\",\"msg\":\"UE Information Response\",\"elapsedMs\":44,\"rachPreambles\":2,\"rachContention\":false,\"earfcn\":525,\"hex\":\"PRIVATE\"}\n"
+            +"{\"source\":\"mtk.live.ota\",\"sim\":1,\"module\":\"0x2d7\",\"type\":\"0x2c2\",\"msg\":\"UE Information Response\",\"elapsedMs\":44,\"rachPreambles\":3,\"rachContention\":true}\n"
+            +"{\"source\":\"mtk.live.lte_rrc_state\",\"sim\":2,\"state\":\"CONNECTED\",\"from\":\"CONNECTING\",\"setupMs\":48,\"purpose\":\"PRIVATE\"}\n"
+            +"{\"source\":\"mtk.live.lte_ul_stats\",\"sim\":2,\"bps\":0,\"blerPct\":9}\n"
+            +"{\"source\":\"mtk.live.lte_em_phy\",\"sim\":2,\"pmi0\":0,\"dlRb\":3}\n"
+            +"{\"source\":\"mtk.live.lte_cc_meas\",\"sim\":2,\"carriers\":[{\"cc\":0,\"ulEarfcn\":18525,\"cqi\":[255,0]}]}\n"
+            +"{\"source\":\"mtk.live.lte_rach_outcome\",\"sim\":2,\"contentionBased\":true,\"rarReceived\":false}\n"+end
+            ).getBytes("UTF-8"));
+        LteReport.write(in,out); UploadQueue.journal(in,journal);
+        for (File f : new File[]{out,journal}) {
+            List<String> got=Files.readAllLines(f.toPath());
+            JSONObject config=new JSONObject(got.get(0)).getJSONObject("sib2");
+            JSONObject history=new JSONObject(got.get(1));
+            JSONObject rrc=new JSONObject(got.get(2));
+            if (got.toString().contains("PRIVATE") || got.toString().contains("imsi") || history.has("earfcn")
+                    || config.getBoolean("extendedCp") || config.getInt("preambleTransMax")!=10
+                    || history.getBoolean("contentionDetected") || history.getInt("preambleTxCount")!=2
+                    || !"CONNECTING".equals(rrc.getString("from")) || new JSONObject(got.get(3)).getLong("bps")!=0
+                    || new JSONObject(got.get(4)).getInt("pmi0")!=0
+                    || !new JSONObject(got.get(6)).getBoolean("contentionBased")
+                    || new JSONObject(got.get(6)).getBoolean("rarReceived"))
+                throw new AssertionError(got.toString());
+        }
+        JSONObject cc=new JSONObject(Files.readAllLines(out.toPath()).get(5)).getJSONArray("carriers").getJSONObject(0);
+        if (cc.getInt("ulEarfcn")!=18525 || !cc.getJSONArray("cqi").isNull(0) || cc.getJSONArray("cqi").getInt(1)!=0)
+            throw new AssertionError(cc.toString());
+        Files.delete(journal.toPath());
         Files.delete(in.toPath()); Files.delete(out.toPath()); Files.delete(dir);
         System.out.println("PASS GateWriter, two SIMs, whitelist and five invalid inputs");
     }
