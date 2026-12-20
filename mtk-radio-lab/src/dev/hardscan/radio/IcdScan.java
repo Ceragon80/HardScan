@@ -174,10 +174,13 @@ final class IcdScan {
         if (pci>503 || earfcn==0xffff) return;
         int tries=r[b+1]&255,result=(int)bits(r,b,16,3);
         boolean contention=bits(r,b,19,1)!=0,rar=bits(r,b,63,1)!=0;
-        if (result<RACH_RESULT.length) {
+        boolean outcomeValid=result<RACH_RESULT.length;
+        if (outcomeValid) {
+            decoded++;
             rachOutcome[slot]=new RachOutcome(nowMs,emTaEpoch(slot),earfcn,pci,tries,result,contention);
             pending.append("{\"source\":\"%SRC%.lte_rach_outcome\",\"sim\":").append(slot+1)
-                .append(",\"elapsedMs\":").append(nowMs).append(",\"preambleTxCount\":").append(tries)
+                .append(",\"elapsedMs\":").append(nowMs).append(",\"earfcn\":").append(earfcn)
+                .append(",\"pci\":").append(pci).append(",\"preambleTxCount\":").append(tries)
                 .append(",\"resultCode\":").append(result).append(",\"contentionBased\":").append(contention)
                 .append(",\"rarReceived\":").append(rar).append("}\n");
         }
@@ -185,7 +188,7 @@ final class IcdScan {
         int value=(int)bits(r,b,52,11);
         if(value>1282)return;
         accessTa[slot] = new AccessTa(nowMs,value,earfcn,pci);
-        decoded++;
+        if(!outcomeValid)decoded++;
         pending.append("{\"source\":\"%SRC%.lte_rar_ta\",\"sim\":").append(slot+1)
             .append(",\"elapsedMs\":").append(nowMs).append(",\"ta\":").append(value)
             .append(",\"earfcn\":").append(earfcn).append(",\"pci\":").append(pci)
@@ -200,7 +203,7 @@ final class IcdScan {
     private final long[] expertRachEpoch = new long[2];
 
     String[] expertRach(int slot,long now,OtaScan ota) {
-        String[] out = new String[16];
+        String[] out = new String[17];
         if (fresh(rrcMs[slot],now) && rrc[slot]>=0 && rrc[slot]!=1) {
             out[0] = RRC_NAMES[rrc[slot]];
             if (rrc[slot]==3 || (rrc[slot]==4 && rrcCause[slot]==0x20)) out[1] = "Connection Request";
@@ -210,9 +213,14 @@ final class IcdScan {
             out[5] = expertRach[slot][0]; out[10] = expertRach[slot][1]; out[11] = expertRach[slot][2];
         }
         Cc pc=emPcell(slot);
+        RachOutcome a=rachOutcome[slot];
+        out[16]=a==null||a.at<screenSince?"No MAC report":
+            a.epoch!=emTaEpoch(slot)?"Connection changed":
+            !fresh(a.at,now)?"Report stale":
+            pc==null||!fresh(ms[slot],now)?"PCell unconfirmed":
+            a.earfcn!=pc.earfcn||a.pci!=pc.pci?"Different PCell":"Shown";
         if (pc!=null && fresh(ms[slot],now)) {
-            RachOutcome a=rachOutcome[slot];
-            if(a!=null&&fresh(a.at,now)&&a.epoch==emTaEpoch(slot)&&a.earfcn==pc.earfcn&&a.pci==pc.pci) {
+            if("Shown".equals(out[16])) {
                 if(a.tries>0)out[8]=Integer.toString(a.tries);
                 out[10]=a.contention?"Contention Based":"Contention Free";out[11]=RACH_RESULT[a.result];
             }
@@ -269,11 +277,15 @@ final class IcdScan {
         if (v3) { j.append(",\"msg3Mcs\":").append(mcs).append(",\"msg3Rb\":").append(nrb).append(",\"msg3Tpc\":").append(tpc);
             t.append(" · MSG3 MCS ").append(mcs).append(", ").append(nrb).append(" RB"); }
         if (v4) { j.append(",\"contention\":\"").append(cr ? "success" : "fail").append('"'); t.append(" · MSG4 ").append(cr ? "успех" : "неудача"); }
-        rachText[slot] = t.toString(); rachMs[slot] = nowMs;
-        expertRachEpoch[slot] = emTaEpoch(slot);
-        expertRach[slot] = new String[]{v1 && power>=-70 && power<=50 ? power+" дБм":null,
-            v2?(contentionFree?"Contention Free":"Contention Based"):null,
-            v4?(cr?"Success":"Failure"):null};
+        // A packet with no accepted display fields cannot clear retained readings.
+        if (v1 || v2 || v3 || v4) rachText[slot] = t.toString();
+        if ((v1 && power>=-70 && power<=50) || v2 || v4) {
+            rachMs[slot] = nowMs;
+            expertRachEpoch[slot] = emTaEpoch(slot);
+            expertRach[slot] = new String[]{v1 && power>=-70 && power<=50 ? power+" дБм":null,
+                v2?(contentionFree?"Contention Free":"Contention Based"):null,
+                v4?(cr?"Success":"Failure"):null};
+        }
         pending.append(j).append(",\"elapsedMs\":").append(nowMs).append("}\n");
         if (v2 && taValid) events.add(nowMs, slot, "RACH: " + t);
     }

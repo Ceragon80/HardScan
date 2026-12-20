@@ -394,11 +394,19 @@ final class ExpertLte {
         grid(new String[]{"Reason"},new String[]{at(a,1)},null,44);
         pair("C-RNTI",at(a,2),"RA-RNTI",at(a,3));
         pair("Initial Tx Power",at(a,4),"Current Tx Power",at(a,5));
+        p.observation("rach_initial_power",at(a,4),y-11*d); p.observation("rach_current_power",at(a,5),y-11*d);
         pair("Max Preambles",at(a,6),"Preamble Step",at(a,7));
+        p.observation("rach_max_preambles",at(a,6),y-11*d); p.observation("rach_power_step",at(a,7),y-11*d);
         pair("Preamble TX Count · MAC",at(a,8),"Access Delay",at(a,9));
+        p.observation("rach_preambles",at(a,8),y-11*d); p.observation("rach_access_delay",at(a,9),y-11*d);
         grid(new String[]{"Type"},new String[]{at(a,10)},null,44);
+        p.observation("rach_type",at(a,10),y-11*d);
         grid(new String[]{"Result"},new String[]{at(a,11)},null,44);
+        p.observation("rach_result",at(a,11),y-13*d);
+        grid(new String[]{"Статус отчёта MAC"},new String[]{at(a,16)},null,44);
+        p.observation("rach_mac_status",at(a,16),y-13*d);
         pair("Contention Resolution Timer",at(a,12),"RAR Window · SIB2",at(a,13));
+        p.observation("rach_cr_timer",at(a,12),y-11*d); p.observation("rach_rar_window",at(a,13),y-11*d);
         grid(new String[]{"Предыдущий успешный доступ · отчёт UE / этой SIM"},new String[]{at(a,15)},null,47);
     }
     private void sessions() {

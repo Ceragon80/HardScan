@@ -67,6 +67,7 @@ final class LiveSession {
     private File pendingRecord;
     private final StringBuilder report=new StringBuilder();
     private long recordStartMs;
+    private volatile String appVersion="?";
 
     /** «Запись» while connected: the journal and the raw stream go to this file (live-*.jsonl, raw-*.bin.gz beside it). */
     synchronized void startRecording(File f) throws IOException {
@@ -75,7 +76,7 @@ final class LiveSession {
         if(old!=null)for(File o:old)if(o.getName().startsWith("raw-")&&!o.equals(keep))o.delete();
         opened(f);
         recordStartMs=System.currentTimeMillis();
-        try{gate.write(new JSONObject().put("source","mtk.live.record_start").put("timeMs",recordStartMs).toString()+"\n");}catch(org.json.JSONException ignored){}
+        try{gate.write(new JSONObject().put("source","mtk.live.record_start").put("timeMs",recordStartMs).put("appVersion",appVersion).toString()+"\n");}catch(org.json.JSONException ignored){}
         if(rawTee!=null)rawTee.target(keep,16L<<20,256L<<20);else pendingRecord=f;
     }
 
@@ -111,7 +112,6 @@ final class LiveSession {
         try(Writer log=gate){
             if(file!=null)synchronized(this){opened(file);recordStartMs=System.currentTimeMillis();}
             filesDir=context.getFilesDir();
-            String appVersion;
             try { appVersion=context.getPackageManager().getPackageInfo(context.getPackageName(),0).versionName; }
             catch (Exception e) { appVersion="?"; }
             log.write(new JSONObject().put("source","mtk.live.app").put("version",appVersion).put("package",context.getPackageName()).toString()+"\n");

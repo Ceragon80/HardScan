@@ -31,11 +31,19 @@ public final class ExpertLteEventsTest {
         L1CellScan cells=new L1CellScan();
         ByteBuffer cfg=CaCardTest.frame(IcdScan.CA_MEAS,0).putShort(76,(short)54)
             .putInt(80,525).putShort(244,(short)-105);
-        cells.icd.record(cfg.array(),cfg.capacity(),1000);
         ByteBuffer e=CaCardTest.frame(IcdScan.RACH_ATTEMPT,0).putInt(20,40).put(56,(byte)1)
             .put(57,(byte)3).put(58,(byte)9).putShort(66,(short)54).putShort(68,(short)525);
         cells.icd.record(e.array(),e.capacity(),1010);
+        same("PCell unconfirmed",ExpertLteEvents.capture(cells,1020).rach(0)[16]);
+        cells.icd.record(cfg.array(),cfg.capacity(),1050);
+        same("Connection changed",ExpertLteEvents.capture(cells,1060).rach(0)[16]);
+        cells.icd.record(e.array(),e.capacity(),1070);
         ExpertLteEvents s=ExpertLteEvents.capture(cells,1100);
+        same("Shown",s.rach(0)[16]);
+        same("No MAC report",s.rach(1)[16]);
+        same("Report stale",ExpertLteEvents.capture(cells,11100).rach(0)[16]);
+        if(!UiScreenTrace.accepts("rach_result","Failure at MSG2") || UiScreenTrace.accepts("rach_result","PRIVATE TEXT"))
+            throw new AssertionError("RACH screen allowlist");
         same("3",s.rach(0)[8]);same("Failure at MSG2",s.rach(0)[11]);same("Contention Based",s.rach(0)[10]);
         same("n/a",s.rach(1)[11]);same("n/a",s.rach(0)[9]);
         if(RadioState.update(cells,null,0,1100).sims[0].accessTa!=null)throw new AssertionError("failure cannot supply TA");
@@ -54,6 +62,8 @@ public final class ExpertLteEventsTest {
         frame=CaCardTest.frame(IcdScan.RACH_INFO,1).put(56,(byte)1)
             .put(60,(byte)1).putShort(64,(short)23).put(68,(byte)1).put(84,(byte)3);
         cells.icd.record(frame.array(),frame.capacity(),1430);
+        frame=CaCardTest.frame(IcdScan.RACH_INFO,1).put(56,(byte)1); // empty: all stage flags unset.
+        cells.icd.record(frame.array(),frame.capacity(),1440);
         ExpertLteEvents got=ExpertLteEvents.capture(cells,1500);
         same("CONNECTING",got.rach(1)[0]);
         same("Connection Request",got.rach(1)[1]);

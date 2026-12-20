@@ -16,11 +16,17 @@ final class UiScreenTrace {
         "mcs_dl","mod_dl","pusch","pucch","dl","ul","rsrp_rx","sinr_rx","rssi_rx","bw",
         "cw0_bps","cw1_bps","cw0_bler","cw1_bler",
         "tx_phr","path_loss","ul_grants","ul_bytes","ul_pending","bsr_counts","bsr_lcg",
+        "rach_initial_power","rach_current_power","rach_max_preambles","rach_power_step","rach_preambles","rach_access_delay","rach_cr_timer","rach_rar_window",
         "rscp","ecno","ss_rsrp","ss_rsrq","ss_sinr","rxlev","rxqual","ci"));
     private static final Pattern VALUE=Pattern.compile(
         "(?:[0-9 .,:+/%~—−≈↺()\u00b7-]|QPSK|(?:16|64|256)QAM|dBm|dB|Mbps|MHz|дБм|дБ|Мбит/с|бит/с|МГц|м|Б|с){1,64}");
 
     static boolean accepts(String key,String shown) {
+        switch(key) {
+            case "rach_result": return oneOf(shown,"n/a","Success","Failure","Failure at MSG2","CR timer expired","CR failure","Aborted");
+            case "rach_type": return oneOf(shown,"n/a","Contention Based","Contention Free");
+            case "rach_mac_status": return oneOf(shown,"n/a","Shown","No MAC report","Report stale","Connection changed","PCell unconfirmed","Different PCell");
+        }
         String base=key.matches("cc[0-7]_[a-z0-9_]+")?key.substring(4):key;
         if(!METRICS.contains(base) || shown==null || shown.length()>64 || !ExpertLte.NA.equals(shown) && !VALUE.matcher(shown).matches()) return false;
         return !oneOf(base,"ta_em","ta_unassigned") || shown.matches("—|n/a|[0-9]{1,4}( ↺[0-9]+с)?");
