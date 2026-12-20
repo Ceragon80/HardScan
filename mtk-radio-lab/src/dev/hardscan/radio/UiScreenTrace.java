@@ -14,12 +14,12 @@ final class UiScreenTrace {
         "ta_icd","ta_rar","ta_em","ta_unassigned","ta_android","ta_gsm",
         "rsrp","rsrq","sinr","rssi","rsrq_rx0","rsrq_rx1","rb_dl","rb_ul","pmi0","cqi","cqi0","cqi1","ri","tm","bler_dl","bler_ul",
         "mcs_dl","mod_dl","pusch","pucch","dl","ul","rsrp_rx","sinr_rx","rssi_rx","bw",
-        "cw0_bps","cw1_bps","cw0_bler","cw1_bler",
+        "cw0_bps","cw1_bps","cw0_bler","cw1_bler","channel","dl_freq",
         "tx_phr","path_loss","ul_grants","ul_bytes","ul_pending","bsr_counts","bsr_lcg",
         "rach_initial_power","rach_current_power","rach_max_preambles","rach_power_step","rach_preambles","rach_access_delay","rach_cr_timer","rach_rar_window",
         "rscp","ecno","ss_rsrp","ss_rsrq","ss_sinr","rxlev","rxqual","ci"));
     private static final Pattern VALUE=Pattern.compile(
-        "(?:[0-9 .,:+/%~—−≈↺()\u00b7-]|QPSK|(?:16|64|256)QAM|dBm|dB|Mbps|MHz|дБм|дБ|Мбит/с|бит/с|МГц|м|Б|с){1,64}");
+        "(?:[0-9 .,:+/%<~—−≈↺()\u00b7-]|QPSK|(?:16|64|256)QAM|dBm|dB|Mbps|MHz|дБм|дБ|Мбит/с|бит/с|МГц|м|Б|с){1,64}");
 
     static boolean accepts(String key,String shown) {
         switch(key) {
@@ -28,6 +28,14 @@ final class UiScreenTrace {
             case "rach_mac_status": return oneOf(shown,"n/a","Shown","No MAC report","Report stale","Connection changed","PCell unconfirmed","Different PCell");
         }
         String base=key.matches("cc[0-7]_[a-z0-9_]+")?key.substring(4):key;
+        if(key.matches("cc[0-7]_bandwidth"))
+            return shown!=null && (ExpertLte.NA.equals(shown) || shown.matches("(B[0-9]{1,3}|n/a) / ([0-9]{1,3}(\\.[0-9])? MHz|n/a)"));
+        if(key.matches("cc[0-7]_ca_(config|meas|rx)")) {
+            if(ExpertLte.NA.equals(shown))return true;
+            return (key.endsWith("_config") && "Настроена".equals(shown))
+                || (key.endsWith("_meas") && "Измерена".equals(shown))
+                || (key.endsWith("_rx") && "Приём PDSCH".equals(shown));
+        }
         if(!METRICS.contains(base) || shown==null || shown.length()>64 || !ExpertLte.NA.equals(shown) && !VALUE.matcher(shown).matches()) return false;
         return !oneOf(base,"ta_em","ta_unassigned") || shown.matches("—|n/a|[0-9]{1,4}( ↺[0-9]+с)?");
     }

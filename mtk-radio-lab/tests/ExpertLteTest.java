@@ -53,6 +53,26 @@ public final class ExpertLteTest {
             Painter two=paint(snap,1,page);
             check(two.labels.containsKey("-105 dBm")&&!two.labels.containsKey("-111 dBm"),"wrong SIM "+page);
         }
+        int[] channels={0,3250,6338,3623};
+        for(int i=0;i<4;i++){
+            RadioState.Carrier cc=new RadioState.Carrier();
+            cc.index=i;cc.primary=i==0;cc.channel=channels[i];cc.pci=i;cc.configured=true;
+            if(i==1) { cc.active=true;cc.measuredUntil=8000; }
+            if(i==2) cc.dl[1]=new RadioState.DlRow(5990,0,0,0,3,true);
+            if(i==3) cc.dl[0]=new RadioState.DlRow(5990,900,0,0,1,false);
+            if(i==0)a.primaryCard=cc;
+            a.carriers.add(cc);
+        }
+        for(int page:new int[]{4,6,9}) {
+            Painter matrix=paint(snap,0,page);
+            check("0 / 0".equals(matrix.samples.get("cc0_channel")),"valid zero channel and PCI");
+            check("3250 / 1".equals(matrix.samples.get("cc1_channel"))&&"2670 MHz".equals(matrix.samples.get("cc1_dl_freq")),"SCell1 channel and computed MHz");
+            check("Измерена".equals(matrix.samples.get("cc1_ca_meas"))&&"n/a".equals(matrix.samples.get("cc1_ca_rx")),"measurement is not PDSCH");
+            check("Настроена".equals(matrix.samples.get("cc2_ca_config"))&&"Приём PDSCH".equals(matrix.samples.get("cc2_ca_rx"))&&"0.00 Mbps".equals(matrix.samples.get("cc2_cw1_bps")),"zero rate with transport blocks");
+            check("3623 / 3".equals(matrix.samples.get("cc3_channel"))&&"n/a".equals(matrix.samples.get("cc3_ca_rx")),"fourth carrier and unbound data");
+            check("n/a".equals(paint(snap,1,page).samples.get("cc3_channel")),"no cross-SIM carrier");
+        }
+        check(UiScreenTrace.accepts("cc3_ca_rx","Приём PDSCH")&&!UiScreenTrace.accepts("cc3_ca_rx","PRIVATE"),"CA diagnostics allowlist");
         Painter one=paint(snap,0,7),two=paint(snap,1,7);
         check("0 ↺4с".equals(one.samples.get("ta_em"))&&"11".equals(two.samples.get("ta_em")),"TA age/zero/SIM");
         check("n/a".equals(paint(null,0,7).samples.get("ta_em")),"TA missing not zero");

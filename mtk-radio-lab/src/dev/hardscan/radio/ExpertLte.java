@@ -17,6 +17,7 @@ final class ExpertLte {
     private final RadioState.Snap snap;
     private final RadioState.Sim s,meta;
     private final RadioState.Carrier pc,sc;
+    private final RadioState.Carrier[] ca=new RadioState.Carrier[8];
     private final OverviewHistory.Cell last;
     private final int slot;
     private final long now;
@@ -37,6 +38,9 @@ final class ExpertLte {
             else if(b==null || c.index<=1 && b.index>1) b=c;
         }
         pc=a; sc=b;
+        ca[0]=pc;
+        for(RadioState.Carrier c:s.carriers)
+            if(c.index>0 && c.index<ca.length && !c.primary && validCarrier(c)) ca[c.index]=c;
     }
     private float draw(int page) {
         p.rect(0,0,w,720*d,0,BG);
@@ -152,7 +156,7 @@ final class ExpertLte {
     private String band() { int b=bandNumber();return b>0?String.format(Locale.ROOT,"B%02d",b):NA; }
     private String bw() { return bw(s.bwMHz>0?s.bwMHz:pc==null?0:pc.bwMHz); }
     private static String bw(double v) { return v>0?RadioState.mhz(v)+" MHz":NA; }
-    private static String rate(double v) { return v>=0&&Double.isFinite(v)?String.format(Locale.ROOT,"%.2f Mbps",v):NA; }
+    private static String rate(double v) { return v>=0&&Double.isFinite(v)?v>0&&v<.01?"<0.01 Mbps":String.format(Locale.ROOT,"%.2f Mbps",v):NA; }
     private static String ph(int v) { return valid(v)?v+" %":NA; }
     private String dlFreq() { double f=RadioState.dlMHz("LTE",s.earfcn);return Double.isNaN(f)?NA:s.earfcn+" / "+RadioState.mhz(f)+" MHz"; }
     private static String channel(RadioState.Carrier c) { return c!=null&&c.index>=0?positive(c.channel)+" / "+positive(c.pci):NA; }
@@ -229,12 +233,13 @@ final class ExpertLte {
             legend(observed>0?"Измеренных несущих: "+observed:"Измеренных несущих: "+NA);
         } else row("UL_CA",NA);
         heads("Downlink","Uplink");
-        row("Throughput",heldRate("DL",s.dlMbps),heldRate("UL",s.ulMbps));
+        row("Throughput · SIM",heldRate("DL",s.dlMbps),heldRate("UL",s.ulMbps));
         String dlRb=phy(0),ulRb=phy(1);
         row("RB PCell · EM",dlRb,ulRb);
         p.observation("rb_dl",dlRb,y-8*d);p.observation("rb_ul",ulRb,y-8*d);
         row("MCS",mcs(),NA);row("Modulation",mod(),NA);
         row("Rx/Tx Error · BLER SIM",held("BLER DL",s.blerDl," %"),held("BLER UL",s.blerUl," %"));
+        carrierRoster(0,4);
         heads("PCell","SCell");
         if(ul) {
             row("EARFCN",pc!=null&&pc.ulReportedAt>0&&now-pc.ulReportedAt<=RadioState.STREAM_TIMEOUT?positive(pc.channel+18000):NA,NA);
@@ -253,6 +258,54 @@ final class ExpertLte {
             row("RB · EM",dlRb,NA);row("CQI Cwd0/1",combine(cField(pc,3,""),cField(pc,4,"")),combine(cField(sc,3,""),cField(sc,4,"")));
             row("Mod. 0/1",NA,NA);row("Thpt",sumCw(pc),sumCw(sc));
             row("Rank3 Usage",NA,NA);row("Rank4 Usage",NA,NA);
+        }
+        carrierRoster(4,ca.length);
+    }
+
+    private static boolean validCarrier(RadioState.Carrier c) {
+        return c!=null && c.channel>=0 && c.channel<65535 && c.pci>=0 && c.pci<=503;
+    }
+
+    private boolean sawPdsch(RadioState.Carrier c) {
+        if(c==null)return false;
+        for(RadioState.DlRow r:c.dl)
+            if(r!=null && r.bound && r.at>0 && r.at<=now && now-r.at<=3000 && (r.tb>0 || r.bps>0))
+                return true;
+        return false;
+    }
+
+    private void carrierRoster(int from,int to) {
+        if(from>0) {
+            boolean any=false;
+            for(int i=from;i<to;i++)any|=ca[i]!=null;
+            if(!any)return;
+        }
+        legend("Несущие DL · частота по EARFCN");
+        heads("EARFCN / PCI","DL МГц","Band / BW");
+        for(int i=from;i<to;i++) {
+            RadioState.Carrier c=ca[i];
+            boolean valid=validCarrier(c);
+            int channel=valid?c.channel:i==0?s.earfcn:RadioState.NONE;
+            int phys=valid?c.pci:i==0?s.pci:RadioState.NONE;
+            double f=RadioState.dlMHz("LTE",channel);
+            String freq=Double.isNaN(f)?NA:RadioState.mhz(f)+" MHz";
+            String identity=channel>=0&&phys>=0?channel+" / "+phys:NA;
+            String tail=combine(i==0?band():band(channel),i==0?bw():c==null?NA:bw(c.bwMHz));
+            row(i==0?"PCell":"SCell "+i,identity,freq,tail);
+            p.observation("cc"+i+"_channel",identity,y-8*d);
+            p.observation("cc"+i+"_dl_freq",freq,y-8*d);
+            p.observation("cc"+i+"_bandwidth",tail,y-8*d);
+            String configured=c!=null&&c.configured?"Настроена":NA;
+            String measured=c!=null&&c.active && c.measuredUntil>0 && now<=c.measuredUntil?"Измерена":NA;
+            String received=sawPdsch(c)?"Приём PDSCH":NA;
+            row("Статус",configured,measured,received);
+            p.observation("cc"+i+"_ca_config",configured,y-8*d);
+            p.observation("cc"+i+"_ca_meas",measured,y-8*d);
+            p.observation("cc"+i+"_ca_rx",received,y-8*d);
+            String r0=cw(c,0,false),r1=cw(c,1,false);
+            row("DL · CW0 / CW1",r0,r1);
+            p.observation("cc"+i+"_cw0_bps",r0,y-8*d);
+            p.observation("cc"+i+"_cw1_bps",r1,y-8*d);
         }
     }
     private String phy(int metric) {
@@ -320,7 +373,18 @@ final class ExpertLte {
         row("D · SIM",positive(s.earfcn),combine(band(),bw()),heldRate("DL",s.dlMbps),held("BLER DL",s.blerDl," %"));
         row("U · SIM",pc!=null&&pc.ulReportedAt>0&&now-pc.ulReportedAt<=RadioState.STREAM_TIMEOUT?positive(pc.channel+18000):NA,
             NA,heldRate("UL",s.ulMbps),held("BLER UL",s.blerUl," %"));
+        carrierRoster(0,4);
         chart("Скорость",new String[]{"Thput DL","Thput UL"},new String[]{"Mbps","Mbps"},new int[]{RED,BLUE},true);
+        carrierRoster(4,ca.length);
+        boolean caption=false;
+        for(int i=0;i<ca.length;i++){
+            RadioState.DlRow first=s.unassignedDl[i*2],second=s.unassignedDl[i*2+1];
+            if(first==null&&second==null)continue;
+            if(!caption){ legend("PDSCH · индекс без привязки к частоте");heads("CW0","CW1");caption=true; }
+            row("Индекс "+i,
+                first==null?NA:timed(rate(first.bps/1e6),first.at),
+                second==null?NA:timed(rate(second.bps/1e6),second.at));
+        }
     }
     private void dedicated() {
         grid(new String[]{"Norm DL CP","Ext DL CP","UL CP · SIB2"},new String[]{NA,NA,at(events().rach(slot),14)},null,42);

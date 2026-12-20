@@ -393,6 +393,19 @@ public class CaCardTest {
         scan=new IcdScan();
         System.out.println("PASS last LTE metrics, 60s identity, per-field time, ECI, release and unbound CW");
     }
+    static void keepCaRepeat() {
+        scan=new IcdScan(); configure(188,0,1000);
+        send(frame(0x5c021,0).putInt(56,3|1<<22).putInt(60,777).putShort(65,(short)64),1200);
+        expect(snap(1210),"-+");
+        ByteBuffer ca=frame(0x5c415,0).put(59,(byte)1).putInt(60,1724).putShort(64,(short)21)
+            .putInt(76,3250).putShort(80,(short)188).putInt(96,1);
+        send(ca,1300); expect(snap(1300),"-+");
+        send(frame(0x5c415,0).put(59,(byte)9),1400); expect(snap(1400),"-+");
+        RadioState.Snap expired=snap(12000);
+        RadioState.Carrier configured=expired.sims[0].carriers.get(1);
+        if(!configured.configured || configured.channel!=3250 || configured.pci!=188 || configured.measuredUntil>0)
+            throw new AssertionError("SCell configuration-only lost actual frequency or looks measured");
+    }
     static void cwRows(){
         scan=new IcdScan(); configure(188,1,1000);
         send(frame(0x5c01d,0).putInt(56,3).putInt(60,80).putShort(65,(short)64),1000);
@@ -756,7 +769,7 @@ public class CaCardTest {
         identityBoundary();
         metadata(); modemIdentityGap();
         networkCard();
-        lastValues();cwRows();carrierPage();
+        lastValues();cwRows();carrierPage();keepCaRepeat();
         liveCc();
         tabs();
         sources();

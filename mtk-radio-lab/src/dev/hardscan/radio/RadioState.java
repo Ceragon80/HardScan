@@ -22,7 +22,7 @@ final class RadioState {
 
     static final class Carrier {
         final DlRow[] dl = new DlRow[2], errors = new DlRow[2];
-        int index=-1,channel,pci;
+        int index=-1,channel=NONE,pci=NONE;
         long observed,ulReportedAt;
         final String[] lastRx=new String[3];
         final long[] rxTime=new long[3];
@@ -51,7 +51,7 @@ final class RadioState {
         long measuredUntil;
         int rsrp = NONE, rsrq = NONE, sinr = NONE;
         double bwMHz;
-        boolean active, androidOnly;
+        boolean active, androidOnly, configured;
         long configUntil, rxUntil;
     }
 

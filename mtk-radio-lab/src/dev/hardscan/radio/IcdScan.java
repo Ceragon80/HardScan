@@ -421,7 +421,7 @@ final class IcdScan {
     }
 
     private void mark(RadioState.Carrier k, int slot, int index, int channel, int pci, long now) {
-        k.index=index;
+        k.index=index; k.channel=channel; k.pci=pci;
         if (index<0 || index>=8 || binding[slot]==0 || binding[slot]<screenSince || !matches(slot,index,channel,pci)) return;
         for(int cw=0;cw<2;cw++){
             k.dl[cw]=boundDl[slot][index][cw];
@@ -1157,7 +1157,6 @@ final class IcdScan {
      *  4 bytes | u32 UL EARFCN, then SCells of 24 bytes: u32 EARFCN | u16 PCI | u16 band | u8 | u8 flag | … | u32 SCell index @20. */
     private void caConfig(byte[] r, int b, int n, int slot, long nowMs) {
         int count = r[b + 3] & 255;
-        invalidate(slot, nowMs);
         if (count > 7 || 20 + 24 * count > n) return;
         long channel=u32(r,b+4);
         int pci=u16(r,b+8);
@@ -1180,6 +1179,10 @@ final class IcdScan {
             text.append(" + B").append(u16(r, o + 6)).append(' ').append(u32(r, o)).append('/').append(u16(r, o + 4));
         }
         row.append(']');
+        String s = row.toString();
+        // A periodic repeat is not a carrier-set change; do not invalidate measured or bound data.
+        if (binding[slot]>0 && s.equals(lastCa[slot])) { caMs[slot]=nowMs; return; }
+        invalidate(slot, nowMs);
         java.util.List<int[]> cfg = new java.util.ArrayList<>();
         for (int k = 0; k < count; k++) {
             int o = b + 20 + 24 * k;
@@ -1199,8 +1202,6 @@ final class IcdScan {
         }
         if (valid) binding[slot] = nowMs;
         if (valid && imported != null) imported.config[slot] = imported.clock;
-        String s = row.toString();
-        if (s.equals(lastCa[slot])) return;
         lastCa[slot] = s;
         if (valid) lteRows++;
         pending.append(s).append(",\"elapsedMs\":").append(nowMs).append("}\n");
@@ -1653,6 +1654,8 @@ final class IcdScan {
             m.lastCard=fallback;
             m.primaryCard=fallback;
         }
+        boolean caHolds = binding[slot]>0 && caMs[slot] >= screenSince && caMs[slot] != 0 && (nowMs - caMs[slot] <= FRESH_MS * 6
+            || rrc[slot] == 4 && pc != null && pc.earfcn == caPcell[slot][0] && pc.pci == caPcell[slot][1]);
         if (meas) for (Cc c : carriers[slot]) {
             CellId ci = cellIds[slot].get(c.index);
             if (ci != null && (ci.superseded || ci.earfcn!=c.earfcn && ci.seen<ms[slot])) ci = null;
@@ -1663,6 +1666,7 @@ final class IcdScan {
             mark(k, slot, c.index, c.earfcn, c.pci, nowMs);
             k.primary = c.index == 0 && (pc == null || pc.earfcn == c.earfcn && pc.pci == c.pci);
             k.active = c.measured;
+            k.configured=caHolds && matches(slot,c.index,c.earfcn,c.pci);
             if (ci != null && ci.earfcn == c.earfcn && validBw(ci.dlBw)) k.bwMHz = ci.dlBw / 10.0;
             if (c.measured && rxCurrent[slot]) {
                 k.measuredUntil = ms[slot] + FRESH_MS;
@@ -1740,13 +1744,11 @@ final class IcdScan {
         }
         // SCells configured by 0x5c415 but missing from the measurements (not activated) still belong to the CA set.
         // The modem sends 0x5c415 when the set changes: it holds while connected on the same PCell.
-        boolean caHolds = caMs[slot] >= screenSince && caMs[slot] != 0 && (nowMs - caMs[slot] <= FRESH_MS * 6
-            || rrc[slot] == 4 && pc != null && pc.earfcn == caPcell[slot][0] && pc.pci == caPcell[slot][1]);
         if (caHolds && !caCells[slot].isEmpty()) {
             if (m.carriers.isEmpty() && pc != null) {
                 RadioState.Carrier k = new RadioState.Carrier();
                 mark(k, slot, 0, pc.earfcn, pc.pci, nowMs);
-                k.primary = true;
+                k.primary = true; k.configured=true;
                 if(m.lastCard!=null)k.remember(m.lastCard);
                 k.label = "PCell B" + pc.band + " " + pc.earfcn + "/" + pc.pci;
                 if (pc.dlBw > 0 && pc.dlBw < 255) k.bwMHz = pc.dlBw / 10.0;
@@ -1758,6 +1760,7 @@ final class IcdScan {
                 if (have) continue;
                 RadioState.Carrier k = new RadioState.Carrier();
                 mark(k, slot, c[0], c[1], c[2], nowMs);
+                k.configured=true;
                 k.label = "SCell" + c[0] + " B" + c[3] + " " + c[1] + "/" + c[2];
                 RadioState.Carrier priorCard=c[0]>0 && c[0]<8 ? previous[slot][c[0]] : null;
                 if(priorCard!=null && priorCard.observed>=screenSince && priorCard.channel==c[1] && priorCard.pci==c[2]){
