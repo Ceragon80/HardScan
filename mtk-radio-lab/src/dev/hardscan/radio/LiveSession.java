@@ -65,19 +65,26 @@ final class LiveSession {
     final ScreenAudit screenAudit=new ScreenAudit();
     private RawTee rawTee;
     private File pendingRecord;
+    private boolean pendingDspWindow;
     private final StringBuilder report=new StringBuilder();
     private long recordStartMs;
     private volatile String appVersion="?";
 
     /** «Запись» while connected: the journal and the raw stream go to this file (live-*.jsonl, raw-*.bin.gz beside it). */
-    synchronized void startRecording(File f) throws IOException {
+    synchronized void startRecording(File f, boolean dspWindow) throws IOException {
         File dir=f.getParentFile();File keep=RawTee.forLog(f);
         File[] old=dir.listFiles();
         if(old!=null)for(File o:old)if(o.getName().startsWith("raw-")&&!o.equals(keep))o.delete();
         opened(f);
         recordStartMs=System.currentTimeMillis();
-        try{gate.write(new JSONObject().put("source","mtk.live.record_start").put("timeMs",recordStartMs).put("appVersion",appVersion).toString()+"\n");}catch(org.json.JSONException ignored){}
-        if(rawTee!=null)rawTee.target(keep,16L<<20,256L<<20);else pendingRecord=f;
+        try{gate.write(new JSONObject().put("source","mtk.live.record_start").put("timeMs",recordStartMs).put("appVersion",appVersion).put("rawMode",dspWindow?"dsp_window":"normal").toString()+"\n");}catch(org.json.JSONException ignored){}
+        if(rawTee!=null)setRawTarget(rawTee,keep,dspWindow);
+        else {pendingRecord=f;pendingDspWindow=dspWindow;}
+    }
+
+    private static void setRawTarget(RawTee raw,File f,boolean dspWindow) throws IOException {
+        if(dspWindow)raw.targetDspWindow(f);
+        else raw.target(f,16L<<20,256L<<20);
     }
 
     /** Ends the recording; the capture goes on. The file gets the counters so far, as at the end of a session. */
@@ -172,7 +179,7 @@ final class LiveSession {
                         for(File old:file.getParentFile().listFiles())if(old.getName().startsWith("raw-"))old.delete();
                         if(seconds<=30)raw.target(RawTee.forLog(file),RawTee.LIMIT,RawTee.TOTAL);
                         else raw.target(RawTee.forLog(file),16L<<20,256L<<20);
-                    }else if(pendingRecord!=null)raw.target(RawTee.forLog(pendingRecord),16L<<20,256L<<20);
+                    }else if(pendingRecord!=null)setRawTarget(raw,RawTee.forLog(pendingRecord),pendingDspWindow);
                     rawTee=raw;
                 }
                 try(InputStream in=raw; RegistryLteBandwidth registry=new RegistryLteBandwidth()){

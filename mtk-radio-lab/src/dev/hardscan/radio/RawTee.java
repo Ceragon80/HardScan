@@ -28,7 +28,7 @@ final class RawTee extends FilterInputStream {
     private long rem;
     private boolean keep, tail;
     private long limit, total;
-    private long dspCopied;
+    private long dspCopied, dspReserve = -1;
     private static final long NANOS_PER_MS = 1_000_000L;
     private boolean started, dspSeen, writingDsp;
     private long startedNs, dspOmittedMs, dspOmittedOffset, dspStartOffset, dspFrames;
@@ -78,7 +78,17 @@ final class RawTee extends FilterInputStream {
 
     /** Switches the copy to a new file (null: stop copying); the previous file is closed first. */
     synchronized void target(File f, long limit, long total) throws IOException {
+        target(f, limit, total, -1);
+    }
+
+    /** From the first whole frame keep the diagnostic streams; leave room for ICD context. */
+    synchronized void targetDspWindow(File f) throws IOException {
+        target(f, 0, TOTAL, TOTAL * 3 / 4);
+    }
+
+    synchronized void target(File f, long limit, long total, long dspReserve) throws IOException {
         finish();
+        this.dspReserve = dspReserve;
         copied = filtered = dspCopied = 0;
         started = dspSeen = writingDsp = false;
         dspReason = null;
@@ -144,14 +154,15 @@ final class RawTee extends FilterInputStream {
             if (!tail) {
                 keep = frameBytes <= total - copied;
             } else {
-                long dspBudget = (total - limit) / 4;
+                long dspBudget = dspReserve>=0 ? dspReserve : (total - limit) / 4;
+                int maxTailFrame=dspReserve>=0 ? MAX_FRAME : MAX_TAIL_FRAME;
                 // Stop DSP at the first frame that does not fit; do not splice its byte stream.
-                keep = length <= MAX_TAIL_FRAME && frameBytes <= total - copied && (hdr[9] == 0
+                keep = length <= maxTailFrame && frameBytes <= total - copied && (hdr[9] == 0
                         || (dsp && frameBytes <= dspBudget - dspCopied));
                 if (dsp) dspCopied = keep ? dspCopied + frameBytes : dspBudget;
             }
             if (dsp && !keep && dspReason == null) {
-                omitDsp(tail && length > MAX_TAIL_FRAME ? "frame_size"
+                omitDsp(tail && dspReserve<0 && length > MAX_TAIL_FRAME ? "frame_size"
                         : frameBytes > total - copied ? "archive_limit" : "dsp_budget", copied);
             }
             if (keep) {

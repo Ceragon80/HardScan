@@ -23,9 +23,13 @@ public final class RawTeeTest {
     }
 
     private static void check(File f, long limit, long total, byte[] input, byte[] wanted) throws IOException {
+        check(f,limit,total,-1,input,wanted);
+    }
+
+    private static void check(File f,long limit,long total,long dsp,byte[] input,byte[] wanted) throws IOException {
         for (int chunk : new int[]{1, 7, 8192}) {
             try (RawTee tee = new RawTee(new ByteArrayInputStream(input))) {
-                tee.target(f, limit, total);
+                tee.target(f, limit, total,dsp);
                 ByteArrayOutputStream forwarded = new ByteArrayOutputStream();
                 if (chunk == 1) {
                     int c;
@@ -76,6 +80,9 @@ public final class RawTeeTest {
                     concat(other, msg, msg, msg, msg));
             byte[] biggerDsp = frame(0x96, new byte[30]);
             check(f, 0, 256, concat(dsp, biggerDsp, dsp, msg), concat(dsp, msg));
+            // Diagnostic window excludes unrelated frames and keeps complete DSP beyond normal quota.
+            check(f, 0, 256, 192, concat(other,dsp,biggerDsp,dsp,msg), concat(dsp,biggerDsp,dsp,msg));
+            check(f, 0, 110, 82, concat(other,dsp,biggerDsp,dsp,msg), concat(dsp,biggerDsp,msg));
             byte[] bigOther = frame(0x52, Arrays.copyOf(dsp, (1 << 20) + 1));
             check(f, 0, 256, concat(bigOther, msg), msg);
             check(f, 1 << 21, 1 << 22, concat(bigOther, msg), concat(bigOther, msg));

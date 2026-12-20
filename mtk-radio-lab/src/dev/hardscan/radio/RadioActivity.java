@@ -297,8 +297,10 @@ public final class RadioActivity extends Activity {
         ReportProvider.choose(this,selected,false);
     }
 
+    private static final long DSP_WINDOW_MS=20000;
+
     private void normalMenu(){
-        String[] items={"Режим разработчика (текстовые страницы, фильтр модема)","Тест скорости · Яндекс","Сохранить журнал (.jsonl)","Сохранить сырой поток (.bin.gz)","Сохранить трек GPS (.kml / .csv)","Google Диск · отправить вручную","Облако · режим и очередь"};
+        String[] items={"Режим разработчика (текстовые страницы, фильтр модема)","Тест скорости · Яндекс","Сохранить журнал (.jsonl)","Сохранить сырой поток (.bin.gz)","Сохранить трек GPS (.kml / .csv)","Google Диск · отправить вручную","Облако · режим и очередь","Диагностика DSP · 20 с"};
         new android.app.AlertDialog.Builder(this).setTitle("Radio Lab").setItems(items,(d,w)->{
             switch(w){
                 case 0: setDevMode(true); break;
@@ -308,6 +310,7 @@ public final class RadioActivity extends Activity {
                 case 4: exportTrack.performClick(); break;
                 case 5: driveReport(); break;
                 case 6: cloud.open(log); break;
+                case 7: recordToggle(true); break;
             }
         }).show();
     }
@@ -335,10 +338,15 @@ public final class RadioActivity extends Activity {
         live(3600,true);
     }
 
-    private void recordToggle(){
+    private void recordToggle(){recordToggle(false);}
+
+    private void recordToggle(boolean dspWindow){
         LiveSession session=liveSession;
         if(session==null){normalStatus.setText("Сначала нажмите «Подключиться к модему»");return;}
         if(recordBusy)return;
+        if(dspWindow&&session.recording()){
+            Toast.makeText(this,"Сначала завершите текущую запись",Toast.LENGTH_SHORT).show();return;
+        }
         recordBusy=true;
         if(session.recording()){
             recordStartedMs=0;
@@ -354,7 +362,17 @@ public final class RadioActivity extends Activity {
         export.setEnabled(false);exportRaw.setEnabled(false);
         recordStartedMs=SystemClock.elapsedRealtime();
         new Thread(()->{
-            try{session.startRecording(f);ui.post(()->{recordBusy=false;refreshGraph();});}
+            try{session.startRecording(f,dspWindow);ui.post(()->{
+                recordBusy=false;
+                if(isDestroyed())return;
+                refreshGraph();
+                if(dspWindow){
+                    Toast.makeText(this,"Диагностика DSP: 20 секунд",Toast.LENGTH_SHORT).show();
+                    ui.postDelayed(()->{
+                        if(!isDestroyed()&&liveSession==session&&log==f&&session.recording()) recordToggle();
+                    },DSP_WINDOW_MS);
+                }
+            });}
             catch(IOException e){ui.post(()->{recordBusy=false;recordStartedMs=0;state.setText("Ошибка записи: "+e.getMessage());});}
         }).start();
         refreshGraph();
