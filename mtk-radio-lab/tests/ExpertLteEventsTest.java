@@ -25,6 +25,8 @@ public final class ExpertLteEventsTest {
         same("n/a",s.rach(0)[15]);same("1 · без коллизии · 1 с назад",s.rach(1)[15]);
         same("n/a",s.rach(1)[8]); // Not a current MAC attempt count.
         same("n/a",s.rach(1)[9]); // No timing information in this report.
+        if(!UiScreenTrace.accepts("rach_ue_history",s.rach(1)[15])
+            ||UiScreenTrace.accepts("rach_ue_history","private content"))throw new AssertionError("UE history audit");
     }
 
     private static void macFailure() {

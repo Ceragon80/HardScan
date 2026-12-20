@@ -93,6 +93,7 @@ final class RadioState {
         long mcsUntil;
         boolean mcsMissing;
         String modDl;
+        int caConfiguredCount = NONE;
         Carrier primaryCard;
         Carrier lastCard;
         long displaySince;

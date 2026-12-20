@@ -24,6 +24,11 @@ final class UiScreenTrace {
 
     static boolean accepts(String key,String shown) {
         switch(key) {
+            case "ca_configured_count": case "ca_receiving_count":
+                return shown!=null&&(ExpertLte.NA.equals(shown)||shown.matches("[0-7]"));
+            case "rach_ue_history":
+                return shown!=null&&(ExpertLte.NA.equals(shown)||shown.matches(
+                    "(?:[1-9]|[1-5][0-9]|6[0-4]) · (?:коллизия была|без коллизии) · [0-9]{1,12} с назад"));
             case "cc0_bandwidth_source": return oneOf(shown,"n/a","Android","модем");
             case "rach_result": return oneOf(shown,"n/a","Success","Failure","Failure at MSG2","CR timer expired","CR failure","Aborted");
             case "rach_type": return oneOf(shown,"n/a","Contention Based","Contention Free");

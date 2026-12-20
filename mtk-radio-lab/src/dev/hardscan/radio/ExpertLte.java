@@ -304,16 +304,14 @@ final class ExpertLte {
     }
 
     private void caSummary() {
-        int configured=0,receiving=0;
-        for(int i=1;i<ca.length;i++) {
-            if(ca[i]==null)continue;
-            if(ca[i].configured)configured++;
-            if(sawPdsch(ca[i]))receiving++;
-        }
+        int receiving=0;
+        for(int i=1;i<ca.length;i++) if(sawPdsch(ca[i]))receiving++;
         boolean known=validCarrier(pc)||(s.earfcn>=0&&s.earfcn<65535&&s.pci>=0&&s.pci<=503);
-        String available=known?Integer.toString(configured):NA;
+        String available=s.caConfiguredCount>=0?Integer.toString(s.caConfiguredCount):NA;
         String used=known?Integer.toString(receiving):NA;
         legend("DL SCell: настроено "+available+" · в работе: "+used);
+        p.observation("ca_configured_count",available,y-3*d);
+        p.observation("ca_receiving_count",used,y-3*d);
     }
 
     private static boolean validCarrier(RadioState.Carrier c) {
@@ -544,6 +542,7 @@ final class ExpertLte {
         pair("Contention Resolution Timer",at(a,12),"RAR Window · SIB2",at(a,13));
         p.observation("rach_cr_timer",at(a,12),y-11*d); p.observation("rach_rar_window",at(a,13),y-11*d);
         grid(new String[]{"Предыдущий успешный доступ · отчёт UE / этой SIM"},new String[]{at(a,15)},null,47);
+        p.observation("rach_ue_history",at(a,15),y-16*d);
     }
     private void sessions() {
         row("GUTI",NA); String[][] a=events().sessions(slot);

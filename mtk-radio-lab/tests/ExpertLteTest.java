@@ -79,6 +79,10 @@ public final class ExpertLteTest {
         a.tx=new LteL1Stream.Tx(20,-7,5999,null);
         check("20 dBm".equals(paint(snap,0,4).samples.get("pusch"))&&"-7 dBm".equals(paint(snap,0,4).samples.get("pucch")),"both independently validated UL power readings reach matrix and audit");
         check("n/a".equals(paint(snap,1,4).samples.get("pucch")),"no cross-SIM PUCCH");
+        Painter unknownCa=paint(snap,0,9);
+        check("n/a".equals(unknownCa.samples.get("ca_configured_count"))
+            &&"0".equals(unknownCa.samples.get("ca_receiving_count")),"serving cell without CA config does not prove configured zero");
+        a.caConfiguredCount=3;
         int[] channels={0,3250,6338,3623};
         for(int i=0;i<4;i++){
             RadioState.Carrier cc=new RadioState.Carrier();

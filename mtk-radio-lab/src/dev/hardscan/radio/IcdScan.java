@@ -1673,6 +1673,7 @@ final class IcdScan {
         }
         boolean caHolds = binding[slot]>0 && caMs[slot] >= screenSince && caMs[slot] != 0 && (nowMs - caMs[slot] <= FRESH_MS * 6
             || rrc[slot] == 4 && pc != null && pc.earfcn == caPcell[slot][0] && pc.pci == caPcell[slot][1]);
+        if (caHolds && caMs[slot]>=displayReset[slot] && caMs[slot]<=nowMs) m.caConfiguredCount=caCells[slot].size();
         if (meas) for (Cc c : carriers[slot]) {
             CellId ci = cellIds[slot].get(c.index);
             if (ci != null && (ci.superseded || ci.earfcn!=c.earfcn && ci.seen<ms[slot])) ci = null;
