@@ -61,3 +61,14 @@ References:
   Those names are leads, not proof of a raw P34 message or an equivalent metric.
 - [MobileInsight's MTK parser](https://github.com/mobile-insight/mobileinsight-core/blob/master/mobile_insight/monitor/mtk_log_parser.py)
   is a reference for signaling, not validation of P34 PHY metrics.
+
+### PCell BLER with measured CC0 context
+
+Without the strict CA identity binding, a version-3 PDSCH CC0 report with
+transport blocks can supply PCell BLER for its own codeword when the same SIM's
+preceding measured CC0 identifies a valid LTE carrier and is 1–8 modem ticks
+(64–512 µs) earlier. The window is one-way; no future sample labels an earlier
+report. Identity, display, release, handover and backward clock boundaries block
+reuse. Only the PCell BLER display is affected: DL throughput remains unbound,
+and SCell configuration and reception counts are unchanged. Unknown metadata
+leaves the original unassigned view intact.

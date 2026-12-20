@@ -6,7 +6,7 @@ import java.util.Map;
 import org.json.JSONObject;
 
 public final class ExpertLteTest {
-    private static final class Painter implements GraphPainter {
+    static final class Painter implements GraphPainter {
         final Map<String, Float> labels = new LinkedHashMap<>();
         final Map<String,String> samples = new HashMap<>();
         public void rect(float l,float t,float r,float b,float radius,int color) {}
@@ -24,7 +24,7 @@ public final class ExpertLteTest {
         public void observation(String key,String value,float y) { samples.put(key,value); }
     }
     private static void check(boolean good,String why) { if(!good)throw new AssertionError(why); }
-    private static Painter paint(RadioState.Snap snap,int slot,int page) {
+    static Painter paint(RadioState.Snap snap,int slot,int page) {
         Painter p=new Painter();
         ExpertLte.draw(p,snap,null,slot,page,320,1);
         return p;

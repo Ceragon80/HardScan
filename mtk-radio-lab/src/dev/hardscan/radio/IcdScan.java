@@ -379,10 +379,35 @@ final class IcdScan {
     private final RadioState.Carrier[][] previous = new RadioState.Carrier[2][8];
     private final RadioState.DlRow[][][] boundDl = new RadioState.DlRow[2][8][2];
     private final RadioState.DlRow[][][] boundBler = new RadioState.DlRow[2][8][2];
+    // Nearby measured CC0 is evidence for PCell BLER only, never CA or throughput.
+    private final long[] nearTick = {-1, -1}, nearAt = new long[2], nearScreen = new long[2];
+    private final int[] nearChannel = {-1,-1}, nearPci = {-1,-1};
+    private final RadioState.DlRow[][] nearBler = new RadioState.DlRow[2][2];
+
+    private void clearNear(int slot) {
+        nearTick[slot] = -1;
+        nearChannel[slot] = nearPci[slot] = -1;
+        java.util.Arrays.fill(nearBler[slot], null);
+    }
+
+    private void rememberNear(int slot, List<Cc> list, long now) {
+        Cc pc = null;
+        for (Cc c : list) if (c.index == 0) { pc = c; break; }
+        if (pc == null) { nearTick[slot] = -1; return; }
+        if (nearChannel[slot] != pc.earfcn || nearPci[slot] != pc.pci || nearScreen[slot] != screenSince)
+            clearNear(slot);
+        nearChannel[slot] = pc.earfcn;
+        nearPci[slot] = pc.pci;
+        nearScreen[slot] = screenSince;
+        nearAt[slot] = now;
+        nearTick[slot] = pc.measured && pc.pci <= 503 && RadioState.lteBand(pc.earfcn) != null ? tick : -1;
+    }
+
     final long[] displayReset = new long[2];
 
     private void resetDisplay(int slot, long at) {
         displayReset[slot] = at;
+        clearNear(slot);
         bsr[slot] = null;
         ulGrants[slot] = null;
         clearUlBatch(slot);
@@ -446,6 +471,11 @@ final class IcdScan {
                 && pc.seen >= binding[slot] && ci.seen >= binding[slot] && nowMs > Math.max(pc.seen, ci.seen)
                 && nowMs - Math.min(pc.seen, ci.seen) <= 60000;
         }
+        boolean near = !bound && cell == 0 && tb > 0 && r[b] == 3
+                && nearTick[slot] >= 0 && tick > nearTick[slot] && tick - nearTick[slot] <= 8
+                && nearScreen[slot] == screenSince && nearAt[slot] >= Math.max(screenSince,
+                   Math.max(displayReset[slot], unassignedSince[slot])) && nowMs >= nearAt[slot];
+        if (near) nearBler[slot][cw] = new RadioState.DlRow(nowMs, bps, bler, ibler, tb, true);
         dlStat[slot][cell][cw] = new RadioState.DlRow(nowMs, bps, bler, ibler, tb, bound);
         if (bound) {
             boundDl[slot][cell][cw]=dlStat[slot][cell][cw];
@@ -574,6 +604,7 @@ final class IcdScan {
         if (state == 4 && (cause == 0x16 || cause == 0x21 || cause == 0xff))
             identityRrcBoundary[slot] = nowMs;
         if (state != 4) invalidate(slot, nowMs);
+        else if (cause == 0x16 || cause == 0x21 || cause == 0xff) clearNear(slot);
         if (state == 0 || state == 2 || state == 3 || state == 5 || identityRrcBoundary[slot] == nowMs)
             taBoundary[slot] = nowMs;
         if (state == 4 && rrc[slot] != 4) unassignedSince[slot] = nowMs;
@@ -711,7 +742,7 @@ final class IcdScan {
     private long tick = -1;
     private final long[] hoStartTick = {-1, -1};
 
-    void tick(long t) { tick = t; if (imported != null) imported.tick(t); }
+    void tick(long t) { if (t < tick || t < 0) { clearNear(0); clearNear(1); } tick = t; if (imported != null) imported.tick(t); }
 
     private final long[] hoStartMs = new long[2], hoCount = new long[2], releaseCount = new long[2], pingPong = new long[2];
     private final long[][] leftCell = new long[2][4], leftTick = {{-1, -1, -1, -1}, {-1, -1, -1, -1}};
@@ -1453,7 +1484,7 @@ final class IcdScan {
             if (cc.measured && k < 8) { goodCc[slot][k] = cc; goodMs[slot][k] = nowMs; }
             list.add(cc);
         }
-        if (list.isEmpty()) return;
+        if (list.isEmpty()) { nearTick[slot] = -1; return; }
         for (Cc old : carriers[slot]) for (Cc next : list)
             if (old.index == next.index && (old.pci != next.pci || old.earfcn != next.earfcn)) {
                 ulScreen[slot] = null;
@@ -1475,6 +1506,7 @@ final class IcdScan {
             RadioState.Carrier old=previous[slot][c.index];
             if(old!=null && (old.channel!=c.earfcn || old.pci!=c.pci)) previous[slot][c.index]=null;
         }
+        rememberNear(slot, list, nowMs);
         carriers[slot] = list;
         ms[slot] = nowMs;
         decoded++;
@@ -1683,6 +1715,12 @@ final class IcdScan {
             k.label = (c.index == 0 ? "PCell" : "SCell" + c.index) + (ci != null && ci.earfcn == c.earfcn ? " B" + ci.band : "") + " " + c.earfcn + "/" + c.pci;
             mark(k, slot, c.index, c.earfcn, c.pci, nowMs);
             k.primary = c.index == 0 && (pc == null || pc.earfcn == c.earfcn && pc.pci == c.pci);
+            if (k.primary && nearScreen[slot] == screenSince && c.earfcn == nearChannel[slot] && c.pci == nearPci[slot])
+                for (int cw=0;cw<2;cw++) {
+                    RadioState.DlRow row=nearBler[slot][cw];
+                    if (row!=null && row.at<=nowMs && (k.errors[cw]==null || row.at>k.errors[cw].at))
+                        k.errors[cw]=row;
+                }
             k.active = c.measured;
             k.configured=caHolds && matches(slot,c.index,c.earfcn,c.pci);
             if (ci != null && ci.earfcn == c.earfcn && validBw(ci.dlBw)) k.bwMHz = ci.dlBw / 10.0;
