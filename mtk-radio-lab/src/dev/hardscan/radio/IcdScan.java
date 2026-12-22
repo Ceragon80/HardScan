@@ -1173,10 +1173,19 @@ final class IcdScan {
     boolean showAssignedPcell(int slot,int earfcn,int pci,long now) { return showAssignedPcell(slot,earfcn,pci,now,false); }
 
     boolean showAssignedPcell(int slot,int earfcn,int pci,long now,boolean named) {
-        if(named) return emPcellForDisplay(slot,earfcn,pci,now);
+        if(named) return emPcellForDisplay(slot,earfcn,pci,now) || caNamesPcell(slot,earfcn,pci,now);
         Cc other=emPcell(1-slot);
         return (other==null || other.earfcn!=earfcn || other.pci!=pci)
                 && emPcellForDisplay(slot,earfcn,pci,now);
+    }
+
+    /**
+     * 0x5c415 names the SIM and its PCell itself. It also clears the measurements, and the first report with the new
+     * carriers comes before the next measurement: without this proof every short aggregation is lost.
+     */
+    boolean caNamesPcell(int slot,int earfcn,int pci,long now) {
+        return caPcell[slot][0]==earfcn && caPcell[slot][1]==pci && lastCa[slot]!=null
+                && now>=caMs[slot] && now-caMs[slot]<=4000 && caMs[slot]>=screenSince && caMs[slot]+1>=emTaEpoch(slot);
     }
 
     /** The PCell of this SIM is measured now and is the given one; says nothing about the other SIM. */

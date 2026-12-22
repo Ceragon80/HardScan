@@ -149,7 +149,7 @@ final class EmLteScan {
         int source=u32(8)-EL1_SIM1;
         boolean named=source==0||source==1;
         if(named) { seenCell[source]=earfcn*1000L+pci;seenAt[source]=now; }
-        int slot=!named?icd.emTaSlot(earfcn,pci,now):icd.emPcellNow(source,earfcn,pci,now)?source:-1;
+        int slot=!named?icd.emTaSlot(earfcn,pci,now):icd.emPcellNow(source,earfcn,pci,now)||icd.caNamesPcell(source,earfcn,pci,now)?source:-1;
         if(slot<0)return;
         long epoch=icd.emTaEpoch(slot);
         Phy old=phy[slot];

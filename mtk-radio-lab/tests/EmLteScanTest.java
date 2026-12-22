@@ -164,6 +164,18 @@ public final class EmLteScanTest {
             .put(1460,(byte)1).putShort(1542,(short)9);
         return b;
     }
+    private static void aggregatedConfig(L1CellScan c,int pcell,long at) {
+        byte[] bytes=CaCardTest.frame(IcdScan.CA_CONFIG,1).put(59,(byte)1).putInt(60,pcell).putShort(64,(short)432)
+            .putInt(76,2850).putShort(80,(short)432).putInt(96,1).array();
+        c.icd.record(bytes,bytes.length,at);
+    }
+    private static int rows(RadioState.Snap s,String mark) {
+        int[] n={0};
+        GraphPainter p=(GraphPainter)java.lang.reflect.Proxy.newProxyInstance(GraphPainter.class.getClassLoader(),
+            new Class[]{GraphPainter.class},(o,m,args)->{ if(m.getName().equals("text")&&mark.equals(args[0]))n[0]++;return m.getReturnType()==float.class?0f:null; });
+        ExpertLte.draw(p,s,null,1,9,320,1);
+        return n[0];
+    }
     private static void aggregation() throws IOException {
         L1CellScan c=new L1CellScan();
         cc(c,1,3048,432,1000);
@@ -193,6 +205,17 @@ public final class EmLteScanTest {
         cc(c,1,3048,432,1690);
         send(c,phy(3048,432,10,3,0,true).putInt(8,775),1700);
         check(RadioState.update(c,null,1,1710).sims[1].emPhy.cc[1]==null,"released SCell disappears");
+        check(rows(s,"D")==2&&rows(s,"U")==2&&rows(RadioState.update(c,null,1,1712),"D")==1
+            &&rows(RadioState.update(c,null,1,1712),"U")==1,"carrier rows exist only with aggregation");
+        // The carrier list changes, and the report with both carriers precedes the next measurement.
+        aggregatedConfig(c,3048,1800);
+        send(c,aggregated(true),1810);
+        a=RadioState.update(c,null,1,1811).sims[1].emPhy;
+        check(a!=null&&a.cc[1]!=null&&a.cc[1].dlRb==52,"carrier configuration names the PCell of the SIM");
+        aggregatedConfig(c,3250,1900);
+        send(c,aggregated(true),1910);
+        a=RadioState.update(c,null,1,1911).sims[1].emPhy;
+        check(a==null,"another PCell in the configuration refuses the report");
         StringWriter out=new StringWriter();c.em.flush(out,"t");
         check(out.toString().contains("\"cellIndex\":1,\"earfcn\":2850,\"pci\":432,\"dlBps\":[21627480,18281664]"),"journal");
         for(String line:out.toString().trim().split("\n"))

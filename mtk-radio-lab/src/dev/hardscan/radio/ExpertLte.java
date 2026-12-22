@@ -722,9 +722,7 @@ final class ExpertLte {
         grid(new String[]{"Thput DL","Thput UL"},new String[]{heldRate("DL",s.dlMbps),heldRate("UL",s.ulMbps)},null,40);
         dataRow("",DIM,"EARFCN","B/W","Thput","BLER");
         int[] cols=columns();
-        for(int k=0;k<Math.max(2,cols.length);k++) {
-            if(k>=cols.length) { dataRow("D",0xff2f8fc4,NA,NA,NA,NA);continue; }
-            int i=cols[k];
+        for(int i:cols) { // A row per carrier: the second one exists only while the modem reports aggregation.
             String speed=carrierRate(i),loss=carrierBler(i);
             // Without aggregation the SIM total and the PCell are the same thing.
             if(cols.length==1&&NA.equals(speed))speed=heldRate("DL",s.dlMbps);
@@ -733,8 +731,7 @@ final class ExpertLte {
         }
         y+=5*d;
         int links=Math.max(1,uplinks());
-        for(int i=0;i<2;i++) {
-            if(i>=links) { dataRow("U",0xff2cc3e6,NA,NA,NA,NA);continue; }
+        for(int i=0;i<links;i++) {
             String speed=ulField(i,4),loss=ulField(i,0);
             if(links==1&&NA.equals(speed))speed=heldRate("UL",s.ulMbps);
             if(links==1&&NA.equals(loss))loss=held("BLER UL",s.blerUl," %");
