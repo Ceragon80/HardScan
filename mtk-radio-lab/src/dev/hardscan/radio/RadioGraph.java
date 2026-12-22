@@ -107,9 +107,11 @@ final class RadioGraph {
             }
             y += 18*d;
             String ul="—";
-            if (k.primary && band!=null && band[4]>0) {
-                ul=(sim.earfcn+18000) + (sim.modemUlUntil>0 && frameMs<=sim.modemUlUntil
-                        ? " · модем" : k.ulReportedAt>0 ? " · модем"+age(k.ulReportedAt) : " · расчёт FDD");
+            if (k.primary && band != null && band[4] >= 0) {
+                if (sim.freshUl(frameMs)) ul = sim.reportedUl + " · модем";
+                else if (k.ulReportedAt > 0 && k.ulReportedAt <= frameMs && k.reportedUl == RadioState.expectedUl(sim.earfcn))
+                    ul = k.reportedUl + " · модем" + (frameMs-k.ulReportedAt > RadioState.STREAM_TIMEOUT ? age(k.ulReportedAt) : "");
+                else ul = RadioState.expectedUl(sim.earfcn) + (band[4] == 0 ? " · расчёт TDD" : " · расчёт FDD");
             }
             p.text("UL EARFCN "+ul,x,y,12*d,false,BLUE,GraphPainter.LEFT);
             y += 24*d;
@@ -295,7 +297,7 @@ final class RadioGraph {
         y += 16*d;
         fit(c.toString(),x0,x1,y,13*d,DIM);
         if (sim.lte()) {
-            String freq = RadioState.frequencies(sim.earfcn, !sim.android && sim.modemUlUntil>0 && frameMs<=sim.modemUlUntil);
+            String freq = RadioState.frequencies(sim.earfcn, !sim.android && sim.freshUl(frameMs));
             if (freq == null) freq = "DL — · UL —";
             y += 16 * d;
             p.text(freq, x0, y, 12 * d, false, TEXT, GraphPainter.LEFT);

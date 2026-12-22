@@ -338,7 +338,7 @@ public class CaCardTest {
         labels.clear();RadioGraph.draw(p,snap(1100),360,1,null,0);
         if(!labels.contains("MCC MNC соты · нет данных") || !labels.contains("LTE B7"))throw new AssertionError(labels);
         RadioState.Sim x=new RadioState.Sim();RadioState.network(x,"250","001");
-        if(!"250 001".equals(x.networkCode) || x.plmn!=null || RadioState.frequencies(37750).contains("UL")
+        if(!"250 001".equals(x.networkCode) || x.plmn!=null || !RadioState.frequencies(37750).contains("UL 2570.0 МГц (TDD · расчёт)")
             || RadioState.frequencies(9920).contains("UL") || RadioState.frequencies(600)!=null
             || RadioState.progress(100,0).contains("DMF") || !RadioState.progress(100,1).contains("DMF"))throw new AssertionError();
         scan=new IcdScan();
@@ -442,7 +442,35 @@ public class CaCardTest {
         System.out.println("PASS live PDSCH CW rates and BLER, zero, SIM, expiry, PCI, handover");
     }
 
+    static void tddUplink() {
+        scan=new IcdScan();
+        int channel=37900, pci=183;
+        send(frame(0x415f,0).putShort(76,(short)pci).putInt(80,channel).putInt(84,55900)
+                .putShort(244,(short)-90),1000);
+        RadioState.Snap s=snap(1000);
+        if(s.sims[0].freshUl(1000) || !RadioState.frequencies(channel).contains("UL 2585.0 МГц (TDD · расчёт)"))
+            throw new AssertionError("invalid TDD channel");
+        send(frame(0x5c401,0).putInt(60,channel).putInt(80,channel).putShort(88,(short)pci),1100);
+        s=snap(1200); s.fromModem=true;
+        for(int page:new int[]{4,9}) {
+            java.util.List<String> labels=new java.util.ArrayList<>();
+            GraphPainter painter=(GraphPainter)Proxy.newProxyInstance(GraphPainter.class.getClassLoader(),
+                new Class[]{GraphPainter.class},(o,m,args)->{if(m.getName().equals("text"))labels.add((String)args[0]);return 0f;});
+            ExpertLte.draw(painter,s,null,0,page,360,1);
+            if(!labels.contains("37900") || labels.contains("55900"))throw new AssertionError(labels);
+        }
+        if(s.sims[0].reportedUl!=37900 || !s.sims[0].freshUl(11100) || s.sims[0].freshUl(1099)
+                || s.sims[0].freshUl(11101) || s.sims[1].freshUl(1200))throw new AssertionError("UL source/age");
+        scan=new IcdScan();
+        send(frame(0x415f,1).putShort(76,(short)pci).putInt(80,channel).putInt(84,channel)
+                .putShort(244,(short)-90),2000);
+        s=snap(2000);scan.fill(s.sims[1],1,2000);
+        if(!s.sims[1].freshUl(2000) || s.sims[0].freshUl(2000))throw new AssertionError("TDD CC");
+        System.out.println("PASS B38 direct identity/CC UL, derived frequency, SIM, age and expert pages");
+    }
+
     static void carrierPage(){
+        tddUplink();
         scan=new IcdScan();
         send(frame(0x415f,0).putShort(76,(short)11).putInt(80,525).putInt(84,18525)
             .putShort(244,(short)-90).putShort(252,(short)4).putShort(254,(short)0).putShort(256,(short)4).putShort(258,(short)2)
@@ -694,6 +722,33 @@ public class CaCardTest {
         if (c.icd.bsr(1)!=null || c.icd.bsr(0)==null) throw new AssertionError("RRC/SIM isolation");
         System.out.println("PASS BSR V1 long/truncated, zero, age, SIM and invalid records");
     }
+    static void mcsTable() throws IOException {
+        L1CellScan cells=new L1CellScan();
+        if (RadioState.modulation(20,null)!=null || !"64QAM".equals(RadioState.modulation(20,false))
+                || !"256QAM".equals(RadioState.modulation(20,true)) || RadioState.modulation(-1,false)!=null
+                || RadioState.modulation(28,true)!=null || RadioState.modulation(29,false)!=null)
+            throw new AssertionError("MCS table boundaries");
+        LteMeas config=cells.ota.meas[0];
+        dspFrame(cells,1000,0x1c0e,14,0,true,21);
+        // RRC Setup with only physicalConfigDedicated and optional v1250 altCQI.
+        byte[] setup={96,0,(byte)192,0,(byte)129,2,8,16};
+        for(int v=0;v<=4;v++){
+            setup[7]=(byte)(16+(v<<2));
+            config.setup(setup,0,v==4?7:8);
+            RadioState.Sim sim=new RadioState.Sim();
+            RadioState.lteExtras(sim,cells,0,1001);
+            if(sim.mcsDl!=21 || (v==0 ? !"256QAM".equals(sim.modDl) : sim.modDl!=null))
+                throw new AssertionError("altCQI "+v);
+        }
+        config.setup(new byte[]{96,0,(byte)128,0},0,4);
+        if(!"64QAM".equals(RadioState.modulation(21,config.qam256)))throw new AssertionError("legacy");
+        LtePowerMcs power=new LtePowerMcs();
+        power.accept("lte_dl_mcs",21,1000);
+        StringBuilder page=new StringBuilder();
+        power.page(page,RadioState.NONE,null,null,null);
+        if(!page.toString().contains("таблица неизвестна") || page.indexOf("QAM")>=0)throw new AssertionError(page);
+        System.out.println("PASS MCS unknown, legacy, altCQI all, subsets, reserved and truncated");
+    }
     static void dspMcs() throws IOException {
         L1CellScan cells=new L1CellScan();
         LteL1Stream dsp=cells.dsp;
@@ -715,6 +770,7 @@ public class CaCardTest {
         dspFrame(cells,6100,0x1c0e,14,4,true,9);
         if(dsp.mcsReport(0,0,6100)!=null || dsp.mcsReport(1,0,6100).mcs!=8 || dsp.mcsReport(0,1,6100).mcs!=9)
             throw new AssertionError("SIM or CC");
+        cells.ota.meas[0].qam256=Boolean.FALSE;
         dspFrame(cells,6200,0x1c0e,14,0,true,0);
         RadioState.Snap s=new RadioState.Snap();s.fromModem=true;s.nowMs=6200;s.sims[0].tech="LTE";
         RadioState.lteExtras(s.sims[0],cells,0,s.nowMs);
@@ -768,7 +824,7 @@ public class CaCardTest {
 
     public static void main(String[] args) throws Exception {
         unassigned();
-        txPower();bsr();dspMcs();
+        txPower();bsr();mcsTable();dspMcs();
         pdschImport();
         imports();
         broadcastCard();

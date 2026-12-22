@@ -43,7 +43,7 @@ public final class CarrierLayoutTest {
         last.observed=1000; last.measuredUntil=11000;
         last.rxPower="-87 / -88 / — / —";
         last.rsrp=-87;
-        last.ulReportedAt=1000;
+        last.ulReportedAt=1000; last.reportedUl=18525;
         last.remember(null);
         RadioState.Carrier pc=new RadioState.Carrier(), sc=new RadioState.Carrier();
         pc.label="PCell B1 525/123"; pc.primary=true; pc.index=0;

@@ -1673,8 +1673,11 @@ final class IcdScan {
             if ((pc.mncDigits == 2 && pc.mnc < 100) || pc.mncDigits == 3)
                 RadioState.network(m, String.format(Locale.ROOT, "%03d", pc.mcc), mnc(pc));
             m.identitySince = pc.since;
-            if (fresh(pc.seen, nowMs) && pc.ulEarfcn == pc.earfcn + 18000)
-                m.modemUlUntil = pc.seen + FRESH_MS;
+            if (fresh(pc.seen, nowMs) && pc.seen >= displayReset[slot]
+                    && pc.ulEarfcn >= 0 && pc.ulEarfcn == RadioState.expectedUl(pc.earfcn)) {
+                m.reportedUl = pc.ulEarfcn;
+                m.ulReportedAt = pc.seen;
+            }
             if (pc.eci > 0 && pc.eci < 0x10000000L) m.eci = (int)pc.eci;
             if (pc.tac > 0 && pc.tac < 0xffff) m.tac = pc.tac;
         }
@@ -1726,13 +1729,10 @@ final class IcdScan {
             if (ci != null && ci.earfcn == c.earfcn && validBw(ci.dlBw)) k.bwMHz = ci.dlBw / 10.0;
             if (c.measured && rxCurrent[slot]) {
                 k.measuredUntil = ms[slot] + FRESH_MS;
-                double[] band = RadioState.lteBand(c.earfcn);
-                if (k.primary && band != null && band[4] > 0) {
-                    int pair = c.earfcn + 18000;
-                    if (c.ulEarfcn == pair) {
-                        k.ulReportedAt=ms[slot];
-                        m.modemUlUntil = Math.max(m.modemUlUntil, k.measuredUntil);
-                    }
+                if (k.primary && ms[slot] >= displayReset[slot] && c.ulEarfcn >= 0
+                        && c.ulEarfcn == RadioState.expectedUl(c.earfcn) && ms[slot] >= m.ulReportedAt) {
+                    m.reportedUl = c.ulEarfcn;
+                    m.ulReportedAt = ms[slot];
                 }
                 if (c.raw[0] >= 1 && c.raw[0] <= 10) k.tm = c.raw[0];
                 if (c.raw[3] >= 1 && c.raw[3] <= 8) k.ri = c.raw[3];
@@ -1741,6 +1741,10 @@ final class IcdScan {
                 k.rxPower = rxValues(c, c.rsrp4);
                 k.rxRssi = rxValues(c, c.rssi4);
                 k.rxSinr = rxValues(c, c.sinr4);
+            }
+            if (k.primary && m.reportedUl != RadioState.NONE) {
+                k.reportedUl = m.reportedUl;
+                k.ulReportedAt = m.ulReportedAt;
             }
             if (c.measured) { k.rsrp = c.rsrp; k.rsrq = c.rsrq; k.sinr = c.sinr; }
             else if (c.index > 0 && c.index < 8) {
@@ -1756,6 +1760,10 @@ final class IcdScan {
                 if(old!=null && (old.channel!=c.earfcn || old.pci!=c.pci || old.observed<screenSince))old=null;
                 k.observed=ms[slot];
                 k.remember(old);
+                if (k.primary && k.ulReportedAt > m.ulReportedAt && fresh(k.ulReportedAt, nowMs)) {
+                    m.reportedUl = k.reportedUl;
+                    m.ulReportedAt = k.ulReportedAt;
+                }
                 if(k.bwMHz<=0 && old!=null) k.bwMHz=old.bwMHz;
                 if(k.bwMHz<=0 && c.index==0 && ci==null){
                     CellId known=cellIds[slot].get(0);

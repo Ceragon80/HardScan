@@ -253,7 +253,7 @@ final class ExpertLte {
         carrierRoster();
         if(ul) {
             heads("PCell");
-            row("EARFCN",pc!=null&&pc.ulReportedAt>0&&now-pc.ulReportedAt<=RadioState.STREAM_TIMEOUT?positive(pc.channel+18000):NA);
+            row("EARFCN",s.freshUl(now)?positive(s.reportedUl):NA);
             row("Band/Width",NA);
             String pusch=tx(false),pucch=tx(true);
             row("TxPower · PUSCH SIM",pusch);
@@ -429,7 +429,7 @@ final class ExpertLte {
         pair("Thput DL",heldRate("DL",s.dlMbps),"Thput UL",heldRate("UL",s.ulMbps));
         heads("EARFCN","B/W","Thput","BLER");
         row("D · SIM",positive(s.earfcn),combine(band(),bw()),heldRate("DL",s.dlMbps),held("BLER DL",s.blerDl," %"));
-        row("U · SIM",pc!=null&&pc.ulReportedAt>0&&now-pc.ulReportedAt<=RadioState.STREAM_TIMEOUT?positive(pc.channel+18000):NA,
+        row("U · SIM",s.freshUl(now)?positive(s.reportedUl):NA,
             NA,heldRate("UL",s.ulMbps),held("BLER UL",s.blerUl," %"));
         carrierRoster();
         chart("Скорость",new String[]{"Thput DL","Thput UL"},new String[]{"Mbps","Mbps"},new int[]{RED,BLUE},true);

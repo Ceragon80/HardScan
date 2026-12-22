@@ -51,6 +51,7 @@ final class LteMeas {
             phySetup = true;
             try { radioResource(b, out); } finally { phySetup = false; }
         } catch (IndexOutOfBoundsException e) {
+            qam256 = null; altCqi = null;
             out.json.append(",\"partial\":true");
         }
         return out;
@@ -73,6 +74,7 @@ final class LteMeas {
             if (sec) throw new IndexOutOfBoundsException();             // securityConfigHO comes only with a handover
             if (nce && (!rrd || radioResourceDone)) nonCritical(b, out);
         } catch (IndexOutOfBoundsException e) {
+            qam256 = null; altCqi = null;
             if (out.handover == null) out.json.append(",\"partial\":true");   // a handover stops at mobilityControlInfo on purpose
         }
         return out;
@@ -630,8 +632,8 @@ final class LteMeas {
             } else sr = "SR выкл";
             t.append(" · ").append(sr);
         }
-        boolean setupPhy = phySetup;
-        if (setupPhy) qam256 = Boolean.FALSE;                       // a full configuration without altCQI-Table: 64QAM table
+        Boolean table = phySetup ? Boolean.FALSE : qam256;
+        qam256 = null; // A truncated extension cannot confirm either table.
         if (ext) {
             OtaScan.Bits[] e = b.extensions();
             // Groups: [0] v920, [1] r10, [2] additionalSpectrumEmissionCA-r10, [3] r11, [4] v1250 (cqi-ReportConfigPCell-v1250)
@@ -649,13 +651,13 @@ final class LteMeas {
                         if (both || ap) throw new IndexOutOfBoundsException();
                         if (alt) {
                             int v = g.read(2);
-                            qam256 = Boolean.TRUE;
+                            table = v == 0 ? Boolean.TRUE : null; // CSI subset or reserved: no unique table
                             altCqi = new String[]{"все подкадры", "набор CSI 1", "набор CSI 2", "?"}[v];
-                            t.append(" · 256QAM (altCQI-Table ").append(altCqi).append(')');
+                            t.append(" · altCQI-Table: ").append(altCqi);
                         }
                     }
                 } catch (IndexOutOfBoundsException ignored) {
-                    // a v1250 part this decoder does not walk: 256QAM stays as known before
+                    table = null; altCqi = null;
                 }
             }
             if (e.length > 1 && e[1] != null) {                     // r10 group: antennaInfo-r10 first
@@ -665,6 +667,7 @@ final class LteMeas {
                 if (ant && !g.flag()) { g.flag(); tm = "TM" + (g.read(4) + 1); t.append(" · ").append(tm).append(" (r10)"); }
             }
         }
+        qam256 = table;
         return t.toString();
     }
 

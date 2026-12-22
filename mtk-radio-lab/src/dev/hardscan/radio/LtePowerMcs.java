@@ -8,12 +8,8 @@ import java.util.Map;
 /**
  * Uplink power and downlink MCS of the data SIM from the DMF trace, over a sliding window of 5 s.
  *
- * Meaning checked on recordings 1796839289462 (speed test, 1425/356) and 1796876468626 (3623/467):
- *  - lte_pathloss[0] = SIB2 referenceSignalPower − RSRP within about 2 dB (PL 127 at RSRP −111, 133 at −116, 138 at −120);
- *  - lte_power[0] = PUSCH transmit power, dBm: 21–23 at those path losses, where P0 + α·PL (−96 + 133) far exceeds
- *    Pcmax 23, in step with PHR −15…−20 dB from ICD 0x1d401;
- *  - lte_power / lte_pathloss without an index are running sums of the same samples and are not shown;
- *  - pwr_lte changes every few ms (15…23): a transmit power, which channel is unknown, shown raw.
+ * Indexed power and path-loss fields contain individual samples. Unindexed sums
+ * are excluded from the display. The channel of pwr_lte is unspecified.
  */
 final class LtePowerMcs {
     static final long WINDOW_MS = Long.getLong("power.window", 5000);
@@ -26,7 +22,7 @@ final class LtePowerMcs {
 
     synchronized void accept(String field, int value, long timeMs) {
         ArrayDeque<long[]> q = series.get(field);
-        if (q == null) return;
+        if (q == null || (field.equals("lte_dl_mcs") && (value < 0 || value > 31))) return;
         q.addLast(new long[]{timeMs, value});
         if (timeMs > lastMs) lastMs = timeMs;
         while (q.size() > 2000) q.pollFirst();
@@ -90,7 +86,9 @@ final class LtePowerMcs {
         int[] dlb = stats("dl_bler"), ulb = stats("ul_bler"), grant = stats("ul_grant");
         if (mcs != null || cqi != null || dlb != null || ri != null) {
             t.append("Приём (DL)\n");
-            if (mcs != null) {
+            if (mcs != null && qam256 == null) {
+                t.append("  MCS DL ").append(fmt(mcs, "")).append(" · таблица неизвестна\n");
+            } else if (mcs != null) {
                 t.append("  MCS DL ").append(fmt(mcs, "")).append(' ').append(modulation(mcs[0], q256)).append('\n');
                 int[] m = new int[5]; int n = 0, zero = 0;
                 for (long[] s : series.get("lte_dl_mcs")) {
@@ -98,14 +96,12 @@ final class LtePowerMcs {
                     m[bucket(v, q256)]++; n++;
                     if (v == 0) zero++;
                 }
-                String table = qam256 == null ? "таблица 64QAM (256QAM не известен: RRC Setup не попал в запись)"
-                    : q256 ? "таблица 256QAM по RRC" : "таблица 64QAM по RRC";
+                String table = q256 ? "таблица 256QAM по RRC" : "таблица 64QAM по RRC";
                 t.append(String.format(Locale.ROOT, "  Модуляция (%s): QPSK %d%% · 16QAM %d%% · 64QAM %d%%%s · повтор %d%%\n", table,
                     100 * m[0] / n, 100 * m[1] / n, 100 * m[2] / n, q256 ? String.format(Locale.ROOT, " · 256QAM %d%%", 100 * m[3] / n) : "", 100 * m[4] / n));
                 t.append("  из них MCS 0: ").append(100 * zero / n).append("% (может означать отсутствие назначения)\n");
             }
             if (cqi != null) t.append("  CQI CW0 ").append(fmt(cqi, "")).append('\n');
-            // DMF rank_indicator is rank − 1: its shares matched the ICD 0x415f rank (2/3/4) in recording 1796910299934
             if (ri != null) t.append(String.format(Locale.ROOT, "  RI из отчёта %d (5 с: %d…%d, ср %.1f)\n", ri[0] + 1, ri[1] + 1, ri[3] + 1, ri[2] / 10.0 + 1));
             int[] q0 = stats("rsrq_rx0"), q1 = stats("rsrq_rx1"), p0 = stats("rsrp_rx0"), p1 = stats("rsrp_rx1");
             if (p0 != null && p1 != null) t.append(String.format(Locale.ROOT, "  RSRP Rx0 / Rx1 %d / %d дБм (ср %.1f / %.1f)\n", p0[0], p1[0], p0[2] / 10.0, p1[2] / 10.0));

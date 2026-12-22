@@ -24,12 +24,16 @@ final class RadioState {
         final DlRow[] dl = new DlRow[2], errors = new DlRow[2];
         int index=-1,channel=NONE,pci=NONE;
         long observed,ulReportedAt;
+        int reportedUl = NONE;
         final String[] lastRx=new String[3];
         final long[] rxTime=new long[3];
         final int[] shown=new int[7];
         final long[] time=new long[7];
         void remember(Carrier old) {
-            if(ulReportedAt==0 && old!=null)ulReportedAt=old.ulReportedAt;
+            if (ulReportedAt == 0 && old != null) {
+                ulReportedAt = old.ulReportedAt;
+                reportedUl = old.reportedUl;
+            }
             String[] rx={rxPower,rxSinr,rxRssi};
             for(int i=0;i<3;i++) {
                 if(rx[i]!=null) { lastRx[i]=rx[i]; rxTime[i]=observed; }
@@ -68,7 +72,13 @@ final class RadioState {
         /** Android: service state other than in service, roaming and home/network comparison. */
         String service, roam, homeNetwork, registration;
         int eci = NONE, tac = NONE;
-        long modemUlUntil, pcellMs, identitySince, registrationUntil;
+        int reportedUl = NONE;
+        long ulReportedAt;
+        boolean freshUl(long now) {
+            return ulReportedAt > 0 && now >= ulReportedAt && now - ulReportedAt <= STREAM_TIMEOUT
+                    && reportedUl != NONE && reportedUl == expectedUl(earfcn);
+        }
+        long pcellMs, identitySince, registrationUntil;
         int lastEci = NONE, lastTac = NONE;
         long lastIdentityAt;
         List<String> broadcast;
@@ -255,7 +265,7 @@ final class RadioState {
             m.mcsDl = report.displayMcs;
             m.mcsUntil = report.displayMs + 5000;
             m.mcsMissing = report.mcs<0;
-            m.modDl = modulation(report.displayMcs, Boolean.TRUE.equals(cells.ota.meas[slot].qam256));
+            m.modDl = modulation(report.displayMcs, cells.ota.meas[slot].qam256);
         }
     }
 
@@ -286,6 +296,12 @@ final class RadioState {
         return null;
     }
 
+    static int expectedUl(int dl) {
+        double[] band = lteBand(dl);
+        if (band == null || band[4] < 0) return NONE;
+        return band[4] == 0 ? dl : dl + 18000;
+    }
+
     static String frequencies(int ch) { return frequencies(ch, false); }
 
     static String frequencies(int ch, boolean modem) {
@@ -293,7 +309,9 @@ final class RadioState {
         if (b == null) return null;
         double offset = (ch - b[1]) * 0.1;
         String dl = String.format(java.util.Locale.ROOT, "DL %.1f МГц", b[3] + offset);
-        if (b[4] <= 0) return dl + (b[4] == 0 ? " · TDD" : " · SDL");
+        if (b[4] < 0) return dl + " · SDL";
+        if (b[4] == 0) return dl + String.format(java.util.Locale.ROOT,
+                " · UL %.1f МГц (TDD · %s)", b[3] + offset, modem ? "модем" : "расчёт");
         return dl + String.format(java.util.Locale.ROOT, " · UL %.1f МГц (%s)", b[4] + offset, modem ? "модем" : "расчёт FDD");
     }
 
@@ -312,8 +330,8 @@ final class RadioState {
     }
 
     /** DL modulation of an MCS index (3GPP TS 36.213 tables 7.1.7.1-1 and -1A for 256QAM). */
-    static String modulation(int mcs, boolean qam256) {
-        if (mcs >= 29) return null;   // retransmission indices carry no modulation
+    static String modulation(int mcs, Boolean qam256) {
+        if (qam256 == null || mcs < 0 || mcs >= 29) return null;   // retransmission indices carry no modulation
         if (qam256) return mcs <= 4 ? "QPSK" : mcs <= 10 ? "16QAM" : mcs <= 19 ? "64QAM" : mcs <= 27 ? "256QAM" : null;
         return mcs <= 9 ? "QPSK" : mcs <= 16 ? "16QAM" : "64QAM";
     }
