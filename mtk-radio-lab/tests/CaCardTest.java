@@ -453,6 +453,15 @@ public class CaCardTest {
         send(frame(0x5c401,0).putInt(60,channel).putInt(80,channel).putShort(88,(short)pci).put(69,(byte)200).put(70,(byte)100),1100);
         s=snap(1200); s.fromModem=true;
         if(s.sims[0].ulBwMHz!=10 || s.sims[0].bwMHz!=20 || s.sims[1].ulBwMHz!=0)throw new AssertionError("UL width "+s.sims[0].ulBwMHz);
+        // 70 s later the identity is old but the same PCell is still measured; another PCell must not inherit it.
+        IcdScan first=scan;
+        for(int other=0;other<2;other++) {
+            scan=new IcdScan();
+            send(frame(0x5c401,0).putInt(60,channel).putInt(80,channel).putShort(88,(short)pci).put(69,(byte)200).put(70,(byte)100),1100);
+            send(frame(0x415f,0).putShort(76,(short)(pci+other)).putInt(80,channel).putShort(244,(short)-90),71100);
+            if(snap(71200).sims[0].ulBwMHz!=(other==0?10:0))throw new AssertionError("held UL width "+other+" "+snap(71200).sims[0].ulBwMHz);
+        }
+        scan=first;
         for(int page:new int[]{4,9}) {
             java.util.List<String> labels=new java.util.ArrayList<>();
             GraphPainter painter=(GraphPainter)Proxy.newProxyInstance(GraphPainter.class.getClassLoader(),

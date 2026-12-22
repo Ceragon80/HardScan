@@ -1738,6 +1738,7 @@ final class IcdScan {
             m.earfcn = pc.earfcn;
             m.pci = pc.pci;
             if (validBw(pc.dlBw)) m.bwMHz = pc.dlBw / 10.0;
+            if (validBw(pc.ulBw)) m.ulBwMHz = pc.ulBw / 10.0;
             if ((pc.mncDigits == 2 && pc.mnc < 100) || pc.mncDigits == 3)
                 RadioState.network(m, String.format(Locale.ROOT, "%03d", pc.mcc), mnc(pc));
             m.identitySince = pc.since;
@@ -1814,7 +1815,7 @@ final class IcdScan {
                 // The carrier the modem reported with this very PCell; never taken from the DL width.
                 CellId own = cellIds[slot].get(0);
                 if (own != null && !own.superseded && own.seen >= screenSince && own.seen >= displayReset[slot]
-                        && own.earfcn == c.earfcn && own.pci == c.pci && validBw(own.ulBw)) m.ulBwMHz = own.ulBw / 10.0;
+                        && own.seen > lastHandover[slot] && own.earfcn == c.earfcn && own.pci == c.pci && validBw(own.ulBw)) m.ulBwMHz = own.ulBw / 10.0;
             }
             if (k.primary && m.reportedUl != RadioState.NONE) {
                 k.reportedUl = m.reportedUl;
