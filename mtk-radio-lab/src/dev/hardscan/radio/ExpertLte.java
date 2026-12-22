@@ -183,6 +183,8 @@ final class ExpertLte {
         if(row==null||!row.bound||row.at>now||row.at<=0||now-row.at>RadioState.STREAM_TIMEOUT||bler&&row.tb<=0)return NA;
         return timed(bler?row.bler+" %":rate(row.bps/1e6),row.at);
     }
+    /** MCS 29-31 carries no modulation or size of its own: it marks a retransmission (TS 36.213 7.1.7.1, 8.6.1). */
+    private static String mcsText(int mcs) { String v=positive(mcs);return mcs>=29&&mcs<=31?v+" повтор":v; }
     private String dlMcs(String value) {
         long at=s.mcsUntil-5000;
         if(NA.equals(value)||s.mcsDl<0||at<=0||at>now||at<s.displaySince)return NA;
@@ -282,7 +284,7 @@ final class ExpertLte {
         String dlRb=phy(0),ulRb=phy(1);
         row("RB PCell · EM",dlRb,ulRb);
         p.observation("rb_dl",dlRb,y-8*d);p.observation("rb_ul",ulRb,y-8*d);
-        String mcs=dlMcs(positive(s.mcsDl)),mod=dlMcs(val(s.modDl));
+        String mcs=dlMcs(mcsText(s.mcsDl)),mod=dlMcs(val(s.modDl));
         String ulMcs=emUl(0),ulMod=emUl(1),ulRetx=emUl(2);
         row("MCS · DL макс. / UL EM",mcs,ulMcs);
         p.observation("mcs_dl",mcs,y-8*d);
@@ -437,7 +439,7 @@ final class ExpertLte {
     private String emUl(int metric) {
         EmLteScan.Phy a=s.emPhy;
         if(a==null)return NA;
-        if(metric==0)return timed(positive(a.ulMcs),a.ulAt);
+        if(metric==0)return timed(mcsText(a.ulMcs),a.ulAt);
         if(metric==1) { String m=EmLteScan.modulation(a.ulMod);return m==null?NA:timed(m,a.ulAt); }
         return a.ulBlocks<=0||a.ulRetx<0?NA:timed(String.format(Locale.ROOT,"%.1f %%",100.0*a.ulRetx/a.ulBlocks),a.ulAt);
     }

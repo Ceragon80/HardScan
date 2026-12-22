@@ -1,5 +1,9 @@
-# MTK Radio Lab 2.17 · Radio Lab 2
+# MTK Radio Lab 2.18 · Radio Lab 2
 Тестовый регистратор LTE/NR для Android 11+. Пакет `dev.hardscan.radio.lab2`.
+
+## 2.18 · По полевому журналу 2.17
+
+- Доли Rank считаются и тогда, когда запись началась при уже подключённой SIM. MCS 29–31 помечен «повтор». [Подробности](docs/lte-218-field-check.md).
 
 ## 2.17 · Доли Rank 1–4
 

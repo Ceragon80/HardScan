@@ -321,6 +321,20 @@ public final class ExpertLteEventsTest {
         c.icd.screenSince=12400;
         same("[0, 0, 0, 0]",java.util.Arrays.toString(sum(ExpertLteEvents.capture(c,12500).rank(1).seconds)));
     }
+    /** The recording starts inside a connection: no RRC state has been seen yet. */
+    private static void rankBeforeRrc() throws Exception {
+        L1CellScan c=new L1CellScan();
+        int[] n=new int[36];
+        pcell(c,0,525,54,7,1000);pcell(c,1,3048,340,-1,1010);
+        ri(c,1,1,n,1100);n[1]++;ri(c,1,1,n,1200);
+        same("[0, 1, 0, 0]",shares(c,0,1210));same("[0, 0, 0, 0]",shares(c,1,1210));
+        pcell(c,0,525,54,-1,1250);                             // no CQI and no RRC state: nobody is known to be connected
+        n[1]++;ri(c,1,1,n,1300);
+        same("[0, 1, 0, 0]",shares(c,0,1310));
+        icd(c,IcdScan.RRC_STATE,0,1400,1,2,3);pcell(c,0,525,54,7,1410); // a seen IDLE state outweighs the CQI
+        n[1]++;ri(c,1,1,n,1500);
+        same("[0, 1, 0, 0]",java.util.Arrays.toString(sum(ExpertLteEvents.capture(c,1510).rank(0).seconds)));
+    }
     private static int[] sum(int[][] seconds) {
         int[] all=new int[4];
         for(int[] s:seconds)for(int i=0;i<4;i++)all[i]+=s[i];
@@ -350,7 +364,7 @@ public final class ExpertLteEventsTest {
     }
 
     public static void main(String[] args) throws Exception {
-        previousAccess();reportHistory();fieldSequence();storedSib2();linkFailures();handoverSettings();dmfAttempts();rankShares();macFailure();
+        previousAccess();reportHistory();fieldSequence();storedSib2();linkFailures();handoverSettings();dmfAttempts();rankShares();rankBeforeRrc();macFailure();
         L1CellScan cells=new L1CellScan();
         ota(cells,0x2d6,0x2c2,1000,8); // UL-DCCH C1 Measurement Report
         ota(cells,0x2d7,0x2c1,1100,64); // UL-CCCH Connection Request

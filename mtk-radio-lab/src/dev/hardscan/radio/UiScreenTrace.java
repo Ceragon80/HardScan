@@ -20,7 +20,7 @@ final class UiScreenTrace {
         "rach_initial_power","rach_current_power","rach_max_preambles","rach_power_step","rach_preambles","rach_access_delay","rach_cr_timer","rach_rar_window",
         "rscp","ecno","ss_rsrp","ss_rsrq","ss_sinr","rxlev","rxqual","ci"));
     private static final Pattern VALUE=Pattern.compile(
-        "(?:[0-9 .,:+/%<~—−≈↺()\u00b7-]|QPSK|(?:16|64|256)QAM|dBm|dB|Mbps|MHz|дБм|дБ|Мбит/с|бит/с|МГц|м|Б|с){1,64}");
+        "(?:[0-9 .,:+/%<~—−≈↺()\u00b7-]|повтор|QPSK|(?:16|64|256)QAM|dBm|dB|Mbps|MHz|дБм|дБ|Мбит/с|бит/с|МГц|м|Б|с){1,64}");
 
     /** numberOfPreamblesSent is 1..200 in TS 36.331. */
     private static final String PREAMBLES="(?:[1-9]|[1-9][0-9]|1[0-9][0-9]|200)";

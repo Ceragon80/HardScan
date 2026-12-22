@@ -74,6 +74,10 @@ public final class ExpertLteTest {
         check("11 ↺4с".equals(paint(snap,0,6).samples.get("mcs_dl"))&&"16QAM ↺4с".equals(paint(snap,0,4).samples.get("mod_dl")),"missing report preserves last MCS and estimated modulation");
         a.mcsMissing=false;a.mcsUntil=5900;
         check("11 ↺5с".equals(paint(snap,0,6).samples.get("mcs_dl")),"expired MCS is marked historical");
+        a.mcsDl=30;
+        check("30 повтор ↺5с".equals(paint(snap,0,6).samples.get("mcs_dl")),"MCS 30 is a retransmission, not a good channel");
+        check(UiScreenTrace.accepts("mcs_dl","30 повтор ↺5с")&&!UiScreenTrace.accepts("mcs_dl","повтор X"),"retransmission mark in the journal");
+        a.mcsDl=11;
         a.displaySince=1550;
         check("n/a".equals(paint(snap,0,6).samples.get("mcs_dl")),"no MCS from earlier cell");
         a.tx=new LteL1Stream.Tx(20,-7,5999,null);
