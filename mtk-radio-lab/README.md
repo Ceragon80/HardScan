@@ -1,5 +1,9 @@
-# MTK Radio Lab 2.18 · Radio Lab 2
+# MTK Radio Lab 2.19 · Radio Lab 2
 Тестовый регистратор LTE/NR для Android 11+. Пакет `dev.hardscan.radio.lab2`.
+
+## 2.19 · Агрегация как в NSG
+
+Кадры EM с несколькими несущими больше не отбрасываются: у PCell и SCell видны частота, полоса, скорость и BLER по кодовым словам, RB, MCS, модуляция, Rank, а также вторая несущая UL. CA Matrix, Data Metrics, MIMO и Cell Table свёрстаны по видео NSG. [Подробности и доказательства](docs/lte-219-aggregation.md).
 
 ## 2.18 · По полевому журналу 2.17
 

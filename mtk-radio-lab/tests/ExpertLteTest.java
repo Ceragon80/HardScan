@@ -65,7 +65,7 @@ public final class ExpertLteTest {
         for(int page=0;page<ExpertLte.TITLES.length;page++){
             Painter empty=paint(null,0,page),filled=paint(snap,0,page);
             check(empty.labels.containsKey(ExpertLte.TITLES[page]),"missing expert panel "+page);
-            check(empty.labels.containsKey("n/a")&&filled.labels.containsKey("-111 dBm"),"fixed fields "+page);
+            check(empty.labels.containsKey("-")&&!empty.labels.containsKey("n/a")&&filled.labels.containsKey("-111 dBm"),"fixed fields "+page);
             check(empty.labels.get("RSRP").equals(filled.labels.get("RSRP")), "layout jumps with input "+page);
             Painter two=paint(snap,1,page);
             check(two.labels.containsKey("-105 dBm")&&!two.labels.containsKey("-111 dBm"),"wrong SIM "+page);

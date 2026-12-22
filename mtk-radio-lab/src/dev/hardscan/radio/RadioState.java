@@ -126,17 +126,29 @@ final class RadioState {
         int rsrp = NONE, sinr = NONE, rxlev = NONE;
         double dl = -1, ul = -1;
         boolean lte;
-        final int[] rf = {NONE,NONE,NONE,NONE,NONE,NONE,NONE}; // RSRP/S1, RSSI/S1, SINR/S1, PUSCH
+        final int[] rf = {NONE,NONE,NONE,NONE,NONE,NONE,NONE,NONE,NONE}; // RSRP/S1, RSSI/S1, SINR/S1, PUSCH, RSRP Rx1−Rx0/S1
         void expert(Sim m,long now) {
             lte=m.lte();
             if(!lte)return;
             rf[0]=validRf(m.rsrp); rf[2]=validRf(m.rssi); rf[4]=validRf(m.sinr);
             for(Carrier c:m.carriers)if(c.index==1&&c.active&&c.measuredUntil>0&&now<=c.measuredUntil) {
                 rf[1]=validRf(c.rsrp);rf[5]=validRf(c.sinr);
+                int a=rxValue(c.rxRssi,0),b=rxValue(c.rxRssi,1);
+                rf[3]=a==NONE?b:b==NONE?a:Math.max(a,b);
+                rf[8]=rxDifference(c.rxPower);
                 break;
             }
+            for(Carrier c:m.carriers)if(c.primary&&c.measuredUntil>0&&now<=c.measuredUntil)rf[7]=rxDifference(c.rxPower);
             if(m.tx!=null&&m.tx.puschAt>0&&m.tx.puschAt>=m.displaySince&&now>=m.tx.puschAt&&now-m.tx.puschAt<=3000)
                 rf[6]=m.tx.pusch;
+        }
+        private static int rxValue(String values,int rx) {
+            String[] a=values==null?new String[0]:values.split(" / ");
+            try { return rx<a.length?Integer.parseInt(a[rx].trim()):NONE; } catch(NumberFormatException e) { return NONE; }
+        }
+        private static int rxDifference(String values) {
+            int a=rxValue(values,0),b=rxValue(values,1);
+            return a==NONE||b==NONE?NONE:b-a;
         }
         private static int validRf(int v) { return v==-255||v==255?NONE:v; }
     }

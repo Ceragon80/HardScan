@@ -107,7 +107,7 @@ public final class EmLteScanTest {
             .putShort(1204,(short)-1).putShort(1208,(short)10).putShort(1212,(short)90).putShort(1298,(short)1).put(1216,(byte)4),1090);
         a=RadioState.update(c,null,0,1095).sims[0].emPhy;
         check(a.mod0==RadioState.NONE&&a.ulMcs==RadioState.NONE&&a.ulRetx==RadioState.NONE,"sentinels and a ratio that disagrees");
-        check(a.ulMod==4&&EmLteScan.modulation(4)==null&&EmLteScan.modulation(3).equals("64QAM"),"unconfirmed code is not named");
+        check(a.ulMod==4&&EmLteScan.modulation(5)==null&&EmLteScan.modulation(4).equals("256QAM")&&EmLteScan.modulation(3).equals("64QAM"),"unconfirmed code is not named");
         check(RadioState.update(c,null,0,1095).sims[1].emPhy==null,"other SIM untouched");
         for(String[] v:new String[][]{{"mcs_ul","15 ↺12с"},{"mod_ul","16QAM"},{"ul_retx","45.1 %"},{"enb_tx","2"},{"mod_cw1","64QAM"}})
             check(UiScreenTrace.accepts(v[0],v[1]),v[0]);
@@ -144,6 +144,61 @@ public final class EmLteScanTest {
         check(RadioState.update(c,null,1,1115).sims[1].emMacTa==9,"MAC frame is ambiguous while both SIMs share the cell");
         cc(c,1,200,48,1120);
         check(RadioState.update(c,null,1,1130).sims[1].emPhy==null,"cell change still clears");
+    }
+
+    /** Second DL and UL carrier at the steps of the real frame; numbers of a field frame of 22.12.2026. */
+    private static ByteBuffer aggregated(boolean traffic) {
+        ByteBuffer b=phy(3048,432,69,5,0,true).putInt(8,775).put(60,(byte)2).put(61,(byte)2)
+            .put(65,(byte)2).put(66,(byte)200).put(67,(byte)200).putInt(80,21048)
+            .put(97,(byte)2).put(98,(byte)200).put(99,(byte)200).put(103,(byte)1)
+            .putShort(104,(short)432).putInt(108,2850).putInt(112,20850)
+            .putInt(256,4746694).putInt(260,2253281).putInt(264,2493413).putShort(272,(short)1255).putShort(274,(short)8)
+            .put(276,(byte)3).put(277,(byte)3).put(299,(byte)15).put(300,(byte)15).putShort(324,(short)8).putShort(326,(short)9)
+            .put(490,(byte)1).putShort(440,(short)4).putShort(442,(short)12).putShort(444,(short)11).putShort(446,(short)2)
+            .put(491,(byte)255).put(492,(byte)255).put(468,(byte)255).put(469,(byte)255)
+            .putInt(1200,14070).putShort(1204,(short)9).putShort(1208,(short)120).putShort(1212,(short)18).putShort(1298,(short)22).put(1216,(byte)1);
+        if(traffic) b.putInt(448,4988643).putInt(452,2703435).putInt(456,2285208).putShort(462,(short)52).putShort(464,(short)1786)
+            .putShort(466,(short)9).put(468,(byte)3).put(469,(byte)4).put(491,(byte)25).put(492,(byte)23)
+            .putShort(516,(short)8).putShort(518,(short)9)
+            .putInt(1444,49994).putShort(1448,(short)7).putShort(1450,(short)19).putShort(1452,(short)157).putShort(1456,(short)5)
+            .put(1460,(byte)1).putShort(1542,(short)9);
+        return b;
+    }
+    private static void aggregation() throws IOException {
+        L1CellScan c=new L1CellScan();
+        cc(c,1,3048,432,1000);
+        send(c,aggregated(true),1010);
+        RadioState.Snap s=RadioState.update(c,null,1,1020);
+        check(s.sims[0].emPhy==null,"the other SIM has no carriers");
+        EmLteScan.Phy a=s.sims[1].emPhy;
+        check(a.dlRb==69&&a.ulRb==5&&a.cc[0].earfcn==3048&&a.cc[1].earfcn==2850&&a.cc[1].pci==432&&a.cc[2]==null,"both carriers named by the frame");
+        check(a.cc[1].bps[0]==21627480L&&a.cc[1].bps[1]==18281664L&&a.cc[1].dlRb==52&&a.cc[1].bler==9&&a.cc[1].mcs[0]==25&&a.cc[1].rank()==2,"SCell downlink");
+        check(a.cc[1].ulBps==399952&&a.cc[1].ulRb==19&&a.cc[1].ulRetx==9&&a.cc[1].ulEarfcn==20850&&a.cc[0].ulBps==112560,"SCell uplink");
+        for(String[] v:new String[][]{{"rb_dl","61"},{"ca_receiving_count","1"},{"ca_configured_count","1"},{"cc1_channel","2850 / 432"},{"cc1_dl_freq","2630 MHz"},
+                {"cc0_cw1_bps","19.95 Mbps"},{"cc1_cw0_bps","21.63 Mbps"},{"cc1_cw1_bler","9 %"},{"cc1_bandwidth","B7 / 20 MHz"},{"cc1_tm","4"},{"cc1_cqi0","12"},{"cc1_ri","2"}})
+            check(v[1].equals(ExpertLteTest.paint(s,1,6).samples.get(v[0])),v[0]+" "+ExpertLteTest.paint(s,1,6).samples.get(v[0]));
+        for(String v:new String[]{"2 carrier(s)","2850 / 432","7 / 20 MHz","TM4-CL SM","Rank 2","39.91 Mbps","64QAM / 256QAM","2 x -"})
+            check(ExpertLteTest.paint(s,1,6).labels.containsKey(v),"matrix "+v);
+        for(String v:new String[]{"3048","2850","21048","20850","7/20 MHz","0.40 Mbps","5.7 %"})
+            check(ExpertLteTest.paint(s,1,9).labels.containsKey(v),"data "+v);
+        for(String v:new String[]{"UL_CA: 2","20850","5.7 %"})check(ExpertLteTest.paint(s,1,4).labels.containsKey(v),"uplink "+v);
+        check(!ExpertLteTest.paint(s,0,9).labels.containsKey("2850"),"no carriers on the other SIM");
+        send(c,aggregated(false),1500);
+        a=RadioState.update(c,null,1,1510).sims[1].emPhy;
+        check(a.cc[1].bps[0]==0&&a.cc[1].at==1500&&a.cc[1].dlRb==52&&a.cc[1].dlAt==1010,"idle SCell: rate zero now, last RB keeps its own time");
+        send(c,aggregated(true).put(490,(byte)2),1600);
+        send(c,aggregated(true).putInt(452,1),1601);
+        send(c,aggregated(true).put(60,(byte)6),1602);
+        check(RadioState.update(c,null,1,1610).sims[1].emPhy.cc[1].at==1500,"another layout is refused as a whole");
+        cc(c,1,3048,432,1690);
+        send(c,phy(3048,432,10,3,0,true).putInt(8,775),1700);
+        check(RadioState.update(c,null,1,1710).sims[1].emPhy.cc[1]==null,"released SCell disappears");
+        StringWriter out=new StringWriter();c.em.flush(out,"t");
+        check(out.toString().contains("\"cellIndex\":1,\"earfcn\":2850,\"pci\":432,\"dlBps\":[21627480,18281664]"),"journal");
+        for(String line:out.toString().trim().split("\n"))
+            try { new JSONObject(line); } catch(org.json.JSONException e) { throw new AssertionError(line); }
+        EmLteScan.Cc four=new EmLteScan.Cc();four.ports=4;four.dlBlocks=1;
+        check(four.rank()==RadioState.NONE,"four ports: layers are not guessed");
     }
 
     private static void rx(L1CellScan c,int v0,int v1,long at) throws IOException {
@@ -195,7 +250,7 @@ public final class EmLteScanTest {
 
     public static void main(String[] args) throws Exception {
         phyAndRx();
-        phyDetails();
+        aggregation();phyDetails();
         namedSim();
         secondaryCarrierRefresh();
         incompleteCarrierReport();

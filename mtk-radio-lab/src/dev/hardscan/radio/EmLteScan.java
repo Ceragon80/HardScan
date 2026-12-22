@@ -36,9 +36,35 @@ final class EmLteScan {
         int ulMcs=RadioState.NONE,ulMod=RadioState.NONE,ulBlocks=RadioState.NONE,ulRetx=RadioState.NONE;
         int ports=RadioState.NONE;
         long portsAt;
+        /** Every configured carrier of the last report by modem index; null where the report has none. */
+        final Cc[] cc=new Cc[CARRIERS];
         /** The frame itself named the SIM, so the other SIM on the same cell does not make it ambiguous. */
         boolean named;
     }
+
+    /**
+     * One carrier of 16735. Layout (steps 32, 192 and 244 bytes) was checked on 75 two-carrier frames of a P34:
+     * all 132 non-zero codeword rates equal lte_pdsch_stats of the same cellIndex and codeword to the bit, and all
+     * 82 uplink rates equal lte_ul_stats. The frame names EARFCN and PCI, so it also names the frequency of cellIndex.
+     */
+    static final class Cc {
+        int index,earfcn,pci,ulEarfcn=RadioState.NONE,ports=RadioState.NONE;
+        double bwMHz,ulBwMHz;
+        long at,dlAt,ulAt,rsrqAt;
+        boolean ul;
+        int tm=RadioState.NONE,cqi0=RadioState.NONE,cqi1=RadioState.NONE,ri=RadioState.NONE;
+        /** Rates of this report, zero included; the values below them are of the last report with blocks. */
+        final long[] bps=new long[2];
+        long ulBps;
+        final int[] mcs={RadioState.NONE,RadioState.NONE},mod={RadioState.NONE,RadioState.NONE},cwBler=new int[2];
+        int dlRb=RadioState.NONE,bler=RadioState.NONE,blocks,dlBlocks;
+        int ulMcs=RadioState.NONE,ulMod=RadioState.NONE,ulRb=RadioState.NONE,ulBlocks=RadioState.NONE,ulRetx=RadioState.NONE;
+        final int[] rsrq={RadioState.NONE,RadioState.NONE};
+
+        /** Two antenna ports carry one layer per codeword (TS 36.211 6.3.3); with four ports it would be a guess. */
+        int rank() { return ports!=1&&ports!=2||dlBlocks<=0?RadioState.NONE:ports==2&&mcs[1]!=RadioState.NONE?2:1; }
+    }
+    static final int CARRIERS=5, UL_CARRIERS=2;
 
     /** Source module of 16735 at offset 8: 774 = SIM1, 775 = SIM2 in all 335 frames of four P34 captures. */
     private static final int EL1_SIM1=774;
@@ -110,8 +136,14 @@ final class EmLteScan {
     }
 
     private void acceptPhy(long now,IcdScan icd) {
-        // The P34 samples confirmed one DL PCell and at most one UL carrier.
-        if((frame[60]&255)!=1 || (frame[61]&255)>1 || (frame[298]&255)!=0)return;
+        // Five DL slots fill the space before the first UL block exactly; more UL carriers than two were never seen.
+        int carriers=frame[60]&255,ulCarriers=frame[61]&255;
+        if(carriers<1 || carriers>CARRIERS || ulCarriers>UL_CARRIERS)return;
+        for(int i=0;i<carriers;i++) {
+            if((frame[298+192*i]&255)!=i)return;
+            if(i>0 && ((frame[71+32*i]&255)!=i || u32(76+32*i)<0 || u32(76+32*i)>=65535 || u16(72+32*i)>503))return;
+            if(i>0 && u32(256+192*i)!=u32(260+192*i)+u32(264+192*i))return;
+        }
         int earfcn=u32(76),pci=u16(72);
         if(earfcn<0 || earfcn>65535 || pci>503)return;
         int source=u32(8)-EL1_SIM1;
@@ -125,12 +157,12 @@ final class EmLteScan {
         int dl=u16(270),ul=u16(1206),pmi=frame[301]&255;
         boolean trafficDl=u16(272)>0;
         boolean goodDl=trafficDl&&dl>0&&dl<=100;
-        boolean goodUl=(frame[61]&255)==1&&(frame[71]&255)==0&&u16(1208)>0&&ul>0&&ul<=100;
+        boolean goodUl=ulCarriers>=1&&(frame[71]&255)==0&&u16(1208)>0&&ul>0&&ul<=100;
         boolean goodPmi=trafficDl&&pmi<=3; // 0 is valid; 255 and unvalidated codes are not.
         int ports=frame[65]&255;
         boolean goodPorts=ports==1||ports==2||ports==4;
         boolean portsNews=goodPorts&&(old==null||old.ports!=ports);
-        if(!goodDl&&!goodUl&&!goodPmi&&!goodPorts)return;
+        if(!goodDl&&!goodUl&&!goodPmi&&!goodPorts&&carriers==1)return;
         Phy next=new Phy(earfcn,pci,epoch,goodDl?dl:old==null?RadioState.NONE:old.dlRb,
                 goodUl?ul:old==null?RadioState.NONE:old.ulRb,goodPmi?pmi:old==null?RadioState.NONE:old.pmi0,
                 goodDl?now:old==null?0:old.dlAt,goodUl?now:old==null?0:old.ulAt,goodPmi?now:old==null?0:old.pmiAt);
@@ -148,8 +180,9 @@ final class EmLteScan {
         }
         next.ports=goodPorts?ports:old==null?RadioState.NONE:old.ports;
         next.portsAt=goodPorts?now:old==null?0:old.portsAt;
+        for(int i=0;i<carriers;i++)next.cc[i]=carrier(i,i<ulCarriers,now,old==null?null:old.cc[i]);
         phy[slot]=next;
-        if(!goodDl&&!goodUl&&!goodPmi&&!portsNews)return;
+        if(!goodDl&&!goodUl&&!goodPmi&&!portsNews&&carriers==1)return;
         pending.append("{\"source\":\"%SRC%.lte_em_phy\",\"sim\":").append(slot+1)
             .append(",\"elapsedMs\":").append(now).append(",\"earfcn\":").append(earfcn)
             .append(",\"pci\":").append(pci);
@@ -164,15 +197,94 @@ final class EmLteScan {
             field("ulBlocks",next.ulBlocks);field("ulRetxBlocks",next.ulRetx);
         }
         if(goodPorts)field("enbTxPorts",ports);
+        if(carriers>1) {
+            pending.append(",\"carriers\":[");
+            for(int i=0;i<carriers;i++)journal(next.cc[i],i);
+            pending.append(']');
+        }
         pending.append("}\n");
     }
+
+    private Cc carrier(int i,boolean ul,long now,Cc old) {
+        int a=32*i,b=192*i,u=244*i;
+        Cc c=new Cc();
+        c.index=i;c.at=now;c.earfcn=u32(76+a);c.pci=u16(72+a);
+        if(old!=null&&(old.earfcn!=c.earfcn||old.pci!=c.pci))old=null;
+        int ports=frame[65+a]&255,tm=u16(248+b),ri=u16(254+b);
+        if(ports==1||ports==2||ports==4)c.ports=ports;
+        c.bwMHz=width(frame[66+a]&255);
+        if(tm>=1&&tm<=10)c.tm=tm;
+        if(u16(250+b)<=15) { c.cqi0=u16(250+b);if(ri>=1&&ri<=4)c.ri=ri; }
+        if(u16(252+b)<=15)c.cqi1=u16(252+b);
+        if(s16(228+b)>-140&&s16(230+b)>-140&&s16(232+b)<0&&s16(234+b)<0) {
+            c.rsrq[0]=s16(232+b);c.rsrq[1]=s16(234+b);c.rsrqAt=now;
+        } else if(old!=null) { c.rsrq[0]=old.rsrq[0];c.rsrq[1]=old.rsrq[1];c.rsrqAt=old.rsrqAt; }
+        c.blocks=u16(272+b);
+        c.bps[0]=8L*u32(260+b);c.bps[1]=8L*u32(264+b);
+        int rb=u16(270+b);
+        if(c.blocks>0&&rb<=100&&u16(274+b)<=100) {
+            c.dlAt=now;c.dlRb=rb;c.bler=u16(274+b);c.dlBlocks=c.blocks;
+            for(int w=0;w<2;w++) {
+                int mcs=frame[299+w+b]&255;
+                if(mcs<=31)c.mcs[w]=mcs;
+                c.mod[w]=code(frame[276+w+b]&255);
+                c.cwBler[w]=u16(324+2*w+b);
+            }
+        } else if(old!=null) {
+            c.dlAt=old.dlAt;c.dlRb=old.dlRb;c.bler=old.bler;c.dlBlocks=old.dlBlocks;
+            for(int w=0;w<2;w++) { c.mcs[w]=old.mcs[w];c.mod[w]=old.mod[w];c.cwBler[w]=old.cwBler[w]; }
+        }
+        if(!ul)return c;
+        c.ul=true;
+        c.ulBwMHz=width(frame[67+a]&255);
+        int channel=u32(80+a);
+        if(channel>0&&channel<65535)c.ulEarfcn=channel;
+        c.ulBps=8L*u32(1200+u);
+        int blocks=u16(1208+u),ulRb=u16(1206+u),retx=u16(1298+u);
+        if(blocks>0&&ulRb>0&&ulRb<=100) {
+            c.ulAt=now;c.ulRb=ulRb;
+            if(u16(1204+u)<=31)c.ulMcs=u16(1204+u);
+            c.ulMod=code(frame[1216+u]&255);
+            if(retx<=blocks&&Math.abs(100.0*retx/blocks-u16(1212+u))<=1) { c.ulBlocks=blocks;c.ulRetx=retx; }
+        } else if(old!=null) {
+            c.ulAt=old.ulAt;c.ulRb=old.ulRb;c.ulMcs=old.ulMcs;c.ulMod=old.ulMod;c.ulBlocks=old.ulBlocks;c.ulRetx=old.ulRetx;
+        }
+        return c;
+    }
+
+    private void journal(Cc c,int i) {
+        pending.append(i==0?"":",").append("{\"cellIndex\":").append(i).append(",\"earfcn\":").append(c.earfcn)
+            .append(",\"pci\":").append(c.pci).append(",\"dlBps\":[").append(c.bps[0]).append(',').append(c.bps[1])
+            .append("],\"blocks\":").append(c.blocks);
+        field("tm",c.tm);field("cqi0",c.cqi0);field("cqi1",c.cqi1);field("ri",c.ri);
+        if(c.dlAt==c.at) {
+            field("dlRb",c.dlRb);field("blerPct",c.bler);field("mcsCw0",c.mcs[0]);field("mcsCw1",c.mcs[1]);
+            field("modCw0Code",c.mod[0]);field("modCw1Code",c.mod[1]);
+        }
+        if(c.ul) {
+            field("ulEarfcn",c.ulEarfcn);
+            pending.append(",\"ulBps\":").append(c.ulBps);
+            if(c.ulAt==c.at) {
+                field("ulRb",c.ulRb);field("ulMcs",c.ulMcs);field("ulModCode",c.ulMod);
+                field("ulBlocks",c.ulBlocks);field("ulRetxBlocks",c.ulRetx);
+            }
+        }
+        pending.append('}');
+    }
+
+    private int s16(int at) { return (short)u16(at); }
+    /** Tenths of MHz as in 0x5c401: 200 = 20 MHz. */
+    private static double width(int v) { return v==14||v==30||v==50||v==100||v==150||v==200?v/10.0:0; }
 
     private void field(String name,int value) {
         if(value!=RadioState.NONE)pending.append(",\"").append(name).append("\":").append(value);
     }
     private static int code(int v) { return v>=1&&v<=5?v:RadioState.NONE; }
-    /** Codes 4 and 5 are not confirmed for P34: journalled, never named. */
-    static String modulation(int code) { return code==1?"QPSK":code==2?"16QAM":code==3?"64QAM":null; }
+    /**
+     * Code 4 came with MCS 20, 23 and 26 of the 256QAM table (TS 36.213 table 7.1.7.1-1A) on a cell where NSG
+     * shows 256QAM. Code 5 was never seen: journalled, not named.
+     */
+    static String modulation(int code) { return code==1?"QPSK":code==2?"16QAM":code==3?"64QAM":code==4?"256QAM":null; }
 
     private static boolean sameCell(Sample sample,int earfcn,int pci) {
         return sample!=null && sample.earfcn==earfcn && sample.pci==pci;
