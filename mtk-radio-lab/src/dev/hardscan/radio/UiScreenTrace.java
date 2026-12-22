@@ -35,6 +35,8 @@ final class UiScreenTrace {
                     PREAMBLES+" · (?:коллизия была|без коллизии) · [0-9]{1,12} с назад"));
             case "rach_r9_1": case "rach_r9_2": case "rach_r9_3": case "rach_r9_4":
                 return shown!=null&&(ExpertLte.NA.equals(shown)||shown.matches(REPORT));
+            case "rach_last_rlf":
+                return shown!=null&&(ExpertLte.NA.equals(shown)||shown.matches("[0-2][0-9]:[0-5][0-9]:[0-5][0-9] · ("+String.join("|",IcdScan.RLF_CAUSE)+"|Mobility from LTE failure)"));
             case "rach_sib2_source":
                 return shown!=null&&shown.matches("n/a|эта запись|сохранён [0-3][0-9]\\.[01][0-9] [0-2][0-9]:[0-5][0-9]");
             case "rach_r11_1": case "rach_r11_2":

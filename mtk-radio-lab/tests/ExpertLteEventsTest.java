@@ -175,6 +175,41 @@ public final class ExpertLteEventsTest {
         same("n/a",s.r9(0,0)[0]);
     }
 
+    private static void icd(L1CellScan cells,int code,int slot,long now,int... body) {
+        ByteBuffer b=CaCardTest.frame(code,slot).putInt(20,8+body.length);
+        for(int i=0;i<body.length;i++) b.put(56+i,(byte)body[i]);
+        cells.icd.record(b.array(),b.capacity(),now);
+    }
+
+    /** Order of a field recording (SIM2): handover fails on RACH, RLF 1, re-establishment, later RLF 2, then a reset. */
+    private static void linkFailures() throws Exception {
+        L1CellScan cells=new L1CellScan();
+        int[] ho={1,2,0,0, 0x27,6,0,0, 0,0,0,0, 0x27,6,0,0, 0,0,0,0, 56,0,0,0};
+        icd(cells,IcdScan.HANDOVER,1,1000,ho);
+        ho[2]=2;ho[3]=4;
+        icd(cells,IcdScan.HANDOVER,1,1100,ho);
+        if(cells.icd.handovers()!=0) throw new AssertionError("failed handover counted as done");
+        icd(cells,IcdScan.RLF,1,1101,1,1,1,0);
+        icd(cells,IcdScan.RRC_STATE,1,1102,1,4,0x12);
+        String[] a=ExpertLteEvents.capture(cells,1200).rach(1);
+        same("RRC Reestablishment",a[1]);
+        if(!a[18].endsWith(" · Handover failure")||!UiScreenTrace.accepts("rach_last_rlf",a[18])) throw new AssertionError(a[18]);
+        same("n/a",ExpertLteEvents.capture(cells,1200).rach(0)[18]);
+        icd(cells,IcdScan.RLF,1,1300,1,2,2,0);
+        icd(cells,IcdScan.RLF,1,1400,1,0,7,0);              // counter reset
+        icd(cells,IcdScan.RLF,1,1401,1,3,9,0);              // unknown cause
+        icd(cells,IcdScan.RLF,1,1402,2,3,1,0);              // unknown version
+        if(!ExpertLteEvents.capture(cells,1500).rach(1)[18].endsWith(" · RACH failure")) throw new AssertionError("reset or unknown record replaced the RLF");
+        java.io.StringWriter w=new java.io.StringWriter();cells.icd.flush(w,"mtk.live");String log=w.toString();
+        for(String part:new String[]{"lte_handover_failure\",\"sim\":2,\"elapsedMs\":1100,\"fromEarfcn\":1575,\"toEarfcn\":1575,\"toPci\":56,\"causeCode\":4",
+            "lte_rlf\",\"sim\":2,\"elapsedMs\":1101,\"count\":1,\"causeCode\":1}","lte_rlf\",\"sim\":2,\"elapsedMs\":1300,\"count\":2,\"causeCode\":2}"})
+            if(!log.contains(part)) throw new AssertionError("missing "+part+" in "+log);
+        if(log.split("lte_rlf",-1).length!=3) throw new AssertionError("extra RLF rows");
+        cells.icd.screenSince=1450;
+        same("n/a",ExpertLteEvents.capture(cells,1500).rach(1)[18]);
+        same("сигнализация",IcdScan.purpose(0x0d));same("данные",IcdScan.purpose(0x0e));
+    }
+
     private static void macFailure() {
         L1CellScan cells=new L1CellScan();
         ByteBuffer cfg=CaCardTest.frame(IcdScan.CA_MEAS,0).putShort(76,(short)54)
@@ -198,7 +233,7 @@ public final class ExpertLteEventsTest {
     }
 
     public static void main(String[] args) throws Exception {
-        previousAccess();reportHistory();fieldSequence();storedSib2();macFailure();
+        previousAccess();reportHistory();fieldSequence();storedSib2();linkFailures();macFailure();
         L1CellScan cells=new L1CellScan();
         ota(cells,0x2d6,0x2c2,1000,8); // UL-DCCH C1 Measurement Report
         ota(cells,0x2d7,0x2c1,1100,64); // UL-CCCH Connection Request

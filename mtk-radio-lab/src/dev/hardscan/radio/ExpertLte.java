@@ -526,6 +526,8 @@ final class ExpertLte {
         String[] a=events().rach(slot);
         grid(new String[]{"RRC State"},new String[]{!NA.equals(at(a,0))?at(a,0):val(s.rrc)},null,44);
         grid(new String[]{"Reason"},new String[]{at(a,1)},null,44);
+        grid(new String[]{"Последний RLF · эта SIM"},new String[]{at(a,18)},null,44);
+        p.observation("rach_last_rlf",at(a,18),y-13*d);
         pair("C-RNTI",at(a,2),"RA-RNTI",at(a,3));
         pair("Initial Tx Power",at(a,4),"Current Tx Power",at(a,5));
         p.observation("rach_initial_power",at(a,4),y-11*d); p.observation("rach_current_power",at(a,5),y-11*d);

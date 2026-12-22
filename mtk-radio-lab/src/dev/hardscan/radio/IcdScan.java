@@ -123,6 +123,7 @@ final class IcdScan {
         else if (base == MEAS_CONFIG && n >= 4) measConfig(r, body, n, slot, nowMs);
         else if (base == HANDOVER && n >= 24) { lastHandover[slot] = nowMs; invalidate(slot, nowMs); handover(r, body, slot, nowMs); }
         else if (base == BEARERS && n >= 8) bearers(r, body, n, slot, nowMs);
+        else if (base == RLF && n == 4) rlf(r, body, slot, nowMs);
         else if (base == RRC_STATE && n >= 3) rrcState(r, body, slot, nowMs);
         else if (base == PHR && n >= 4) phr(r, body, slot, nowMs);
         else if (base == BSR) bsr(r, body, n, slot, nowMs);
@@ -203,10 +204,12 @@ final class IcdScan {
     private final long[] expertRachEpoch = new long[2];
 
     String[] expertRach(int slot,long now,OtaScan ota) {
-        String[] out = new String[18];
+        String[] out = new String[19];
+        if (rlfText[slot]!=null && rlfMs[slot]>=screenSince) out[18]=rlfText[slot];
         if (fresh(rrcMs[slot],now) && rrc[slot]>=0 && rrc[slot]!=1) {
             out[0] = RRC_NAMES[rrc[slot]];
             if (rrc[slot]==3 || (rrc[slot]==4 && rrcCause[slot]==0x20)) out[1] = "Connection Request";
+            else if (rrc[slot]==4 && reestablishment(rrcCause[slot])!=null) out[1] = "RRC Reestablishment";
         }
         if (expertRach[slot]!=null && expertRachEpoch[slot]==emTaEpoch(slot) && fresh(rachMs[slot],now)) {
             // A MSG1 report does not establish that it was the first attempt.
@@ -532,6 +535,41 @@ final class IcdScan {
         return t.length() > len;
     }
 
+    /** 0x7600 ERRC_RLF_Event v1: u8 1 | u8 count | u8 cause | u8 other. Cause 7 with other 0 is a counter reset, not a
+     *  failure. Field check (1797795888509): cause 1 right after a handover with status 2, cause 2 before state 4/0x16. */
+    static final int RLF = 0x1d801;
+    static final String[] RLF_CAUSE = {"Configuration failure","Handover failure","RACH failure","Max RLC retransmissions",
+        "IP check failure","SIB reading failure","MIB change","Other"};
+    private final String[] rlfText = new String[2];
+    private final long[] rlfMs = new long[2];
+
+    private void rlf(byte[] r, int b, int slot, long nowMs) {
+        int count = r[b + 1] & 255, cause = r[b + 2] & 255, other = r[b + 3] & 255;
+        if ((r[b] & 255) != 1 || cause > 7 || cause == 7 && other > 2) return;
+        decoded++;
+        if (cause == 7 && other == 0) return;
+        String name = cause == 7 && other == 2 ? "Mobility from LTE failure" : RLF_CAUSE[cause];
+        rlfText[slot] = new java.text.SimpleDateFormat("HH:mm:ss", Locale.ROOT).format(new java.util.Date()) + " · " + name;
+        rlfMs[slot] = nowMs;
+        events.add(nowMs, slot, "RLF: " + name);
+        pending.append("{\"source\":\"%SRC%.lte_rlf\",\"sim\":").append(slot + 1).append(",\"elapsedMs\":").append(nowMs)
+            .append(",\"count\":").append(count).append(",\"causeCode\":").append(cause);
+        if (cause == 7) pending.append(",\"otherCode\":").append(other);
+        pending.append("}\n");
+    }
+
+    /** State 4 causes that start an RRC re-establishment (0x7602 dictionary), or null. */
+    private static String reestablishment(int cause) {
+        switch (cause) {
+            case 0x11: return "ошибка реконфигурации";
+            case 0x12: return "неудачный хэндовер";
+            case 0x13: return "другая причина";
+            case 0x16: return "ошибка RACH";
+            case 0x17: return "предел повторов RLC";
+            default: return null;
+        }
+    }
+
     static final int RRC_STATE = 0x1d809, PHR = 0x1d401;
     private static final String[] RRC_RU = {"неактивно", "?", "ожидание", "подключение", "соединение", "освобождение"};
     private static final String[] RRC_NAMES = {"INACTIVE", "?1", "IDLE", "CONNECTING", "CONNECTED", "RELEASING"};
@@ -590,9 +628,9 @@ final class IcdScan {
             else { failSeries[slot]++; seriesLen[slot] = 1; events.add(nowMs, slot, "RRC: неудачные попытки установления"); }
             extra = ",\"setupFailed\":true,\"series\":" + failSeries[slot] + ",\"attempt\":" + seriesLen[slot];
             setupTick[slot] = -1;
-        } else if (state == 4 && cause == 0x16) {
+        } else if (state == 4 && reestablishment(cause) != null) {
             lossTick[slot] = tick;
-            events.add(nowMs, slot, "потеря связи (RLF)");
+            events.add(nowMs, slot, "потеря связи: " + reestablishment(cause));
         }
         else if (state == 4 && cause == 0x21) {
             reest[slot]++;
@@ -611,10 +649,10 @@ final class IcdScan {
         if (sincePrev >= 0 && sincePrev < 3600000) row.append(",\"sincePrevMs\":").append(Math.round(sincePrev));
         row.append(extra);
         pending.append(row).append(",\"elapsedMs\":").append(nowMs).append("}\n");
-        if (state == 4 && (cause == 0x16 || cause == 0x21 || cause == 0xff))
+        if (state == 4 && (reestablishment(cause) != null || cause == 0x21 || cause == 0xff))
             identityRrcBoundary[slot] = nowMs;
         if (state != 4) invalidate(slot, nowMs);
-        else if (cause == 0x16 || cause == 0x21 || cause == 0xff) clearNear(slot);
+        else if (reestablishment(cause) != null || cause == 0x21 || cause == 0xff) clearNear(slot);
         if (state == 0 || state == 2 || state == 3 || state == 5 || identityRrcBoundary[slot] == nowMs)
             taBoundary[slot] = nowMs;
         if (state == 4 && rrc[slot] != 4) unassignedSince[slot] = nowMs;
@@ -665,8 +703,8 @@ final class IcdScan {
     static String purpose(int cause) {
         switch (cause) {
             case 0x0c: return "ответ на вызов из сети";
-            case 0x0d: return "данные";
-            case 0x0e: return "сигнализация";
+            case 0x0d: return "сигнализация";          // mo-Signalling: TAU Request follows in field journals
+            case 0x0e: return "данные";                // mo-Data: Service Request follows
             case 0x10: return "голос";
             default: return String.format(Locale.ROOT, "0x%02x", cause);
         }
@@ -746,6 +784,7 @@ final class IcdScan {
     }
 
     static final int HANDOVER = 0x1d81d;
+    private static final String[] HO_FAIL = {"причина не указана", "другая причина", "неверная конфигурация", "физический уровень", "ошибка RACH", "ошибка RACH, была конфигурация измерений"};
     /** Modem time: 16-byte records of type 5 in stream 0x00, 15 | u32 16 | 05 f8 fd | 01 01 | u32 ticks.
      *  15625 ticks per second (64 µs): checked against the once-a-second 0x5c229 in two recordings. */
     static final double TICKS_PER_MS = 15.625;
@@ -759,13 +798,13 @@ final class IcdScan {
     private final int[] hoSrcEarfcn = new int[2], hoSrcPci = {-1, -1};
     private final String[] hoText = new String[2];
 
-    /** 0x1d81d, 24 bytes, sent twice per handover (u8 @2: 0 = start, 1 = done):
+    /** 0x1d81d, 24 bytes, sent twice per handover (u8 @2: 0 = start, 1 = done, 2 = failed with the cause @3):
      *  u8 1 | u8 ? | u8 phase | u8 | u32 source EARFCN | u32 source ECI | u32 target EARFCN | s32 ? (quarter dB?) | u32 target PCI.
      *  Checked on intra-frequency (350/5 -> 350/446) and inter-frequency (3623/328 -> 525/487) handovers. */
     private void handover(byte[] r, int b, int slot, long nowMs) {
         int phase = r[b + 2] & 255;
         long src = u32(r, b + 4), dst = u32(r, b + 12), pci = u32(r, b + 20);
-        if (phase > 1 || src > 70000 || dst > 70000 || pci > 1007) return;
+        if (phase > 2 || src > 70000 || dst > 70000 || pci > 1007) return;
         decoded++;
         CellId pc = cellIds[slot].get(0);
         if (phase == 0) {
@@ -776,6 +815,16 @@ final class IcdScan {
             List<MeasCell> rep = reports[slot].get(0);
             if (hoSrcPci[slot] < 0 && rep != null)
                 for (MeasCell m : rep) if (m.kind.equals("serving") && m.earfcn == src) hoSrcPci[slot] = m.pci;
+            return;
+        }
+        if (phase == 2) {                                 // failed: neither a completed handover nor a left cell
+            int why = r[b + 3] & 255;
+            events.add(nowMs, slot, "хэндовер не удался → " + dst + "/" + pci + " · " + (why < HO_FAIL.length ? HO_FAIL[why] : "код " + why));
+            pending.append("{\"source\":\"%SRC%.lte_handover_failure\",\"sim\":").append(slot + 1).append(",\"elapsedMs\":").append(nowMs)
+                .append(",\"fromEarfcn\":").append(src).append(",\"toEarfcn\":").append(dst).append(",\"toPci\":").append(pci)
+                .append(",\"causeCode\":").append(why).append("}\n");
+            hoStartMs[slot] = 0;
+            hoStartTick[slot] = -1;
             return;
         }
         hoCount[slot]++;

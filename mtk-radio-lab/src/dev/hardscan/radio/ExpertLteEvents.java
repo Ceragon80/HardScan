@@ -19,7 +19,7 @@ final class ExpertLteEvents {
             : java.util.Arrays.asList(Collections.unmodifiableList(cells.ota.expertSignal(0)),
             Collections.unmodifiableList(cells.ota.expertSignal(1)));
         for (int slot=0;slot<2;slot++) {
-            rach[slot] = cells==null ? new String[18] : cells.icd.expertRach(slot,now,cells.ota);
+            rach[slot] = cells==null ? new String[19] : cells.icd.expertRach(slot,now,cells.ota);
             for (int i=0;i<rach[slot].length;i++) if(rach[slot][i]==null) rach[slot][i]=NA;
             for (String[] session:sessions[slot]) java.util.Arrays.fill(session,NA);
             fill(r9[slot],cells,OtaScan.RACH_R9,slot,now);
