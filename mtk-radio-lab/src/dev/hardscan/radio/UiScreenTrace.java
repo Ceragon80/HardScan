@@ -38,16 +38,17 @@ final class UiScreenTrace {
             case "rach_last_rlf":
                 return shown!=null&&(ExpertLte.NA.equals(shown)||shown.matches("[0-2][0-9]:[0-5][0-9]:[0-5][0-9] · ("+String.join("|",IcdScan.RLF_CAUSE)+"|Mobility from LTE failure)"));
             case "rach_sib2_source":
-                return shown!=null&&shown.matches("n/a|эта запись|сохранён [0-3][0-9]\\.[01][0-9] [0-2][0-9]:[0-5][0-9]");
+                return shown!=null&&shown.matches("n/a|эта запись|команда хэндовера|сохранён [0-3][0-9]\\.[01][0-9] [0-2][0-9]:[0-5][0-9]");
             case "rach_r11_1": case "rach_r11_2":
                 return shown!=null&&(ExpertLte.NA.equals(shown)||shown.matches(REPORT+" · (?:да|нет) · [0-9]{1,6} с"));
             case "cc0_bandwidth_source": return oneOf(shown,"n/a","Android","модем");
             case "rach_result": return oneOf(shown,"n/a","Success","Failure","Failure at MSG2","CR timer expired","CR failure","Aborted");
             case "rach_type": return oneOf(shown,"n/a","Contention Based","Contention Free");
-            case "rach_mac_status": return oneOf(shown,"n/a","Shown","No MAC report","Report stale","Connection changed","PCell unconfirmed","Different PCell");
+            case "rach_reason": return oneOf(shown,"n/a","RRC Reestablishment")||java.util.Arrays.asList(DmfRach.REASON).contains(shown);
+            case "rach_mac_status": return shown!=null&&shown.matches("Последняя попытка · [0-2][0-9]:[0-5][0-9]:[0-5][0-9]")||oneOf(shown,"n/a","Shown","No MAC report","Report stale","Connection changed","PCell unconfirmed","Different PCell");
         }
         String base=key.matches("cc[0-7]_[a-z0-9_]+")?key.substring(4):key;
-        if(key.matches("cc[0-7]_bandwidth"))
+        if(key.matches("cc[0-7]_(ul_)?bandwidth"))
             return shown!=null && (ExpertLte.NA.equals(shown) || shown.matches("(B[0-9]{1,3}|n/a) / ([0-9]{1,3}(\\.[0-9])? MHz|n/a)"));
         if(key.matches("cc[0-7]_ca_(config|meas|rx)")) {
             if(ExpertLte.NA.equals(shown))return true;

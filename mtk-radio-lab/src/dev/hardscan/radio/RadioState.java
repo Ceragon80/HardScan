@@ -84,7 +84,7 @@ final class RadioState {
         List<String> broadcast;
         long broadcastUntil;
         int band = NONE, earfcn = NONE, pci = NONE;
-        double bwMHz;
+        double bwMHz, ulBwMHz;
         // LTE
         int rsrp = NONE, rsrq = NONE, sinr = NONE, rssi = NONE, cqi = NONE, ri = NONE, blerDl = NONE, blerUl = NONE;
         double dlMbps = -1, ulMbps = -1;

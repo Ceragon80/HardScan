@@ -35,6 +35,9 @@ final class LteMeas {
         final StringBuilder json = new StringBuilder();
         final StringBuilder text = new StringBuilder();
         String handover;
+        /** Target cell of the handover (EARFCN −1 = same carrier) and its RACH settings as in LteSib.Result, or null. */
+        int targetEarfcn = -1, targetPci = -1;
+        int[] targetRach;
         boolean measConfig;
     }
 
@@ -276,8 +279,53 @@ final class LteMeas {
         out.handover = (earfcn >= 0 ? earfcn + "/" : "своя частота/") + pci;
         out.json.append(",\"handoverTo\":\"").append(out.handover).append("\",\"t304Ms\":").append(t304);
         out.text.append(out.text.length() == 0 ? "" : " · ").append("хэндовер → ").append(out.handover).append(", T304 ").append(t304).append(" мс");
-        // newUE-Identity (C-RNTI), radioResourceConfigCommon and the rest are not read: the reconfiguration stops here
+        out.targetEarfcn = earfcn; out.targetPci = pci;
+        b.skip(16);                                                 // newUE-Identity (C-RNTI): never kept
+        targetCommon(b, rach, out);
+        // The rest is not read: the reconfiguration stops here
         throw new IndexOutOfBoundsException();
+    }
+
+    /** radioResourceConfigCommon of the target cell: the phone uses it instead of SIB2, which it may never read there. */
+    private static void targetCommon(OtaScan.Bits b, boolean dedicated, Reconf out) {
+        boolean ext = b.flag(), rach = b.flag(), pdsch = b.flag(), phich = b.flag(), pucch = b.flag(), srs = b.flag();
+        boolean power = b.flag(), antenna = b.flag(), pMax = b.flag(), tdd = b.flag();
+        StringBuilder j = new StringBuilder();
+        int step = 0, transMax = 0, window = 0, timer = 0;
+        if (rach) {
+            boolean rachExt = b.flag();
+            boolean groupA = b.flag();
+            b.read(4);
+            if (groupA) { b.flag(); b.read(4); b.read(2); b.read(3); }
+            step = 2 * b.read(2);
+            int target = -120 + 2 * b.read(4);
+            transMax = new int[]{3, 4, 5, 6, 7, 8, 10, 20, 50, 100, 200, -1, -1, -1, -1, -1}[b.read(4)];
+            window = new int[]{2, 3, 4, 5, 6, 7, 8, 10}[b.read(3)];
+            timer = 8 * (b.read(3) + 1);
+            b.read(3);
+            if (rachExt) b.extensions();
+            j.append("\"powerRampingStepDb\":").append(step).append(",\"preambleInitialTargetDbm\":").append(target)
+                .append(",\"preambleTransMax\":").append(transMax).append(",\"raResponseWindowSf\":").append(window)
+                .append(",\"macContentionResolutionSf\":").append(timer).append(',');
+        }
+        boolean prachInfo = b.flag();
+        j.append("\"rootSequenceIndex\":").append(b.read(10));
+        if (prachInfo) { j.append(",\"prachConfigIndex\":").append(b.read(6)); b.skip(12); }
+        if (pdsch) { j.append(",\"referenceSignalPowerDbm\":").append(b.read(7) - 60); b.read(2); }
+        b.skip(21);                                                 // pusch-ConfigCommon
+        if (phich) b.skip(3);
+        if (pucch) b.skip(23);
+        if (srs && b.flag()) b.skip(9);                             // srs-MaxUpPts has one value: no bits after its flag
+        if (power) b.skip(8 + 3 + 5 + 10 + 3);
+        if (antenna) b.skip(2);
+        if (pMax) b.skip(6);
+        if (tdd) b.skip(7);
+        boolean extendedCp = b.flag();
+        j.append(",\"extendedCp\":").append(extendedCp);
+        if (ext) b.extensions();
+        if (rach) out.targetRach = new int[]{transMax, step, timer, window, extendedCp ? 1 : 0};
+        if (dedicated) j.append(",\"dedicatedPreamble\":").append(b.read(6));
+        out.json.append(",\"targetRach\":{").append(j).append('}');
     }
 
     private void radioResource(OtaScan.Bits b, Reconf out) {

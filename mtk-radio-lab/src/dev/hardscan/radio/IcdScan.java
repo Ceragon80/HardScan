@@ -203,6 +203,9 @@ final class IcdScan {
     private final String[][] expertRach = new String[2][];
     private final long[] expertRachEpoch = new long[2];
 
+    private final DmfRach dmfRach = new DmfRach();
+    void dmfRach(String field, int value, int ps, long nowMs) { dmfRach.accept(field, value, ps, nowMs, rrc, pending); }
+
     String[] expertRach(int slot,long now,OtaScan ota) {
         String[] out = new String[19];
         if (rlfText[slot]!=null && rlfMs[slot]>=screenSince) out[18]=rlfText[slot];
@@ -229,7 +232,7 @@ final class IcdScan {
             }
             int[] cfg=ota.expertRachConfig(slot,pc.earfcn,pc.pci,screenSince);
             String old="";
-            if (cfg!=null) out[17]="эта запись";
+            if (cfg!=null) out[17]=ota.expertRachFromHandover(slot)?"команда хэндовера":"эта запись";
             else {
                 // The phone does not read SIB2 again on a cell it knows: show the stored one of this very cell, marked.
                 OtaScan.CellSi si=ota.cellInfo(slot,pc.earfcn,pc.pci);
@@ -243,6 +246,12 @@ final class IcdScan {
                 out[7] = cfg[1] + " дБ"+old; out[12] = cfg[2] + " мс"+old;
                 if(cfg.length>=5) { out[13]=cfg[3]+" мс"+old;out[14]=(cfg[4]!=0?"Extended CP":"Normal CP")+old; }
             }
+        }
+        DmfRach.Shown last=dmfRach.shown(slot,screenSince);
+        if(last!=null && !"Shown".equals(out[16])) {
+            out[1]=DmfRach.REASON[last.reason];
+            out[8]=Integer.toString(last.tries);out[11]=DmfRach.RESULT[last.result];
+            out[16]="Последняя попытка · "+last.clock;
         }
         OtaScan.RachUe ue=ota.expertRachUe(slot,now,screenSince);
         if(ue!=null)out[15]=ue.preambles+" · "+(ue.contention?"коллизия была":"без коллизии")+" · "+(now-ue.at)/1000+" с назад";
@@ -1800,6 +1809,12 @@ final class IcdScan {
                 k.rxPower = rxValues(c, c.rsrp4);
                 k.rxRssi = rxValues(c, c.rssi4);
                 k.rxSinr = rxValues(c, c.sinr4);
+            }
+            if (c.index == 0 && rxCurrent[slot]) {
+                // The carrier the modem reported with this very PCell; never taken from the DL width.
+                CellId own = cellIds[slot].get(0);
+                if (own != null && !own.superseded && own.seen >= screenSince && own.seen >= displayReset[slot]
+                        && own.earfcn == c.earfcn && own.pci == c.pci && validBw(own.ulBw)) m.ulBwMHz = own.ulBw / 10.0;
             }
             if (k.primary && m.reportedUl != RadioState.NONE) {
                 k.reportedUl = m.reportedUl;

@@ -450,8 +450,9 @@ public class CaCardTest {
         RadioState.Snap s=snap(1000);
         if(s.sims[0].freshUl(1000) || !RadioState.frequencies(channel).contains("UL 2585.0 МГц (TDD · расчёт)"))
             throw new AssertionError("invalid TDD channel");
-        send(frame(0x5c401,0).putInt(60,channel).putInt(80,channel).putShort(88,(short)pci),1100);
+        send(frame(0x5c401,0).putInt(60,channel).putInt(80,channel).putShort(88,(short)pci).put(69,(byte)200).put(70,(byte)100),1100);
         s=snap(1200); s.fromModem=true;
+        if(s.sims[0].ulBwMHz!=10 || s.sims[0].bwMHz!=20 || s.sims[1].ulBwMHz!=0)throw new AssertionError("UL width "+s.sims[0].ulBwMHz);
         for(int page:new int[]{4,9}) {
             java.util.List<String> labels=new java.util.ArrayList<>();
             GraphPainter painter=(GraphPainter)Proxy.newProxyInstance(GraphPainter.class.getClassLoader(),

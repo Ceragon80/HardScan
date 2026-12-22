@@ -28,6 +28,7 @@ final class OtaScan {
     private final ArrayDeque<String>[] expertLteSignal = new ArrayDeque[]{new ArrayDeque<>(), new ArrayDeque<>()};
     private final java.text.SimpleDateFormat expertClock = new java.text.SimpleDateFormat("HH:mm:ss.SSS", Locale.ROOT);
     private final int[][] expertRachConfig = new int[2][];
+    private final boolean[] expertRachHandover = new boolean[2];
     private final int[] expertRachEarfcn = {-1,-1}, expertRachPci = {-1,-1};
     private final long[] expertRachAt = new long[2];
     /** Offline analysis only (-Dota.debug): hex of every message. Never set in the app. */
@@ -245,7 +246,7 @@ final class OtaScan {
                     LteSib.Result si = LteSib.decode(r, d, n);
                     extra = si.json.toString();
                     if (si.rachConfig != null && expertRrcModule(module) && earfcn >= 0 && pci >= 0) {
-                        expertRachConfig[slot] = si.rachConfig;
+                        expertRachConfig[slot] = si.rachConfig; expertRachHandover[slot] = false;
                         expertRachEarfcn[slot] = earfcn; expertRachPci[slot] = pci; expertRachAt[slot] = nowMs;
                     }
                     String cell = earfcn + "/" + pci;
@@ -295,6 +296,17 @@ final class OtaScan {
                 extra = rc.json.toString();
                 if (rc.text.length() > 0) detail = rc.text.toString();
                 if (rc.handover != null) eventText = "RRC: хэндовер → " + rc.handover;
+                int target = rc.targetEarfcn >= 0 ? rc.targetEarfcn : earfcn;
+                if (rc.targetPci >= 0 && target >= 0 && target < 65535 && expertRrcModule(module)) {
+                    extra += ",\"targetEarfcn\":" + target + ",\"targetPci\":" + rc.targetPci;
+                    if (rc.targetRach != null) {
+                        expertRachConfig[slot] = rc.targetRach; expertRachHandover[slot] = true;
+                        expertRachEarfcn[slot] = target; expertRachPci[slot] = rc.targetPci; expertRachAt[slot] = nowMs;
+                        CellSi c = cellSi(slot, target + "/" + rc.targetPci);
+                        c.rach = rc.targetRach; c.rachWallMs = System.currentTimeMillis();
+                        SibCache.put(target + "/" + rc.targetPci, c, null, new String[0]);
+                    }
+                }
             }
         } else if (type == 0x2c2 && name.equals("UE Information Response")) {
             int[] rachSummary=new int[6];
@@ -545,6 +557,9 @@ final class OtaScan {
     java.util.List<String> expertSignal(int slot) {
         synchronized (recent) { return new java.util.ArrayList<>(expertLteSignal[slot]); }
     }
+
+    /** True when the settings came in the handover command, not in SIB2. */
+    boolean expertRachFromHandover(int slot) { return expertRachHandover[slot]; }
 
     int[] expertRachConfig(int slot,int earfcn,int pci,long since) {
         return expertRachAt[slot]>=since && expertRachEarfcn[slot]==earfcn && expertRachPci[slot]==pci

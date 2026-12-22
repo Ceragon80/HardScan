@@ -210,6 +210,65 @@ public final class ExpertLteEventsTest {
         same("сигнализация",IcdScan.purpose(0x0d));same("данные",IcdScan.purpose(0x0e));
     }
 
+    /** Synthetic handover command encoded from the TS 36.331 schema, with every optional part of the common settings. */
+    private static void handoverSettings() throws Exception {
+        SibCache.LTE.clear();
+        String hex="220824463d9c82468ff38067e039aec3b201b4048648040b06ce5d628ab75960"; // -> 15772/35
+        L1CellScan cells=serving(15772,35,1200);
+        same("n/a",ExpertLteEvents.capture(cells,1210).rach(0)[6]);
+        int n=hex.length()/2;
+        ByteBuffer b=ByteBuffer.allocate(64+n).order(ByteOrder.LITTLE_ENDIAN);
+        b.putShort(14,(short)0x2d6).putInt(16,525).putShort(20,(short)54).putInt(32,0x8d9a9a8f).putShort(36,(short)4)
+            .putInt(38,0x2bf).putShort(42,(short)n);
+        for(int i=0;i<n;i++) b.put(44+i,(byte)Integer.parseInt(hex.substring(2*i,2*i+2),16));
+        cells.ota.record(b.array(),b.capacity(),1201);
+        String[] a=ExpertLteEvents.capture(cells,1210).rach(0);
+        same("3",a[6]);same("6 дБ",a[7]);same("64 мс",a[12]);same("2 мс",a[13]);same("команда хэндовера",a[17]);
+        if(!UiScreenTrace.accepts("rach_sib2_source",a[17])) throw new AssertionError(a[17]);
+        java.io.StringWriter w=new java.io.StringWriter();cells.ota.flush(w,"mtk.live");
+        String line=null;for(String x:w.toString().split("\n")) if(x.contains("targetRach")) line=x;
+        org.json.JSONObject safe=LteReport.radioOta(new org.json.JSONObject(line));
+        if(safe.getInt("earfcn")!=15772||safe.getInt("pci")!=35||safe.getJSONObject("targetRach").getInt("dedicatedPreamble")!=11||safe.toString().contains("hex"))
+            throw new AssertionError(safe.toString());
+        // In a later recording the same cell shows them as stored; the source cell gets nothing.
+        a=ExpertLteEvents.capture(serving(15772,35,1000),1100).rach(0);
+        same("3 ↺",a[6]);
+        same("n/a",ExpertLteEvents.capture(serving(525,54,1000),1100).rach(0)[6]);
+        SibCache.LTE.clear();
+    }
+
+    private static void attempt(L1CellScan c,int ps,int reason,int result,int n,long now) {
+        c.icd.dmfRach("rach_reason_temp_lte",reason,ps,now);c.icd.dmfRach("rach_result",result,-1,now);
+        c.icd.dmfRach("rach_attempt_counter",n,-1,now);
+    }
+
+    /** Order of a field journal (SIM2): connection 2,2,0, then a handover 1,1,1,0. */
+    private static void dmfAttempts() throws Exception {
+        L1CellScan c=new L1CellScan();
+        attempt(c,1,0,1,1,900);                            // no RRC state yet
+        same("n/a",ExpertLteEvents.capture(c,950).rach(1)[8]);
+        icd(c,IcdScan.RRC_STATE,1,1000,1,3,0x0e);
+        attempt(c,1,0,2,1,1010);attempt(c,1,0,2,2,1050);attempt(c,0,0,0,3,1100); // the last one near the other SIM's text
+        String[] a=ExpertLteEvents.capture(c,1110).rach(1);
+        same("Connection Request",a[1]);same("3",a[8]);same("Success",a[11]);
+        if(!UiScreenTrace.accepts("rach_mac_status",a[16])||!UiScreenTrace.accepts("rach_reason",a[1])||UiScreenTrace.accepts("rach_reason","PRIVATE"))
+            throw new AssertionError(a[16]);
+        same("n/a",ExpertLteEvents.capture(c,1110).rach(0)[8]);
+        icd(c,IcdScan.RRC_STATE,1,1200,1,4,0x20);
+        attempt(c,-1,4,1,1,1300);                           // unknown SIM, the other one never seen: not shown
+        same("3",ExpertLteEvents.capture(c,1310).rach(1)[8]);
+        attempt(c,1,4,1,2,1320);attempt(c,-1,4,1,3,1340);attempt(c,-1,4,0,4,1360);
+        a=ExpertLteEvents.capture(c,1370).rach(1);
+        same("Handover",a[1]);same("4",a[8]);same("Success",a[11]);
+        attempt(c,1,4,9,5,1380);attempt(c,1,7,0,6,1390);    // unknown codes
+        same("4",ExpertLteEvents.capture(c,1400).rach(1)[8]);
+        icd(c,IcdScan.RRC_STATE,0,1500,1,4,0x20);           // both connected: only undisputed ps_id counts
+        attempt(c,-1,4,0,1,3000);
+        same("4",ExpertLteEvents.capture(c,3010).rach(1)[8]);same("n/a",ExpertLteEvents.capture(c,3010).rach(0)[8]);
+        c.icd.screenSince=4000;
+        same("n/a",ExpertLteEvents.capture(c,4010).rach(1)[8]);
+    }
+
     private static void macFailure() {
         L1CellScan cells=new L1CellScan();
         ByteBuffer cfg=CaCardTest.frame(IcdScan.CA_MEAS,0).putShort(76,(short)54)
@@ -233,7 +292,7 @@ public final class ExpertLteEventsTest {
     }
 
     public static void main(String[] args) throws Exception {
-        previousAccess();reportHistory();fieldSequence();storedSib2();linkFailures();macFailure();
+        previousAccess();reportHistory();fieldSequence();storedSib2();linkFailures();handoverSettings();dmfAttempts();macFailure();
         L1CellScan cells=new L1CellScan();
         ota(cells,0x2d6,0x2c2,1000,8); // UL-DCCH C1 Measurement Report
         ota(cells,0x2d7,0x2c1,1100,64); // UL-CCCH Connection Request

@@ -90,6 +90,14 @@ final class LteReport {
             return safe.length()>0 ? row.put("source","mtk.live.lte_sib2_config").put("sim",sim)
                 .put("earfcn",earfcn).put("pci",pci).put("sib2",safe) : null;
         }
+        JSONObject common=src.optJSONObject("targetRach");
+        if (common!=null && "0x2bf".equals(src.optString("type"))) {
+            int earfcn=src.optInt("targetEarfcn",-1), pci=src.optInt("targetPci",-1);
+            if (earfcn<0 || earfcn>=65535 || pci<0 || pci>503) return null;
+            return row.put("source","mtk.live.lte_handover_rach_config").put("sim",sim).put("earfcn",earfcn).put("pci",pci)
+                .put("targetRach",fields(common,"powerRampingStepDb preambleInitialTargetDbm preambleTransMax raResponseWindowSf "
+                    +"macContentionResolutionSf rootSequenceIndex prachConfigIndex referenceSignalPowerDbm extendedCp dedicatedPreamble"));
+        }
         if ("0x2c2".equals(src.optString("type")) && "UE Information Response".equals(src.optString("msg"))) {
             int n=src.optInt("rachPreambles",-1);
             Object contention=src.opt("rachContention");
@@ -182,6 +190,7 @@ final class LteReport {
                     case "mtk.live.lte_bsr": keys = "bsrType triggerMask extended lcg0Index lcg1Index lcg2Index lcg3Index"; break;
                     case "mtk.live.lte_mac_ul_grant": keys = "version periodMs grants grantBytes sentBytes pendingBytes paddingBsr normalBsr periodicBsr cancelledBsr"; break;
                     case "mtk.live.lte_rach_outcome": keys = "earfcn pci preambleTxCount resultCode contentionBased rarReceived"; break;
+                    case "mtk.live.lte_rach_attempt": keys = "reasonCode resultCode preambleTxCount"; break;
                     case "mtk.live.lte_rlf": keys = "count causeCode otherCode"; break;
                     case "mtk.live.lte_handover_failure": keys = "fromEarfcn toEarfcn toPci causeCode"; break;
                     case "mtk.live.lte_rar_ta": keys = "earfcn pci ta taMeters"; break;

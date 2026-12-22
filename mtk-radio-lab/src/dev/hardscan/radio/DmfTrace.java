@@ -192,6 +192,9 @@ final class DmfTrace {
                   }
                   this.scheduling.accept(var21, var7, var3, var11, this.parts, this.live);
                   this.powerMcs.accept(var21, var7, var11);
+                  if (this.live && var21.startsWith("rach_")) {
+                     this.cells.icd.dmfRach(var21, var7, this.currentPs, this.elapsedClock.getAsLong());
+                  }
                   long var13 = this.history.primaryObservations();
                   var17 = this.history.accept(var21, var7, var11);
                   if (this.history.primaryObservations() != var13) {
