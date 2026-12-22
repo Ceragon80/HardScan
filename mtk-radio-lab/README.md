@@ -1,5 +1,9 @@
-# MTK Radio Lab 2.15 · Radio Lab 2
+# MTK Radio Lab 2.16 · Radio Lab 2
 Тестовый регистратор LTE/NR для Android 11+. Пакет `dev.hardscan.radio.lab2`.
+
+## 2.16 · Поля EM при второй SIM в 2G
+
+- MCS/модуляция/повторы UL, RB, PMI, антенны и TA из кадров EM больше не пропадают, когда вторая SIM не в LTE. SIM берётся из самого кадра. [Подробности](docs/lte-216-em-sim.md).
 
 ## 2.15 · UL и антенны из кадра EM
 

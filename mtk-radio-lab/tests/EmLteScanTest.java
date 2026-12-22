@@ -113,6 +113,39 @@ public final class EmLteScanTest {
             check(UiScreenTrace.accepts(v[0],v[1]),v[0]);
     }
 
+    /** Offset 8 names the SIM: data must appear while the other SIM is in 2G, and never on the other SIM. */
+    private static void namedSim() throws IOException {
+        L1CellScan c=new L1CellScan();
+        cc(c,1,200,46,1000);                                   // SIM1 has no LTE at all
+        send(c,phy(200,46,7,3,0,true).putShort(1204,(short)10),1010);
+        check(RadioState.update(c,null,1,1020).sims[1].emPhy==null,"without a name both SIMs are still required");
+        send(c,phy(200,46,7,3,0,true).putInt(8,7),1021);
+        check(RadioState.update(c,null,1,1025).sims[1].emPhy==null,"an unknown module is not a SIM");
+        send(c,report(200,46,8,1).putInt(8,714),1026);
+        check(RadioState.update(c,null,1,1027).sims[1].emMacTa==RadioState.NONE,"MAC frame without a named PHY frame stays unassigned");
+        c=new L1CellScan();
+        cc(c,1,200,46,1000);
+        send(c,phy(200,46,7,3,0,true).putInt(8,774),1030);
+        RadioState.Snap s=RadioState.update(c,null,1,1040);
+        check(s.sims[0].emPhy==null&&s.sims[1].emPhy==null,"SIM1 frame cannot be shown on SIM2");
+        c=new L1CellScan();
+        cc(c,1,200,46,1000);
+        send(c,phy(200,46,7,3,0,true).putInt(8,775).putShort(1204,(short)10),1050);
+        send(c,report(200,46,9,1).putInt(8,714),1051);
+        s=RadioState.update(c,null,1,1060);
+        check(s.sims[1].emPhy.dlRb==7&&s.sims[1].emPhy.ulMcs==10&&s.sims[1].emMacTa==9&&s.sims[0].emPhy==null,"named SIM2");
+        send(c,phy(200,47,50,50,0,true).putInt(8,775),1070);
+        check(RadioState.update(c,null,1,1080).sims[1].emPhy.dlRb==7,"another cell of the same SIM is not mixed in");
+        cc(c,0,200,46,1090);
+        send(c,phy(200,46,20,4,0,true).putInt(8,774),1100);
+        s=RadioState.update(c,null,1,1110);
+        check(s.sims[0].emPhy.dlRb==20&&s.sims[1].emPhy.dlRb==7,"both SIMs on one cell are told apart");
+        send(c,report(200,46,11,1).putInt(8,714),1112);
+        check(RadioState.update(c,null,1,1115).sims[1].emMacTa==9,"MAC frame is ambiguous while both SIMs share the cell");
+        cc(c,1,200,48,1120);
+        check(RadioState.update(c,null,1,1130).sims[1].emPhy==null,"cell change still clears");
+    }
+
     private static void rx(L1CellScan c,int v0,int v1,long at) throws IOException {
         byte[] bytes=ByteBuffer.allocate(35).order(ByteOrder.LITTLE_ENDIAN)
             .put(0,(byte)0x15).putInt(1,35).put(5,(byte)1).put(6,(byte)0xf8).put(7,(byte)0xf9)
@@ -163,6 +196,7 @@ public final class EmLteScanTest {
     public static void main(String[] args) throws Exception {
         phyAndRx();
         phyDetails();
+        namedSim();
         secondaryCarrierRefresh();
         incompleteCarrierReport();
         L1CellScan c=new L1CellScan();

@@ -36,6 +36,28 @@ final class EmLteScan {
         int ulMcs=RadioState.NONE,ulMod=RadioState.NONE,ulBlocks=RadioState.NONE,ulRetx=RadioState.NONE;
         int ports=RadioState.NONE;
         long portsAt;
+        /** The frame itself named the SIM, so the other SIM on the same cell does not make it ambiguous. */
+        boolean named;
+    }
+
+    /** Source module of 16735 at offset 8: 774 = SIM1, 775 = SIM2 in all 335 frames of four P34 captures. */
+    private static final int EL1_SIM1=774;
+    private final long[] seenCell={-1,-1}, seenAt=new long[2];
+
+    /**
+     * The MAC frame does not name its SIM. Besides the evidence from both PCells, accept a cell that one SIM's own
+     * PHY frames show now while neither the PHY frames nor the last PCell of the other SIM are on it.
+     */
+    private int macSlot(int earfcn,int pci,long now,IcdScan icd) {
+        int slot=icd.emTaSlot(earfcn,pci,now);
+        if(slot>=0)return slot;
+        long cell=earfcn*1000L+pci;
+        for(int i=0;i<2;i++) {
+            int o=1-i;
+            if(seenCell[i]==cell && now>=seenAt[i] && now-seenAt[i]<=4000 && seenAt[i]>=icd.emTaEpoch(i)
+                    && icd.emPcellNow(i,earfcn,pci,now) && seenCell[o]!=cell && !icd.emPcellIs(o,earfcn,pci)) return i;
+        }
+        return -1;
     }
 
     void breakFrame() { pos=0; }
@@ -69,7 +91,7 @@ final class EmLteScan {
         }
         if(ta<0 || ta>1282) return;
         Sample sample=new Sample(now,ta,earfcn,pci);
-        int slot=icd.emTaSlot(earfcn,pci,now);
+        int slot=macSlot(earfcn,pci,now,icd);
         if(slot>=0) {
             assigned[slot]=sample;
             assignedEpoch[slot]=icd.emTaEpoch(slot);
@@ -92,7 +114,10 @@ final class EmLteScan {
         if((frame[60]&255)!=1 || (frame[61]&255)>1 || (frame[298]&255)!=0)return;
         int earfcn=u32(76),pci=u16(72);
         if(earfcn<0 || earfcn>65535 || pci>503)return;
-        int slot=icd.emTaSlot(earfcn,pci,now);
+        int source=u32(8)-EL1_SIM1;
+        boolean named=source==0||source==1;
+        if(named) { seenCell[source]=earfcn*1000L+pci;seenAt[source]=now; }
+        int slot=!named?icd.emTaSlot(earfcn,pci,now):icd.emPcellNow(source,earfcn,pci,now)?source:-1;
         if(slot<0)return;
         long epoch=icd.emTaEpoch(slot);
         Phy old=phy[slot];
@@ -109,6 +134,7 @@ final class EmLteScan {
         Phy next=new Phy(earfcn,pci,epoch,goodDl?dl:old==null?RadioState.NONE:old.dlRb,
                 goodUl?ul:old==null?RadioState.NONE:old.ulRb,goodPmi?pmi:old==null?RadioState.NONE:old.pmi0,
                 goodDl?now:old==null?0:old.dlAt,goodUl?now:old==null?0:old.ulAt,goodPmi?now:old==null?0:old.pmiAt);
+        next.named=named;
         if(goodDl) { next.mod0=code(frame[276]&255);next.mod1=code(frame[277]&255); }
         else if(old!=null) { next.mod0=old.mod0;next.mod1=old.mod1; }
         if(goodUl) {
@@ -158,7 +184,7 @@ final class EmLteScan {
             RadioState.Sim sim=snap.sims[slot];
             Phy status=phy[slot];
             if(status!=null && sim.lte() && status.earfcn==sim.earfcn && status.pci==sim.pci
-                    && status.epoch==icd.emTaEpoch(slot) && icd.showAssignedPcell(slot,status.earfcn,status.pci,snap.nowMs))
+                    && status.epoch==icd.emTaEpoch(slot) && icd.showAssignedPcell(slot,status.earfcn,status.pci,snap.nowMs,status.named))
                 sim.emPhy=status;
             Sample sample=assigned[slot];
             long epoch=icd.emTaEpoch(slot);

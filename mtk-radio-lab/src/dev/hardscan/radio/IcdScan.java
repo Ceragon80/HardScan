@@ -1142,10 +1142,25 @@ final class IcdScan {
     }
 
     /** Already attributed samples need serving-cell continuity, not fresh measurements from the other SIM. */
-    boolean showAssignedPcell(int slot,int earfcn,int pci,long now) {
+    boolean showAssignedPcell(int slot,int earfcn,int pci,long now) { return showAssignedPcell(slot,earfcn,pci,now,false); }
+
+    boolean showAssignedPcell(int slot,int earfcn,int pci,long now,boolean named) {
+        if(named) return emPcellForDisplay(slot,earfcn,pci,now);
         Cc other=emPcell(1-slot);
         return (other==null || other.earfcn!=earfcn || other.pci!=pci)
                 && emPcellForDisplay(slot,earfcn,pci,now);
+    }
+
+    /** The PCell of this SIM is measured now and is the given one; says nothing about the other SIM. */
+    boolean emPcellNow(int slot,int earfcn,int pci,long now) {
+        Cc pc=emPcell(slot);
+        return pc!=null && pc.earfcn==earfcn && pc.pci==pci
+                && emPcellFresh(slot,pc,now,Math.max(emTaEpoch(slot),displayReset[slot]+1),4000);
+    }
+
+    boolean emPcellIs(int slot,int earfcn,int pci) {
+        Cc pc=emPcell(slot);
+        return pc!=null && pc.earfcn==earfcn && pc.pci==pci;
     }
 
     /** Source module 101 is generic: this requires fresh, distinct PCell evidence from both SIMs. */
