@@ -38,6 +38,18 @@ jobs:
           bash mtk-radio-lab/build.sh
           keytool -printcert -jarfile mtk-radio-lab/dist/MTK-Radio-Lab.apk | grep -E "Owner|SHA256:" || true
           rm -rf "$RUNNER_TEMP/radio-lab"
+      # An APK with another certificate would not update the installed copy: fail before it is published.
+      - name: Check signing certificate and version
+        run: |
+          apk=mtk-radio-lab/dist/MTK-Radio-Lab.apk
+          bt="$ANDROID_HOME/build-tools/35.0.0"
+          expected=4302c31322dc5b77173d7cc863df60b24dc408b58b0335dda081985f28efa458
+          cert=$("$bt/apksigner" verify --print-certs "$apk" | sed -n 's/^.*certificate SHA-256 digest: //p' | sort -u)
+          version=$("$bt/aapt2" dump badging "$apk" | sed -n "s/^package: .*versionCode='\([0-9]*\)' versionName='\([^']*\)'.*/\1 \2/p")
+          wanted=$(sed -n 's/.*versionCode="\([0-9]*\)" android:versionName="\([^"]*\)".*/\1 \2/p' mtk-radio-lab/AndroidManifest.xml)
+          echo "::notice title=APK::version $version; APK SHA-256 $(sha256sum "$apk" | cut -d' ' -f1); certificate $cert"
+          test -n "$version" && test "$version" = "$wanted"
+          test "$cert" = "$expected"
       - uses: actions/upload-artifact@v4
         with:
           name: MTK-Radio-Lab

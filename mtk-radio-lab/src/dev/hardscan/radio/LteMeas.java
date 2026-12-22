@@ -835,6 +835,7 @@ final class LteMeas {
      * connection-establishment failure report. Layout checked with pycrate (RRCLTE) on the captures. C-RNTI and the
      * UE location (locationInfo) are skipped, never written. Returns {json, text, event or null}; null if not this message.
      */
+    /** rachSummary: R9 preambles, contention; R11 preambles, contention, maximum power, seconds since the failure; 0 preambles = no report. */
     static String[] ueInfo(byte[] r, int d, int n, int[] rachSummary) {
         OtaScan.Bits b = new OtaScan.Bits(r, d, n);
         StringBuilder j = new StringBuilder(), t = new StringBuilder();
@@ -863,7 +864,7 @@ final class LteMeas {
                     if (v1130) {
                         boolean cef = b.flag();
                         b.flag();                                       // further nonCriticalExtension (mobility history): not read
-                        if (cef) connEstFail(b, j, t, ev);
+                        if (cef) connEstFail(b, j, t, ev, rachSummary);
                     }
                 }
             }
@@ -963,7 +964,7 @@ final class LteMeas {
         ev[0] = "Отчёт о сбое: " + head + " · RSRP " + rsrp;
     }
 
-    private static void connEstFail(OtaScan.Bits b, StringBuilder j, StringBuilder t, String[] ev) {
+    private static void connEstFail(OtaScan.Bits b, StringBuilder j, StringBuilder t, String[] ev, int[] rachSummary) {
         boolean ext = b.flag(), loc = b.flag(), neigh = b.flag(), v1130 = b.flag();
         String cell = cgiText(b);
         if (loc) skipLocation(b);
@@ -971,6 +972,9 @@ final class LteMeas {
         int rsrp = b.read(7) - 140; String rsrq = qP ? fmtHalf(b.read(6) - 40) : null;
         String nb = neigh ? neighbours(b) : null;
         int pre = b.read(8) + 1; boolean cont = b.flag(), maxTx = b.flag(); int sec = b.read(18);
+        if (pre <= 200 && sec <= 172800) {      // ranges of TS 36.331
+            rachSummary[2] = pre; rachSummary[3] = cont ? 1 : 0; rachSummary[4] = maxTx ? 1 : 0; rachSummary[5] = sec;
+        }
         j.append(",\"cefCell\":\"").append(cell).append("\",\"cefRsrp\":").append(rsrp);
         if (rsrq != null) j.append(",\"cefRsrq\":").append(rsrq);
         if (nb != null) j.append(",\"cefNeighbours\":\"").append(nb).append('"');

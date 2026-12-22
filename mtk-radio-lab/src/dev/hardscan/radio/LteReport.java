@@ -93,9 +93,16 @@ final class LteReport {
         if ("0x2c2".equals(src.optString("type")) && "UE Information Response".equals(src.optString("msg"))) {
             int n=src.optInt("rachPreambles",-1);
             Object contention=src.opt("rachContention");
-            if (n>=1 && n<=200 && contention instanceof Boolean)
-                return row.put("source","mtk.live.lte_rach_ue_history").put("sim",sim)
-                    .put("preambleTxCount",n).put("contentionDetected",contention);
+            boolean r9=n>=1 && n<=200 && contention instanceof Boolean;
+            if (r9) row.put("preambleTxCount",n).put("contentionDetected",contention);
+            // R11 connEstFailReport stays apart from the R9 counters; its cell and neighbours are not exported.
+            int cef=src.optInt("cefPreambles",-1), since=src.optInt("cefSinceS",-1);
+            Object cefContention=src.opt("cefContention"), maxTx=src.opt("cefMaxTxPower");
+            boolean r11=cef>=1 && cef<=200 && since>=0 && since<=172800
+                && cefContention instanceof Boolean && maxTx instanceof Boolean;
+            if (r11) row.put("connEstFail",new JSONObject().put("preambleTxCount",cef).put("contentionDetected",cefContention)
+                .put("maxTxPowerReached",maxTx).put("sinceFailureS",since));
+            if (r9 || r11) return row.put("source",r9?"mtk.live.lte_rach_ue_history":"mtk.live.lte_conn_est_fail_history").put("sim",sim);
         }
         return null;
     }

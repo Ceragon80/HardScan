@@ -104,18 +104,39 @@ final class OtaScan {
     }
     long reports;
     final long[] lastReleaseMs = new long[2];
+    /**
+     * One received UEInformationResponse part: R9 rach-Report (last successful access) or R11 connEstFailReport (failed
+     * establishment). A report is not a separate attempt, and none of them is the current MAC procedure.
+     */
     static final class RachUe {
-        final int preambles;
-        final boolean contention;
+        final int preambles, failureAgeS;
+        final boolean contention, maxTxPower;
         final long at;
-        RachUe(int preambles, boolean contention, long at) {
-            this.preambles=preambles;this.contention=contention;this.at=at;
+        final String clock;
+        RachUe(int preambles, boolean contention, boolean maxTxPower, int failureAgeS, long at, String clock) {
+            this.preambles=preambles;this.contention=contention;this.maxTxPower=maxTxPower;
+            this.failureAgeS=failureAgeS;this.at=at;this.clock=clock;
         }
     }
-    private final RachUe[] rachUe=new RachUe[2];
+    static final int RACH_R9=0, RACH_R11=1, RACH_KEEP=8;
+    /** [R9/R11][slot], newest first. Per SIM and not per cell: the UE reports about an earlier access. */
+    @SuppressWarnings("unchecked")
+    private final ArrayDeque<RachUe>[][] rachUe=new ArrayDeque[][]{
+        {new ArrayDeque<>(),new ArrayDeque<>()},{new ArrayDeque<>(),new ArrayDeque<>()}};
+    private void keepRach(int kind,int slot,RachUe v) {
+        synchronized(recent) {
+            rachUe[kind][slot].addFirst(v);
+            while(rachUe[kind][slot].size()>RACH_KEEP) rachUe[kind][slot].removeLast();
+        }
+    }
+    java.util.List<RachUe> expertRachReports(int kind,int slot,long now,long since) {
+        java.util.List<RachUe> out=new java.util.ArrayList<>();
+        synchronized(recent) { for(RachUe v:rachUe[kind][slot]) if(v.at>=since&&now>=v.at) out.add(v); }
+        return out;
+    }
     RachUe expertRachUe(int slot,long now,long since) {
-        RachUe v=rachUe[slot];
-        return v!=null&&v.at>=since&&now>=v.at?v:null;
+        java.util.List<RachUe> all=expertRachReports(RACH_R9,slot,now,since);
+        return all.isEmpty()?null:all.get(0);
     }
 
     /** Last UE Information Response (RACH / RLF / connection-failure report) per SIM, for the RACH/RRC page. */
@@ -257,13 +278,18 @@ final class OtaScan {
                 if (rc.handover != null) eventText = "RRC: хэндовер → " + rc.handover;
             }
         } else if (type == 0x2c2 && name.equals("UE Information Response")) {
-            int[] rachSummary={0,0};
+            int[] rachSummary=new int[6];
             String[] u = LteMeas.ueInfo(r, d, n, rachSummary);
             if (u != null) {
                 extra = u[0];
                 detail = u[1];
-                if (expertRrcModule(module)&&rachSummary[0]>0)
-                    rachUe[slot]=new RachUe(rachSummary[0],rachSummary[1]!=0,nowMs);
+                if (expertRrcModule(module)) {
+                    String clock=expertClock.format(new java.util.Date()).substring(0,8);
+                    if (rachSummary[0]>0)
+                        keepRach(RACH_R9,slot,new RachUe(rachSummary[0],rachSummary[1]!=0,false,-1,nowMs,clock));
+                    if (rachSummary[2]>0)
+                        keepRach(RACH_R11,slot,new RachUe(rachSummary[2],rachSummary[3]!=0,rachSummary[4]!=0,rachSummary[5],nowMs,clock));
+                }
                 if (u[2] != null) eventText = u[2];
                 if (u[2] != null) synchronized (recent) { lastFailure[slot] = String.format(Locale.ROOT, "%.0f с записи · ", (nowMs - (firstMs < 0 ? nowMs : firstMs)) / 1000.0) + u[2].replaceFirst("^Отчёт о сбое: ", ""); }
                 synchronized (recent) { lastUeInfo[slot] = String.format(Locale.ROOT, "%.1f с: ", (nowMs - (firstMs < 0 ? nowMs : firstMs)) / 1000.0) + u[1]; }

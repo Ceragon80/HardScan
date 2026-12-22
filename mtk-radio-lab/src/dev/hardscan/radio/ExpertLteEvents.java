@@ -9,6 +9,8 @@ final class ExpertLteEvents {
     private static final String NA = "n/a";
     static final ExpertLteEvents EMPTY = new ExpertLteEvents(null,0);
     private final String[][] rach = new String[2][];
+    static final int R9_ROWS=4, R11_ROWS=2;
+    private final String[][][] r9=new String[2][R9_ROWS][3], r11=new String[2][R11_ROWS][5];
     private final String[][][] sessions = new String[2][3][7];
     private final List<List<String>> signaling;
 
@@ -20,6 +22,8 @@ final class ExpertLteEvents {
             rach[slot] = cells==null ? new String[17] : cells.icd.expertRach(slot,now,cells.ota);
             for (int i=0;i<rach[slot].length;i++) if(rach[slot][i]==null) rach[slot][i]=NA;
             for (String[] session:sessions[slot]) java.util.Arrays.fill(session,NA);
+            fill(r9[slot],cells,OtaScan.RACH_R9,slot,now);
+            fill(r11[slot],cells,OtaScan.RACH_R11,slot,now);
             if(cells==null) continue;
             int i=0;
             for (Map.Entry<Integer,Integer> bearer:cells.ota.expertBearers(slot).entrySet()) {
@@ -32,11 +36,26 @@ final class ExpertLteEvents {
         }
     }
 
+    /** Time of the report, preambles, contention; R11 also maximum power and the age of the failure at the report. */
+    private static void fill(String[][] rows,L1CellScan cells,int kind,int slot,long now) {
+        List<OtaScan.RachUe> got=cells==null?Collections.emptyList()
+            :cells.ota.expertRachReports(kind,slot,now,cells.icd.screenSince);
+        for(int i=0;i<rows.length;i++) {
+            java.util.Arrays.fill(rows[i],NA);
+            if(i>=got.size()) continue;
+            OtaScan.RachUe v=got.get(i);
+            rows[i][0]=v.clock; rows[i][1]=Integer.toString(v.preambles); rows[i][2]=v.contention?"да":"нет";
+            if(kind==OtaScan.RACH_R11) { rows[i][3]=v.maxTxPower?"да":"нет"; rows[i][4]=v.failureAgeS+" с"; }
+        }
+    }
+
     static ExpertLteEvents capture(L1CellScan cells,long now) {
         return new ExpertLteEvents(cells,now);
     }
 
     String[] rach(int slot) { return rach[slot].clone(); }
+    String[] r9(int slot,int i) { return r9[slot][i].clone(); }
+    String[] r11(int slot,int i) { return r11[slot][i].clone(); }
 
     String[][] sessions(int slot) {
         String[][] rows=sessions[slot].clone();

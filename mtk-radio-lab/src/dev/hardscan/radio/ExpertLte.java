@@ -543,6 +543,21 @@ final class ExpertLte {
         p.observation("rach_cr_timer",at(a,12),y-11*d); p.observation("rach_rar_window",at(a,13),y-11*d);
         grid(new String[]{"Предыдущий успешный доступ · отчёт UE / этой SIM"},new String[]{at(a,15)},null,47);
         p.observation("rach_ue_history",at(a,15),y-16*d);
+        legend("История отчётов UE · R9 · новые сверху");
+        reportRow(new String[]{"Время отчёта","Преамбул","Конфликт"},DIM);
+        for(int i=0;i<ExpertLteEvents.R9_ROWS;i++) report("rach_r9_"+(i+1),events().r9(slot,i));
+        legend("Неудачные подключения · отчёт UE R11");
+        reportRow(new String[]{"Время отчёта","Преамбул","Конфликт","Макс. Tx","От сбоя"},DIM);
+        for(int i=0;i<ExpertLteEvents.R11_ROWS;i++) report("rach_r11_"+(i+1),events().r11(slot,i));
+    }
+    private void report(String key,String[] v) {
+        reportRow(v,TEXT);
+        p.observation(key,NA.equals(v[0])?NA:String.join(" · ",v),y-8*d);
+    }
+    private void reportRow(String[] v,int color) {
+        float c=w/v.length;
+        for(int i=0;i<v.length;i++)text(v[i],(i+.5f)*c,y+16*d,color==DIM?12:14,false,color,GraphPainter.CENTER,c-6*d);
+        y+=23*d;
     }
     private void sessions() {
         row("GUTI",NA); String[][] a=events().sessions(slot);

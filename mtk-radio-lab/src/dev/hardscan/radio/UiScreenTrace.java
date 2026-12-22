@@ -22,13 +22,21 @@ final class UiScreenTrace {
     private static final Pattern VALUE=Pattern.compile(
         "(?:[0-9 .,:+/%<~—−≈↺()\u00b7-]|QPSK|(?:16|64|256)QAM|dBm|dB|Mbps|MHz|дБм|дБ|Мбит/с|бит/с|МГц|м|Б|с){1,64}");
 
+    /** numberOfPreamblesSent is 1..200 in TS 36.331. */
+    private static final String PREAMBLES="(?:[1-9]|[1-9][0-9]|1[0-9][0-9]|200)";
+    private static final String REPORT="[0-2][0-9]:[0-5][0-9]:[0-5][0-9] · "+PREAMBLES+" · (?:да|нет)";
+
     static boolean accepts(String key,String shown) {
         switch(key) {
             case "ca_configured_count": case "ca_receiving_count":
                 return shown!=null&&(ExpertLte.NA.equals(shown)||shown.matches("[0-7]"));
             case "rach_ue_history":
                 return shown!=null&&(ExpertLte.NA.equals(shown)||shown.matches(
-                    "(?:[1-9]|[1-5][0-9]|6[0-4]) · (?:коллизия была|без коллизии) · [0-9]{1,12} с назад"));
+                    PREAMBLES+" · (?:коллизия была|без коллизии) · [0-9]{1,12} с назад"));
+            case "rach_r9_1": case "rach_r9_2": case "rach_r9_3": case "rach_r9_4":
+                return shown!=null&&(ExpertLte.NA.equals(shown)||shown.matches(REPORT));
+            case "rach_r11_1": case "rach_r11_2":
+                return shown!=null&&(ExpertLte.NA.equals(shown)||shown.matches(REPORT+" · (?:да|нет) · [0-9]{1,6} с"));
             case "cc0_bandwidth_source": return oneOf(shown,"n/a","Android","модем");
             case "rach_result": return oneOf(shown,"n/a","Success","Failure","Failure at MSG2","CR timer expired","CR failure","Aborted");
             case "rach_type": return oneOf(shown,"n/a","Contention Based","Contention Free");
