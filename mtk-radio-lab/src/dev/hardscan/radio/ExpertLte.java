@@ -214,7 +214,7 @@ final class ExpertLte {
     }
     private void mimo() {
         heads("PCC Rx0","PCC Rx1","SCC Rx0","SCC Rx1");
-        row("eNB Tx / Dev. Rx",NA,NA,NA,NA);
+        row("eNB Tx / Dev. Rx",enbTx(),NA,NA,NA);
         rx("RSSI, dBm",2); rx("SINR, dB",1); rx("RSRP, dBm",0);
         L1CellScan.RxRsrq rq=s.rxRsrq;
         String q0=rq==null?NA:timed(metric(rq.rx0,""),rq.at), q1=rq==null?NA:timed(metric(rq.rx1,""),rq.at);
@@ -245,9 +245,11 @@ final class ExpertLte {
         row("RB PCell · EM",dlRb,ulRb);
         p.observation("rb_dl",dlRb,y-8*d);p.observation("rb_ul",ulRb,y-8*d);
         String mcs=dlMcs(positive(s.mcsDl)),mod=dlMcs(val(s.modDl));
-        row("MCS · максимум отчёта",mcs,NA);
+        String ulMcs=emUl(0),ulMod=emUl(1),ulRetx=emUl(2);
+        row("MCS · DL макс. / UL EM",mcs,ulMcs);
         p.observation("mcs_dl",mcs,y-8*d);
-        row("Modulation · оценка",mod,NA);
+        row("Modulation · DL оценка / UL EM",mod,ulMod);
+        p.observation("mcs_ul",ulMcs,y-8*d);p.observation("mod_ul",ulMod,y-8*d);
         p.observation("mod_dl",mod,y-8*d);
         row("Rx/Tx Error · BLER SIM",held("BLER DL",s.blerDl," %"),held("BLER UL",s.blerUl," %"));
         carrierRoster();
@@ -262,12 +264,15 @@ final class ExpertLte {
             p.observation("pusch",pusch,y-8*d);
             row("TxPower · PUCCH SIM",pucch);
             p.observation("pucch",pucch,y-8*d);
-            row("ReTx Rate",NA);
+            row("ReTx Rate · EM",ulRetx);
+            p.observation("ul_retx",ulRetx,y-8*d);
             String rlc=timed(val(s.rlcRetx),s.rlcRetxAt);
             row("Повторы PDU · RLC UL · SIM",rlc);
             p.observation("rlc_retx",rlc,y-8*d);
             row("RB · EM",ulRb);
-            for(String key:new String[]{"Antennas","Hopping","Modulation","MCS","CQI","16Q Usage","64Q Usage","256Q Usage","Throughput"})row(key,NA);
+            row("Modulation · EM",ulMod);
+            row("MCS · EM",ulMcs);
+            for(String key:new String[]{"Antennas","Hopping","CQI","16Q Usage","64Q Usage","256Q Usage","Throughput"})row(key,NA);
         } else {
             dlCarrierDetails(0,pc,dlRb);
             for(int i=1;i<ca.length;i++)
@@ -282,7 +287,9 @@ final class ExpertLte {
         row("EARFCN/PCI",primary?(s.earfcn>=0&&s.pci>=0?s.earfcn+" / "+s.pci:NA):channel(c));
         row("Band/Width",primary?combine(band(),bw()):combine(band(c.channel),bw(c.bwMHz)));
         carrierMetric(index,"sinr","SINR",primary?held("SINR",s.sinr," dB"):cField(c,2," dB"));
-        row("Ant. eNB Tx/Dev. Rx",NA);
+        String ports=primary?enbTx():NA;
+        row("Ant. eNB Tx/Dev. Rx",ports);
+        if(primary)p.observation("enb_tx",ports,y-8*d);
         carrierMetric(index,"tm","Trans. Mode",cField(c,6,""));
         row("BLER CW0 / CW1",combine(cw(c,0,true),cw(c,1,true)));
         row("Rank",NA);
@@ -294,7 +301,9 @@ final class ExpertLte {
         row("CQI Cwd0/1",combine(q0,q1));
         p.observation("cc"+index+"_cqi0",q0,y-8*d);
         p.observation("cc"+index+"_cqi1",q1,y-8*d);
-        row("Mod. 0/1",NA);
+        String m0=primary?emMod(0):NA,m1=primary?emMod(1):NA;
+        row("Mod. 0/1 · последний блок",combine(m0,m1));
+        if(primary) { p.observation("mod_cw0",m0,y-8*d);p.observation("mod_cw1",m1,y-8*d); }
         row("Thpt",sumCw(c));
         row("Rank3 Usage",NA);
         row("Rank4 Usage",NA);
@@ -374,6 +383,24 @@ final class ExpertLte {
         return timed(positive(a.pmi0),a.pmiAt);
     }
 
+    /** Base-station antenna ports of the PCell; the phone's own receive antennas are not in the report. */
+    private String enbTx() {
+        EmLteScan.Phy a=s.emPhy;
+        return a==null?NA:timed(positive(a.ports),a.portsAt);
+    }
+    private String emMod(int cw) {
+        EmLteScan.Phy a=s.emPhy;
+        String m=a==null?null:EmLteScan.modulation(cw==0?a.mod0:a.mod1);
+        return m==null?NA:timed(m,a.dlAt);
+    }
+    private String emUl(int metric) {
+        EmLteScan.Phy a=s.emPhy;
+        if(a==null)return NA;
+        if(metric==0)return timed(positive(a.ulMcs),a.ulAt);
+        if(metric==1) { String m=EmLteScan.modulation(a.ulMod);return m==null?NA:timed(m,a.ulAt); }
+        return a.ulBlocks<=0||a.ulRetx<0?NA:timed(String.format(Locale.ROOT,"%.1f %%",100.0*a.ulRetx/a.ulBlocks),a.ulAt);
+    }
+
     private String sumCw(RadioState.Carrier c) {
         if(c==null||NA.equals(cw(c,0,false))||NA.equals(cw(c,1,false))||c.dl[0].at!=c.dl[1].at)return NA;
         return timed(rate((c.dl[0].bps+c.dl[1].bps)/1e6),c.dl[0].at);
@@ -383,7 +410,7 @@ final class ExpertLte {
         double[] b=RadioState.lteBand(f);return b==null?NA:"B"+(int)b[0];
     }
     private void cells() {
-        row("LTE Band",band());row("Antenna eNB Tx/Dev. Rx",NA);
+        row("LTE Band",band());row("Antenna eNB Tx/Dev. Rx",enbTx());
         row("EARFCN/Freq DL",dlFreq());row("Bandwidth",bw());bwSource();row("Carrier RSSI",held("RSSI",s.rssi," dBm"));
         row("PUSCH/PUCCH TxPower",tx(false),tx(true));row("PDSCH BLER · SIM",held("BLER DL",s.blerDl," %"));
         String ta=timed(positive(s.emMacTa),s.emMacTaAt);

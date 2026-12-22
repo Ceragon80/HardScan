@@ -181,7 +181,7 @@ final class LteReport {
                 String keys;
                 switch (tag) {
                     case "mtk.live.lte_cell_identity": keys = "cc band earfcn pci dlBwKHz ulBwKHz"; break;
-                    case "mtk.live.lte_em_phy": keys = "earfcn pci dlRb ulRb pmi0"; break;
+                    case "mtk.live.lte_em_phy": keys = "earfcn pci dlRb ulRb pmi0 modCw0Code modCw1Code ulMcs ulModCode ulBlocks ulRetxBlocks enbTxPorts"; break;
                     case "mtk.live.lte_serving_meas": keys = "earfcn pci rsrp rsrq rssi sinr"; break;
                     case "mtk.live.lte_throughput": keys = "dlBps ulBps"; break;
                     case "mtk.live.lte_ul_stats": keys = "bps blerPct iblerPct"; break;

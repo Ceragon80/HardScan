@@ -31,6 +31,11 @@ final class EmLteScan {
             this.dlRb=dlRb;this.ulRb=ulRb;this.pmi0=pmi0;
             this.dlAt=dlAt;this.ulAt=ulAt;this.pmiAt=pmiAt;
         }
+        /** Last DL block per codeword and the UL of the same report as dlRb / ulRb; NONE when not reported. */
+        int mod0=RadioState.NONE,mod1=RadioState.NONE;
+        int ulMcs=RadioState.NONE,ulMod=RadioState.NONE,ulBlocks=RadioState.NONE,ulRetx=RadioState.NONE;
+        int ports=RadioState.NONE;
+        long portsAt;
     }
 
     void breakFrame() { pos=0; }
@@ -97,19 +102,51 @@ final class EmLteScan {
         boolean goodDl=trafficDl&&dl>0&&dl<=100;
         boolean goodUl=(frame[61]&255)==1&&(frame[71]&255)==0&&u16(1208)>0&&ul>0&&ul<=100;
         boolean goodPmi=trafficDl&&pmi<=3; // 0 is valid; 255 and unvalidated codes are not.
-        if(!goodDl&&!goodUl&&!goodPmi)return;
+        int ports=frame[65]&255;
+        boolean goodPorts=ports==1||ports==2||ports==4;
+        boolean portsNews=goodPorts&&(old==null||old.ports!=ports);
+        if(!goodDl&&!goodUl&&!goodPmi&&!goodPorts)return;
+        Phy next=new Phy(earfcn,pci,epoch,goodDl?dl:old==null?RadioState.NONE:old.dlRb,
+                goodUl?ul:old==null?RadioState.NONE:old.ulRb,goodPmi?pmi:old==null?RadioState.NONE:old.pmi0,
+                goodDl?now:old==null?0:old.dlAt,goodUl?now:old==null?0:old.ulAt,goodPmi?now:old==null?0:old.pmiAt);
+        if(goodDl) { next.mod0=code(frame[276]&255);next.mod1=code(frame[277]&255); }
+        else if(old!=null) { next.mod0=old.mod0;next.mod1=old.mod1; }
+        if(goodUl) {
+            int mcs=u16(1204),blocks=u16(1208),retx=u16(1298),percent=u16(1212);
+            if(mcs<=31)next.ulMcs=mcs;
+            next.ulMod=code(frame[1216]&255);
+            // The report carries both the counters and their ratio; a mismatch means another layout.
+            if(retx<=blocks&&Math.abs(100.0*retx/blocks-percent)<=1) { next.ulBlocks=blocks;next.ulRetx=retx; }
+        } else if(old!=null) {
+            next.ulMcs=old.ulMcs;next.ulMod=old.ulMod;next.ulBlocks=old.ulBlocks;next.ulRetx=old.ulRetx;
+        }
+        next.ports=goodPorts?ports:old==null?RadioState.NONE:old.ports;
+        next.portsAt=goodPorts?now:old==null?0:old.portsAt;
+        phy[slot]=next;
+        if(!goodDl&&!goodUl&&!goodPmi&&!portsNews)return;
         pending.append("{\"source\":\"%SRC%.lte_em_phy\",\"sim\":").append(slot+1)
             .append(",\"elapsedMs\":").append(now).append(",\"earfcn\":").append(earfcn)
             .append(",\"pci\":").append(pci);
         if(goodDl)pending.append(",\"dlRb\":").append(dl);
         if(goodUl)pending.append(",\"ulRb\":").append(ul);
         if(goodPmi)pending.append(",\"pmi0\":").append(pmi);
+        if(goodDl) {
+            field("modCw0Code",next.mod0);field("modCw1Code",next.mod1);
+        }
+        if(goodUl) {
+            field("ulMcs",next.ulMcs);field("ulModCode",next.ulMod);
+            field("ulBlocks",next.ulBlocks);field("ulRetxBlocks",next.ulRetx);
+        }
+        if(goodPorts)field("enbTxPorts",ports);
         pending.append("}\n");
-
-        phy[slot]=new Phy(earfcn,pci,epoch,goodDl?dl:old==null?RadioState.NONE:old.dlRb,
-                goodUl?ul:old==null?RadioState.NONE:old.ulRb,goodPmi?pmi:old==null?RadioState.NONE:old.pmi0,
-                goodDl?now:old==null?0:old.dlAt,goodUl?now:old==null?0:old.ulAt,goodPmi?now:old==null?0:old.pmiAt);
     }
+
+    private void field(String name,int value) {
+        if(value!=RadioState.NONE)pending.append(",\"").append(name).append("\":").append(value);
+    }
+    private static int code(int v) { return v>=1&&v<=5?v:RadioState.NONE; }
+    /** Codes 4 and 5 are not confirmed for P34: journalled, never named. */
+    static String modulation(int code) { return code==1?"QPSK":code==2?"16QAM":code==3?"64QAM":null; }
 
     private static boolean sameCell(Sample sample,int earfcn,int pci) {
         return sample!=null && sample.earfcn==earfcn && sample.pci==pci;

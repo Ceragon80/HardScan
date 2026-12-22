@@ -89,6 +89,30 @@ public final class EmLteScanTest {
             .putShort(270,(short)dl).putShort(272,(short)(active?1:0)).put(301,(byte)pmi)
             .putShort(1206,(short)ul).putShort(1208,(short)(active?1:0));
     }
+    /** Values of real frames: UL MCS 15, 16QAM, 41 repeats of 91; a two-codeword DL block; two ports without traffic. */
+    private static void phyDetails() throws IOException {
+        L1CellScan c=new L1CellScan();
+        cc(c,0,525,54,1000);cc(c,1,1575,56,1020);
+        send(c,phy(525,54,0,0,255,false).put(61,(byte)0).put(65,(byte)2),1030);
+        EmLteScan.Phy a=RadioState.update(c,null,0,1040).sims[0].emPhy;
+        check(a.ports==2&&a.dlRb==RadioState.NONE&&a.ulMcs==RadioState.NONE&&a.ulRetx==RadioState.NONE,"ports without traffic");
+        send(c,phy(525,54,6,3,0,true).put(65,(byte)2).put(276,(byte)1).put(277,(byte)3)
+            .putShort(1204,(short)15).putShort(1208,(short)91).putShort(1212,(short)45).putShort(1298,(short)41).put(1216,(byte)2),1050);
+        a=RadioState.update(c,null,0,1060).sims[0].emPhy;
+        check(a.mod0==1&&a.mod1==3&&a.ulMcs==15&&a.ulMod==2&&a.ulBlocks==91&&a.ulRetx==41,"DL modulation and UL block report");
+        send(c,phy(525,54,0,0,255,false).put(65,(byte)0),1070);
+        a=RadioState.update(c,null,0,1080).sims[0].emPhy;
+        check(a.ulMcs==15&&a.ulAt==1050&&a.ports==2&&a.portsAt==1050,"idle report must not refresh or erase");
+        send(c,phy(525,54,6,3,0,true).put(276,(byte)255).put(277,(byte)255)
+            .putShort(1204,(short)-1).putShort(1208,(short)10).putShort(1212,(short)90).putShort(1298,(short)1).put(1216,(byte)4),1090);
+        a=RadioState.update(c,null,0,1095).sims[0].emPhy;
+        check(a.mod0==RadioState.NONE&&a.ulMcs==RadioState.NONE&&a.ulRetx==RadioState.NONE,"sentinels and a ratio that disagrees");
+        check(a.ulMod==4&&EmLteScan.modulation(4)==null&&EmLteScan.modulation(3).equals("64QAM"),"unconfirmed code is not named");
+        check(RadioState.update(c,null,0,1095).sims[1].emPhy==null,"other SIM untouched");
+        for(String[] v:new String[][]{{"mcs_ul","15 ↺12с"},{"mod_ul","16QAM"},{"ul_retx","45.1 %"},{"enb_tx","2"},{"mod_cw1","64QAM"}})
+            check(UiScreenTrace.accepts(v[0],v[1]),v[0]);
+    }
+
     private static void rx(L1CellScan c,int v0,int v1,long at) throws IOException {
         byte[] bytes=ByteBuffer.allocate(35).order(ByteOrder.LITTLE_ENDIAN)
             .put(0,(byte)0x15).putInt(1,35).put(5,(byte)1).put(6,(byte)0xf8).put(7,(byte)0xf9)
@@ -138,6 +162,7 @@ public final class EmLteScanTest {
 
     public static void main(String[] args) throws Exception {
         phyAndRx();
+        phyDetails();
         secondaryCarrierRefresh();
         incompleteCarrierReport();
         L1CellScan c=new L1CellScan();
