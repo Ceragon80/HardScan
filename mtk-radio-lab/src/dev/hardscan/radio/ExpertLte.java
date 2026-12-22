@@ -541,6 +541,8 @@ final class ExpertLte {
         p.observation("rach_mac_status",at(a,16),y-13*d);
         pair("Contention Resolution Timer",at(a,12),"RAR Window · SIB2",at(a,13));
         p.observation("rach_cr_timer",at(a,12),y-11*d); p.observation("rach_rar_window",at(a,13),y-11*d);
+        grid(new String[]{"Источник SIB2 · эта PCell"},new String[]{at(a,17)},null,44);
+        p.observation("rach_sib2_source",at(a,17),y-13*d);
         grid(new String[]{"Предыдущий успешный доступ · отчёт UE / этой SIM"},new String[]{at(a,15)},null,47);
         p.observation("rach_ue_history",at(a,15),y-16*d);
         legend("История отчётов UE · R9 · новые сверху");

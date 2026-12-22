@@ -40,7 +40,7 @@ final class SibCache {
     static void put(String cell, OtaScan.CellSi si, String sib1, String[] sibs) {
         Lte e = LTE.get(cell);
         if (e == null) LTE.put(cell, e = new Lte());
-        e.si = si;
+        e.si = si.over(e.si);
         if (sib1 != null) e.sib1 = sib1;
         for (int i = 0; i < sibs.length; i++) if (sibs[i] != null) e.sibs[i] = sibs[i];
         e.wallMs = System.currentTimeMillis();

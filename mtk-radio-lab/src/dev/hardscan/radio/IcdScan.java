@@ -203,7 +203,7 @@ final class IcdScan {
     private final long[] expertRachEpoch = new long[2];
 
     String[] expertRach(int slot,long now,OtaScan ota) {
-        String[] out = new String[17];
+        String[] out = new String[18];
         if (fresh(rrcMs[slot],now) && rrc[slot]>=0 && rrc[slot]!=1) {
             out[0] = RRC_NAMES[rrc[slot]];
             if (rrc[slot]==3 || (rrc[slot]==4 && rrcCause[slot]==0x20)) out[1] = "Connection Request";
@@ -225,10 +225,20 @@ final class IcdScan {
                 out[10]=a.contention?"Contention Based":"Contention Free";out[11]=RACH_RESULT[a.result];
             }
             int[] cfg=ota.expertRachConfig(slot,pc.earfcn,pc.pci,screenSince);
+            String old="";
+            if (cfg!=null) out[17]="эта запись";
+            else {
+                // The phone does not read SIB2 again on a cell it knows: show the stored one of this very cell, marked.
+                OtaScan.CellSi si=ota.cellInfo(slot,pc.earfcn,pc.pci);
+                if (si!=null && si.rach!=null) {
+                    cfg=si.rach; old=" ↺";
+                    out[17]="сохранён "+new java.text.SimpleDateFormat("dd.MM HH:mm",Locale.ROOT).format(new java.util.Date(si.rachWallMs));
+                }
+            }
             if (cfg!=null) {
-                if(cfg[0]>0) out[6] = Integer.toString(cfg[0]);
-                out[7] = cfg[1] + " дБ"; out[12] = cfg[2] + " мс";
-                if(cfg.length>=5) { out[13]=cfg[3]+" мс";out[14]=cfg[4]!=0?"Extended CP":"Normal CP"; }
+                if(cfg[0]>0) out[6] = cfg[0]+old;
+                out[7] = cfg[1] + " дБ"+old; out[12] = cfg[2] + " мс"+old;
+                if(cfg.length>=5) { out[13]=cfg[3]+" мс"+old;out[14]=(cfg[4]!=0?"Extended CP":"Normal CP")+old; }
             }
         }
         OtaScan.RachUe ue=ota.expertRachUe(slot,now,screenSince);

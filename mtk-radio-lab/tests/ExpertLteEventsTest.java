@@ -119,6 +119,62 @@ public final class ExpertLteEventsTest {
         same("n/a",s.r9(0,0)[0]);same("n/a",s.r11(0,0)[0]);same("n/a",s.rach(0)[15]);
     }
 
+    /** BCCH message of one cell: EARFCN and PCI are trace arguments before the array. */
+    private static void bcch(L1CellScan cells,int module,int earfcn,int pci,long now,String hex) {
+        int n=hex.length()/2;
+        ByteBuffer b=ByteBuffer.allocate(64+n).order(ByteOrder.LITTLE_ENDIAN);
+        b.putShort(14,(short)module).putInt(16,earfcn).putShort(20,(short)pci).putInt(32,0x8d9a9a8f).putShort(36,(short)4)
+            .putInt(38,0x2bd).putShort(42,(short)n);
+        for(int i=0;i<n;i++) b.put(44+i,(byte)Integer.parseInt(hex.substring(2*i,2*i+2),16));
+        cells.ota.record(b.array(),b.capacity(),now);
+    }
+
+    private static L1CellScan serving(int earfcn,int pci,long now) {
+        L1CellScan cells=new L1CellScan();
+        ByteBuffer m=CaCardTest.frame(IcdScan.CA_MEAS,0).putShort(76,(short)pci).putInt(80,earfcn).putShort(244,(short)-105);
+        cells.icd.record(m.array(),m.capacity(),now);
+        return cells;
+    }
+
+    /** Synthetic messages (PLMN 001-01) encoded from the TS 36.331 schema. */
+    private static final String SIB2="00000c61bf848640d81272004000080142eb145596d0000e",SIB1="404004030001000000181820103080";
+
+    private static void storedSib2() {
+        SibCache.LTE.clear();
+        L1CellScan cells=serving(525,54,1000);
+        same("n/a",ExpertLteEvents.capture(cells,1100).rach(0)[6]);
+        bcch(cells,0x2d6,525,54,1010,SIB2);
+        String[] now=ExpertLteEvents.capture(cells,1100).rach(0);
+        same("10",now[6]);same("2 дБ",now[7]);same("64 мс",now[12]);same("10 мс",now[13]);same("эта запись",now[17]);
+
+        // A later recording on the same cell reads SIB1 only: SIB2 of that cell must survive, marked as stored.
+        cells=serving(525,54,1000);
+        bcch(cells,0x2d6,525,54,1010,SIB1);
+        OtaScan.CellSi si=cells.ota.cellInfo(0,525,54);
+        if(si.qRxLevMin!=-128||si.rsPower!=18||SibCache.get("525/54").si.rsPower!=18) throw new AssertionError("SIB1 erased the stored SIB2");
+        String[] kept=ExpertLteEvents.capture(cells,1100).rach(0);
+        same("10 ↺",kept[6]);same("2 дБ ↺",kept[7]);same("64 мс ↺",kept[12]);same("10 мс ↺",kept[13]);
+        if(!kept[17].startsWith("сохранён ")||!UiScreenTrace.accepts("rach_sib2_source",kept[17])
+            ||!UiScreenTrace.accepts("rach_sib2_source","эта запись")||UiScreenTrace.accepts("rach_sib2_source","PRIVATE"))
+            throw new AssertionError("SIB2 source "+kept[17]);
+        for(String[] kv:new String[][]{{"rach_max_preambles",kept[6]},{"rach_power_step",kept[7]},{"rach_cr_timer",kept[12]},{"rach_rar_window",kept[13]}})
+            if(!UiScreenTrace.accepts(kv[0],kv[1])||!"last".equals(UiScreenTrace.state(kv[1]))) throw new AssertionError(kv[0]);
+        same("n/a",kept[4]);same("n/a",kept[8]);
+        same("n/a",ExpertLteEvents.capture(cells,1100).rach(1)[6]); // No serving cell on the other SIM.
+        same("n/a",ExpertLteEvents.capture(serving(525,55,1000),1100).rach(0)[17]); // Another PCI on the channel.
+        SibCache.LTE.clear();
+    }
+
+    /** Counts and spacing of four reports of one field recording (SIM2): two came 23 ms apart and are different. */
+    private static void fieldSequence() {
+        L1CellScan cells=new L1CellScan();
+        ota(cells,0x2d7,0x2c2,1000,r9(0,6,true));ota(cells,0x2d7,0x2c2,1023,r9(1,1,false));
+        ota(cells,0x2d7,0x2c2,13736,r9(2,1,false));ota(cells,0x2d7,0x2c2,19174,r9(3,2,true));
+        ExpertLteEvents s=ExpertLteEvents.capture(cells,20000);
+        row("2 · да",s.r9(1,0));row("1 · нет",s.r9(1,1));row("1 · нет",s.r9(1,2));row("6 · да",s.r9(1,3));
+        same("n/a",s.r9(0,0)[0]);
+    }
+
     private static void macFailure() {
         L1CellScan cells=new L1CellScan();
         ByteBuffer cfg=CaCardTest.frame(IcdScan.CA_MEAS,0).putShort(76,(short)54)
@@ -142,7 +198,7 @@ public final class ExpertLteEventsTest {
     }
 
     public static void main(String[] args) throws Exception {
-        previousAccess();reportHistory();macFailure();
+        previousAccess();reportHistory();fieldSequence();storedSib2();macFailure();
         L1CellScan cells=new L1CellScan();
         ota(cells,0x2d6,0x2c2,1000,8); // UL-DCCH C1 Measurement Report
         ota(cells,0x2d7,0x2c1,1100,64); // UL-CCCH Connection Request

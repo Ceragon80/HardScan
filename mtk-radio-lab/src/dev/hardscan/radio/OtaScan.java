@@ -153,15 +153,31 @@ final class OtaScan {
         int qRxLevMin = Integer.MIN_VALUE, prio = -1, threshLow = -1, pMax = Integer.MIN_VALUE;
         int rsPower = Integer.MIN_VALUE, p0Pusch = Integer.MIN_VALUE; double alpha = -1;
         String geran;
+        /** RACH part of SIB2 (LteSib.Result.rachConfig) and when it was read; null in caches older than 2.12. */
+        int[] rach;
+        long rachWallMs;
+
+        /** These readings over earlier ones of the same cell: a SIB1 alone must not erase the stored SIB2/SIB3. */
+        CellSi over(CellSi old) {
+            if (old == null || old == this) return this;
+            CellSi c = new CellSi();
+            c.qRxLevMin = qRxLevMin != Integer.MIN_VALUE ? qRxLevMin : old.qRxLevMin;
+            c.pMax = pMax != Integer.MIN_VALUE ? pMax : old.pMax;
+            CellSi p = prio >= 0 ? this : old, s = rsPower != Integer.MIN_VALUE ? this : old, a = rach != null ? this : old;
+            c.prio = p.prio; c.threshLow = p.threshLow;
+            c.rsPower = s.rsPower; c.p0Pusch = s.p0Pusch; c.alpha = s.alpha;
+            c.geran = geran != null ? geran : old.geran;
+            c.rach = a.rach; c.rachWallMs = a.rachWallMs;
+            return c;
+        }
     }
 
-    /** SIB1/SIB2 of an LTE cell "earfcn/pci" as read on this SIM, or null. */
+    /** SIB1/SIB2 of an LTE cell "earfcn/pci": this recording's readings over the stored ones, or null. */
     CellSi cellInfo(int slot, int earfcn, int pci) {
         if (slot < 0 || slot > 1) return null;
         CellSi c = cellSi[slot].get(earfcn + "/" + pci);
-        if (c != null) return c;
         SibCache.Lte e = SibCache.get(earfcn + "/" + pci);
-        return e == null ? null : e.si;
+        return e == null || e.si == null ? c : c == null ? e.si : c.over(e.si);
     }
 
     /** True when SIBs of this cell were read in this recording on this SIM. */
@@ -237,6 +253,9 @@ final class OtaScan {
                     sibCell[slot] = cell;
                     for (int i = 0; i < si.text.length; i++) if (si.text[i] != null) sibs[slot][i] = si.text[i];
                     CellSi c = cellSi(slot, cell);
+                    if (si.rachConfig != null && expertRrcModule(module) && earfcn >= 0 && pci >= 0) {
+                        c.rach = si.rachConfig; c.rachWallMs = System.currentTimeMillis();
+                    }
                     if (si.servingPriority >= 0) { c.prio = si.servingPriority; c.threshLow = si.threshServingLowDb; }
                     if (si.geran.length() > 0) c.geran = si.geran.toString();
                     if (si.rsPowerDbm != Integer.MIN_VALUE) { c.rsPower = si.rsPowerDbm; c.p0Pusch = si.p0PuschDbm; c.alpha = si.alpha; }
