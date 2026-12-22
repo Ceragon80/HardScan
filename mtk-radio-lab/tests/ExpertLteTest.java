@@ -167,6 +167,29 @@ public final class ExpertLteTest {
         c.measuredUntil=6500;c.ri=2;c.tm=4;a.primaryCard=c;
         Painter spatial=paint(snap,0,5);
         check(spatial.labels.containsKey("RI (reported)")&&spatial.labels.containsKey("2")&&!spatial.labels.containsKey("Rank 2"),"RI is not actual Rank");
+        L1CellScan cells=new L1CellScan();
+        java.nio.ByteBuffer f=CaCardTest.frame(IcdScan.CA_MEAS,0).putShort(76,(short)46).putInt(80,200).putShort(244,(short)-105);
+        cells.icd.record(f.array(),f.capacity(),5000);
+        f=CaCardTest.frame(IcdScan.RRC_STATE,0).put(56,(byte)1).put(57,(byte)4).put(58,(byte)0x20);
+        cells.icd.record(f.array(),f.capacity(),5010);
+        int[] n=new int[36];
+        for(int k=0;k<5;k++) {
+            if(k>0)n[k==1?0:1]++;
+            cells.icd.dmfRank("lte_dl_frequency_band",1,5100+k*100);cells.icd.dmfRank("rank_indicator",k==1?0:1,5100+k*100);
+            for(int i=0;i<36;i++)cells.icd.dmfRank("rank_indicator_cnt_"+i%4,n[i],5100+k*100);
+        }
+        ExpertLteEvents was=snap.expertEvents;
+        snap.expertEvents=ExpertLteEvents.capture(cells,6000);
+        for(int page:new int[]{5,6}) {
+            Painter use=paint(snap,0,page);
+            check("0 %".equals(use.samples.get("rank3_use"))&&"0 %".equals(use.samples.get("rank4_use")),"measured zero share "+page);
+            check("n/a".equals(paint(snap,1,page).samples.get("rank3_use")),"no shares from the other SIM");
+        }
+        Painter use=paint(snap,0,5);
+        check("25 %".equals(use.samples.get("rank1_use"))&&"75 %".equals(use.samples.get("rank2_use")),"RI shares");
+        check(UiScreenTrace.accepts("rank1_use","25 % ↺4с")&&UiScreenTrace.accepts("rank1_use","<1 %"),"RI shares in the journal");
+        snap.expertEvents=was;
+        check("n/a".equals(paint(snap,0,5).samples.get("rank1_use")),"no reports is not zero");
         JSONObject event=new JSONObject("{\"source\":\"mtk.live.ui_state\",\"elapsedMs\":1,\"screen\":{\"sim\":1,\"source\":\"modem\",\"pane\":\"lte_cells\",\"values\":{\"ta_em\":{\"shown\":\"n/a\",\"visible\":true},\"private\":{\"shown\":\"123\"}}}}");
         JSONObject values=UiScreenTrace.export(event).getJSONObject("screen").getJSONObject("values");
         check(values.length()==1&&"missing".equals(values.getJSONObject("ta_em").getString("state")),"typed export and n/a");

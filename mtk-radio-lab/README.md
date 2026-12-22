@@ -1,5 +1,9 @@
-# MTK Radio Lab 2.16 · Radio Lab 2
+# MTK Radio Lab 2.17 · Radio Lab 2
 Тестовый регистратор LTE/NR для Android 11+. Пакет `dev.hardscan.radio.lab2`.
+
+## 2.17 · Доли Rank 1–4
+
+- Страница MIMO Spatial показывает Rank 1–4 Usage за 10 с и график за 60 с; Rank 3/4 есть и в матрице DL. Это доли отчётов RI телефона, а не фактические слои. [Подробности](docs/lte-217-rank.md).
 
 ## 2.16 · Поля EM при второй SIM в 2G
 

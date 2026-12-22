@@ -232,9 +232,47 @@ final class ExpertLte {
         pair("TM Mode DL",cField(pc,6,""),"PMI0 · EM",pmi);
         p.observation("pmi0",pmi,y-11*d);
         row("RI (reported)",cField(pc,5,""));
-        grid(new String[]{"Rank 1 Usage","Rank 2 Usage","Rank 3 Usage","Rank 4 Usage"},
-            new String[]{NA,NA,NA,NA},null,41);
-        emptyChart("Rank1 / Rank2 / Rank3 / Rank4 Usage","%");
+        String[] use=new String[4];
+        for(int i=0;i<4;i++)use[i]=rankUse(i);
+        grid(new String[]{"Rank 1 Usage","Rank 2 Usage","Rank 3 Usage","Rank 4 Usage"},use,null,41);
+        for(int i=0;i<4;i++)p.observation("rank"+(i+1)+"_use",use[i],y-10*d);
+        rankChart();
+    }
+
+    /** Share of the RI reports of the last ten seconds on this cell. */
+    private String rankUse(int i) {
+        DmfRank.Usage u=events().rank(slot);
+        int n=u.total();
+        if(n==0)return NA;
+        double v=100.0*u.counts[i]/n;
+        return timed((v>0&&v<1?"<1":Long.toString(Math.round(v)))+" %",u.at);
+    }
+
+    private void rankChart() {
+        legend("Доли отчётов RI телефона: цифры за 10 с, график 60 с · %");
+        int[] colors={BLUE,GREEN,AMBER,RED};
+        for(int i=0;i<4;i++) {
+            float x=w/4*i+12*d;
+            p.rect(x,y+4*d,x+8*d,y+11*d,1*d,colors[i]);
+            text("RI "+(i+1),x+12*d,y+11*d,11,false,TEXT,GraphPainter.LEFT,w/4-28*d);
+        }
+        y+=16*d;
+        float top=y+7*d,height=198*d;plotGrid(top,height);
+        int[][] sec=events().rank(slot).seconds;
+        float step=(w-30*d)/sec.length;
+        boolean any=false;
+        for(int t=0;t<sec.length;t++) {
+            int n=sec[t][0]+sec[t][1]+sec[t][2]+sec[t][3];
+            if(n==0)continue;
+            any=true;
+            float base=top+height,x=20*d+step*t;
+            for(int i=0;i<4;i++) if(sec[t][i]>0) {
+                float up=base-height*sec[t][i]/n;
+                p.rect(x,up,x+step,base,0,colors[i]);base=up;
+            }
+        }
+        if(!any)text(NA,w/2,top+height/2,17,false,DIM,GraphPainter.CENTER,w-10*d);
+        y=top+height+17*d;
     }
     private void matrix(boolean ul) {
         caSummary();
@@ -305,8 +343,11 @@ final class ExpertLte {
         row("Mod. 0/1 · последний блок",combine(m0,m1));
         if(primary) { p.observation("mod_cw0",m0,y-8*d);p.observation("mod_cw1",m1,y-8*d); }
         row("Thpt",sumCw(c));
-        row("Rank3 Usage",NA);
-        row("Rank4 Usage",NA);
+        for(int i=2;i<4;i++) {
+            String use=primary?rankUse(i):NA;
+            row("Rank"+(i+1)+" Usage · отчёты RI",use);
+            if(primary)p.observation("rank"+(i+1)+"_use",use,y-8*d);
+        }
     }
 
     private void carrierMetric(int index,String key,String label,String value) {

@@ -206,6 +206,33 @@ final class IcdScan {
     private final DmfRach dmfRach = new DmfRach();
     void dmfRach(String field, int value, int ps, long nowMs) { dmfRach.accept(field, value, ps, nowMs, rrc, pending); }
 
+    private final DmfRank dmfRank = new DmfRank();
+    void dmfRank(String field, int value, long nowMs) {
+        int band = dmfRank.accept(field, value);
+        if (band >= 0) dmfRank.add(rankSlot(band, nowMs), nowMs);
+    }
+
+    DmfRank.Usage rankUsage(int slot, long now) { return dmfRank.usage(slot, now, emTaEpoch(slot), screenSince); }
+
+    /** RI is reported only in RRC CONNECTED: the one connected SIM whose measured PCell is on this band. */
+    private int rankSlot(int band, long now) {
+        int match = -1;
+        for (int slot = 0; slot < 2; slot++) {
+            Cc pc = emPcell(slot);
+            boolean near = pc != null && now >= ms[slot] && now - ms[slot] <= 4000;
+            double[] own = near ? RadioState.lteBand(pc.earfcn) : null;
+            boolean connected = rrc[slot] == 4;
+            // Without a seen RRC state, no reported CQI in a fresh measurement means the SIM is not connected.
+            boolean unknown = rrc[slot] < 0 && near && pc.raw[1] >= 0;
+            if (!connected && !unknown) continue;
+            if (own == null) return -1;
+            if ((int) own[0] != band) continue;
+            if (match >= 0) return -1;
+            match = slot;
+        }
+        return match >= 0 && rrc[match] == 4 ? match : -1;
+    }
+
     String[] expertRach(int slot,long now,OtaScan ota) {
         String[] out = new String[19];
         if (rlfText[slot]!=null && rlfMs[slot]>=screenSince) out[18]=rlfText[slot];

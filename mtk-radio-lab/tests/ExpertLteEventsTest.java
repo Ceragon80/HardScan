@@ -269,6 +269,64 @@ public final class ExpertLteEventsTest {
         same("n/a",ExpertLteEvents.capture(c,4010).rach(1)[8]);
     }
 
+    private static void ri(L1CellScan c,int band,int ri,int[] counters,long now) {
+        c.icd.dmfRank("lte_dl_frequency_band",band,now);c.icd.dmfRank("rank_indicator",ri,now);
+        for(int i=0;i<36;i++)c.icd.dmfRank("rank_indicator_cnt_"+i%4,counters[i],now);
+    }
+    private static void pcell(L1CellScan c,int slot,int earfcn,int pci,int cqi,long now) {
+        ByteBuffer f=CaCardTest.frame(IcdScan.CA_MEAS,slot).putShort(76,(short)pci).putInt(80,earfcn).putShort(244,(short)-105);
+        f.putShort(252,(short)4).putShort(254,(short)cqi).putShort(256,(short)-1).putShort(258,(short)2);
+        c.icd.record(f.array(),f.capacity(),now);
+    }
+    private static String shares(L1CellScan c,int slot,long now) {
+        return java.util.Arrays.toString(ExpertLteEvents.capture(c,now).rank(slot).counts);
+    }
+
+    /** Old totals of other bands and cells must never enter the shares; only the growth counts. */
+    private static void rankShares() throws Exception {
+        L1CellScan c=new L1CellScan();
+        int[] n=new int[36];n[0]=340;n[1]=2325;n[4]=1940;n[5]=640;
+        icd(c,IcdScan.RRC_STATE,1,1000,1,4,0x20);
+        pcell(c,1,200,46,7,1010);
+        ri(c,1,1,n,1100);
+        same("[0, 0, 0, 0]",shares(c,1,1110));                 // the first block is only a baseline
+        for(int i=0;i<3;i++) { n[1]++;ri(c,1,1,n,1200+i*100); }
+        n[0]++;ri(c,1,0,n,1500);
+        same("[1, 3, 0, 0]",shares(c,1,1510));same("[0, 0, 0, 0]",shares(c,0,1510));
+        n[5]++;ri(c,3,1,n,1600);                               // B3 while the PCell is B1
+        same("[1, 3, 0, 0]",shares(c,1,1610));
+        n[1]++;n[4]++;ri(c,1,1,n,1700);                        // two rows at once
+        n[1]++;ri(c,1,0,n,1800);                               // growth disagrees with the block's RI
+        n[1]=5;ri(c,1,1,n,1900);                               // counters restarted
+        same("[1, 3, 0, 0]",shares(c,1,1910));
+        c.icd.dmfRank("lte_dl_frequency_band",1,1950);c.icd.dmfRank("rank_indicator",1,1950);
+        c.icd.dmfRank("rank_indicator_cnt_0",0,1950);c.icd.dmfRank("rank_indicator_cnt_2",9,1950); // torn text
+        n[1]++;ri(c,1,1,n,2000);
+        same("[1, 4, 0, 0]",shares(c,1,2010));
+        pcell(c,0,200,54,-1,2050);                             // the other SIM idles on the same band
+        n[1]++;ri(c,1,1,n,2100);
+        same("[1, 5, 0, 0]",shares(c,1,2110));
+        pcell(c,0,200,54,9,2150);                              // it reports CQI, its RRC state was not seen
+        n[1]++;ri(c,1,1,n,2200);
+        same("[1, 5, 0, 0]",shares(c,1,2210));
+        icd(c,IcdScan.RRC_STATE,0,2250,1,4,0x20);pcell(c,0,200,54,9,2260);
+        n[1]++;ri(c,1,1,n,2300);                               // both connected on one band
+        same("[1, 5, 0, 0]",shares(c,1,2310));same("[0, 0, 0, 0]",shares(c,0,2310));
+        icd(c,IcdScan.RRC_STATE,0,2320,1,2,3);
+        pcell(c,1,200,46,7,4900);
+        n[1]+=30;ri(c,1,1,n,5000);                             // text was lost for 2.7 s: baseline only
+        same("[1, 5, 0, 0]",shares(c,1,5010));
+        same("[0, 0, 0, 0]",shares(c,1,12500));
+        same("[1, 5, 0, 0]",java.util.Arrays.toString(sum(ExpertLteEvents.capture(c,12500).rank(1).seconds)));
+        c.icd.screenSince=12400;
+        same("[0, 0, 0, 0]",java.util.Arrays.toString(sum(ExpertLteEvents.capture(c,12500).rank(1).seconds)));
+    }
+    private static int[] sum(int[][] seconds) {
+        int[] all=new int[4];
+        for(int[] s:seconds)for(int i=0;i<4;i++)all[i]+=s[i];
+        return all;
+    }
+
     private static void macFailure() {
         L1CellScan cells=new L1CellScan();
         ByteBuffer cfg=CaCardTest.frame(IcdScan.CA_MEAS,0).putShort(76,(short)54)
@@ -292,7 +350,7 @@ public final class ExpertLteEventsTest {
     }
 
     public static void main(String[] args) throws Exception {
-        previousAccess();reportHistory();fieldSequence();storedSib2();linkFailures();handoverSettings();dmfAttempts();macFailure();
+        previousAccess();reportHistory();fieldSequence();storedSib2();linkFailures();handoverSettings();dmfAttempts();rankShares();macFailure();
         L1CellScan cells=new L1CellScan();
         ota(cells,0x2d6,0x2c2,1000,8); // UL-DCCH C1 Measurement Report
         ota(cells,0x2d7,0x2c1,1100,64); // UL-CCCH Connection Request

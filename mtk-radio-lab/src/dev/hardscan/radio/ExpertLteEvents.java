@@ -9,6 +9,7 @@ final class ExpertLteEvents {
     private static final String NA = "n/a";
     static final ExpertLteEvents EMPTY = new ExpertLteEvents(null,0);
     private final String[][] rach = new String[2][];
+    private final DmfRank.Usage[] rank = new DmfRank.Usage[2];
     static final int R9_ROWS=4, R11_ROWS=2;
     private final String[][][] r9=new String[2][R9_ROWS][3], r11=new String[2][R11_ROWS][5];
     private final String[][][] sessions = new String[2][3][7];
@@ -22,6 +23,7 @@ final class ExpertLteEvents {
             rach[slot] = cells==null ? new String[19] : cells.icd.expertRach(slot,now,cells.ota);
             for (int i=0;i<rach[slot].length;i++) if(rach[slot][i]==null) rach[slot][i]=NA;
             for (String[] session:sessions[slot]) java.util.Arrays.fill(session,NA);
+            rank[slot] = cells==null ? new DmfRank.Usage() : cells.icd.rankUsage(slot,now);
             fill(r9[slot],cells,OtaScan.RACH_R9,slot,now);
             fill(r11[slot],cells,OtaScan.RACH_R11,slot,now);
             if(cells==null) continue;
@@ -53,6 +55,8 @@ final class ExpertLteEvents {
         return new ExpertLteEvents(cells,now);
     }
 
+    /** Shares of reported RI on the current cell; the counts are not modified after the capture. */
+    DmfRank.Usage rank(int slot) { return rank[slot]; }
     String[] rach(int slot) { return rach[slot].clone(); }
     String[] r9(int slot,int i) { return r9[slot][i].clone(); }
     String[] r11(int slot,int i) { return r11[slot][i].clone(); }

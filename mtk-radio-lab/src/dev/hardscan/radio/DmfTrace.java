@@ -192,6 +192,9 @@ final class DmfTrace {
                   }
                   this.scheduling.accept(var21, var7, var3, var11, this.parts, this.live);
                   this.powerMcs.accept(var21, var7, var11);
+                  if (this.live && (var21.startsWith("rank_indicator") || var21.equals("lte_dl_frequency_band"))) {
+                     this.cells.icd.dmfRank(var21, var7, this.elapsedClock.getAsLong());
+                  }
                   if (this.live && var21.startsWith("rach_")) {
                      this.cells.icd.dmfRach(var21, var7, this.currentPs, this.elapsedClock.getAsLong());
                   }
