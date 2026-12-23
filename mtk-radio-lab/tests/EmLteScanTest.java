@@ -244,16 +244,23 @@ public final class EmLteScanTest {
     /** The table of EM fields is taken from the modem partition by the name of its image. */
     private static void layout() throws IOException {
         java.io.ByteArrayOutputStream part=new java.io.ByteArrayOutputStream(),out=new java.io.ByteArrayOutputStream();
-        image(part,"md1rom",new byte[1001],true);image(part,"cert1",new byte[33],false);
+        StringBuilder seen=new StringBuilder();
+        image(part,"md1rom",new byte[1001],true);
+        // Unknown padding and a stray magic number between images.
+        part.write(new byte[]{1,2,3,(byte)0x88,0x16,(byte)0x88,0x58,0,0,0,0,0,9});
+        image(part,"cert1",new byte[33],false);part.write(new byte[5000]);
         byte[] text=new byte[70000];
         for(int i=0;i<text.length;i++)text[i]=(byte)(i*7);
         image(part,ModemLayout.NAME,text,true);
-        check(ModemLayout.extract(new java.io.ByteArrayInputStream(part.toByteArray()),ModemLayout.NAME,out)&&java.util.Arrays.equals(text,out.toByteArray()),"image by name");
+        byte[] all=part.toByteArray();
+        check(ModemLayout.extract(new java.io.ByteArrayInputStream(all),ModemLayout.NAME,out,seen)&&java.util.Arrays.equals(text,out.toByteArray()),"image by name "+seen);
+        check(seen.toString().startsWith("0 md1rom 1001\n")&&seen.toString().contains(" cert1 33\n"),"images seen "+seen);
         out.reset();
-        check(!ModemLayout.extract(new java.io.ByteArrayInputStream(part.toByteArray()),"md1_other",out)&&out.size()==0,"no such image");
-        check(!ModemLayout.extract(new java.io.ByteArrayInputStream(new byte[0]),ModemLayout.NAME,out),"no root: empty stream");
+        check(!ModemLayout.extract(new java.io.ByteArrayInputStream(all),"md1_other",out,seen)&&out.size()==0,"no such image");
+        check(seen.toString().endsWith("прочитано байт: "+all.length+"\n"),"all of it was read "+seen+all.length);
+        check(!ModemLayout.extract(new java.io.ByteArrayInputStream(new byte[0]),ModemLayout.NAME,out,seen),"no root: empty stream");
         boolean cut=false;
-        try { ModemLayout.extract(new java.io.ByteArrayInputStream(part.toByteArray(),0,part.size()-9000),ModemLayout.NAME,out); } catch(IOException e) { cut=true; }
+        try { ModemLayout.extract(new java.io.ByteArrayInputStream(all,0,all.length-9000),ModemLayout.NAME,out,seen); } catch(IOException e) { cut=true; }
         check(cut,"a cut image is an error, not a file");
     }
     /** Stages as in a field frame of 23.12.2026: first Msg1 17, last 57, RAR 61, Msg4 79, delay 82; the RNTI is made up. */

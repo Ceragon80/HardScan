@@ -556,7 +556,10 @@ public final class RadioActivity extends Activity {
         new Thread(()->{
             String msg;
             try{msg=ModemLayout.save(this);}catch(Exception e){msg="Раскладка кадров модема: "+e.getMessage();}
-            String m=msg;runOnUiThread(()->note(m));
+            String m=msg;runOnUiThread(()->{
+                state.setText(m);
+                if(!isFinishing())new android.app.AlertDialog.Builder(this).setTitle("Раскладка кадров модема").setMessage(m).setPositiveButton("OK",null).show();
+            });
         }).start();
     }
     private void filterAction(boolean full){
