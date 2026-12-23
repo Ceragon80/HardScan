@@ -419,6 +419,20 @@ public final class EmLteScanTest {
         boolean cut=false;
         try { ModemLayout.extract(new java.io.ByteArrayInputStream(all,0,all.length-9000),ModemLayout.NAME,out,seen); } catch(IOException e) { cut=true; }
         check(cut,"a cut image is an error, not a file");
+        // The dictionary copy: the newest of two, behind a link, next to the debug file that is not it.
+        java.nio.file.Path dir=java.nio.file.Files.createTempDirectory("mddb"),real=java.nio.file.Files.createDirectory(dir.resolve("real")),to=dir.resolve("out.gz");
+        java.nio.file.Files.createSymbolicLink(dir.resolve("mdlog"),real);
+        String[] names={"MDDB_OLD.EDB","MDDB_PHONE_x.EDB","DbgInfo_MDDB_x.EDB.xz"};
+        for(int i=0;i<3;i++) { java.nio.file.Path f=real.resolve(names[i]);java.nio.file.Files.write(f,new byte[]{(byte)i});f.toFile().setLastModified(1000000L*(i+1)); }
+        check(shell(ModemLayout.dictionary(dir.resolve("absent")+" "+dir.resolve("mdlog"),to.toString())).contains("saved 0"),"dictionary saved");
+        try(java.io.InputStream in=new java.util.zip.GZIPInputStream(java.nio.file.Files.newInputStream(to))) { check(in.read()==1&&in.read()<0,"the newest dictionary"); }
+        check(shell(ModemLayout.dictionary(dir.resolve("absent").toString(),to.toString())).trim().equals("none"),"no dictionary");
+    }
+    private static String shell(String command) throws IOException {
+        Process p=new ProcessBuilder("sh","-c",command).redirectErrorStream(true).start();
+        java.io.ByteArrayOutputStream b=new java.io.ByteArrayOutputStream();
+        try(java.io.InputStream in=p.getInputStream()) { for(int c;(c=in.read())>=0;)b.write(c); }
+        return b.toString();
     }
     /** Stages as in a field frame of 23.12.2026: first Msg1 17, last 57, RAR 61, Msg4 79, delay 82; the RNTI is made up. */
     private static ByteBuffer access(int earfcn,int pci,int module,int start,int kind,int result,int reason,int delay,int first,int last,int rar,int msg4) {

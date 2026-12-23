@@ -1,5 +1,9 @@
-# MTK Radio Lab 2.43 · Radio Lab 2
+# MTK Radio Lab 2.44 · Radio Lab 2
 Тестовый регистратор LTE/NR для Android 11+. Пакет `dev.hardscan.radio.lab2`.
+
+## 2.44 · Выгрузка словаря модема
+
+☰ → «Словарь модема (MDDB)» сохраняет в Download сжатую копию `MDDB_*.EDB` из `/data/debuglogger`: имена и поля всех записей модема. Нужна для поиска Frame Timing, CP DL, UL CQI, CS DL и других прочерков. Файл частный: в GitHub не класть.
 
 ## 2.43 · Доли модуляций UL в TDD
 

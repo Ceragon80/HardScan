@@ -331,7 +331,7 @@ public final class RadioActivity extends Activity {
         }
         tiles(box,nrTiles,(int)(38*dp),gap);
         heading(box,"Файлы и сервис",dp);
-        String[] names={"Режим разработчика","Тест скорости · Яндекс","Сохранить журнал (.jsonl)","Сохранить сырой поток (.bin.gz)","Сохранить трек GPS (.kml / .csv)","Google Диск · отправить вручную","Облако · режим и очередь","Диагностика DSP · 20 с"};
+        String[] names={"Режим разработчика","Тест скорости · Яндекс","Сохранить журнал (.jsonl)","Сохранить сырой поток (.bin.gz)","Сохранить трек GPS (.kml / .csv)","Google Диск · отправить вручную","Облако · режим и очередь","Диагностика DSP · 20 с","Словарь модема (MDDB)"};
         TextView[] service=new TextView[names.length];
         for(int i=0;i<names.length;i++) {
             final int action=i;
@@ -514,6 +514,7 @@ public final class RadioActivity extends Activity {
             case 5: driveReport(); break;
             case 6: cloud.open(log); break;
             case 7: recordToggle(true); break;
+            case 8: saveDictionary(); break;
         }
     }
 
@@ -684,6 +685,17 @@ public final class RadioActivity extends Activity {
             String m=msg;runOnUiThread(()->{
                 state.setText(m);
                 if(!isFinishing())new android.app.AlertDialog.Builder(this).setTitle("Раскладка кадров модема").setMessage(m).setPositiveButton("OK",null).show();
+            });
+        }).start();
+    }
+    private void saveDictionary(){
+        state.setText("Копируем словарь модема…");
+        new Thread(()->{
+            String msg;
+            try{msg=ModemLayout.saveDictionary();}catch(Exception e){msg="Словарь модема: "+e.getMessage();}
+            String m=msg;runOnUiThread(()->{
+                state.setText(m);
+                if(!isFinishing())new android.app.AlertDialog.Builder(this).setTitle("Словарь модема").setMessage(m).setPositiveButton("OK",null).show();
             });
         }).start();
     }

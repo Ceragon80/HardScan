@@ -5,6 +5,12 @@
 Версия 1.99: [источники и поля LTE RACH](docs/lte-199-rach.md).
 Версия 1.98: [RB, PMI0 и раздельный RSRQ](docs/lte-198.md).
 
+## 2.44 · Выгрузка словаря модема
+
+☰ → «Словарь модема (MDDB)» сохраняет в Download сжатую копию `MDDB_*.EDB` из `/data/debuglogger`: имена и поля всех записей модема. Нужна для поиска Frame Timing, CP DL, UL CQI, CS DL и других прочерков. Файл частный: в GitHub не класть.
+
+Код: `ModemLayout.saveDictionary`; тест `EmLteScanTest.layout`. Когда файл придёт: `tools/mddb_tool.py FILE l1` и `ps`, искать по именам (timing, cp, cqi, cs, llc, nr) и сверить с потоком записей.
+
 ## 2.43 · Доли модуляций UL в TDD
 
 На TDD-соте (B38) 16Q / 64Q / 256Q Usage и доли QPSK–256QAM UL были прочерком: модем пишет гранты TDD другой записью. Она найдена и читается. [Подробно](docs/lte-243-tdd-grant.md).

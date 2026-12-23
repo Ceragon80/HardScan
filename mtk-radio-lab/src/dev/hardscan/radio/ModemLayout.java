@@ -97,6 +97,21 @@ final class ModemLayout {
         } finally { file.delete(); }
     }
 
+    /** Prints the size and the path of the copy: the newest modem dictionary under the given directories. */
+    static String dictionary(String dirs,String target) {
+        return "f=$(find -L "+dirs+" -type f -name 'MDDB*.EDB' -exec ls -t {} + 2>/dev/null | head -n 1); [ -n \"$f\" ] || { echo none; exit 0; }; "
+            +"echo \"from $f\"; gzip -c \"$f\" > '"+target+"' && gzip -t '"+target+"' && echo \"saved $(($(wc -c < '"+target+"')/1024))\"";
+    }
+
+    /** The modem's own dictionary of trace names and fields, left by the system's logger; copied, never changed. */
+    static String saveDictionary() throws IOException {
+        String name="MDDB_"+System.currentTimeMillis()+".EDB.gz";
+        String said=ModemFilter.su(dictionary("/data/debuglogger /data/mdlog","/sdcard/Download/"+name),60,2000).trim();
+        int at=said.lastIndexOf("saved ");
+        if(at>=0)return "Словарь модема сохранён: Download/"+name+" · "+said.substring(at+6).trim()+" КБ";
+        return said.endsWith("none")?"Словарь модема не найден в /data/debuglogger. Сделайте один замер и повторите.":"Не удалось сохранить словарь модема: "+said;
+    }
+
     private static String store(File file,String name,String message) throws IOException {
         String said=ModemFilter.su("cp '"+file.getAbsolutePath()+"' /sdcard/Download/"+name+" && echo saved",20,2000);
         if(!said.contains("saved"))throw new IOException("не удалось сохранить: "+said.trim());
