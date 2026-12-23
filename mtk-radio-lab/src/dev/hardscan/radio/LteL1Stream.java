@@ -17,7 +17,7 @@ import java.util.TreeMap;
  * Byte 0 of each decoded trace holds the SIM index (bits 0-1, equal to the SIM slot) and the carrier (bits 2-4/2-7).
  */
 final class LteL1Stream {
-    static final int UL_GRANT = 0x19f8;
+    static final int UL_GRANT = 0x19f8, UL_GRANT_TDD = 0x19f7;
     static final int RX_INFO = 0x1c0e, CRC_FAIL = 0x1c1d, OS_RSRP = 0xb041, TB_INFO = 0xb304, SNR_BLER = 0xb311;
     private static final int[][] LENGTHS = {{RX_INFO, 14}, {CRC_FAIL, 17}, {OS_RSRP, 9}, {TB_INFO, 20}, {SNR_BLER, 10}};
 
@@ -127,8 +127,9 @@ final class LteL1Stream {
             }
             return;
         }
-        if (id == UL_GRANT && normalHead && need == 10) {
+        if ((id == UL_GRANT && need == 10 || id == UL_GRANT_TDD && need == 11) && normalHead) {
             // SIM as 1 and 2, carrier as 2 and 3: blocks and RB per second equal both uplinks of EM 16735.
+            // TDD (B38) has a record of its own with one more byte at the end: 108 of 108 sizes fit their MCS and RB.
             // Byte 3 is set with MCS 29 on a few RB: no block of data, only channel reports are asked for.
             int cc = (p[4] & 7) - 2;
             if ((p[2] == 1 || p[2] == 2) && p[3] == 0 && (cc == 0 || cc == 1)) modulation[p[2] - 1].add(true, cc, p[7] & 255, 8 * (int) u(5, 2), p[9] & 255, nowMs);

@@ -1,5 +1,9 @@
-# MTK Radio Lab 2.42 · Radio Lab 2
+# MTK Radio Lab 2.43 · Radio Lab 2
 Тестовый регистратор LTE/NR для Android 11+. Пакет `dev.hardscan.radio.lab2`.
+
+## 2.43 · Доли модуляций UL в TDD
+
+На TDD-соте (B38) 16Q / 64Q / 256Q Usage и доли QPSK–256QAM UL были прочерком: модем пишет гранты TDD другой записью. Она найдена и читается. [Подробно](docs/lte-243-tdd-grant.md).
 
 ## 2.42 · 5G, автоматическое подключение
 

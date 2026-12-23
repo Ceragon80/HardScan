@@ -2,7 +2,7 @@ package dev.hardscan.radio;
 
 /**
  * Transport blocks per modulation, second and carrier of one SIM, from two DSP records that name the SIM and the carrier:
- * 0x1c0e (one per received PDSCH: MCS and size) and 0x19f8 (one per uplink grant: MCS, size and RB).
+ * 0x1c0e (one per received PDSCH: MCS and size) and 0x19f8, in TDD 0x19f7 (one per uplink grant: MCS, size and RB).
  * Repetitions (MCS 29-31) say nothing about their modulation and are counted apart.
  */
 final class LteModulation {

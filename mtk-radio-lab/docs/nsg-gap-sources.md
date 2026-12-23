@@ -63,7 +63,7 @@ ICD 0x7006, 0x7082, 0x700A, 0x700D, 0x7014, 0x7581, 0x7582 отсутствую�
 | EUTRA Sessions | QCI, BearerID без сообщения NAS | DMF `qci` + `eps_bearer_id`, сделано в 2.31 |
 | MIMO Spatial | доли Rank 1/2 по секундам | на экране с 2.17: прирост DMF `rank_indicator_cnt_0..3`, [подробности](lte-217-rank.md) |
 | Dedicated Mode | доли QPSK/16/64/256QAM DL | DSP `0x1c0e`, сделано в 2.21 ([раскладка](lte-221-signaling-modulation.md)) |
-| Dedicated Mode, CA Matrix UL | доли модуляций UL | DSP `0x19f8`, сделано в 2.21 |
+| Dedicated Mode, CA Matrix UL | доли модуляций UL | DSP `0x19f8`, сделано в 2.21; TDD — `0x19f7`, с 2.43 |
 | CA Matrix UL | Antennas | UE Capability, сделано в 2.29 ([подробности](lte-229-ul-antennas-hopping.md)) |
 | Шапка, Cell Configurations | TAC, ECellID, PLMN, полоса | ICD `0x5c401`, EM 16680 и 16794 (2.36), MIPC, Android ([подробности](lte-236-identity-mac.md)) |
 | CA Matrix UL | SR: запросы, передачи, сбои, период | EM 16715, сделано в 2.37 ([подробности](lte-237-charts-sr.md)) |

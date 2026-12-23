@@ -572,6 +572,15 @@ public final class EmLteScanTest {
         check(LteTbs.fits(false,true,13,39232,0)&&!LteTbs.fits(false,false,13,39232,0)&&LteTbs.fits(false,false,20,39232,0),"DL tables");
         check(LteTbs.named(true,false,18)==LteTbs.QAM16&&LteTbs.named(true,true,6)==LteTbs.QAM16&&LteTbs.named(false,true,20)==LteTbs.QAM256
             &&LteTbs.named(false,false,28)==LteTbs.QAM64&&LteTbs.named(false,false,29)==LteTbs.RETX,"names");
+        // The same grant as the FDD record and as the longer TDD one; a TDD id with the FDD length is not a grant.
+        for(int[] g:new int[][]{{0xf8,10,100},{0xf7,11,100},{0xf7,10,0}}) {
+            LteL1Stream l1=new LteL1Stream();
+            int[] r={g[0],0x19,1,0,10,133,0,18,0,3,4};
+            for(int c:new int[]{1,g[1]})l1.accept(c,10000);
+            for(int k=0;k<g[1];k++)l1.accept(r[k],10000);
+            double q=l1.modulation[0].shares(0,10500).percent(0,true,LteTbs.QAM16,59,59);
+            check(g[2]==0?Double.isNaN(q):q==g[2],"grant record "+g[0]+"/"+g[1]);
+        }
         StringBuilder out=new StringBuilder();
         LteModulation m=new LteModulation(2,out);
         for(int i=0;i<3;i++)m.add(true,0,18,1064,3,10000);
