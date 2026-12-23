@@ -61,11 +61,37 @@ final class EmLteScan {
         int dlRb=RadioState.NONE,bler=RadioState.NONE,blocks,dlBlocks;
         int ulMcs=RadioState.NONE,ulMod=RadioState.NONE,ulRb=RadioState.NONE,ulBlocks=RadioState.NONE,ulRetx=RadioState.NONE;
         final int[] rsrq={RadioState.NONE,RadioState.NONE};
+        /** Transmit power, dBm, of the last report that had this channel; PUCCH and headroom exist on the PCell only. */
+        final Power pusch=new Power(),pucch=new Power(),srs=new Power(),phr=new Power();
 
         /** Two antenna ports carry one layer per codeword (TS 36.211 6.3.3); with four ports it would be a guess. */
         int rank() { return ports!=1&&ports!=2||dlBlocks<=0?RadioState.NONE:ports==2&&mcs[1]!=RadioState.NONE?2:1; }
     }
     static final int CARRIERS=5, UL_CARRIERS=2;
+
+    /**
+     * Four i16 at the head of an uplink block: PRACH, PUCCH, PUSCH, SRS in dBm, -50 when the channel was silent.
+     * On two captures PUSCH equals DSP 0x16cd within 1 dB in 272 of 272 pairs and PUCCH in 257 of 274; PRACH is there
+     * after every RRC Connection Request; SRS only while RRC has SRS configured. At +10 is the headroom of the PHR.
+     */
+    static final class Power {
+        int dbm=RadioState.NONE;
+        long at;
+        void set(int v,long now) { dbm=v;at=now; }
+        void set(Power old) { dbm=old.dbm;at=old.at; }
+    }
+    private static boolean sent(int dbm) { return dbm>-50&&dbm<=33; }
+    /** Byte 1192 was 1 in every real uplink block; an empty block must not read as 0 dBm. */
+    private boolean powers(int u) { return u16(1192+u)==1; }
+
+    /** Last random access of the SIM and the cell it was on. */
+    static final class Prach { int dbm,earfcn,pci;long at; }
+    private final Prach[] prach=new Prach[2];
+    /** On the cell this SIM is on by its last report, or null. */
+    Prach prach(int slot,long since) {
+        Prach p=prach[slot];
+        return p==null||p.at<since||seenCell[slot]!=p.earfcn*1000L+p.pci?null:p;
+    }
 
     /** Source module of 16735 at offset 8: 774 = SIM1, 775 = SIM2 in all 335 frames of four P34 captures. */
     private static final int EL1_SIM1=774;
@@ -151,6 +177,12 @@ final class EmLteScan {
         int source=u32(8)-EL1_SIM1;
         boolean named=source==0||source==1;
         if(named) { seenCell[source]=earfcn*1000L+pci;seenAt[source]=now; }
+        boolean prachNews=named&&ulCarriers>=1&&(frame[71]&255)==0&&powers(0)&&sent(s16(1184));
+        if(prachNews) {
+            Prach p=new Prach();
+            p.dbm=s16(1184);p.earfcn=earfcn;p.pci=pci;p.at=now;
+            prach[source]=p;
+        }
         int slot=!named?icd.emTaSlot(earfcn,pci,now):icd.emPcellNow(source,earfcn,pci,now)||icd.caNamesPcell(source,earfcn,pci,now)?source:-1;
         // The frame names SIM and cell; blocks on the cell that ICD last named need no fresh measurement of it.
         if(slot<0 && named && u16(272)>0 && icd.emPcellKept(source,earfcn,pci))slot=source;
@@ -187,7 +219,7 @@ final class EmLteScan {
         for(int i=0;i<carriers;i++)if(i==0||filled(i))next.cc[i]=carrier(i,ulCarriers,now,old==null?null:old.cc[i]);
         next.at=now;
         phy[slot]=next;
-        if(!goodDl&&!goodUl&&!goodPmi&&!portsNews&&carriers==1)return;
+        if(!goodDl&&!goodUl&&!goodPmi&&!portsNews&&!prachNews&&carriers==1)return;
         pending.append("{\"source\":\"%SRC%.lte_em_phy\",\"sim\":").append(slot+1)
             .append(",\"elapsedMs\":").append(now).append(",\"earfcn\":").append(earfcn)
             .append(",\"pci\":").append(pci);
@@ -202,6 +234,8 @@ final class EmLteScan {
             field("ulBlocks",next.ulBlocks);field("ulRetxBlocks",next.ulRetx);
         }
         if(goodPorts)field("enbTxPorts",ports);
+        if(prachNews)field("prachDbm",s16(1184));
+        if(carriers==1&&next.cc[0]!=null)powerJournal(next.cc[0]);
         if(carriers>1) {
             pending.append(",\"carriers\":[");
             for(int i=0;i<carriers;i++)if(next.cc[i]!=null)journal(next.cc[i],i);
@@ -253,6 +287,16 @@ final class EmLteScan {
         if(channel>0&&channel<65535)c.ulEarfcn=channel;
         c.ulBps=8L*u32(1200+u);
         int blocks=u16(1208+u),ulRb=u16(1206+u),retx=u16(1298+u);
+        boolean power=powers(u);
+        // An SCell without blocks still names a PUSCH power: it is a calculation, nothing was sent.
+        if(power&&sent(s16(1188+u))&&(ulIndex==0||blocks>0))c.pusch.set(s16(1188+u),now);
+        else if(old!=null)c.pusch.set(old.pusch);
+        if(power&&ulIndex==0&&sent(s16(1186)))c.pucch.set(s16(1186),now);
+        else if(old!=null)c.pucch.set(old.pucch);
+        if(power&&sent(s16(1190+u)))c.srs.set(s16(1190+u),now);
+        else if(old!=null)c.srs.set(old.srs);
+        if(power&&ulIndex==0&&sent(s16(1188))&&s16(1194)>=-23&&s16(1194)<=40)c.phr.set(s16(1194),now);
+        else if(old!=null)c.phr.set(old.phr);
         if(blocks>0&&ulRb>0&&ulRb<=100) {
             c.ulAt=now;c.ulRb=ulRb;
             if(u16(1204+u)<=31)c.ulMcs=u16(1204+u);
@@ -262,6 +306,13 @@ final class EmLteScan {
             c.ulAt=old.ulAt;c.ulRb=old.ulRb;c.ulMcs=old.ulMcs;c.ulMod=old.ulMod;c.ulBlocks=old.ulBlocks;c.ulRetx=old.ulRetx;
         }
         return c;
+    }
+
+    private void powerJournal(Cc c) {
+        if(c.pusch.at==c.at)field("puschDbm",c.pusch.dbm);
+        if(c.pucch.at==c.at)field("pucchDbm",c.pucch.dbm);
+        if(c.srs.at==c.at)field("srsDbm",c.srs.dbm);
+        if(c.phr.at==c.at)field("phrDb",c.phr.dbm);
     }
 
     private void journal(Cc c,int i) {
@@ -276,6 +327,7 @@ final class EmLteScan {
         if(c.ul) {
             field("ulEarfcn",c.ulEarfcn);
             pending.append(",\"ulBps\":").append(c.ulBps);
+            powerJournal(c);
             if(c.ulAt==c.at) {
                 field("ulRb",c.ulRb);field("ulMcs",c.ulMcs);field("ulModCode",c.ulMod);
                 field("ulBlocks",c.ulBlocks);field("ulRetxBlocks",c.ulRetx);

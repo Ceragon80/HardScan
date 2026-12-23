@@ -23,6 +23,13 @@ final class ExpertLteEvents {
             Collections.unmodifiableList(cells.ota.expertSignal(1)));
         for (int slot=0;slot<2;slot++) {
             rach[slot] = cells==null ? new String[19] : cells.icd.expertRach(slot,now,cells.ota);
+            EmLteScan.Prach sent = cells==null ? null : cells.em.prach(slot,cells.icd.screenSince);
+            if (sent!=null && now>=sent.at) {
+                String v=sent.dbm+" dBm"+(now-sent.at<=3000 ? "" : " ↺"+(now-sent.at)/1000+"с");
+                if (rach[slot][5]==null) rach[slot][5]=v;
+                // Of several preambles the frame keeps the last one, each louder than the one before.
+                if (rach[slot][4]==null && cells.icd.singlePreamble(slot,sent.at)) rach[slot][4]=v;
+            }
             for (int i=0;i<rach[slot].length;i++) if(rach[slot][i]==null) rach[slot][i]=NA;
             for (String[] session:sessions[slot]) java.util.Arrays.fill(session,NA);
             rank[slot] = cells==null ? new DmfRank.Usage() : cells.icd.rankUsage(slot,now);

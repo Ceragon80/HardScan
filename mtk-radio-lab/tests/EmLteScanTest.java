@@ -176,6 +176,45 @@ public final class EmLteScanTest {
         ExpertLte.draw(p,s,null,1,9,320,1);
         return n[0];
     }
+    private static ByteBuffer power(ByteBuffer b,int k,int prach,int pucch,int pusch,int srs,int phr) {
+        int u=1184+244*k;
+        return b.putShort(u,(short)prach).putShort(u+2,(short)pucch).putShort(u+4,(short)pusch).putShort(u+6,(short)srs)
+            .putShort(u+8,(short)1).putShort(u+10,(short)phr);
+    }
+    /** Heads of the uplink blocks as in field frames of 22 and 23.12.2026. */
+    private static void powers() throws IOException {
+        L1CellScan c=new L1CellScan();
+        cc(c,1,3048,432,1000);
+        send(c,aggregated(true),1010);
+        EmLteScan.Cc[] cc=RadioState.update(c,null,1,1020).sims[1].emPhy.cc;
+        check(cc[0].pusch.dbm==RadioState.NONE&&cc[0].phr.dbm==RadioState.NONE&&c.em.prach(1,0)==null,"an unfilled head is not 0 dBm");
+        send(c,power(power(aggregated(true),0,-50,9,22,23,4),1,-50,-50,23,21,0),1100);
+        RadioState.Snap s=RadioState.update(c,null,1,1110);
+        cc=s.sims[1].emPhy.cc;
+        check(cc[0].pusch.dbm==22&&cc[0].pucch.dbm==9&&cc[0].srs.dbm==23&&cc[0].phr.dbm==4,"PCell power");
+        check(cc[1].pusch.dbm==23&&cc[1].srs.dbm==21&&cc[1].pucch.dbm==RadioState.NONE&&cc[1].phr.dbm==RadioState.NONE,"SCell power");
+        check(c.em.prach(1,0)==null,"-50 is silence, not a preamble");
+        ExpertLteTest.Painter p=ExpertLteTest.paint(s,1,4);
+        for(String[] v:new String[][]{{"cc0_ul_pusch","22 dBm"},{"cc1_ul_pusch","23 dBm"},{"pucch","9 dBm"},{"cc1_ul_srs","21 dBm"},{"cc0_ul_phr","4 dB"},{"cc1_ul_phr","n/a"}}) {
+            check(v[1].equals(p.samples.get(v[0])),v[0]+" "+p.samples.get(v[0]));
+            check(UiScreenTrace.accepts(v[0],v[1]),"journal "+v[0]);
+        }
+        StringWriter out=new StringWriter();c.em.flush(out,"t");
+        check(out.toString().contains("\"puschDbm\":23,\"srsDbm\":21"),"journal "+out);
+        // The SCell sent no block: its PUSCH number is only calculated, the last real one keeps its age.
+        send(c,power(power(aggregated(false),0,-50,9,-50,-50,0),1,-50,-50,17,-50,0),5200);
+        cc=RadioState.update(c,null,1,5210).sims[1].emPhy.cc;
+        check(cc[1].pusch.dbm==23&&cc[1].pusch.at==1100&&cc[0].pusch.dbm==22&&cc[0].pusch.at==1100&&cc[0].phr.at==1100,"silence keeps the old value and its time");
+        // PRACH: last preamble of this SIM on this cell.
+        c=new L1CellScan();
+        cc(c,0,525,54,1000);
+        send(c,power(phy(525,54,6,3,0,true).putInt(8,774),0,16,5,23,-50,-3),1010);
+        check(c.em.prach(0,0).dbm==16&&c.em.prach(1,0)==null&&c.em.prach(0,1011)==null,"PRACH power");
+        String[] r=RadioState.update(c,null,0,1020).expertEvents.rach(0);
+        check(r[5].equals("16 dBm")&&r[4].equals("n/a"),"several preambles or unknown: current only "+r[4]+r[5]);
+        send(c,power(phy(525,55,6,3,0,true).putInt(8,774),0,-50,5,23,-50,-3),1100);
+        check(c.em.prach(0,0)==null,"another cell");
+    }
     private static void aggregation() throws IOException {
         L1CellScan c=new L1CellScan();
         cc(c,1,3048,432,1000);
@@ -332,7 +371,7 @@ public final class EmLteScanTest {
 
     public static void main(String[] args) throws Exception {
         phyAndRx();
-        aggregation();
+        aggregation();powers();
         partialAggregation();phyDetails();
         namedSim();
         secondaryCarrierRefresh();

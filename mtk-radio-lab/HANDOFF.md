@@ -5,6 +5,10 @@
 Версия 1.99: [источники и поля LTE RACH](docs/lte-199-rach.md).
 Версия 1.98: [RB, PMI0 и раздельный RSRQ](docs/lte-198.md).
 
+## 2.24 · Мощность передачи по каждой частоте
+
+CA Matrix UL показывает PUSCH и SRS для PCell и SCell, PUCCH и запас мощности. На экране RACH есть мощность преамбулы. [Подробности и доказательства](docs/lte-224-tx-power.md).
+
 ## 2.23 · Быстрые TAC и ECellID, APN, IP, IMSI, TMSI
 
 TAC, ECellID и PLMN видны в первые секунды, а не после отчёта о смене соты. На экранах Cell Configurations и EUTRA Sessions есть GUTI, TMSI, IMSI, APN, IP и P-CSCF; в журнал они не пишутся. [Подробности и доказательства](docs/lte-223-identity.md).

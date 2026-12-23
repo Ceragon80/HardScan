@@ -1,5 +1,9 @@
-# MTK Radio Lab 2.23 · Radio Lab 2
+# MTK Radio Lab 2.24 · Radio Lab 2
 Тестовый регистратор LTE/NR для Android 11+. Пакет `dev.hardscan.radio.lab2`.
+
+## 2.24 · Мощность передачи по каждой частоте
+
+CA Matrix UL показывает PUSCH и SRS для PCell и SCell, PUCCH и запас мощности. На экране RACH есть мощность преамбулы. [Подробности и доказательства](docs/lte-224-tx-power.md).
 
 ## 2.23 · Быстрые TAC и ECellID, APN, IP, IMSI, TMSI
 

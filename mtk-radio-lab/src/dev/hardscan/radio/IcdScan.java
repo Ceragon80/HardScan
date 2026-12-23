@@ -234,6 +234,12 @@ final class IcdScan {
         return match;
     }
 
+    /** The access that ended just before this time succeeded with its first preamble. */
+    boolean singlePreamble(int slot,long at) {
+        DmfRach.Shown a=dmfRach.shown(slot,Math.max(screenSince,at-1600));
+        return a!=null && a.at<=at+150 && a.tries==1 && a.result==0;
+    }
+
     String[] expertRach(int slot,long now,OtaScan ota) {
         String[] out = new String[19];
         if (rlfText[slot]!=null && rlfMs[slot]>=screenSince) out[18]=rlfText[slot];

@@ -342,6 +342,16 @@ final class ExpertLte {
         long at=pucch?t.pucchAt:t.puschAt;
         return at<s.displaySince?NA:timed(metric(pucch?t.pucch:t.pusch," dBm"),at);
     }
+    /** 0 PUSCH, 1 PUCCH, 2 SRS, 3 power headroom of one uplink carrier; on the PCell the newer of DSP and EM. */
+    private String txPower(int i,int kind) {
+        EmLteScan.Cc e=em(i);
+        EmLteScan.Power q=e==null||!e.ul?null:kind==0?e.pusch:kind==1?e.pucch:kind==2?e.srs:e.phr;
+        String v=q==null?NA:recent(metric(q.dbm,kind==3?" dB":" dBm"),q.at);
+        if(i!=0||kind>1)return v;
+        LteL1Stream.Tx t=s.tx;
+        String dsp=tx(kind==1);
+        return NA.equals(dsp)||!NA.equals(v)&&t!=null&&q.at>(kind==1?t.pucchAt:t.puschAt)?v:dsp;
+    }
     private static String[] splitRx(String r) {
         String[] a={NA,NA,NA,NA};
         if(r==null)return a;
@@ -488,12 +498,16 @@ final class ExpertLte {
         caSummary();
         carrierRoster();
         if(ul) {
-            legend("Мощность и повторы · SIM");
-            String pusch=tx(false),pucch=tx(true);
-            row("TxPower · PUSCH SIM",pusch);
-            p.observation("pusch",pusch,y-8*d);
-            row("TxPower · PUCCH SIM",pucch);
-            p.observation("pucch",pucch,y-8*d);
+            legend("Мощность передачи по несущим");
+            int[] up=uplinkCarriers();
+            if(up.length>1)tableHead("",DIM,names(up.length));
+            carrierRow("PUSCH TxPower",up,null,i->txPower(i,0));
+            p.observation("pusch",txPower(0,0),y-6*d);
+            carrierRow("PUCCH TxPower",up,null,i->txPower(i,1));
+            p.observation("pucch",txPower(0,1),y-6*d);
+            carrierRow("SRS TxPower",up,"ul_srs",i->txPower(i,2));
+            carrierRow("PHR",up,"ul_phr",i->txPower(i,3));
+            y+=6*d;
             String rlc=timed(val(s.rlcRetx),s.rlcRetxAt);
             row("Повторы PDU · RLC UL · SIM",rlc);
             p.observation("rlc_retx",rlc,y-8*d);
@@ -584,7 +598,7 @@ final class ExpertLte {
         carrierRow("EARFCN",cols,null,i->ulChannel(i));
         carrierRow("Band/Width",cols,null,i->bandWidth(frequency(i),ulWidth(i)," / "));
         p.observation("cc0_ul_bandwidth",band()+" / "+ulWidth(0),y-6*d);
-        carrierRow("TxPower",cols,null,i->i==0?tx(false):NA);
+        carrierRow("TxPower",cols,"ul_pusch",i->txPower(i,0));
         carrierRow("ReTx Rate",cols,null,i->ulField(i,0));
         p.observation("ul_retx",ulField(0,0),y-6*d);
         carrierRow("RB",cols,null,i->ulField(i,1));
@@ -703,7 +717,7 @@ final class ExpertLte {
     private void cells() {
         row("LTE Band",band());row("Antenna eNB Tx/Dev. Rx",antennas(0));
         row("EARFCN/Freq DL",dlFreq());row("Bandwidth",bw());bwSource();row("Carrier RSSI",held("RSSI",s.rssi," dBm"));
-        row("PUSCH/PUCCH TxPower",tx(false),tx(true));row("PDSCH BLER · SIM",held("BLER DL",s.blerDl," %"));
+        row("PUSCH/PUCCH TxPower",txPower(0,0),txPower(0,1));row("PDSCH BLER · SIM",held("BLER DL",s.blerDl," %"));
         String ta=timed(positive(s.emMacTa),s.emMacTaAt);
         row("Timing Advance · EM MAC",ta);
         p.observation("ta_em",ta,y-8*d);
@@ -815,7 +829,7 @@ final class ExpertLte {
     }
     private void dedicated() {
         grid(new String[]{"Norm DL CP","Ext DL CP","UL CP · SIB2"},new String[]{NA,NA,at(events().rach(slot),14)},null,42);
-        grid(new String[]{"RS SINR","PUSCH TxPower","PUCCH TxPower"},new String[]{held("SINR",s.sinr," dB"),tx(false),tx(true)},null,42);
+        grid(new String[]{"RS SINR","PUSCH TxPower","PUCCH TxPower"},new String[]{held("SINR",s.sinr," dB"),txPower(0,0),txPower(0,1)},null,42);
         modGrid(false);
         modGrid(true);
         legend("Новые блоки за 5 с · повторы не считаются");
