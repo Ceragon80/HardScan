@@ -23,7 +23,7 @@ final class RrcTree {
     static final String HIDDEN="скрыто";
     private static final Pattern PRIVATE=Pattern.compile("^imei|^(coarse|waypoint)?location(info|coordinates|report|-r)|ellipsoid|velocity|^heightue|gnss-tod"
         +"|ssid|^bt-(addr|name)|^w(lan|t)-(mac|name|id)|ike-identity|ip-address|callerid",Pattern.CASE_INSENSITIVE);
-    private static final int LINES=4000, DEPTH=80;
+    private static final int LINES=4000, ALL_LINES=60000, DEPTH=80;
 
     private static final class Node {
         char kind;
@@ -82,11 +82,17 @@ final class RrcTree {
     }
 
     /** null when the channel has no definition; a message that ends early keeps the part read before the error. */
-    String text(int type,byte[] data) {
+    String text(int type,byte[] data) { return text(type,data,LINES); }
+
+    /** Of a capability every combination matters: with several bands it takes more lines than a screen should hold. */
+    String whole(int type,byte[] data) { return text(type,data,ALL_LINES); }
+
+    private String text(int type,byte[] data,int limit) {
         Integer root=roots.get(type);
         if(root==null)return null;
         StringBuilder out=new StringBuilder();
         Reader r=new Reader(data,out);
+        r.limit=limit;
         try { r.value(root,"",0,false); }
         catch(RuntimeException e) { out.append(out.length()>0&&out.charAt(out.length()-1)!='\n'?"\n":"").append("… дальше не разобрано\n"); }
         return out.toString();
@@ -96,7 +102,7 @@ final class RrcTree {
     static volatile RrcTree shared;
 
     /** "1,3,7,…,66" of UE-EUTRA-Capability, or null. A band above 64 is written as 64 with its number in the v9e0 list. */
-    String bands(byte[] capability) { return bandsOf(text(0x2c4,capability)); }
+    String bands(byte[] capability) { return bandsOf(whole(0x2c4,capability)); }
 
     /**
      * PUSCH ports the phone can use: 1 without supportedMIMO-CapabilityUL in any band combination (TS 36.306),
@@ -138,7 +144,7 @@ final class RrcTree {
     private final class Reader {
         private final byte[] data;
         private final StringBuilder out;
-        private int pos,lines;
+        private int pos,lines,limit=LINES;
         Reader(byte[] data,StringBuilder out) { this.data=data;this.out=out; }
 
         private long bits(int n) {
@@ -173,7 +179,7 @@ final class RrcTree {
             return b;
         }
         private void line(int depth,String s) {
-            if(++lines>LINES)throw new IllegalStateException("too long");
+            if(++lines>limit)throw new IllegalStateException("too long");
             for(int i=0;i<depth;i++)out.append("  ");
             out.append(s).append('\n');
         }
@@ -259,7 +265,7 @@ final class RrcTree {
 
         private void nested(byte[] b,int ref,String name,int depth,boolean hide) {
             Reader r=new Reader(b,out);
-            r.lines=lines;
+            r.lines=lines;r.limit=limit;
             r.value(ref,name,depth,hide);
             lines=r.lines;
         }

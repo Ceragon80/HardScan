@@ -419,7 +419,7 @@ final class OtaScan {
         if (type == 0x321 && expertNasModule(module) && (name.equals("Attach Request") || name.equals("Detach Request") && LteNas.detachesEps(r, d, n)))
             synchronized (recent) { expertBearer[slot].clear(); }
         if (type == 0x2c4 && expertRrcModule(module) && RrcTree.shared != null) {
-            String capability = RrcTree.shared.text(type, java.util.Arrays.copyOfRange(r, d, d + n)), got = RrcTree.bandsOf(capability);
+            String capability = RrcTree.shared.whole(type, java.util.Arrays.copyOfRange(r, d, d + n)), got = RrcTree.bandsOf(capability);
             int ports = RrcTree.ulPorts(capability);
             if (ports > 0) { extra += ",\"ulPorts\":" + ports; ulPorts = ports; if (UeProfile.keepUl(slot, ports)) SibCache.changed(); }
             if (got != null) {

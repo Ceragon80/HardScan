@@ -18,6 +18,8 @@ import org.json.*;
 
 public final class RadioActivity extends Activity {
     private final ScheduledExecutorService worker=Executors.newSingleThreadScheduledExecutor();
+    /** Saving files: the worker is taken by the capture for as long as the modem is connected. */
+    private final ExecutorService files=Executors.newSingleThreadExecutor();
     private final Handler ui=new Handler(Looper.getMainLooper());
     private volatile int generation;
     private ScheduledFuture<?> loop;
@@ -388,8 +390,8 @@ public final class RadioActivity extends Activity {
         switch(action){
             case 0: setDevMode(true); break;
             case 1: speedTestButton.performClick(); break;
-            case 2: if(export.isEnabled())export.performClick();else note("Журнала ещё нет: сначала сделайте замер"); break;
-            case 3: if(exportRaw.isEnabled())exportRaw.performClick();else note("Сырого потока ещё нет: сначала сделайте замер"); break;
+            case 2: if(export.isEnabled())export.performClick();else note(liveSession!=null&&liveSession.recording()?"Идёт запись: сначала завершите её":"Журнала ещё нет: сначала сделайте замер"); break;
+            case 3: if(exportRaw.isEnabled())exportRaw.performClick();else note(liveSession!=null&&liveSession.recording()?"Идёт запись: сначала завершите её":"Сырого потока ещё нет: сначала сделайте замер"); break;
             case 4: exportTrack.performClick(); break;
             case 5: driveReport(); break;
             case 6: cloud.open(log); break;
@@ -758,7 +760,7 @@ public final class RadioActivity extends Activity {
         clearSpeedTestBack();
         if(speedTest!=null)speedTest.releaseWebView();
         if(liveSession!=null)liveSession.requestStop("activity_destroyed");
-        stop();generation++;worker.shutdown();super.onDestroy();
+        stop();generation++;worker.shutdown();files.shutdown();super.onDestroy();
     }
     private void live(int seconds){live(seconds,false);}
     /** monitor: «Подключиться» — the stream goes to the screen, the files only while «Запись» is on. */
@@ -833,7 +835,7 @@ public final class RadioActivity extends Activity {
     private void saveParts(android.net.Uri tree){
         File f=splitSource;
         if(f==null)return;
-        worker.execute(()->{try{
+        files.execute(()->{try{
             android.net.Uri dir=android.provider.DocumentsContract.buildDocumentUriUsingTree(tree,android.provider.DocumentsContract.getTreeDocumentId(tree));
             List<long[]> parts=FileSplit.parts(f,FileSplit.LIMIT);
             StringBuilder names=new StringBuilder();
@@ -847,8 +849,8 @@ public final class RadioActivity extends Activity {
                 }
                 names.append(names.length()==0?"":", ").append(name.substring(name.lastIndexOf(".part")+1));
             }
-            ui.post(()->state.setText("Сохранено частями ("+parts.size()+"): "+f.getName()+" · "+names));
-        }catch(Exception e){ui.post(()->state.setText("Ошибка экспорта: "+e));}});
+            ui.post(()->note("Сохранено частями ("+parts.size()+"): "+f.getName()+" · "+names));
+        }catch(Exception e){ui.post(()->note("Ошибка экспорта: "+e));}});
     }
     @Override protected void onActivityResult(int code,int result,Intent intent){
         super.onActivityResult(code,result,intent);
@@ -859,9 +861,9 @@ public final class RadioActivity extends Activity {
         if(code!=SAVE && code!=SAVE_RAW && code!=SAVE_KML && code!=SAVE_CSV)return;
         File source=code==SAVE_RAW?rawFile():code==SAVE_KML?trackFile(true):code==SAVE_CSV?trackFile(false):log;
         if(source==null)return;
-        worker.execute(()->{try(OutputStream out=getContentResolver().openOutputStream(intent.getData(),"wt")){
+        files.execute(()->{try(OutputStream out=getContentResolver().openOutputStream(intent.getData(),"wt")){
             if(out==null)throw new IOException("Файл недоступен");Files.copy(source.toPath(),out);
-            ui.post(()->state.setText("Журнал экспортирован"));
-        }catch(Exception e){ui.post(()->state.setText("Ошибка экспорта: "+e));}});
+            ui.post(()->note("Файл сохранён: "+source.getName()));
+        }catch(Exception e){ui.post(()->note("Ошибка экспорта: "+e));}});
     }
 }
