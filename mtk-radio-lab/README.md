@@ -1,5 +1,9 @@
-# MTK Radio Lab 2.33 · Radio Lab 2
+# MTK Radio Lab 2.34 · Radio Lab 2
 Тестовый регистратор LTE/NR для Android 11+. Пакет `dev.hardscan.radio.lab2`.
+
+## 2.34 · Раздел модема называется modem
+
+Отчёт 2.33 с телефона показал: раздела `md1img` нет, есть `modem_a` и `modem_b`. Теперь раскладка читается из раздела текущего слота. [Подробности](docs/lte-232-hopping-layout.md).
 
 ## 2.33 · Поиск раскладки кадров модема
 

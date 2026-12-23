@@ -64,8 +64,9 @@ final class ModemLayout {
         return false;
     }
 
-    private static final String PARTITION="s=$(getprop ro.boot.slot_suffix); f=; for d in /dev/block/by-name /dev/block/bootdevice/by-name "
-        +"/dev/block/platform/bootdevice/by-name /dev/block/mapper; do for n in md1img$s md1img; do "
+    /** The partition is md1img on most phones, modem on the P34 of the owner. */
+    static final String PARTITION="s=$(getprop ro.boot.slot_suffix); f=; for d in /dev/block/by-name /dev/block/bootdevice/by-name "
+        +"/dev/block/platform/bootdevice/by-name /dev/block/mapper; do for n in md1img$s modem$s md1img modem; do "
         +"[ -z \"$f\" ] && [ -e $d/$n ] && f=$d/$n; done; done; ";
     /** Where the system's own modem tools leave a copy of the table. */
     private static final String COPIES="timeout 25 find /data/md_mon /data/mdlog /data/debuglogger /data/vendor /data/local/tmp /vendor/etc /vendor/firmware "
