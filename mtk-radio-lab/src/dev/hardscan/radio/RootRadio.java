@@ -9,6 +9,20 @@ final class RootRadio {
     private static final Pattern RECORD = Pattern.compile("\\{([^{}]*mConnectionStatus=[^{}]*)\\}");
     private static final Pattern FIELD = Pattern.compile("\\b(mConnectionStatus|mNetworkType|mBand|mDownlinkChannelNumber|mUplinkChannelNumber|mCellBandwidthDownlinkKhz|mCellBandwidthUplinkKhz|mPhysicalCellId)=([^,}]+)");
     private static final Pattern PHONE = Pattern.compile("Phone Id[=: ]+(\\d+)", Pattern.CASE_INSENSITIVE);
+    /** True when su gives uid 0. Waits while the root manager asks the user; not for the UI thread. */
+    static boolean available() {
+        Process p=null;
+        try {
+            p=new ProcessBuilder("su","-c","id -u").redirectErrorStream(true).start();
+            if(!p.waitFor(40,TimeUnit.SECONDS))return false;
+            try(BufferedReader r=new BufferedReader(new InputStreamReader(p.getInputStream()))) {
+                for(String l;(l=r.readLine())!=null;)if(l.trim().equals("0"))return true;
+            }
+        } catch(IOException e) { /* No su in the system. */
+        } catch(InterruptedException e) { Thread.currentThread().interrupt();
+        } finally { if(p!=null)p.destroyForcibly(); }
+        return false;
+    }
     // Filter on the device. Never persist the full registry dump.
     static JSONObject snapshot(boolean inventory) throws Exception {
         String command = "id -u; " + (inventory ?

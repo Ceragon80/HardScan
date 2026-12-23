@@ -152,7 +152,9 @@ final class OtaScan {
 
     String lastFailure(int slot) { synchronized (recent) { return lastFailure[slot]; } }
     private final RadioEvents events;
-    OtaScan(RadioEvents events) { this.events = events; }
+    OtaScan(RadioEvents events) { this.events = events; nr.events(events); }
+    /** Messages of 5G. */
+    final NrScan nr = new NrScan();
     /** Per SIM and cell "EARFCN/PCI": what LTE→2G reselection needs, kept for the whole session. */
     static final class CellSi implements java.io.Serializable {
         private static final long serialVersionUID = 1L;
@@ -205,7 +207,7 @@ final class OtaScan {
         int type = u32(r, m + 6), n = u16(r, m + 10), d = m + 12;
         if (n <= 0 || d + n > len) return;
         int module = u16(r, 14);
-        String ch = channel(type);
+        String ch = NrScan.accepts(type) ? NrScan.channel(type) : channel(type);
         if (ch == null) return;
         // The same message is often traced twice in a row by two trace points: keep one
         int hash = java.util.Arrays.hashCode(java.util.Arrays.copyOfRange(r, d, d + n)) * 31 + type * 7 + module;
@@ -214,6 +216,11 @@ final class OtaScan {
         seenHash[seenNext] = hash; seenLen[seenNext] = n; seenMs[seenNext] = nowMs; seenNext = (seenNext + 1) % seenHash.length;
         messages++;
         int slot = slot(module);
+        if (NrScan.accepts(type)) {
+            if (firstMs < 0) firstMs = nowMs;
+            pending.append("{\"source\":\"%SRC%.ota\",").append(nr.message(type, java.util.Arrays.copyOfRange(r, d, d + n), slot, module, nowMs)).append("}\n");
+            return;
+        }
         boolean lte = type >= 0x2bc && type <= 0x2c4;
         int earfcn = -1, pci = -1;
         if (lte) {
@@ -297,6 +304,7 @@ final class OtaScan {
             LteRrc.Release rel = LteRrc.release(r, d, n);
             if (rel != null) { extra = rel.json(); eventText = rel.text(); lastRelease[slot] = rel; lastReleaseMs[slot] = nowMs; }
             meas[slot].clear();
+            nr.lteRelease(slot);
         } else if (type == 0x2be && name.equals("RRC Connection Setup")) {
             LteMeas.Reconf rc = meas[slot].setup(r, d, n);
             if (rc != null) { extra = rc.json.toString(); if (rc.text.length() > 0) detail = rc.text.toString(); }
@@ -533,7 +541,8 @@ final class OtaScan {
      *  SM 0x133, GSM RR 0x111, 0x122, ESM 0x131. GSM RR 0x111 carried SIM1's location update after LTE→2G in 1796848503242.
      *  ESM: bearers of SIM2's VoLTE calls (MegaFon APN, QCI 1) came from 0x132 in 1796811252820 / 1796834235003, so 0x131
      *  is taken as SIM1 (not seen yet: SIM1 has no VoLTE). */
-    private static final int[] BASES = {0x2d6, 0x2d8, 0x2da, 0x2de, 0x14f, 0x161, 0x133, 0x111, 0x122, 0x131};
+    private static final int[] BASES = {0x2d6, 0x2d8, 0x2da, 0x2de, 0x14f, 0x161, 0x133, 0x111, 0x122, 0x131,
+        0x37e, 0x380, 0x382, 0x388, 0x38a, 0x167, 0x169};   // 5G by the table of the firmware: NRRC, its SCG, background and SI parts, VGSM, VGMM
 
     private static boolean expertRrcModule(int module) {
         return module >= 0x2d6 && module <= 0x2db || module == 0x2de || module == 0x2df;

@@ -72,22 +72,22 @@ public final class GsmScreenTest {
     }
     private static void switching() {
         GsmSwitch w=new GsmSwitch();w.slot=1;
-        check(!w.update(snap("LTE",false,"LTE",false))&&!w.gsm,"LTE stays");
-        check(w.update(snap("2G",true,"LTE",false))&&w.gsm&&w.slot==0,"the SIM of the 2G call comes to the screen");
+        check(!w.update(snap("LTE",false,"LTE",false))&&w.set==GsmSwitch.LTE,"LTE stays");
+        check(w.update(snap("2G",true,"LTE",false))&&w.set==GsmSwitch.GSM&&w.slot==0,"the SIM of the 2G call comes to the screen");
         check(!w.update(snap("2G",true,null,false)),"nothing more during the call");
-        check(!w.update(snap(null,false,null,false))&&w.gsm,"a pause in the data changes nothing");
-        check(!w.update(snap("2G",false,"LTE",false))&&w.gsm,"the call is over, still in 2G");
-        check(w.update(snap("LTE",false,"LTE",false))&&!w.gsm&&w.slot==1,"back to LTE and to the SIM before");
+        check(!w.update(snap(null,false,null,false))&&w.set==GsmSwitch.GSM,"a pause in the data changes nothing");
+        check(!w.update(snap("2G",false,"LTE",false))&&w.set==GsmSwitch.GSM,"the call is over, still in 2G");
+        check(w.update(snap("LTE",false,"LTE",false))&&w.set==GsmSwitch.LTE&&w.slot==1,"back to LTE and to the SIM before");
         w.update(snap("2G",true,"LTE",false));
-        w.choose(1);check(!w.gsm&&w.slot==1,"SIM picked by hand");
+        w.choose(1);check(w.set==GsmSwitch.LTE&&w.slot==1,"SIM picked by hand");
         check(!w.update(snap("2G",true,"LTE",false))&&w.slot==1,"and kept during the call");
         w.update(snap("LTE",false,"LTE",false));check(w.slot==1,"no second return");
         check(!w.update(snap("2G",false,"LTE",false))&&w.slot==1,"idle 2G of the other SIM does not take the screen");
-        check(w.update(snap("LTE",false,"2G",false))&&w.gsm,"the shown SIM moves to 2G without a call");
-        w.pages(false);check(!w.update(snap("LTE",false,"2G",false))&&!w.gsm,"LTE page picked by hand");
+        check(w.update(snap("LTE",false,"2G",false))&&w.set==GsmSwitch.GSM,"the shown SIM moves to 2G without a call");
+        w.pages(GsmSwitch.LTE);check(!w.update(snap("LTE",false,"2G",false))&&w.set==GsmSwitch.LTE,"LTE page picked by hand");
         w.update(snap("LTE",false,"LTE",false));
-        check(w.update(snap("LTE",false,"2G",false))&&w.gsm,"next time by itself again");
-        w.pages(true);check(w.update(snap("LTE",false,"LTE",false))&&!w.gsm,"leaves 2G");
+        check(w.update(snap("LTE",false,"2G",false))&&w.set==GsmSwitch.GSM,"next time by itself again");
+        w.pages(GsmSwitch.GSM);check(w.update(snap("LTE",false,"LTE",false))&&w.set==GsmSwitch.LTE,"leaves 2G");
     }
 
     private static final class Paint implements GraphPainter {

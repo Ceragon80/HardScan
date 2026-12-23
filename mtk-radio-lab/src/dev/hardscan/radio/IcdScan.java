@@ -284,7 +284,7 @@ final class IcdScan {
     String[] expertRach(int slot,long now,OtaScan ota) {
         String[] out = new String[22];
         if (rlfText[slot]!=null && rlfMs[slot]>=screenSince) out[18]=rlfText[slot];
-        if (fresh(rrcMs[slot],now) && rrc[slot]>=0 && rrc[slot]!=1) {
+        if (rrcKnown(slot,now) && rrc[slot]!=1) {
             out[0] = RRC_NAMES[rrc[slot]];
             if (rrc[slot]==3 || (rrc[slot]==4 && rrcCause[slot]==0x20)) out[1] = "Connection Request";
             else if (rrc[slot]==4 && reestablishment(rrcCause[slot])!=null) out[1] = "RRC Reestablishment";
@@ -1165,6 +1165,11 @@ final class IcdScan {
     private final long[] cellMs = new long[2], dlBps = {-1, -1}, ulBps = {-1, -1}, dlMs = new long[2], ulMs = new long[2];
     long screenSince;
 
+    /** The modem reports the RRC state only when it changes: it holds while the serving cell is still being measured. */
+    private boolean rrcKnown(int slot, long now) {
+        return rrc[slot] >= 0 && (fresh(rrcMs[slot], now) || rrcMs[slot] > 0 && rrcMs[slot] >= screenSince && now >= rrcMs[slot] && fresh(ms[slot], now));
+    }
+
     private boolean fresh(long at, long now) {
         return at > 0 && at >= screenSince && now >= at && now - at <= FRESH_MS;
     }
@@ -1858,7 +1863,7 @@ final class IcdScan {
             m.rlcRetx=rlcRetx[slot];
             m.rlcRetxAt=rlcRetxAt[slot];
         }
-        if (rrc[slot] >= 0 && fresh(rrcMs[slot], nowMs)) m.rrc = RRC_RU[rrc[slot]];
+        if (rrcKnown(slot, nowMs)) m.rrc = RRC_RU[rrc[slot]];
         CellId pc = id ? cellIds[slot].get(0) : null;
         if (pc != null && (pc.superseded || pc.seen <= lastHandover[slot])) pc = null;
         if (pc != null) {

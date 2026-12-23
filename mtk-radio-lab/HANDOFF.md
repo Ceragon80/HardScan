@@ -5,6 +5,12 @@
 Версия 1.99: [источники и поля LTE RACH](docs/lte-199-rach.md).
 Версия 1.98: [RB, PMI0 и раздельный RSRQ](docs/lte-198.md).
 
+## 2.42 · 5G, автоматическое подключение
+
+Программа сама проверяет root и подключается к модему; режим («модем» или «Android») написан внизу, настройка — в ☰. Шесть страниц 5G: уровни из Android, настройки соты, сессии и сигнализация из сообщений модема. На живой сети 5G не проверено. Живой замер больше не обрывается на 1 ГиБ, RRC State не пропадает. [Подробно](docs/nr-242-5g.md).
+
+Код: `NrScan`, `ExpertNr`, `GsmSwitch` (наборы LTE/GSM/NR), `RadioState.nr`, `AndroidRadio.nrCell/leg`, `RadioActivity.connect`, `IcdScan.rrcKnown`; тест `NrTest`.
+
 ## 2.41 · VxLTE Analysis во время звонка
 
 По записи двух звонков VoLTE заполнены кодек со скоростью, Payload, Throughput, RoHC Rate, Loss Rate и Jitter. ERRC_Meas_Event теперь пишется при отчёте телефона, как в NSG. [Подробности](docs/lte-241-voice-bearer.md)

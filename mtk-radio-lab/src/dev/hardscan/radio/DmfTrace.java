@@ -86,6 +86,7 @@ final class DmfTrace {
    private long previousOffset;
    private int previousValue;
    private DmfTrace.Progress progress;
+   static long importLimit = 1024L * 1024 * 1024;
    long scanned;
    final LteSchedulingContext scheduling;
    private final boolean showPdschSimLabels;
@@ -658,7 +659,8 @@ final class DmfTrace {
          if (n == -1) break;
          if (Thread.currentThread().isInterrupted()) throw new InterruptedIOException();
          scanned += n;
-         if (scanned > 1024L * 1024 * 1024) throw new IOException("Лимит распаковки 1 ГиБ");
+         // A file could be a decompression bomb; the live stream is as long as the capture (1 GiB went by in 225 s).
+         if (!live && scanned > importLimit) throw new IOException("Лимит распаковки 1 ГиБ");
          cellClockMs = live && elapsedClock != null ? elapsedClock.getAsLong() : offset;
          cells.dsp.maybeWrite(output, live ? "mtk.live.l1_lte" : "nsg.l1_lte", cellClockMs, live ? 1000L : 4000000L, live);
          for (int i = 0; i < n; i++, offset++) {

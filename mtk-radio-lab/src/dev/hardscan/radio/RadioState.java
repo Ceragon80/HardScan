@@ -72,7 +72,21 @@ final class RadioState {
         int level = NONE, quality = NONE;
     }
 
+    /** 5G cell of a SIM as Android has it: the serving one in SA, the added one in NSA. */
+    static final class NrCell {
+        boolean sa;
+        int arfcn = NONE, pci = NONE, band = NONE, tac = NONE;
+        long nci = -1;
+        String networkCode;
+        /** RSRP, RSRQ, SINR of the synchronization signal and of CSI-RS. */
+        final int[] ss = {NONE, NONE, NONE}, csi = {NONE, NONE, NONE};
+        final List<NrScan.Measured> neighbours = new ArrayList<>();
+        boolean known() { return arfcn != NONE || pci != NONE || ss[0] != NONE || nci >= 0; }
+    }
+
     static final class Sim {
+        /** null without 5G. */
+        NrCell nr;
         int slot;
         boolean data, android;
         /** Measured RSRP and RSRQ with quarters of a dB, by EARFCN * 1000 + PCI; null without the modem. */
@@ -133,6 +147,8 @@ final class RadioState {
 
         boolean lte() { return "LTE".equals(tech); }
         boolean gsm() { return "2G".equals(tech); }
+        /** Standalone 5G: with an LTE anchor the SIM stays in LTE. */
+        boolean nr() { return "NR".equals(tech); }
         /** LTE, NR and 3G share the RSRP/RSRQ/SINR fields (RSCP and Ec/No in 3G). */
         boolean rsrpLike() { return "LTE".equals(tech) || "NR".equals(tech) || "3G".equals(tech); }
         boolean empty() { return tech == null; }
@@ -146,6 +162,8 @@ final class RadioState {
         boolean lte;
         /** 2G chart: RxLev, C/I, RxQual, transmit power; NaN when not measured. */
         final double[] gsm = {Double.NaN,Double.NaN,Double.NaN,Double.NaN};
+        /** 5G chart: SS-RSRP, SS-RSRQ, SS-SINR. */
+        final double[] nr = {Double.NaN,Double.NaN,Double.NaN};
         final int[] rf = {NONE,NONE,NONE,NONE,NONE,NONE,NONE,NONE,NONE}; // RSRP/S1, RSSI/S1, SINR/S1, PUSCH, RSRP Rx1−Rx0/S1
         /** Shares in %, NaN without data: 64QAM and 256QAM DL, 64QAM and 256QAM UL; [4] RB of the PCell. */
         final double[] load = {Double.NaN,Double.NaN,Double.NaN,Double.NaN,Double.NaN};
@@ -206,6 +224,10 @@ final class RadioState {
     static final class Snap {
         final Sim[] metadata = new Sim[2];
         final Sim[] androidReference = new Sim[2];
+        final NrCell[] nr = new NrCell[2];
+        final NrScan.View[] nrModem = new NrScan.View[2];
+        @SuppressWarnings("unchecked")
+        final List<Point>[] nrHistory = new List[]{new ArrayList<Point>(), new ArrayList<Point>()};
         EmLteScan.Sample unassignedEmTa;
         long nowMs;
         boolean fromModem;
@@ -310,6 +332,7 @@ final class RadioState {
         cells.em.fill(s,cells.icd);
         s.events = cells.events.recent(8);
         s.expertEvents = ExpertLteEvents.capture(cells,nowMs);
+        for (int slot = 0; slot < 2; slot++) s.nrModem[slot] = cells.ota.nr.view(slot);
         boolean second = lastPointMs < 0 || nowMs - lastPointMs >= 1000 || nowMs < lastPointMs;
         for (int slot = 0; slot < 2; slot++) {
             List<Point> h = hist[slot];
@@ -471,6 +494,10 @@ final class RadioState {
         if (s.fromModem) { s.events = modem.events; s.unassignedEmTa = modem.unassignedEmTa; s.expertEvents = modem.expertEvents; }
         for (int slot = 0; slot < 2; slot++) {
             Sim r = s.fromModem ? modem.sims[slot] : android == null ? null : android[slot];
+            // The modem frames of a 5G cell are not decoded: a SIM in SA without a measured LTE cell is shown from Android.
+            if (s.fromModem && android != null && android[slot] != null && android[slot].nr() && (r.empty() || r.lte() && r.rsrp == NONE)) r = android[slot];
+            if (s.fromModem) s.nrModem[slot] = modem.nrModem[slot];
+            nr(s, slot, android == null || android[slot] == null ? null : android[slot].nr);
             if (r == null) r = new Sim();
             r.android = !s.fromModem;
             r.slot = slot;
@@ -511,6 +538,25 @@ final class RadioState {
         }
         if (second) uiLastMs = nowMs;
         return s;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static final List<Point>[] nrHist = new List[]{new ArrayList<Point>(), new ArrayList<Point>()};
+    private static final int NR_GAP_MS = 900;
+
+    /** The 5G levels come from Android whatever the source of the other pages is, so their chart is kept apart. */
+    private static void nr(Snap s, int slot, NrCell c) {
+        s.nr[slot] = c;
+        List<Point> h = nrHist[slot];
+        if (!h.isEmpty() && s.nowMs < h.get(h.size() - 1).ms) h.clear();
+        if (c != null && c.known() && (h.isEmpty() || s.nowMs - h.get(h.size() - 1).ms >= NR_GAP_MS)) {
+            Point p = new Point();
+            p.ms = s.nowMs;
+            for (int i = 0; i < 3; i++) if (c.ss[i] != NONE) p.nr[i] = c.ss[i];
+            h.add(p);
+            while (h.size() > HISTORY) h.remove(0);
+        }
+        s.nrHistory[slot].addAll(h);
     }
 
     static String mhz(double v) {

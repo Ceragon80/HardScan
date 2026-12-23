@@ -14,7 +14,7 @@ import java.util.regex.Pattern;
 import java.util.zip.GZIPInputStream;
 
 /**
- * Text tree of one LTE RRC message (3GPP TS 36.331, unaligned PER) for the details of a signalling message.
+ * Text tree of one LTE or NR RRC message (3GPP TS 36.331, unaligned PER) for the details of a signalling message.
  * The definitions come from assets/lte_rrc.bin (format and generator: tools/rrc_schema.py).
  * The text is for the screen and holds TMSI, RNTI and IMSI; it must not go to the journal. The place of the phone, its IMEI
  * and names of networks around are never put into it.
@@ -100,6 +100,8 @@ final class RrcTree {
 
     /** Set when a recording starts: the decoder has no access to the assets. */
     static volatile RrcTree shared;
+    /** The same for the messages of 5G (TS 38.331): assets/nr_rrc.bin, tools/nr_rrc_schema.py. */
+    static volatile RrcTree nr;
 
     /** "1,3,7,…,66" of UE-EUTRA-Capability, or null. A band above 64 is written as 64 with its number in the v9e0 list. */
     String bands(byte[] capability) { return bandsOf(whole(0x2c4,capability)); }

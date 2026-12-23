@@ -272,6 +272,7 @@ final class AndroidRadio {
             }
             if (id == ps) takeCellInfoTa(m, latest, now);
             CellSignalStrengthNr nr = first(sig, CellSignalStrengthNr.class);
+            leg(m, all, single, nr);
             if (nr != null && ok(nr.getSsRsrp())) m.extra = "5G NR SS-RSRP " + nr.getSsRsrp() + (ok(nr.getSsSinr()) ? " · SINR " + nr.getSsSinr() : "");
             carriers(m, ss);
             neighboursLte(m, all, single, c);
@@ -284,6 +285,9 @@ final class AndroidRadio {
             if (ok(c.getPci())) m.pci = c.getPci();
             m.plmn = plmn(c.getMccString(), c.getMncString());
             if (c.getNci() != Long.MAX_VALUE && ok(c.getTac())) m.cell = "NCI " + c.getNci() + " · TAC " + c.getTac();
+            m.nr = nrCell(c, own instanceof CellInfoNr ? (CellSignalStrengthNr) ((CellInfoNr) own).getCellSignalStrength() : first(sig, CellSignalStrengthNr.class));
+            m.nr.sa = true;
+            if (single) neighboursNr(m.nr, all);
             CellSignalStrengthNr s = own instanceof CellInfoNr ? (CellSignalStrengthNr) ((CellInfoNr) own).getCellSignalStrength() : first(sig, CellSignalStrengthNr.class);
             if (s != null) {
                 if (ok(s.getSsRsrp())) m.rsrp = s.getSsRsrp();
@@ -317,6 +321,53 @@ final class AndroidRadio {
             }
             neighboursGsm(m, all, single, c);
         }
+    }
+
+    /** The 5G leg next to an LTE anchor. Its cell is named only when the list can be of one SIM alone. */
+    private static void leg(RadioState.Sim m, List<CellInfo> all, boolean single, CellSignalStrengthNr level) {
+        CellInfoNr own = null;
+        if (all != null && single) for (CellInfo i : all)
+            if (i instanceof CellInfoNr && (i.isRegistered() || i.getCellConnectionStatus() == CellInfo.CONNECTION_SECONDARY_SERVING)) {
+                if (own != null) { own = null; break; }
+                own = (CellInfoNr) i;
+            }
+        if (own == null && (level == null || !ok(level.getSsRsrp()))) return;
+        m.nr = nrCell(own == null ? null : (CellIdentityNr) own.getCellIdentity(), level != null && ok(level.getSsRsrp()) || own == null ? level : (CellSignalStrengthNr) own.getCellSignalStrength());
+        if (single) neighboursNr(m.nr, all);
+    }
+
+    private static RadioState.NrCell nrCell(CellIdentityNr c, CellSignalStrengthNr s) {
+        RadioState.NrCell x = new RadioState.NrCell();
+        if (c != null) {
+            int[] bands = Build.VERSION.SDK_INT >= 30 ? c.getBands() : null;
+            if (bands != null && bands.length > 0) x.band = bands[0];
+            if (ok(c.getNrarfcn())) x.arfcn = c.getNrarfcn();
+            if (ok(c.getPci())) x.pci = c.getPci();
+            if (ok(c.getTac())) x.tac = c.getTac();
+            if (c.getNci() != Long.MAX_VALUE && c.getNci() >= 0) x.nci = c.getNci();
+            if (c.getMccString() != null && c.getMncString() != null) x.networkCode = c.getMccString() + " " + c.getMncString();
+        }
+        if (s != null) {
+            int[] ss = {s.getSsRsrp(), s.getSsRsrq(), s.getSsSinr()}, csi = {s.getCsiRsrp(), s.getCsiRsrq(), s.getCsiSinr()};
+            for (int i = 0; i < 3; i++) { if (ok(ss[i])) x.ss[i] = ss[i]; if (ok(csi[i])) x.csi[i] = csi[i]; }
+        }
+        return x;
+    }
+
+    private static void neighboursNr(RadioState.NrCell own, List<CellInfo> all) {
+        if (all == null) return;
+        for (CellInfo i : all) {
+            if (!(i instanceof CellInfoNr) || i.isRegistered()) continue;
+            RadioState.NrCell x = nrCell((CellIdentityNr) ((CellInfoNr) i).getCellIdentity(), (CellSignalStrengthNr) ((CellInfoNr) i).getCellSignalStrength());
+            if (x.pci == RadioState.NONE || x.pci == own.pci && x.arfcn == own.arfcn) continue;
+            NrScan.Measured n = new NrScan.Measured();
+            n.pci = x.pci; n.arfcn = x.arfcn;
+            if (x.ss[0] != RadioState.NONE) n.rsrp = x.ss[0];
+            if (x.ss[1] != RadioState.NONE) n.rsrq = x.ss[1];
+            if (x.ss[2] != RadioState.NONE) n.sinr = x.ss[2];
+            own.neighbours.add(n);
+        }
+        own.neighbours.sort((a, b) -> Double.compare(Double.isNaN(b.rsrp) ? -999 : b.rsrp, Double.isNaN(a.rsrp) ? -999 : a.rsrp));
     }
 
     /** LTE carriers from the cell bandwidths of the registration: PCell first (levels are not given by Android). */

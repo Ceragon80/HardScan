@@ -21,7 +21,7 @@ final class LteSignal {
 
     LteSignal(String name,String clock,boolean uplink,int type,int earfcn,int pci,String detail,byte[] data) {
         this.name=name;this.clock=clock;this.uplink=uplink;this.type=type;this.earfcn=earfcn;this.pci=pci;
-        this.detail=detail;this.data=type==NAS?new byte[0]:data;
+        this.detail=detail;this.data=type==NAS||NrScan.nas(type)?new byte[0]:data;
         length=data.length;
     }
     final int length;
@@ -39,8 +39,10 @@ final class LteSignal {
         }
     }
 
-    /** Tag of an LTE message as in NSG. */
-    String tag() { return type!=NAS?"LTE":esm?"ESM":"EMM"; }
+    private boolean nr() { return NrScan.accepts(type); }
+
+    /** Tag of an LTE or 5G message as in NSG. */
+    String tag() { return nr()?!NrScan.nas(type)?"NR":type==NrScan.NAS_SM||name.startsWith("PDU")||name.startsWith("5GSM")?"5GSM":"5GMM":type!=NAS?"LTE":esm?"ESM":"EMM"; }
 
     /** Layer of a GSM message, null for LTE. */
     String layer() {
@@ -58,6 +60,14 @@ final class LteSignal {
             if(data.length>0)t.append("length: ").append(length).append("\n\n");
             for(int i=0;i<data.length;i++)t.append(String.format("%02X",data[i]&255)).append(i%8==7?'\n':' ');
             return t.toString();
+        }
+        if(nr()) {
+            t.append("Message Identifier: OTA_").append(NrScan.identifier(type)).append("\nlength: ").append(length).append("\n\n");
+            if(own!=null)t.append(own);
+            if(detail!=null)t.append(detail).append('\n');
+            if(NrScan.nas(type))return own==null&&detail==null?t.append("Поля этого сообщения NAS не разбираются\n").toString():t.toString();
+            String fields=RrcTree.nr==null?null:RrcTree.nr.text(type,data);
+            return t.append('\n').append(fields==null?"Нет описания этого канала\n":fields).toString();
         }
         String channel=channel();
         t.append(String.format(Locale.ROOT,"Message Identifier: OTA_LTE_%s\nlength: %d\n\n",type==NAS?"NAS":channel.isEmpty()?"RRC":"RRC_"+channel,length));

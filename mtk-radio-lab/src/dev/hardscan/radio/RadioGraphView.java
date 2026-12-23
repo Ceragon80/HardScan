@@ -24,8 +24,8 @@ final class RadioGraphView extends View implements GraphPainter {
     private int slot;
     private boolean carriers;
     private int expert=-1;
-    /** The pages of a SIM in 2G instead of the LTE ones. */
-    private boolean gsm;
+    /** Which set of pages: GsmSwitch.LTE, GSM or NR. */
+    private int set;
     private boolean resetScroll;
     private final OverviewHistory overview = new OverviewHistory();
     java.util.function.Supplier<ScreenAudit> screenAudit;
@@ -34,11 +34,11 @@ final class RadioGraphView extends View implements GraphPainter {
     private String source = "android_only";
 
 
-    void showExpert(int page,boolean gsm) {
-        if (expert != page || this.gsm != gsm) resetScroll=true;
+    void showExpert(int page,int set) {
+        if (expert != page || this.set != set) resetScroll=true;
         expert=page;
-        this.gsm=gsm;
-        setContentDescription(page<0?null:(gsm?ExpertGsm.TITLES:ExpertLte.TITLES)[page]);
+        this.set=set;
+        setContentDescription(page<0?null:GsmSwitch.titles(set)[page]);
         requestLayout();
         invalidate();
     }
@@ -99,7 +99,7 @@ final class RadioGraphView extends View implements GraphPainter {
     }
 
     private float page(float width,float screen) {
-        return expert>=0&&gsm?ExpertGsm.draw(this,snap,slot,expert,width,density,screen):expert>=0?ExpertLte.draw(this,snap,overview,slot,expert,width,density,screen)
+        return expert>=0&&set==GsmSwitch.NR?ExpertNr.draw(this,snap,slot,expert,width,density,screen):expert>=0&&set==GsmSwitch.GSM?ExpertGsm.draw(this,snap,slot,expert,width,density,screen):expert>=0?ExpertLte.draw(this,snap,overview,slot,expert,width,density,screen)
             :RadioGraph.draw(this,snap,width,density,hint,slot,carriers,overview);
     }
 
@@ -171,11 +171,11 @@ final class RadioGraphView extends View implements GraphPainter {
     private void writeScreen(ScreenAudit audit) {
         try {
             RadioState.Sim sim=snap.sims[slot];
-            JSONObject meta=new JSONObject().put("sim",slot+1).put("pane",expert>=0?gsm?"gsm_"+ExpertGsm.KEYS[expert]:"lte_"+ExpertLte.KEYS[expert]:carriers?"carriers":"overview")
+            JSONObject meta=new JSONObject().put("sim",slot+1).put("pane",expert>=0?set==GsmSwitch.NR?"nr_"+ExpertNr.KEYS[expert]:set==GsmSwitch.GSM?"gsm_"+ExpertGsm.KEYS[expert]:"lte_"+ExpertLte.KEYS[expert]:carriers?"carriers":"overview")
                 .put("source",source).put("values",displayed);
             if(sim.earfcn>=0) meta.put("earfcn",sim.earfcn);
             if(sim.pci>=0) meta.put("pci",sim.pci);
-            if(expert==7&&!gsm || expert<0&&!carriers) {
+            if(expert==7&&set==GsmSwitch.LTE || expert<0&&!carriers) {
                 JSONObject ta=displayed.optJSONObject("ta_em");
                 String shown=ta==null?"—":ta.optString("shown","—");
                 String reason=!snap.fromModem?"not_modem":!sim.empty()&&!sim.lte()?"not_lte"
