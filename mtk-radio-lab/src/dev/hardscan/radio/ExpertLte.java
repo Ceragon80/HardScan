@@ -438,13 +438,17 @@ final class ExpertLte {
     }
 
     /** Share of the RI reports of the last ten seconds on this cell. */
-    private String rankUse(int i) {
+    private String rankUse(int i) { return rankUse(0,i); }
+    /** The PCell from the modem's own counters, else, like every SCell, from the RI in the DSP reception records. */
+    private String rankUse(int carrier,int i) {
         DmfRank.Usage u=events().rank(slot);
-        int n=u.total();
-        if(n==0)return NA;
-        double v=100.0*u.counts[i]/n;
-        return timed((v>0&&v<1?"<1":Long.toString(Math.round(v)))+" %",u.at);
+        int n=carrier==0?u.total():0;
+        if(n>0)return timed(share(100.0*u.counts[i]/n),u.at);
+        if(s.modulation==null)return NA;
+        double v=s.modulation.rank(carrier,i,now);
+        return Double.isNaN(v)?NA:recent(share(v),s.modulation.rankAt[carrier]);
     }
+    private static String share(double v) { return (v>0&&v<1?"<1":Long.toString(Math.round(v)))+" %"; }
 
     private void rankChart() {
         legend("Доли отчётов RI телефона: цифры за 10 с, график 60 с · %");
@@ -456,7 +460,7 @@ final class ExpertLte {
         }
         y+=16*d;
         float top=y+7*d,height=198*d;plotGrid(top,height);
-        int[][] sec=events().rank(slot).seconds;
+        int[][] sec=events().rank(slot).total()>0||s.modulation==null?events().rank(slot).seconds:s.modulation.rankSeconds(0);
         float step=(w-30*d)/sec.length;
         boolean any=false;
         for(int t=0;t<sec.length;t++) {
@@ -553,7 +557,7 @@ final class ExpertLte {
         carrierRow("Thpt",cols,null,i->carrierRate(i));
         for(int k=2;k<4;k++) {
             final int n=k;
-            carrierRow("Rank"+(k+1)+" Usage",cols,null,i->i==0?rankUse(n):NA);
+            carrierRow("Rank"+(k+1)+" Usage",cols,null,i->rankUse(i,n));
             p.observation("rank"+(k+1)+"_use",rankUse(k),y-6*d);
         }
     }
@@ -947,6 +951,7 @@ final class ExpertLte {
         p.observation("rach_max_preambles",at(a,6),y-11*d); p.observation("rach_power_step",at(a,7),y-11*d);
         pair("Preamble TX Count · MAC",at(a,8),"Access Delay",at(a,9));
         p.observation("rach_preambles",at(a,8),y-11*d); p.observation("rach_access_delay",at(a,9),y-11*d);
+        grid(new String[]{"Этапы доступа от начала"},new String[]{at(a,19)},null,44);
         grid(new String[]{"Type"},new String[]{at(a,10)},null,44);
         p.observation("rach_type",at(a,10),y-11*d);
         grid(new String[]{"Result"},new String[]{at(a,11)},null,44);

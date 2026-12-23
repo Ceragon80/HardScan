@@ -3,7 +3,7 @@ package dev.hardscan.radio;
 import java.io.IOException;
 import java.io.Writer;
 
-/** P34 EM MAC and PHY status. The common EM module is not a SIM identifier. */
+/** P34 EM MAC and PHY status. The common EM module 101 is not a SIM identifier; the source module at offset 8 is. */
 final class EmLteScan {
     static final int SIZE=3764, ID=16715, MODULE=101, PAYLOAD=3712;
     static final int PHY_SIZE=2128, PHY_ID=16735;
@@ -95,6 +95,55 @@ final class EmLteScan {
 
     /** Source module of 16735 at offset 8: 774 = SIM1, 775 = SIM2 in all 335 frames of four P34 captures. */
     private static final int EL1_SIM1=774;
+    /** The same of 16715: 713 = SIM1, 714 = SIM2; 1111 of 1111 frames agree with the PHY frame of that cell. */
+    private static final int MAC_SIM1=713;
+
+    /**
+     * Last random access of a SIM, from 3328..3460 of 16715. The modem gives the access delay itself: in 80 of 80
+     * finished accesses of six captures it is 2-4 ms more than the stamp of Msg4, or of the RAR without contention.
+     */
+    static final class Access {
+        int earfcn,pci,reason,delay,cRnti;
+        boolean contention;
+        /** ms from the start: first and last Msg1, RAR, Msg4 (NONE without contention). */
+        int first,last,rar,msg4=RadioState.NONE;
+        long at;
+    }
+    private final Access[] access=new Access[2];
+    private final long[] accessStart={-1,-1};
+    /** Causes as in the frame; 6 was seen three times and stays unnamed. */
+    static String accessReason(int code) { return code==0?"Connection Request":code==1?"RLF":code==2?"UL Data":code==5?"Handover":null; }
+
+    private void access(int slot,int earfcn,int pci,long now,IcdScan icd) {
+        int start=u32(3356),kind=frame[3328]&255,delay=u32(3364);
+        // Without a stamp, unfinished, failed, or already taken.
+        if(start==0||kind>1||(frame[3329]&255)!=0)return;
+        int first=u32(3372)-start,last=u32(3388)-start,rar=u32(3396)-start,msg4=u32(3404)-start,end=kind==1?msg4:rar;
+        // A stamp of a stage not reached yet is still that of the access before.
+        if(first<0||last<first||rar<last||end<rar||delay<end||delay>end+10||delay>60000)return;
+        boolean known=accessStart[slot]>=0;
+        if(accessStart[slot]==(start&0xffffffffL))return;
+        accessStart[slot]=start&0xffffffffL;
+        Access a=new Access();
+        a.earfcn=earfcn;a.pci=pci;a.reason=frame[3413]&255;a.delay=delay;a.contention=kind==1;
+        a.first=first;a.last=last;a.rar=rar;if(kind==1)a.msg4=msg4;
+        a.cRnti=u16(3420);a.at=now;
+        access[slot]=a;
+        // The first frame of a recording tells of an access from before it.
+        if(known)icd.emAccess(slot,a.reason,now);
+        pending.append("{\"source\":\"%SRC%.lte_em_rach\",\"sim\":").append(slot+1).append(",\"elapsedMs\":").append(now)
+            .append(",\"earfcn\":").append(earfcn).append(",\"pci\":").append(pci).append(",\"accessDelayMs\":").append(delay)
+            .append(",\"contentionBased\":").append(a.contention).append(",\"reasonCode\":").append(a.reason)
+            .append(",\"beforeRecording\":").append(!known)
+            .append(",\"msg1Ms\":").append(first).append(",\"msg1LastMs\":").append(last).append(",\"rarMs\":").append(rar);
+        field("msg4Ms",a.msg4);
+        pending.append("}\n");
+    }
+    /** On this cell, or null: C-RNTI and the rest belong to one cell. */
+    Access access(int slot,long since) {
+        Access a=access[slot];
+        return a==null||a.at<since||seenCell[slot]>=0&&seenCell[slot]!=a.earfcn*1000L+a.pci?null:a;
+    }
     private final long[] seenCell={-1,-1}, seenAt=new long[2];
 
     /**
@@ -134,8 +183,11 @@ final class EmLteScan {
         if(isPhy) { acceptPhy(now,icd);return; }
         int running=frame[3272]&255, ta=u32(3276), earfcn=u16(3292), pci=u32(3296);
         if(earfcn==0xffff || pci<0 || pci>503 || running>1) return;
+        int macSim=u32(8)-MAC_SIM1;
+        if(macSim!=0&&macSim!=1)macSim=-1;
+        if(macSim>=0)access(macSim,earfcn,pci,now,icd);
         if(running==0) {
-            for(int i=0;i<2;i++) if(sameCell(assigned[i],earfcn,pci)) {
+            for(int i=0;i<2;i++) if((macSim<0||macSim==i)&&sameCell(assigned[i],earfcn,pci)) {
                 stoppedEpoch[i]=assignedEpoch[i];
                 assigned[i]=null;
             }
@@ -144,7 +196,7 @@ final class EmLteScan {
         }
         if(ta<0 || ta>1282) return;
         Sample sample=new Sample(now,ta,earfcn,pci);
-        int slot=macSlot(earfcn,pci,now,icd);
+        int slot=macSim>=0?macSim:macSlot(earfcn,pci,now,icd);
         if(slot>=0) {
             assigned[slot]=sample;
             assignedEpoch[slot]=icd.emTaEpoch(slot);

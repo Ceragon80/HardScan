@@ -1,5 +1,9 @@
-# MTK Radio Lab 2.24 · Radio Lab 2
+# MTK Radio Lab 2.25 · Radio Lab 2
 Тестовый регистратор LTE/NR для Android 11+. Пакет `dev.hardscan.radio.lab2`.
+
+## 2.25 · Access Delay и тип доступа RACH
+
+На экране RACH есть задержка доступа, этапы Msg1, RAR, Msg4, тип доступа и C-RNTI. SIM попытки определяется и тогда, когда обе SIM в соединении. Доли Rank есть и без счётчиков модема, в том числе для SCell. [Подробности и доказательства](docs/lte-225-access-delay.md).
 
 ## 2.24 · Мощность передачи по каждой частоте
 

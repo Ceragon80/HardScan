@@ -204,6 +204,13 @@ final class IcdScan {
     private final long[] expertRachEpoch = new long[2];
 
     private final DmfRach dmfRach = new DmfRach();
+    /** The EM frame names the SIM of a finished access; the DMF text often leaves both possible. */
+    void emAccess(int slot, int reason, long nowMs) {
+        int dmf = reason == 0 || reason == 1 || reason == 2 ? reason : reason == 5 ? 4 : -1;
+        if (dmf >= 0) dmfRach.resolve(slot, dmf, nowMs);
+    }
+    /** Last attempt the DMF text gives to this SIM, or null. */
+    DmfRach.Shown rachAttempt(int slot) { return dmfRach.shown(slot, screenSince); }
     void dmfRach(String field, int value, int ps, long nowMs) { dmfRach.accept(field, value, ps, nowMs, rrc, pending); }
 
     private final DmfRank dmfRank = new DmfRank();
@@ -241,7 +248,7 @@ final class IcdScan {
     }
 
     String[] expertRach(int slot,long now,OtaScan ota) {
-        String[] out = new String[19];
+        String[] out = new String[20];
         if (rlfText[slot]!=null && rlfMs[slot]>=screenSince) out[18]=rlfText[slot];
         if (fresh(rrcMs[slot],now) && rrc[slot]>=0 && rrc[slot]!=1) {
             out[0] = RRC_NAMES[rrc[slot]];

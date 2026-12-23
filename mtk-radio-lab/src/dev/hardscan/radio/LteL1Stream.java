@@ -151,6 +151,7 @@ final class LteL1Stream {
                 k.cqiN++;
                 k.ri = p[6] & 255;
                 k.riMax = p[7] & 255;
+                if (normalHead && sim < 2) modulation[sim].rank(cc, k.ri, nowMs);
                 if (pdsch) {
                     k.mcs = p[8] & 255;
                     if (k.mcs > 31) k.mcs = -1;

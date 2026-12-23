@@ -49,7 +49,7 @@ final class UiScreenTrace {
             case "rach_result": return oneOf(shown,"n/a","Success","Failure","Failure at MSG2","CR timer expired","CR failure","Aborted");
             case "rach_type": return oneOf(shown,"n/a","Contention Based","Contention Free");
             case "rach_reason": return oneOf(shown,"n/a","RRC Reestablishment")||java.util.Arrays.asList(DmfRach.REASON).contains(shown);
-            case "rach_mac_status": return shown!=null&&shown.matches("Последняя попытка · [0-2][0-9]:[0-5][0-9]:[0-5][0-9]")||oneOf(shown,"n/a","Shown","No MAC report","Report stale","Connection changed","PCell unconfirmed","Different PCell");
+            case "rach_mac_status": return shown!=null&&shown.matches("Последняя попытка · [0-2][0-9]:[0-5][0-9]:[0-5][0-9]")||oneOf(shown,"n/a","Shown","Кадр MAC модема","No MAC report","Report stale","Connection changed","PCell unconfirmed","Different PCell");
         }
         String base=key.matches("cc[0-7]_[a-z0-9_]+")?key.substring(4):key;
         if(key.matches("cc[0-7]_(ul_)?bandwidth"))

@@ -122,7 +122,7 @@ public final class EmLteScanTest {
         send(c,phy(200,46,7,3,0,true).putInt(8,7),1021);
         check(RadioState.update(c,null,1,1025).sims[1].emPhy==null,"an unknown module is not a SIM");
         send(c,report(200,46,8,1).putInt(8,714),1026);
-        check(RadioState.update(c,null,1,1027).sims[1].emMacTa==RadioState.NONE,"MAC frame without a named PHY frame stays unassigned");
+        check(RadioState.update(c,null,1,1027).sims[1].emMacTa==8,"the MAC frame names its SIM itself");
         c=new L1CellScan();
         cc(c,1,200,46,1000);
         send(c,phy(200,46,7,3,0,true).putInt(8,774),1030);
@@ -141,7 +141,7 @@ public final class EmLteScanTest {
         s=RadioState.update(c,null,1,1110);
         check(s.sims[0].emPhy.dlRb==20&&s.sims[1].emPhy.dlRb==7,"both SIMs on one cell are told apart");
         send(c,report(200,46,11,1).putInt(8,714),1112);
-        check(RadioState.update(c,null,1,1115).sims[1].emMacTa==9,"MAC frame is ambiguous while both SIMs share the cell");
+        check(RadioState.update(c,null,1,1115).sims[1].emMacTa==11,"MAC frame of SIM2 while both SIMs share the cell");
         cc(c,1,200,48,1120);
         check(RadioState.update(c,null,1,1130).sims[1].emPhy==null,"cell change still clears");
     }
@@ -214,6 +214,66 @@ public final class EmLteScanTest {
         check(r[5].equals("16 dBm")&&r[4].equals("n/a"),"several preambles or unknown: current only "+r[4]+r[5]);
         send(c,power(phy(525,55,6,3,0,true).putInt(8,774),0,-50,5,23,-50,-3),1100);
         check(c.em.prach(0,0)==null,"another cell");
+    }
+    /** Stages as in a field frame of 23.12.2026: first Msg1 17, last 57, RAR 61, Msg4 79, delay 82; the RNTI is made up. */
+    private static ByteBuffer access(int earfcn,int pci,int module,int start,int kind,int result,int reason,int delay,int first,int last,int rar,int msg4) {
+        return report(earfcn,pci,9,1).putInt(8,module).put(3328,(byte)kind).put(3329,(byte)result).putInt(3356,start).putInt(3364,delay)
+            .putInt(3372,start+first).putInt(3388,start+last).putInt(3396,start+rar).putInt(3404,start+msg4)
+            .put(3412,(byte)1).put(3413,(byte)reason).putShort(3420,(short)0x1234);
+    }
+    private static void delays() throws IOException {
+        L1CellScan c=new L1CellScan();
+        cc(c,0,525,54,1000);cc(c,1,1575,56,1000);
+        send(c,access(525,54,713,40000000,1,0,0,82,17,57,61,79),1010);
+        RadioState.Snap s=RadioState.update(c,null,0,1020);
+        String[] r=s.expertEvents.rach(0);
+        check(r[9].equals("82 мс")&&r[10].equals("Contention Based")&&r[1].equals("Connection Request")&&r[2].equals("4660 (0x1234)")
+            &&r[19].equals("Msg1 17…57 · RAR 61 · Msg4 79 мс"),"access of SIM1 "+java.util.Arrays.toString(r));
+        check(s.expertEvents.rach(1)[9].equals("n/a"),"not of SIM2");
+        check(UiScreenTrace.accepts("rach_access_delay",r[9])&&"82 мс".equals(ExpertLteTest.paint(s,0,1).samples.get("rach_access_delay")),"screen and journal");
+        // Handover without contention: Msg4 stamp is of the access before.
+        send(c,access(1575,56,714,40001000,0,0,5,22,12,12,19,-1580),1100);
+        r=RadioState.update(c,null,0,1110).expertEvents.rach(1);
+        check(r[9].equals("22 мс")&&r[10].equals("Contention Free")&&r[1].equals("Handover")&&r[19].equals("Msg1 12 · RAR 19 мс"),"handover "+java.util.Arrays.toString(r));
+        // Not finished, failed, or a delay that does not follow from the stages: the last good one stays.
+        send(c,access(525,54,713,40005000,1,0,0,82,13,13,-4926,-4908),1200);
+        send(c,access(525,54,713,40006000,1,3,2,90,13,13,60,87),1210);
+        send(c,access(525,54,713,40007000,1,0,2,400,13,13,60,87),1220);
+        send(c,access(525,54,999,40008000,1,0,2,90,13,13,60,87),1230);
+        check(RadioState.update(c,null,0,1240).expertEvents.rach(0)[9].equals("82 мс"),"unfinished access");
+        StringWriter out=new StringWriter();c.em.flush(out,"t");
+        check(out.toString().contains("\"accessDelayMs\":82")&&!out.toString().contains("4660")&&!out.toString().toLowerCase().contains("1234"),"no RNTI in the journal");
+        // A newer attempt whose frame has not come yet: the delay before it is not shown as its own.
+        IcdScan icd=c.icd;
+        try { java.lang.reflect.Field f=IcdScan.class.getDeclaredField("rrc");f.setAccessible(true);((int[])f.get(icd))[0]=4; }
+        catch(ReflectiveOperationException e) { throw new AssertionError(e); }
+        icd.dmfRach("rach_reason_temp_lte",2,0,2000);icd.dmfRach("rach_result",0,0,2000);icd.dmfRach("rach_attempt_counter",1,0,2000);
+        cc(c,0,525,54,2005);
+        r=RadioState.update(c,null,0,2010).expertEvents.rach(0);
+        check(r[8].equals("1")&&r[9].equals("n/a")&&r[19].equals("n/a"),"attempt newer than the frame "+java.util.Arrays.toString(r));
+        send(c,access(525,54,713,40010000,1,0,2,34,5,5,10,31),2300);
+        r=RadioState.update(c,null,0,2310).expertEvents.rach(0);
+        check(r[8].equals("1")&&r[9].equals("34 мс")&&r[1].equals("UL Data"),"its own frame "+java.util.Arrays.toString(r));
+        cc(c,0,525,54,6000);
+        send(c,access(525,54,713,40020000,1,0,0,40,5,5,10,37),6010);
+        r=RadioState.update(c,null,0,6020).expertEvents.rach(0);
+        check(UiScreenTrace.accepts("rach_mac_status",r[16])&&r[8].equals("n/a")&&r[9].equals("40 мс")&&r[1].equals("Connection Request"),"frame without a text attempt "+java.util.Arrays.toString(r));
+        cc(c,0,525,55,7000);
+        send(c,phy(525,55,6,3,0,true).putInt(8,774),7010);
+        check(RadioState.update(c,null,0,7020).expertEvents.rach(0)[9].equals("n/a"),"another cell");
+        // DMF text without a clear SIM, both connected: the EM frame decides.
+        DmfRach d=new DmfRach();StringBuilder j=new StringBuilder();int[] both={4,4};
+        d.accept("rach_reason_temp_lte",4,0,5000,both,j);d.accept("rach_result",0,1,5000,both,j);d.accept("rach_attempt_counter",1,0,5000,both,j);
+        check(d.shown(0,0)==null&&d.shown(1,0)==null,"both SIMs possible");
+        d.resolve(1,2,5100);check(d.shown(1,0)==null,"another reason");
+        d.resolve(1,4,5600);check(d.shown(1,0)!=null&&d.shown(1,0).tries==1&&d.shown(0,0)==null,"SIM named by the EM frame");
+        // RI shares per carrier.
+        LteModulation m=new LteModulation(1,new StringBuilder());
+        for(int i=0;i<4;i++)m.rank(1,i==0?1:2,7000+i);
+        m.rank(1,0,7010);m.rank(9,1,7010);
+        LteModulation.Shares q=m.shares(0,7500);
+        check(q.rank(1,0,7500)==25&&q.rank(1,1,7500)==75&&Double.isNaN(q.rank(0,0,7500)),"RI shares");
+        m.clear();check(Double.isNaN(m.shares(0,7500).rank(1,0,7500)),"cleared with the cell");
     }
     private static void aggregation() throws IOException {
         L1CellScan c=new L1CellScan();
@@ -371,7 +431,7 @@ public final class EmLteScanTest {
 
     public static void main(String[] args) throws Exception {
         phyAndRx();
-        aggregation();powers();
+        aggregation();powers();delays();
         partialAggregation();phyDetails();
         namedSim();
         secondaryCarrierRefresh();

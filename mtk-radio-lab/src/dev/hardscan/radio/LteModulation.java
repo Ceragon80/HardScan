@@ -10,6 +10,9 @@ final class LteModulation {
     /** [carrier][second % SECONDS][0 downlink, 1 uplink][LteTbs code]. */
     private final int[][][][] count=new int[CARRIERS][SECONDS][2][5];
     private final long[] stamp=new long[SECONDS];
+    /** RI of the reception records, one per subframe: [carrier][second % SECONDS][RI - 1]. */
+    private final int[][][] ranks=new int[CARRIERS][SECONDS][4];
+    private final long[] rankMs=new long[CARRIERS];
     private final long[][] lastMs=new long[CARRIERS][2];
     /** Blocks whose size fits only one MCS table: [carrier][direction][0 = 64QAM, 1 = 256QAM]. */
     private final int[][][] proof=new int[CARRIERS][2][2];
@@ -54,14 +57,27 @@ final class LteModulation {
                 else return;
             }
         }
+        int k=turn(now);
+        count[carrier][k][way][code]++;
+        lastMs[carrier][way]=now;
+    }
+
+    private int turn(long now) {
         long second=now/1000;int k=(int)(second%SECONDS);
         if(second!=open) { close(now);open=second; }
         if(stamp[k]!=second) {
             for(int[][][] c:count)for(int[] w:c[k])java.util.Arrays.fill(w,0);
+            for(int[][] c:ranks)java.util.Arrays.fill(c[k],0);
             stamp[k]=second;
         }
-        count[carrier][k][way][code]++;
-        lastMs[carrier][way]=now;
+        return k;
+    }
+
+    /** RI held by the phone for this carrier; 125 of 130 equal rank_indicator of the DMF text at the same moment. */
+    synchronized void rank(int carrier,int ri,long now) {
+        if(carrier<0||carrier>=CARRIERS||ri<1||ri>4||now<0)return;
+        ranks[carrier][turn(now)][ri-1]++;
+        rankMs[carrier]=now;
     }
 
     /** Another cell may use another table and its blocks say nothing about this one. */
@@ -69,6 +85,8 @@ final class LteModulation {
         for(int[][][] c:count)for(int[][] s:c)for(int[] w:s)java.util.Arrays.fill(w,0);
         for(int[][] c:proof)for(int[] w:c)java.util.Arrays.fill(w,0);
         for(long[] c:lastMs)java.util.Arrays.fill(c,0);
+        for(int[][] c:ranks)for(int[] v:c)java.util.Arrays.fill(v,0);
+        java.util.Arrays.fill(rankMs,0);
     }
 
     /** Copy for the screen; blocks before since are left out. */
@@ -78,6 +96,7 @@ final class LteModulation {
         for(int back=0;back<SECONDS;back++) {
             long second=now/1000-back;int k=(int)(second%SECONDS);
             if(second<0||stamp[k]!=second||second*1000<since)continue;
+            for(int c=0;c<CARRIERS;c++)if(rankMs[c]>=since) { s.rankAt[c]=rankMs[c];s.ranks[c][SECONDS-1-back]=ranks[c][k].clone(); }
             for(int c=0;c<CARRIERS;c++)for(int w=0;w<2;w++)s.blocks[c][w][SECONDS-1-back]=count[c][k][w].clone();
         }
         return s;
@@ -88,6 +107,17 @@ final class LteModulation {
         final long[][] at=new long[CARRIERS][2];
         /** [carrier][direction][second, the newest last][code], null without blocks. */
         final int[][][][] blocks=new int[CARRIERS][2][SECONDS][];
+
+        final long[] rankAt=new long[CARRIERS];
+        final int[][][] ranks=new int[CARRIERS][SECONDS][4];
+        int[][] rankSeconds(int carrier) { return ranks[carrier]; }
+        /** Percent of RI i+1 in the ten seconds that end with the last record; NaN without one. */
+        double rank(int carrier,int i,long now) {
+            if(rankAt[carrier]<=0)return Double.NaN;
+            int all=0,own=0,end=SECONDS-1-(int)(now/1000-rankAt[carrier]/1000);
+            for(int t=Math.max(0,end-9);t<=Math.min(SECONDS-1,end);t++) { for(int v:ranks[carrier][t])all+=v;own+=ranks[carrier][t][i]; }
+            return all==0?Double.NaN:100.0*own/all;
+        }
 
         long at(int carrier,boolean ul) {
             if(carrier>=0)return at[carrier][ul?1:0];

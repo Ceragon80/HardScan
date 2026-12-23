@@ -27,6 +27,16 @@ final class DmfRach {
     private int reason = -1, result = -1, runReason = -1, runTries;
     private int reasonPs = -1, resultPs = -1;
     private long runAt;
+    /** Last attempt whose SIM the text left open. */
+    private Shown open;
+
+    /** The EM frame came at most 603 ms after its attempt in six captures. */
+    void resolve(int slot, int reason, long now) {
+        Shown a = open;
+        if (a == null || a.reason != reason || now - a.at > 1000 || a.at - now > 150) return;
+        open = null;
+        if (shown[slot] == null || shown[slot].at < a.at) shown[slot] = a;
+    }
 
     Shown shown(int slot, long since) { return shown[slot] != null && shown[slot].at >= since ? shown[slot] : null; }
 
@@ -45,8 +55,10 @@ final class DmfRach {
         runReason = reason; runTries = value; runAt = now;
         vote(reasonPs); vote(resultPs); vote(ps);
         int slot = slot(rrc);
-        if (slot >= 0) shown[slot] = new Shown(reason, result, value, now,
+        Shown attempt = new Shown(reason, result, value, now,
             new java.text.SimpleDateFormat("HH:mm:ss", Locale.ROOT).format(new java.util.Date()));
+        if (slot >= 0) shown[slot] = attempt;
+        open = slot >= 0 ? null : attempt;
         journal.append("{\"source\":\"%SRC%.lte_rach_attempt\"");
         if (slot >= 0) journal.append(",\"sim\":").append(slot + 1);
         journal.append(",\"elapsedMs\":").append(now).append(",\"reasonCode\":").append(reason)

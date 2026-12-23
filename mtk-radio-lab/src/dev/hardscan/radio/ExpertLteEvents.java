@@ -22,7 +22,25 @@ final class ExpertLteEvents {
             : java.util.Arrays.asList(Collections.unmodifiableList(cells.ota.expertSignal(0)),
             Collections.unmodifiableList(cells.ota.expertSignal(1)));
         for (int slot=0;slot<2;slot++) {
-            rach[slot] = cells==null ? new String[19] : cells.icd.expertRach(slot,now,cells.ota);
+            rach[slot] = cells==null ? new String[20] : cells.icd.expertRach(slot,now,cells.ota);
+            EmLteScan.Access access = cells==null ? null : cells.em.access(slot,cells.icd.screenSince);
+            DmfRach.Shown attempt = cells==null ? null : cells.icd.rachAttempt(slot);
+            // The frame comes up to 1.5 s after the attempt: until then it still tells of the access before.
+            if (access!=null && attempt!=null && attempt.at>access.at) access=null;
+            if (access!=null && now>=access.at) {
+                String[] r=rach[slot];
+                // The other way round: an access the text gave to no SIM must not stand next to the attempt before it.
+                if (attempt!=null && access.at-attempt.at>1700 && r[16]!=null && r[16].startsWith("Последняя попытка")) {
+                    r[1]=r[8]=r[10]=r[11]=null;r[16]="Кадр MAC модема";
+                }
+                if (r[1]==null) r[1]=EmLteScan.accessReason(access.reason);
+                r[2]=String.format("%d (0x%04X)",access.cRnti,access.cRnti);
+                r[9]=access.delay+" мс";
+                if (r[10]==null) r[10]=access.contention?"Contention Based":"Contention Free";
+                if (r[11]==null) r[11]="Success";
+                r[19]="Msg1 "+(access.last>access.first?access.first+"…"+access.last:""+access.first)+" · RAR "+access.rar
+                    +(access.msg4==RadioState.NONE?"":" · Msg4 "+access.msg4)+" мс";
+            }
             EmLteScan.Prach sent = cells==null ? null : cells.em.prach(slot,cells.icd.screenSince);
             if (sent!=null && now>=sent.at) {
                 String v=sent.dbm+" dBm"+(now-sent.at<=3000 ? "" : " ↺"+(now-sent.at)/1000+"с");
