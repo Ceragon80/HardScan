@@ -237,7 +237,21 @@ final class RadioState {
                     long[] own = cells.mipc.pcellIdentity(slot, m.earfcn, m.pci, nowMs);
                     if (own != null && (m.eci == NONE || m.eci == own[1]) && (m.tac == NONE || m.tac == own[0])) { m.tac = (int) own[0]; m.eci = (int) own[1]; }
                 }
+                EmLteScan.Serving rrc = cells.em.serving(slot, m.earfcn, m.pci, cells.icd.screenSince);
+                if (rrc != null && (m.eci == NONE || m.eci == rrc.eci) && (m.tac == NONE || m.tac == rrc.tac)) {
+                    m.eci = rrc.eci; m.tac = rrc.tac;
+                    if (m.networkCode == null) network(m, rrc.mcc, rrc.mnc);
+                    if (m.bwMHz <= 0) m.bwMHz = rrc.bwMHz;
+                    if (m.ulBwMHz <= 0) m.ulBwMHz = rrc.ulBwMHz;
+                }
+                if (m.eci != NONE) cells.em.known(slot, m.earfcn, m.pci, m.eci);
+                EmLteScan.Rac rac = cells.em.rac(slot, m.earfcn, m.pci, cells.icd.emTaEpoch(slot));
+                if (rac != null && (m.eci == NONE || m.eci == rac.eci) && (m.tac == NONE || m.tac == rac.tac)) {
+                    m.eci = rac.eci; m.tac = rac.tac;
+                    if (m.networkCode == null) network(m, rac.mcc, rac.mnc);
+                } else rac = null;
                 m.servingCode = cells.mipc.servingCode(slot, m.eci, m.tac);
+                if (m.servingCode == null && rac != null && rac.mcc != null && !rac.mcc.startsWith("000")) m.servingCode = rac.mcc + " " + rac.mnc;
                 m.registration = cells.mipc.registrationCode(slot, m, nowMs);
                 m.registrationUntil = cells.mipc.registrationUntil(slot);
             }

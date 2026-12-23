@@ -7,6 +7,8 @@ import java.io.Writer;
 final class EmLteScan {
     static final int SIZE=3764, ID=16715, MODULE=101, PAYLOAD=3712;
     static final int PHY_SIZE=2128, PHY_ID=16735;
+    static final int CELL_SIZE=136, CELL_ID=16680;
+    static final int RAC_SIZE=100, RAC_ID=16794;
     private final byte[] frame=new byte[SIZE];
     private int pos, length;
     private final Phy[] phy=new Phy[2];
@@ -192,22 +194,26 @@ final class EmLteScan {
         if(pos==1) {
             if(c==(SIZE&255))length=SIZE;
             else if(c==(PHY_SIZE&255))length=PHY_SIZE;
+            else if(c==CELL_SIZE)length=CELL_SIZE;
+            else if(c==RAC_SIZE)length=RAC_SIZE;
             else { restart(c);return; }
         }
         if((pos==2 && c!=(length>>8)) || (pos==3 && c!=0)) { restart(c);return; }
         frame[pos++]=(byte)c;
-        boolean isPhy=length==PHY_SIZE;
-        if(pos==32 && (u32(16)!=MODULE || u32(20)!=(isPhy?PHY_ID:ID)
-                || u32(24)!=(isPhy?2076:PAYLOAD) || u32(28)!=0)) { restart(c);return; }
-        if(pos==60 && u32(56)!=(isPhy?249:245)) { pos=0;return; }
+        boolean isPhy=length==PHY_SIZE,isCell=length==CELL_SIZE,isRac=length==RAC_SIZE;
+        if(pos==32 && (u32(16)!=MODULE || u32(20)!=(isPhy?PHY_ID:isCell?CELL_ID:isRac?RAC_ID:ID)
+                || u32(24)!=length-52 || u32(28)!=0)) { restart(c);return; }
+        if(pos==60 && u32(56)!=(isPhy?249:isCell?334:isRac?251:245)) { pos=0;return; }
         if(pos!=length)return;
         pos=0;
         if(isPhy) { acceptPhy(now,icd);return; }
+        if(isCell) { acceptCell(now);return; }
+        if(isRac) { acceptRac(now);return; }
         int running=frame[3272]&255, ta=u32(3276), earfcn=u16(3292), pci=u32(3296);
         if(earfcn==0xffff || pci<0 || pci>503 || running>1) return;
         int macSim=u32(8)-MAC_SIM1;
         if(macSim!=0&&macSim!=1)macSim=-1;
-        if(macSim>=0)access(macSim,earfcn,pci,now,icd);
+        if(macSim>=0) { access(macSim,earfcn,pci,now,icd);mac(macSim,earfcn,pci,now); }
         if(running==0) {
             for(int i=0;i<2;i++) if((macSim<0||macSim==i)&&sameCell(assigned[i],earfcn,pci)) {
                 stoppedEpoch[i]=assignedEpoch[i];
@@ -236,6 +242,147 @@ final class EmLteScan {
         if(c==0x13)frame[pos++]=(byte)c;
     }
 
+    /** Serving cell by RRC, EM_ERRC_SERVING_INFO_IND 16680: sent when a cell is entered, not periodically. */
+    static final class Serving {
+        int earfcn,pci,eci,tac;
+        /** Null when the cell lists several networks: which of them serves this SIM is not in the frame. */
+        String mcc,mnc;
+        double bwMHz,ulBwMHz;
+        long at;
+    }
+    private final Serving[] serving=new Serving[2];
+    /** Source module of 16680: 722 = SIM1, 723 = SIM2 (listed in SIM2_INFO of the modem's layout). */
+    private static final int RRC_SIM1=722;
+    /** Of this very cell, or null. */
+    Serving serving(int slot,int earfcn,int pci,long since) {
+        Serving v=serving[slot];
+        return v==null||v.at<since||v.earfcn!=earfcn||v.pci!=pci?null:v;
+    }
+    private void acceptCell(long now) {
+        int slot=u32(8)-RRC_SIM1;
+        if(slot!=0&&slot!=1)return;
+        serving[slot]=null;
+        int eci=u32(76),tac=u16(80),earfcn=u32(64),pci=u16(72);
+        if(frame[60]!=1||earfcn<0||earfcn>=65535||pci>503||eci<=0||eci>=0x10000000||tac<=0||tac>=0xffff)return;
+        Serving v=new Serving();
+        v.earfcn=earfcn;v.pci=pci;v.eci=eci;v.tac=tac;v.at=now;
+        v.bwMHz=width(u16(82));v.ulBwMHz=width(u16(84));
+        if(frame[96]==1) {
+            v.mcc=digits(97,3);
+            v.mnc=digits(100,frame[102]==15?2:3);
+        }
+        serving[slot]=v;
+        pending.append("{\"source\":\"%SRC%.lte_em_serving\",\"sim\":").append(slot+1).append(",\"elapsedMs\":").append(now)
+            .append(",\"earfcn\":").append(earfcn).append(",\"pci\":").append(pci).append(",\"eci\":").append(eci)
+            .append(",\"tac\":").append(tac).append("}\n");
+    }
+    /** Registration, EM_RAC_INFO_IND 16794: often, also in idle, but without EARFCN and PCI. */
+    static final class Rac { int eci,tac;String mcc,mnc;long at; }
+    private final Rac[] rac=new Rac[2];
+    private final long[] knownCell={-1,-1};
+    private final int[] knownEci=new int[2];
+    /** Right after a cell change the modem still repeats the cell before: 10 of 250 field frames, all within 44 ms. */
+    static final long RAC_LAG=1000;
+    /** The identity of a cell named by a source that carries its EARFCN and PCI. */
+    void known(int slot,int earfcn,int pci,int eci) { knownCell[slot]=earfcn*1000L+pci;knownEci[slot]=eci; }
+    /** Of the PCell that has been the same since the given moment, or null. */
+    Rac rac(int slot,int earfcn,int pci,long since) {
+        Rac v=rac[slot];
+        return v==null||earfcn<0||pci<0||v.at<since+RAC_LAG
+            ||v.eci==knownEci[slot]&&knownCell[slot]!=earfcn*1000L+pci?null:v;
+    }
+    private void acceptRac(long now) {
+        int slot=u32(8)-243;
+        if(slot!=0&&slot!=1)return;
+        rac[slot]=null;
+        int eci=u32(84),tac=(frame[80]&255)<<8|frame[81]&255; // big endian, unlike 16680
+        if(frame[92]!=4||u32(88)!=0||eci<=0||eci>=0x10000000||tac<=0||tac>=0xffff)return;
+        Rac v=new Rac();
+        v.eci=eci;v.tac=tac;v.at=now;
+        int[] d=new int[6];
+        for(int i=0;i<6;i++)d[i]=frame[71+i]&255;
+        if(d[1]<10&&d[0]<10&&d[3]<10&&d[5]<10&&d[4]<10&&(d[2]<10||d[2]==15)) {
+            v.mcc=""+d[1]+d[0]+d[3];v.mnc=""+d[5]+d[4]+(d[2]==15?"":d[2]);
+        }
+        rac[slot]=v;
+        pending.append("{\"source\":\"%SRC%.lte_em_registration\",\"sim\":").append(slot+1).append(",\"elapsedMs\":").append(now)
+            .append(",\"eci\":").append(eci).append(",\"tac\":").append(tac).append("}\n");
+    }
+    private String digits(int at,int n) {
+        StringBuilder b=new StringBuilder();
+        for(int i=0;i<n;i++) { int v=frame[at+i]&255;if(v>9)return null;b.append(v); }
+        return b.toString();
+    }
+
+    /**
+     * Counters and stamps of 16715 that tell something only by their change; a new object with every frame.
+     * phich: NACK and ACK of the PCell, then of the uplink SCell, over the last 5 s on this cell.
+     */
+    static final class Mac {
+        int earfcn,pci;
+        final int[] phich=new int[4];
+        long phichAt;
+        /** Handover command to its random access done, by the modem's clock. */
+        int handover=RadioState.NONE;
+        long handoverAt;
+        /** SCell: configured to first activated; how long it last stayed active; activations since the start. */
+        int scellDelay=RadioState.NONE,scellActive=RadioState.NONE,scellCount;
+        long scellDelayAt,scellActiveAt;
+    }
+    private final Mac[] mac=new Mac[2];
+    private final java.util.List<java.util.ArrayDeque<int[]>> phich=java.util.Arrays.asList(new java.util.ArrayDeque<>(),new java.util.ArrayDeque<>());
+    private final long[] phichPrev=new long[2], hoStart={-1,-1}, scellSum={-1,-1}, scellOn={-1,-1};
+    private final int[] scellCnt=new int[2];
+    Mac mac(int slot) { return mac[slot]; }
+
+    private void mac(int slot,int earfcn,int pci,long now) {
+        Mac a=new Mac(),old=mac[slot];
+        a.earfcn=earfcn;a.pci=pci;
+        boolean known=old!=null;
+        if(known) {
+            a.handover=old.handover;a.handoverAt=old.handoverAt;a.scellDelay=old.scellDelay;a.scellDelayAt=old.scellDelayAt;
+            a.scellActive=old.scellActive;a.scellActiveAt=old.scellActiveAt;a.scellCount=old.scellCount;
+        }
+        java.util.ArrayDeque<int[]> q=phich.get(slot);
+        int[] c={u32(3508),u32(3512),u32(3548),u32(3552),(int)now},last=q.peekLast();
+        if(!known||old.earfcn!=earfcn||old.pci!=pci||last==null||now-last[4]>5000)q.clear();
+        else for(int k=0;k<4;k++)if(c[k]-last[k]<0) { q.clear();break; }
+        q.add(c);
+        while(q.size()>2&&now-q.peekFirst()[4]>5000)q.removeFirst();
+        int[] first=q.peekFirst();
+        for(int k=0;k<4;k++)a.phich[k]=c[k]-first[k];
+        if(q.size()>1)a.phichAt=now;
+
+        // The end stamp is still that of the handover before while a new one runs.
+        long start=u32(3596)&0xffffffffL,ms=(u32(3604)&0xffffffffL)-start;
+        if(ms>=0) {
+            boolean fresh=known&&hoStart[slot]!=start&&start!=0&&ms<=10000;
+            hoStart[slot]=start;
+            if(fresh) { a.handover=(int)ms;a.handoverAt=now;event(slot,now,"handoverMs",(int)ms); }
+        }
+        int count=u32(3732),more=count-scellCnt[slot];
+        long sum=u32(3724)&0xffffffffL,on=u32(3748)&0xffffffffL,at=u32(3740)&0xffffffffL;
+        if(known&&more>0) {
+            a.scellCount+=more;
+            // An activation without a new configuration adds the clock itself to the sum: no delay is known then.
+            long delay=sum-scellSum[slot];
+            if(more==1&&delay>=0&&delay!=at&&delay<=600000) { a.scellDelay=(int)delay;a.scellDelayAt=now;event(slot,now,"scellActivationMs",(int)delay); }
+        }
+        if(known&&scellOn[slot]>=0&&on>scellOn[slot]&&on-scellOn[slot]<=3600000) {
+            a.scellActive=(int)(on-scellOn[slot]);a.scellActiveAt=now;event(slot,now,"scellActiveMs",a.scellActive);
+        }
+        scellCnt[slot]=count;scellSum[slot]=sum;scellOn[slot]=on;
+        mac[slot]=a;
+        if(known&&last!=null&&(c[0]!=last[0]||c[1]!=last[1]||c[2]!=last[2]||c[3]!=last[3]))
+            pending.append("{\"source\":\"%SRC%.lte_em_phich\",\"sim\":").append(slot+1).append(",\"elapsedMs\":").append(now)
+                .append(",\"nack\":").append(c[0]).append(",\"ack\":").append(c[1]).append(",\"nackScell\":").append(c[2])
+                .append(",\"ackScell\":").append(c[3]).append("}\n");
+    }
+    private void event(int slot,long now,String name,int value) {
+        pending.append("{\"source\":\"%SRC%.lte_em_mac_event\",\"sim\":").append(slot+1).append(",\"elapsedMs\":").append(now)
+            .append(",\"").append(name).append("\":").append(value).append("}\n");
+    }
+
     private void acceptPhy(long now,IcdScan icd) {
         // Five DL slots fill the space before the first UL block exactly; more UL carriers than two were never seen.
         int carriers=frame[60]&255,ulCarriers=frame[61]&255;
@@ -250,7 +397,12 @@ final class EmLteScan {
         if(earfcn<0 || earfcn>65535 || pci>503)return;
         int source=u32(8)-EL1_SIM1;
         boolean named=source==0||source==1;
-        if(named) { seenCell[source]=earfcn*1000L+pci;seenAt[source]=now; }
+        if(named) {
+            seenCell[source]=earfcn*1000L+pci;seenAt[source]=now;
+            // No 16680 comes with a handover; a PHY report made just before the new cell may still arrive after it.
+            Serving v=serving[source];
+            if(v!=null&&now-v.at>1500&&(v.earfcn!=earfcn||v.pci!=pci))serving[source]=null;
+        }
         boolean prachNews=named&&ulCarriers>=1&&(frame[71]&255)==0&&powers(0)&&sent(s16(1184));
         if(prachNews) {
             Prach p=new Prach();
@@ -450,7 +602,12 @@ final class EmLteScan {
                     && status.epoch==icd.emTaEpoch(slot) && (icd.showAssignedPcell(slot,status.earfcn,status.pci,snap.nowMs,status.named)
                     || status.named && status.dlAt==status.at && snap.nowMs>=status.at && snap.nowMs-status.at<=4000
                         && icd.emPcellKept(slot,status.earfcn,status.pci)))
+            {
                 sim.emPhy=status;
+                Cc p=status.cc[0];
+                if(p!=null&&sim.bwMHz<=0)sim.bwMHz=p.bwMHz;
+                if(p!=null&&p.ul&&sim.ulBwMHz<=0)sim.ulBwMHz=p.ulBwMHz;
+            }
             Sample sample=assigned[slot];
             long epoch=icd.emTaEpoch(slot);
             if(sample==null) {

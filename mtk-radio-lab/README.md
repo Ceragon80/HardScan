@@ -1,5 +1,9 @@
-# MTK Radio Lab 2.35 · Radio Lab 2
+# MTK Radio Lab 2.36 · Radio Lab 2
 Тестовый регистратор LTE/NR для Android 11+. Пакет `dev.hardscan.radio.lab2`.
+
+## 2.36 · TAC и ECellID из EM, PHICH, хэндовер, SCell
+
+TAC и ECellID берутся ещё из двух отчётов модема и появляются раньше; полоса PCell почти всегда известна. Новое: ACK/NACK по PHICH, длительность хэндовера, время включения и работы SCell. [Смещения, проверки, ограничения](docs/lte-236-identity-mac.md).
 
 ## 2.35 · Поля по таблице самого модема
 

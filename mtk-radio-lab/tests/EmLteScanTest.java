@@ -264,6 +264,95 @@ public final class EmLteScanTest {
         send(c,access(525,54,713,42000000,1,0,2,33,17,17,21,30),2500);
         check(!"7".equals(RadioState.update(c,null,0,2510).expertEvents.rach(0)[3]),"not carried to the next one");
     }
+    /** 16680; the identity is made up. */
+    private static ByteBuffer cell(int module,int valid,int earfcn,int pci,int eci,int tac,int networks) {
+        return ByteBuffer.allocate(136).order(ByteOrder.LITTLE_ENDIAN).putInt(0,(136<<8)|0x13).putInt(8,module).putInt(16,101).putInt(20,16680)
+            .putInt(24,84).putInt(56,334).put(60,(byte)valid).putInt(64,earfcn).putInt(68,earfcn+18000).putShort(72,(short)pci).putInt(76,eci)
+            .putShort(80,(short)tac).putShort(82,(short)150).putShort(84,(short)150).put(96,(byte)networks)
+            .put(97,(byte)0).put(98,(byte)0).put(99,(byte)1).put(100,(byte)0).put(101,(byte)1).put(102,(byte)15);
+    }
+    private static void servingCell() throws IOException {
+        L1CellScan c=new L1CellScan();
+        cc(c,0,525,54,1000);cc(c,1,1575,56,1000);
+        send(c,cell(723,1,1575,56,0x123456,0x4321,1),1010);
+        RadioState.Sim[] s=RadioState.update(c,null,1,1020).sims;
+        check(s[1].eci==0x123456&&s[1].tac==0x4321&&"001 01".equals(s[1].networkCode)&&s[1].bwMHz==15&&s[1].ulBwMHz==15,"SIM2 by its module "+s[1].eci+" "+s[1].tac+" "+s[1].networkCode+" "+s[1].bwMHz);
+        check(s[0].eci==RadioState.NONE&&s[0].tac==RadioState.NONE,"SIM1 untouched");
+        send(c,cell(722,1,525,55,0x123457,0x4321,2),1030);
+        check(RadioState.update(c,null,0,1040).sims[0].eci==RadioState.NONE,"another cell than the measured one");
+        send(c,cell(722,1,525,54,0x123457,0x4321,2),1050);
+        s=RadioState.update(c,null,0,1060).sims;
+        check(s[0].eci==0x123457&&s[0].networkCode==null,"several networks: not guessed");
+        // Handover without 16680, and back: the old identity must not return.
+        send(c,phy(700,9,6,3,0,true).putInt(8,774),1070);
+        check(RadioState.update(c,null,0,1080).sims[0].eci==0x123457,"a late report of the cell before");
+        send(c,phy(700,9,6,3,0,true).putInt(8,774),3000);
+        cc(c,0,525,54,3010);
+        check(RadioState.update(c,null,0,3020).sims[0].eci==RadioState.NONE,"left the cell");
+        send(c,cell(723,0,0,0,0,0,0),3030);
+        check(c.em.serving(1,1575,56,0)==null,"no serving cell any more");
+        send(c,cell(723,1,1575,56,0,0x4321,1),3040);
+        check(c.em.serving(1,1575,56,0)==null,"no identity");
+    }
+    /** 16794: TAC is big endian, the digits are swapped in pairs; the identity is made up. */
+    private static ByteBuffer rac(int module,int rat,int eci,int tac) {
+        return ByteBuffer.allocate(100).order(ByteOrder.LITTLE_ENDIAN).putInt(0,(100<<8)|0x13).putInt(8,module).putInt(16,101).putInt(20,16794)
+            .putInt(24,48).putInt(56,251).put(71,(byte)0).put(72,(byte)0).put(73,(byte)15).put(74,(byte)1).put(75,(byte)2).put(76,(byte)0)
+            .put(80,(byte)(tac>>8)).put(81,(byte)tac).putLong(84,eci).put(92,(byte)rat);
+    }
+    private static void registration() throws IOException {
+        L1CellScan c=new L1CellScan();
+        cc(c,0,525,54,1000);cc(c,1,1575,56,1000);
+        send(c,rac(243,4,0x123456,0x4321),1040);
+        check(RadioState.update(c,null,0,1100).sims[0].eci==RadioState.NONE,"right after a cell change it may be the cell before");
+        cc(c,0,525,54,2500);cc(c,1,1575,56,2500);
+        send(c,rac(243,4,0x123456,0x4321),2510);
+        RadioState.Sim[] s=RadioState.update(c,null,0,2520).sims;
+        check(s[0].eci==0x123456&&s[0].tac==0x4321&&"001 02".equals(s[0].servingCode),"registration "+s[0].eci+" "+s[0].tac+" "+s[0].servingCode);
+        check(s[1].eci==RadioState.NONE,"SIM2 untouched");
+        send(c,cell(722,1,525,54,0x123457,0x4321,2),2530);
+        s=RadioState.update(c,null,0,2540).sims;
+        check(s[0].eci==0x123457&&s[0].servingCode==null,"the source that names the cell wins");
+        send(c,rac(243,2,0x123457,0x4321),2550);
+        check(c.em.rac(0,525,54,0)==null,"not LTE");
+        send(c,rac(243,4,0x123457,0x4321),2560);
+        cc(c,0,525,55,2600);
+        check(RadioState.update(c,null,0,2610).sims[0].eci==RadioState.NONE,"a new cell drops the old identity");
+        cc(c,0,525,55,4000);
+        send(c,rac(243,4,0x123457,0x4321),4010);
+        check(RadioState.update(c,null,0,4020).sims[0].eci==RadioState.NONE,"identity known for another cell");
+    }
+    private static ByteBuffer counters(int module,int nack,int ack,int hoStart,int hoEnd,int sum,int count,int on,int active) {
+        return report(3048,432,9,1).putInt(8,module).putInt(3508,nack).putInt(3512,ack).putInt(3552,ack/2).putInt(3596,hoStart).putInt(3604,hoEnd)
+            .putInt(3724,sum).putInt(3732,count).putInt(3740,on).putInt(3748,active);
+    }
+    /** Stamps and sums as in field frames of 22.12.2026. */
+    private static void macCounters() throws IOException {
+        L1CellScan c=new L1CellScan();
+        cc(c,1,3048,432,1000);
+        send(c,aggregated(true),1010);
+        send(c,counters(714,100,1000,12722114,12722133,76024736,22,12713994,50322),1020);
+        ExpertLteTest.Painter p=ExpertLteTest.paint(RadioState.update(c,null,1,1030),1,1);
+        check("n/a".equals(p.samples.get("handover_ms")),"the first frame tells of the past");
+        send(c,counters(714,110,1040,12722623,12722133,76024736,22,12713994,50322),1500);
+        check(c.em.mac(1).handover==RadioState.NONE,"still running");
+        send(c,counters(714,120,1080,12722623,12722640,76031438,23,12729409,50322),2000);
+        send(c,aggregated(true),2010);
+        RadioState.Snap s=RadioState.update(c,null,1,2020);
+        p=ExpertLteTest.paint(s,1,1);
+        check("17 мс".equals(p.samples.get("handover_ms")),"handover "+p.samples.get("handover_ms"));
+        p=ExpertLteTest.paint(s,1,4);
+        check("20.0 %".equals(p.samples.get("cc0_phich_nack"))&&"80 / 20".equals(p.samples.get("cc0_phich_counts"))&&"40 / 0".equals(p.samples.get("cc1_phich_counts")),"PHICH "+p.samples);
+        p=ExpertLteTest.paint(s,1,6);
+        check("6702 мс".equals(p.samples.get("scell_activation"))&&"1".equals(p.samples.get("scell_count"))&&"n/a".equals(p.samples.get("scell_active")),"SCell activation "+p.samples.get("scell_activation"));
+        for(String[] v:new String[][]{{"handover_ms","17 мс"},{"handover_ms","17 мс ↺12с"},{"cc0_phich_nack","20.0 %"},{"cc1_phich_counts","40 / 0"},{"scell_activation","6702 мс"},{"scell_active","14.5 с"},{"scell_count","1"}})
+            check(UiScreenTrace.accepts(v[0],v[1]),"journal "+v[0]+" "+v[1]);
+        // Active again without a new configuration: the sum grows by the clock itself.
+        send(c,counters(714,120,1080,12722623,12722640,76031438+12746555,24,12746555,64802),2500);
+        check(c.em.mac(1).scellDelay==6702&&c.em.mac(1).scellCount==2&&c.em.mac(1).scellActive==14480,"reactivation");
+        send(c,counters(714,5,3,12722623,12722640,76031438,24,12746555,64802),2600);
+        check(c.em.mac(1).phich[0]==0&&c.em.mac(1).phich[1]==0&&c.em.mac(0)==null,"counters started anew; other SIM untouched");
+    }
     private static void image(java.io.ByteArrayOutputStream to,String name,byte[] data,boolean extended) throws IOException {
         ByteBuffer h=ByteBuffer.allocate(512).order(ByteOrder.LITTLE_ENDIAN).putInt(0,0x58881688).putInt(4,data.length);
         for(int i=0;i<name.length();i++)h.put(8+i,(byte)name.charAt(i));
@@ -511,7 +600,7 @@ public final class EmLteScanTest {
 
     public static void main(String[] args) throws Exception {
         phyAndRx();
-        aggregation();powers();hopping();layout();namedFields();delays();
+        aggregation();powers();hopping();layout();namedFields();servingCell();registration();macCounters();delays();
         partialAggregation();phyDetails();
         namedSim();
         secondaryCarrierRefresh();

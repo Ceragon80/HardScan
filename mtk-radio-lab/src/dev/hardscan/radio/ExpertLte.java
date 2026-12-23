@@ -571,6 +571,24 @@ final class ExpertLte {
         carrierRow("2 потока факт.",cols,"two_cw",i->twoCodewords(i));
         carrierRow("CCE 1/2/4/8, %",cols,"pdcch_cce",i->cce(i));
         carrierRow("Path Loss",cols,"path_loss",i->pathLoss(i));
+        EmLteScan.Mac m=events().mac(slot);
+        if(cols.length<2||m==null)return;
+        // Of all SCells of this SIM together: the frame does not tell them apart.
+        String delay=m.scellDelay>=0&&events().shown(m.scellDelayAt)?timed(m.scellDelay+" мс",m.scellDelayAt):NA;
+        String active=m.scellActive>=0&&events().shown(m.scellActiveAt)?timed(seconds(m.scellActive),m.scellActiveAt):NA;
+        row("SCell: настройка → включение",delay);p.observation("scell_activation",delay,y-8*d);
+        row("SCell: последнее время работы",active);p.observation("scell_active",active,y-8*d);
+        row("SCell: включений за замер",Integer.toString(m.scellCount));p.observation("scell_count",Integer.toString(m.scellCount),y-8*d);
+    }
+    private static String seconds(int ms) { return ms<1000?ms+" мс":String.format(Locale.ROOT,"%.1f с",ms/1000.0); }
+    /** HARQ answers of the base station; a NACK share of zero with repeats means it asks for them by grants. */
+    private String phich(int i,boolean share) {
+        EmLteScan.Mac m=events().mac(slot);
+        EmLteScan.Cc e=em(i);
+        if(m==null||!events().shown(m.phichAt)||m.earfcn!=s.earfcn||m.pci!=s.pci||i>0&&(e==null||!e.ul))return NA;
+        int nack=m.phich[i==0?0:2],ack=m.phich[i==0?1:3];
+        if(nack+ack==0)return NA;
+        return recent(share?String.format(Locale.ROOT,"%.1f %%",100.0*nack/(nack+ack)):ack+" / "+nack,m.phichAt);
     }
     private String twoCodewords(int i) {
         EmLteScan.Cc e=em(i);
@@ -648,6 +666,8 @@ final class ExpertLte {
         String[] names={"16Q Usage","64Q Usage","256Q Usage"};
         for(int m=0;m<3;m++) { final int code=LteTbs.QAM16+m;carrierRow(names[m],cols,null,i->modShare(i,true,code)); }
         carrierRow("Throughput",cols,null,i->ulField(i,4));
+        carrierRow("PHICH NACK",cols,"phich_nack",i->phich(i,true));
+        carrierRow("ACK / NACK · 5 с",cols,"phich_counts",i->phich(i,false));
     }
 
     private void caSummary() {
@@ -978,6 +998,10 @@ final class ExpertLte {
         p.observation("rach_reason",at(a,1),y-13*d);
         grid(new String[]{"Последний RLF · эта SIM"},new String[]{at(a,18)},null,44);
         p.observation("rach_last_rlf",at(a,18),y-13*d);
+        EmLteScan.Mac m=events().mac(slot);
+        String handover=m!=null&&m.handover>=0&&events().shown(m.handoverAt)?timed(m.handover+" мс",m.handoverAt):NA;
+        grid(new String[]{"Длительность хэндовера · MAC"},new String[]{handover},null,44);
+        p.observation("handover_ms",handover,y-13*d);
         pair("C-RNTI",at(a,2),"RA-RNTI",at(a,3));
         p.observation("rach_ra_rnti",at(a,3),y-11*d);
         pair("Initial Tx Power",at(a,4),"Current Tx Power",at(a,5));
