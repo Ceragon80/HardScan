@@ -129,7 +129,7 @@ public final class RadioActivity extends Activity {
     private static final String UI_PREFS="ui", DEV_MODE="dev_mode";
     private LinearLayout devPage, normalPage;
     private RadioGraphView graph;
-    private TextView normalStatus, startButton, recordButton, quickButton, simButton, panelStatus, expertDots;
+    private TextView startButton, recordButton, menuButton, simButton, panelStatus, expertDots;
     private final TextView[] simTabs=new TextView[2];
     private TextView[] screenTiles;
     private android.app.Dialog panel;
@@ -147,29 +147,6 @@ public final class RadioActivity extends Activity {
         float dp=getResources().getDisplayMetrics().density;
         normalPage=new LinearLayout(this);normalPage.setOrientation(1);normalPage.setBackgroundColor(RadioGraph.BG);
         radioPage.addView(normalPage,new LinearLayout.LayoutParams(-1,-1));
-        // One thin line; the rest of the controls is in the panel behind ☰.
-        LinearLayout bar=new LinearLayout(this);bar.setGravity(Gravity.CENTER_VERTICAL);bar.setBaselineAligned(false);
-        int ph=(int)(8*dp);bar.setPadding(ph,(int)(3*dp),ph,(int)(3*dp));
-        TextView menu=chip("☰");menu.setTextSize(20);menu.setContentDescription("Панель управления");
-        ((android.graphics.drawable.GradientDrawable)menu.getBackground()).setStroke(0,0);
-        menu.setOnClickListener(v->showPanel());
-        bar.addView(menu,new LinearLayout.LayoutParams((int)(44*dp),(int)(40*dp)));
-        normalStatus=new TextView(this);normalStatus.setTextColor(RadioGraph.DIM);normalStatus.setTextSize(12);
-        normalStatus.setSingleLine(true);
-        normalStatus.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        normalStatus.setGravity(Gravity.CENTER_VERTICAL);
-        normalStatus.setPadding((int)(4*dp),0,(int)(8*dp),0);
-        normalStatus.setOnClickListener(v->showPanel());
-        bar.addView(normalStatus,new LinearLayout.LayoutParams(0,(int)(40*dp),1));
-        quickButton=chip("Подключить");
-        quickButton.setSingleLine(true);quickButton.setFontFeatureSettings("tnum");
-        quickButton.setOnClickListener(v->{if(liveSession==null)connectToggle();else recordToggle();});
-        bar.addView(quickButton,new LinearLayout.LayoutParams(-2,(int)(36*dp)));
-        simButton=chip("SIM 1");simButton.setSingleLine(true);
-        simButton.setOnClickListener(v->selectSim(1-shownSim));
-        LinearLayout.LayoutParams simLp=new LinearLayout.LayoutParams(-2,(int)(36*dp));simLp.leftMargin=(int)(6*dp);
-        bar.addView(simButton,simLp);
-        normalPage.addView(bar);
         ScrollView sc=new ScrollView(this) {
             private float downX,downY;
             private boolean swiping;
@@ -202,16 +179,28 @@ public final class RadioActivity extends Activity {
         graph.screenAudit=()->liveSession==null?null:liveSession.screenAudit;
         sc.addView(graph,new FrameLayout.LayoutParams(-1,-2));
         normalPage.addView(sc,new LinearLayout.LayoutParams(-1,0,1));
-        expertDots=new TextView(this);
-        expertDots.setGravity(Gravity.CENTER);
-        expertDots.setTextSize(15);
-        expertDots.setMinHeight((int)(28*dp));
+        // Nothing above the page: the controls are in the panel behind ☰, in one line with the dots.
+        LinearLayout foot=new LinearLayout(this);foot.setBaselineAligned(false);
+        int high=(int)(36*dp);
+        menuButton=footer("☰",20);menuButton.setOnClickListener(v->showPanel());
+        foot.addView(menuButton,new LinearLayout.LayoutParams((int)(64*dp),high));
+        expertDots=footer("",12);
         expertDots.setOnClickListener(v->chooseRadioPanel());
-        normalPage.addView(expertDots,new LinearLayout.LayoutParams(-1,-2));
+        foot.addView(expertDots,new LinearLayout.LayoutParams(0,high,1));
+        simButton=footer("SIM 1",12);simButton.setFontFeatureSettings("tnum");
+        simButton.setOnClickListener(v->selectSim(1-shownSim));
+        foot.addView(simButton,new LinearLayout.LayoutParams((int)(64*dp),high));
+        normalPage.addView(foot,new LinearLayout.LayoutParams(-1,-2));
         buildPanel(dp);
         selectSim(getPreferences(0).getInt("displaySlot",0)==1?1:0);
         int saved=getPreferences(0).getInt("radioPanel",0);
         setRadioPanel(Math.max(-2,Math.min(ExpertLte.TITLES.length-1,saved)));
+    }
+
+    private TextView footer(String text,int size) {
+        TextView t=new TextView(this);t.setText(text);t.setTextColor(RadioGraph.DIM);t.setTextSize(size);
+        t.setGravity(Gravity.CENTER);t.setMaxLines(1);
+        return t;
     }
 
     private void selectSim(int slot) {
@@ -364,11 +353,12 @@ public final class RadioActivity extends Activity {
         graph.showCarriers(page==-1);
         graph.showExpert(page);
         graphScroll.scrollTo(0,0);
-        expertDots.setVisibility(page>=0?View.VISIBLE:View.GONE);
-        if(page>=0) {
+        if(page<0) {
+            expertDots.setText(page==-1?"Несущие ▾":"Обзор ▾");expertDots.setContentDescription("Выбрать экран");
+        } else {
             android.text.SpannableStringBuilder s=new android.text.SpannableStringBuilder();
             for(int i=0;i<ExpertLte.TITLES.length;i++) {
-                if(i>0)s.append("  ");
+                if(i>0)s.append(" ");
                 int at=s.length();
                 s.append("●");
                 s.setSpan(new android.text.style.ForegroundColorSpan(i==page?0xff13c5dd:0xff505050),at,s.length(),0);
@@ -434,7 +424,7 @@ public final class RadioActivity extends Activity {
 
     private void recordToggle(boolean dspWindow){
         LiveSession session=liveSession;
-        if(session==null){note("Сначала нажмите «Подключить»");return;}
+        if(session==null){note("Сначала нажмите ☰ → «Подключиться к модему»");return;}
         if(recordBusy)return;
         if(dspWindow&&session.recording()){
             Toast.makeText(this,"Сначала завершите текущую запись",Toast.LENGTH_SHORT).show();return;
@@ -482,9 +472,9 @@ public final class RadioActivity extends Activity {
         String clock=t>=3600?String.format(java.util.Locale.ROOT,"%d:%02d:%02d",t/3600,t/60%60,t%60):String.format(java.util.Locale.ROOT,"%02d:%02d",t/60,t%60);
         recordButton.setText(rec?"■ Завершить "+clock:"● Запись");
         outline(recordButton,rec?RadioGraph.RED:RadioGraph.TEXT,running);
-        quickButton.setText(!running?"Подключить":rec?"■ "+clock:"● Запись");
-        quickButton.setContentDescription(!running?"Подключиться к модему":rec?"Завершить запись, "+clock:"Начать запись");
-        outline(quickButton,!running?RadioGraph.GREEN:rec?RadioGraph.RED:RadioGraph.TEXT,running||liveButton.isEnabled());
+        menuButton.setTextColor(rec?RadioGraph.RED:running?RadioGraph.GREEN:RadioGraph.TEXT);
+        menuButton.setText(rec?"● "+clock:"☰");menuButton.setTextSize(rec?12:20);
+        menuButton.setContentDescription("Панель управления · "+(rec?"идёт запись, "+clock:running?"модем подключён":"модем не подключён"));
         if(androidRadio==null)androidRadio=new AndroidRadio(getApplicationContext());
         RadioState.Sim[] android=androidRadio.read(SystemClock.elapsedRealtime());
         RadioState.Snap modem=running?liveSession.snapshot(root.isChecked()):null;
@@ -497,9 +487,8 @@ public final class RadioActivity extends Activity {
                 :"Источник: Android · "+(liveSession.helperStarted?"ждём первые данные модема":"запускаем захват")
                     +" · "+Math.max(0,(now-liveStartedMs)/1000)+" с";
         panelStatus.setText(status);
-        normalStatus.setText(status.substring("Источник: ".length()));
         snap.gps=androidRadio.gpsLine(now);
-        String hint=!missingPermissions().isEmpty()?"Нет разрешений на геолокацию и телефон: Android не сообщает соты":snap.fromModem?"Нет свежих измерений модема":"Нет данных Android о сети. Нажмите «Подключить» (нужен root)";
+        String hint=!missingPermissions().isEmpty()?"Нет разрешений на геолокацию и телефон: Android не сообщает соты":snap.fromModem?"Нет свежих измерений модема":"Нет данных Android о сети. Нажмите ☰ внизу → «Подключиться к модему» (нужен root)";
         String displaySource=snap.fromModem?"modem":!running?"android_only"
             :modem==null?"android_waiting":"android_stale";
         graph.show(snap,hint,displaySource);
