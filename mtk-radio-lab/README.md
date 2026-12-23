@@ -1,5 +1,9 @@
-# MTK Radio Lab 2.45 · Radio Lab 2
+# MTK Radio Lab 2.46 · Radio Lab 2
 Тестовый регистратор LTE/NR для Android 11+. Пакет `dev.hardscan.radio.lab2`.
+
+## 2.46 · CP DL из словаря модема
+
+Norm / Ext DL CP на странице Dedicated Mode больше не прочерк. Разобран словарь модема MDDB: что в нём есть для остальных прочерков и чего нет. [Подробно](docs/mddb-246.md).
 
 ## 2.45 · Выход с остановкой модема
 

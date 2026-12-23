@@ -918,7 +918,7 @@ final class ExpertLte {
         for(int i=0;i<2;i++) p.observation("unbound_cc0_cw"+i+"_bler",bler[i],y-8*d);
     }
     private void dedicated() {
-        grid(new String[]{"Norm DL CP","Ext DL CP","UL CP · SIB2"},new String[]{NA,NA,at(events().rach(slot),14)},null,42);
+        grid(new String[]{"Norm DL CP","Ext DL CP","UL CP · SIB2"},new String[]{s.dlPrefix==0?"Yes":s.dlPrefix==1?"No":NA,s.dlPrefix==1?"Yes":s.dlPrefix==0?"No":NA,at(events().rach(slot),14)},null,42);
         grid(new String[]{"RS SINR","PUSCH TxPower","PUCCH TxPower"},new String[]{held("SINR",s.sinr," dB"),txPower(0,0),txPower(0,1)},null,42);
         modGrid(false);
         modGrid(true);

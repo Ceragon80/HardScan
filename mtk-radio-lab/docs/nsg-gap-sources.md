@@ -70,7 +70,7 @@ ICD 0x7006, 0x7082, 0x700A, 0x700D, 0x7014, 0x7581, 0x7582 отсутствую�
 | CA Matrix UL | Hopping | EM 16735, UL-блок +52, сделано в 2.32 ([подробности](lte-232-hopping-layout.md)) |
 | Cell Configurations | AMBR, список диапазонов телефона | ESM NAS и UE EUTRA Capability, сделано в 2.22 ([подробности](lte-222-ambr-bands-antennas.md)) |
 | Cell Configurations, EUTRA Sessions | GUTI, TMSI, APN, IP, P-CSCF, IMSI | NAS и Android, сделано в 2.23 ([подробности](lte-223-identity.md)) |
-| Dedicated Mode | Norm / Ext DL CP | не найдено; в EM нет ([проверено](lte-235-mdmlayout.md)) |
+| Dedicated Mode | Norm / Ext DL CP | сделано в 2.46: DSP `0x1e9d` ([подробности](mddb-246.md)) |
 | Все страницы GSM | соты, C/I, мощность, RLT, кодек | EM 16479, 16558, 16478, 16847, сделано в 2.38 ([подробности](gsm-238-screens-switch.md)) |
 | GPRS Data Metrics | TFI, TS Used, EDGE Wnd, CS UL, RLC Errors, RLC Thpt UL, LLC Thpt | RLC/MAC в OTA 0xc8/0xc9 и внутренние кадры LLC, сделано в 2.40; нет CS DL, RLC Thpt DL, LLC Errors ([подробности](gsm-240-packet-flows.md)) |
 | Events | процедуры RRC/NAS/MAC | сделано в 2.39 ([подробности](lte-239-events-volte-charts.md)) |

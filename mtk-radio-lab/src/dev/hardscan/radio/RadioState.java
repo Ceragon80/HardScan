@@ -140,6 +140,8 @@ final class RadioState {
         LteL1Stream.Tx tx;
         IcdScan.Bsr bsr;
         LteModulation.Shares modulation;
+        /** Downlink cyclic prefix: 0 normal, 1 extended. */
+        int dlPrefix = NONE;
         IcdScan.UlGrant ulGrant;
         final List<Carrier> carriers = new ArrayList<>();
         final List<Neighbour> neighbours = new ArrayList<>();
@@ -385,6 +387,7 @@ final class RadioState {
             if (cells.modulationCell[slot] != cell) { cells.modulationCell[slot] = cell; cells.dsp.modulation[slot].clear(); }
             else m.modulation = cells.dsp.modulation[slot].shares(cells.icd.screenSince, nowMs);
         }
+        if (m.lte()) m.dlPrefix = cells.dsp.prefix(dlMHz("LTE", m.earfcn));
         IcdScan.Bsr bsr = cells.icd.bsr(slot);
         if (bsr != null && bsr.at >= m.displaySince) m.bsr = bsr;
         IcdScan.UlGrant grant = cells.icd.ulGrant(slot);

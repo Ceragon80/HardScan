@@ -45,6 +45,12 @@ final class LteL1Stream {
             .replace("%TIME%", live ? "elapsedMs" : "byteOffset"));
         pendingTx.setLength(0);
     }
+    /**
+     * Downlink cyclic prefix of a carrier, by its frequency in 100 kHz: 0 normal, 1 extended. From 0x1e9d, the receiver's
+     * set-up, whose dictionary text is "freq, band, cp_type (NCP/ECP), frame_type"; 3 stands there before the cell search ends.
+     */
+    private final Map<Long, Integer> prefix = new java.util.concurrent.ConcurrentHashMap<>();
+    int prefix(double mhz) { Integer v = Double.isNaN(mhz) ? null : prefix.get(Math.round(mhz * 10)); return v == null ? RadioState.NONE : v; }
     private boolean normalHead;
     private int state, need, fill; // 0 head, 1 length, 2 body
     private final byte[] p = new byte[64];
@@ -125,6 +131,12 @@ final class LteL1Stream {
                     pendingTx.append("}\n");
                 }
             }
+            return;
+        }
+        if (id == 0x1e9d && normalHead && need == 57) {
+            int band = p[7] & 255, cp = p[8] & 255, frame = p[9] & 255;
+            // The frame structure must be the one of the band: this also guards against another firmware's layout.
+            if (cp <= 1 && frame == (band >= 33 && band <= 53 ? 1 : 0)) prefix.put(u(3, 4), cp);
             return;
         }
         if ((id == UL_GRANT && need == 10 || id == UL_GRANT_TDD && need == 11) && normalHead) {

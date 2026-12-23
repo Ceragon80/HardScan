@@ -595,6 +595,13 @@ public final class EmLteScanTest {
             double q=l1.modulation[0].shares(0,10500).percent(0,true,LteTbs.QAM16,59,59);
             check(g[2]==0?Double.isNaN(q):q==g[2],"grant record "+g[0]+"/"+g[1]);
         }
+        // Receiver set-up: freq u32, band, cp, frame. Not known yet (3) and a frame structure of another band are left out.
+        LteL1Stream rx=new LteL1Stream();
+        for(int[] g:new int[][]{{18125,3,0,0},{26050,38,1,1},{26050,38,3,1},{21300,1,3,0},{21450,1,0,1}}) {
+            byte[] r=new byte[57];r[0]=(byte)0x9d;r[1]=0x1e;r[3]=(byte)g[0];r[4]=(byte)(g[0]>>8);r[7]=(byte)g[1];r[8]=(byte)g[2];r[9]=(byte)g[3];
+            rx.accept(1,10000);rx.accept(57,10000);for(byte b:r)rx.accept(b&255,10000);
+        }
+        check(rx.prefix(1812.5)==0&&rx.prefix(2605)==1&&rx.prefix(2130)==RadioState.NONE&&rx.prefix(2145)==RadioState.NONE&&rx.prefix(Double.NaN)==RadioState.NONE,"DL cyclic prefix");
         StringBuilder out=new StringBuilder();
         LteModulation m=new LteModulation(2,out);
         for(int i=0;i<3;i++)m.add(true,0,18,1064,3,10000);
