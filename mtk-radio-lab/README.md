@@ -1,5 +1,9 @@
-# MTK Radio Lab 2.47 · Radio Lab 2
+# MTK Radio Lab 2.48 · Radio Lab 2
 Тестовый регистратор LTE/NR для Android 11+. Пакет `dev.hardscan.radio.lab2`.
+
+## 2.48 · Приём 2G: скорость, кодировка, потери
+
+На странице GPRS Data Metrics заполнены RLC Thpt, CS Used и LLC Errors для Downlink. Источник — сами блоки данных RLC и их счёт в потоке модема. MCS-6 и 9, MCS-5 и 7 по размеру блока не различаются, поэтому показаны парой. [Подробно](docs/gsm-248-downlink-blocks.md).
 
 ## 2.47 · Счётчики модема и итог вызова
 

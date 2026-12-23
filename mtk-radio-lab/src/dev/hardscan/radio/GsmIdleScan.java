@@ -41,7 +41,14 @@ final class GsmIdleScan {
     private final Sim[] sims = { new Sim(), new Sim() };
 
     /** Receives the size of every LLC frame between LLC and RLC. */
-    interface Llc { void frame(int slot, boolean uplink, int tlli, int octets, long nowMs); }
+    interface Llc {
+        void frame(int slot, boolean uplink, int tlli, int octets, long nowMs);
+        /** N(U) of a downlink UI frame. */
+        void number(int slot, int sapi, int n, long nowMs);
+        /** Blocks the downlink RLC took in order, then sizes of some of them. */
+        void delivered(int slot, int blocks, long nowMs);
+        void block(int slot, int octets, long nowMs);
+    }
     Llc llc;
 
     GsmIdleScan(RadioEvents events) { this.events = events; }
@@ -90,14 +97,42 @@ final class GsmIdleScan {
         long l1Ms = -1;
     }
 
+    private final int[] rlcCount = new int[2];
+    private void downFrame(byte[] r, int len, int slot, long nowMs) {
+        int octets = u16(r, 40);
+        llc.frame(slot, false, u16(r, 36) | u16(r, 38) << 16, octets, nowMs);
+        // The frame itself @60: address, then a UI control field 110xx, N(U) of 9 bits, E, PM (TS 44.064 6.3.4).
+        if (octets < 4 || len < 64 || (r[61] & 0xe0) != 0xc0) return;
+        int control = (r[61] & 255) << 8 | r[62] & 255;
+        // Dummy frames of an idle flow, 43 C0 01 and 2B to the end, have no number of their own.
+        if (control == 0xc001 && r[63] == 0x2b) return;
+        llc.number(slot, r[60] & 15, control >> 2 & 511, nowMs);
+    }
+    /**
+     * Record type 2: a downlink RLC data block of 0x11c, one octet of flags and the data. Every block with an LLC boundary comes twice,
+     * under 0x1d and 0x1b, blocks without one under 0x1c, so 0x1c and 0x1d give each block once.
+     */
+    void block(byte[] r, int len, long nowMs) {
+        int octets = len - 16, rlc = u16(r, 14);
+        if (llc == null || octets < 20 || octets > 74 || u16(r, 10) != 0x11c0 || u16(r, 12) != 0 || rlc < 0x11c || rlc > 0x11d) return;
+        if (u16(r, 8) != 0x1c && u16(r, 8) != 0x1d) return;
+        int slot = rlc - 0x11c;
+        llc.block(slot, octets, nowMs);
+        if (rlcCount[slot] > 0) row(slot, "gsm_rlc_dl", ",\"blocks\":" + rlcCount[slot] + ",\"octets\":" + octets, nowMs);
+        rlcCount[slot] = 0;
+    }
+
     void record(byte[] r, int len, long nowMs) {
         if (len < 40 || (r[5] & 255) != 0) return;
         int msg = u16(r, 14), dst = u16(r, 10), src = u16(r, 8);
         if (msg == 0x803 && (src == 0x111 || src == 0x112) && (dst == 0xea || dst == 0xeb) && len >= 32 + 84) { em(r, len, src - 0x111, nowMs); return; }
         // LLC 0x122/0x123: frames from the downlink RLC 0x11c, frames to the uplink one 0x113; TLLI @36, octets in the last field.
         if (msg == 0x1a39 && (dst == 0x122 || dst == 0x123) && src >= 0x11c && src <= 0x11d && len >= 42 && u16(r, 34) == 8 && llc != null)
-            llc.frame(dst - 0x122, false, u16(r, 36) | u16(r, 38) << 16, u16(r, 40), nowMs);
-        else if (msg == 0x12a8 && (src == 0x122 || src == 0x123) && dst >= 0x113 && dst <= 0x114 && len >= 58 && u16(r, 34) == 24 && llc != null)
+            downFrame(r, len, dst - 0x122, nowMs);
+        // 0x113 → RLC 0x11c, body of 14: @38 blocks in order, @40 number of the first one modulo 588.
+        else if (msg == 0x182e && (dst == 0x11c || dst == 0x11d) && src >= 0x113 && src <= 0x114 && len >= 46 && u16(r, 34) == 14 && llc != null) {
+            if (u16(r, 40) < 588 && u16(r, 38) > 0 && u16(r, 38) <= 588) { rlcCount[dst - 0x11c] = u16(r, 38); llc.delivered(dst - 0x11c, u16(r, 38), nowMs); }
+        } else if (msg == 0x12a8 && (src == 0x122 || src == 0x123) && dst >= 0x113 && dst <= 0x114 && len >= 58 && u16(r, 34) == 24 && llc != null)
             llc.frame(src - 0x122, true, u16(r, 36) | u16(r, 38) << 16, u16(r, 56), nowMs);
         if (dst != 0x111 && dst != 0x112) return;
         int slot = dst - 0x111, b = 32;

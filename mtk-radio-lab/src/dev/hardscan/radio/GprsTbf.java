@@ -33,6 +33,42 @@ final class GprsTbf {
     private boolean named;
     private final ArrayDeque<Offer> offers=new ArrayDeque<>();
 
+    /** Downlink blocks delivered in order: {ms, blocks, octets}; the size comes from the blocks the modem prints after the count. */
+    private final ArrayDeque<long[]> received=new ArrayDeque<>();
+    /** LLC frames of the downlink by N(U): {ms, numbers passed, numbers never seen}. */
+    private final ArrayDeque<long[]> numbers=new ArrayDeque<>();
+    private int sizes,sizeSum,size;
+    private long sizeAt=-1;
+    private final int[] number=new int[16];
+    { java.util.Arrays.fill(number,-1); }
+
+    void delivered(int blocks,long now) {
+        sizes=sizeSum=0;
+        received.addLast(new long[]{now,blocks,(long)blocks*size});
+        trim(received,now);
+    }
+    /** One block of the last count; of several sizes the mean is taken. */
+    void block(int octets,long now) {
+        size=octets;sizeAt=now;sizes++;sizeSum+=octets;
+        long[] last=received.peekLast();
+        if(last!=null)last[2]=last[1]*sizeSum/sizes;
+    }
+    /** Coding of the last downlink block for {@link GsmAccess#mcs}: 56 and 74 octets fit two schemes each; −1 unknown. */
+    int dlCoding(long now) {
+        if(sizeAt<0||now<sizeAt||now-sizeAt>ERROR_MS)return -1;
+        switch(size) { case 22:return 0;case 28:return 1;case 37:return 2;case 44:return 3;case 56:return 9;case 68:return 7;case 74:return 10;default:return -1; }
+    }
+    double receivedKbps(long now) { return size==0?Double.NaN:rate(received,2,now); }
+    /** Unacknowledged LLC frames are numbered modulo 512 per SAPI; a longer jump is a new start, not a loss. */
+    void number(int sapi,int n,long now) {
+        int step=number[sapi]<0?0:n-number[sapi]&511;
+        number[sapi]=n;
+        if(step<1||step>64)return;
+        numbers.addLast(new long[]{now,step,step-1});
+        trim(numbers,now);
+    }
+    double lostFrames(long now) { return share(numbers,now); }
+
     void tlli(int v) { tlli=v;named=true; }
     void llc(boolean uplink,int octets,long now) {
         ArrayDeque<long[]> q=(uplink?ul:dl).llc;
@@ -271,9 +307,10 @@ final class GprsTbf {
     double rlcKbps(long now) { return rate(ul.reports,3,now); }
     double llcKbps(Flow f,long now) { return rate(f.llc,1,now); }
     /** Percent of blocks missing at their first report, ten seconds. */
-    double errors(Flow f,long now) {
+    double errors(Flow f,long now) { return share(f.reports,now); }
+    private static double share(ArrayDeque<long[]> q,long now) {
         long all=0,bad=0;
-        for(long[] v:f.reports)if(now>=v[0]&&now-v[0]<=ERROR_MS) { all+=v[1];bad+=v[2]; }
+        for(long[] v:q)if(now>=v[0]&&now-v[0]<=ERROR_MS) { all+=v[1];bad+=v[2]; }
         return all==0?Double.NaN:100.0*bad/all;
     }
     static String slotText(int slots) {

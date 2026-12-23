@@ -41,7 +41,7 @@
 
 ## Экраны
 
-- GPRS Data Metrics заполнена, кроме RLC Thpt DL, CS Used DL и LLC Errors.
+- GPRS Data Metrics заполнена, кроме RLC Thpt DL, CS Used DL и LLC Errors (найдены в [2.48](gsm-248-downlink-blocks.md)).
 - GSM Signaling показывает RLC/MAC с меткой RMAC, не больше 60 последних, чтобы не вытеснять остальное.
 - Новая страница Events. Имена `GSM_…` наши: списка имён NSG для 2G нет.
 - График 2G — в стиле 2.39.

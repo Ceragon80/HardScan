@@ -92,12 +92,12 @@ final class ExpertGsm {
     private void data() {
         GsmAccess.Shown a=g.access;
         columns("","Downlink","Uplink");
-        columns("RLC Thpt",NA,kbps(a.rlcUlKbps));
+        columns("RLC Thpt",kbps(a.rlcDlKbps),kbps(a.rlcUlKbps));
         columns("RLC Errors",percent(a.errors[0]),percent(a.errors[1]));
         columns("LLC Thpt",kbps(a.llcKbps[0]),kbps(a.llcKbps[1]));
         p.observation("gprs_llc_dl",kbps(a.llcKbps[0]),y-8*d);p.observation("gprs_llc_ul",kbps(a.llcKbps[1]),y-8*d);
-        columns("LLC Errors",NA,NA);
-        columns("CS Used",NA,text(a.ulCoding));
+        columns("LLC Errors",percent(a.llcLost),NA);
+        columns("CS Used",text(a.dlCoding),text(a.ulCoding));
         columns("TS Used",text(a.slots[0]),text(a.slots[1]));
         columns("EDGE Wnd",number(a.window[0]),number(a.window[1]));
         columns("TFI",number(a.tfi[0]),number(a.tfi[1]));

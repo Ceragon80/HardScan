@@ -52,7 +52,7 @@ final class L1CellScan {
     final HostReply host = new HostReply();
     final GsmIdleScan gsmIdle = new GsmIdleScan(events);
     final OtaScan ota = new OtaScan(events);
-    { ota.gsmIdle = gsmIdle; gsm.calls = ota::gsmCall; gsmIdle.llc = ota.gsmAccess::llc; }
+    { ota.gsmIdle = gsmIdle; gsm.calls = ota::gsmCall; gsmIdle.llc = ota.gsmAccess; }
     final RatTransitions rat = new RatTransitions(events);
     final SipScan sip = new SipScan(events);
     final EmVolteScan emVolte = new EmVolteScan(events);
@@ -174,6 +174,7 @@ final class L1CellScan {
             if (recLength == 16 + 19 && (rec[5] & 255) == 1 && (rec[6] & 255) == 0xf8 && u32(8) == CELL_TRACE) cell(nowMs, sink);
             else if (recLength == 16 && (rec[5] & 255) == 5 && (rec[8] & 255) == 1 && (rec[9] & 255) == 1) { icd.tick(u32(10) & 0xffffffffL); mipc.tick(u32(10) & 0xffffffffL); }
             else if ((rec[5] & 255) == 1 && recLength <= rec.length && recLength > 28) ota.record(rec, recLength, nowMs);
+            else if ((rec[5] & 255) == 2 && recLength <= 16 + 74) gsmIdle.block(rec, recLength, nowMs);
             else if ((rec[5] & 255) == 0 && recLength <= rec.length) {
                 mipc.record(rec, recLength, nowMs);
                 meas.record(rec, recLength, nowMs);

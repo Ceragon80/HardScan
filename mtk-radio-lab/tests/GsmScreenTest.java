@@ -183,12 +183,13 @@ public final class GsmScreenTest {
         reconfigure(12,5,6).block(a,false,1700);
         v=a.shown(0,1700);
         check(v.tfi[0]==5&&v.tfi[1]==6&&"MCS-8".equals(v.ulCoding),"moved by its own flow");
-        a.llc(0,true,0x12345678,250,1700);a.llc(0,false,0x12345678,500,1800);
+        a.frame(0,true,0x12345678,250,1700);a.frame(0,false,0x12345678,500,1800);
         v=a.shown(0,1900);
         check(v.llcKbps[1]==1&&v.llcKbps[0]==2,"LLC");
         check(a.shown(0,5000).llcKbps[0]==0&&a.shown(0,30000).tfi[0]==-1&&Double.isNaN(a.shown(0,30000).llcKbps[0]),"old values leave the page");
         check(new Out(8).raw("00 0 1").bits(5,5).raw("0 1 0000").block(a,false,1900).contains("true")&&a.shown(0,1900).tfi[0]==-1&&a.shown(0,1900).tfi[1]==6,"release of the downlink");
         for(int n=2;n<20;n++)a.rlcMac(0,new byte[]{0x40,0x24,0,0,1,2,3,4,5,6,7,8,9,1,2,3,4,5,6,7},0,n,false,2000); // Short blocks never throw.
+        downlinkBlocks();
         RadioState.Snap s=snap("2G",false,"LTE",false);s.nowMs=9000;s.sims[0].gsm.access=v;
         Paint p=paint(s,2);
         check(p.all.toString().contains("EDGE Wnd|384|256|")&&p.all.toString().contains("TS Used|1, 2, 3|2, 3|")&&"5".equals(p.seen.get("gprs_tfi_dl"))&&"2.0 Kbps".equals(p.seen.get("gprs_llc_dl")),"data page "+p.all);
@@ -207,5 +208,34 @@ public final class GsmScreenTest {
         check(c.crh==3&&c.accessMin==5&&c.neci&&c.t3212==40&&c.bsAgBlksRes==2&&c.bsPaMfrms==3&&c.rlt==16&&c.maxRetrans==2&&c.txInteger==32&&!c.barred&&!c.reNotAllowed&&c.cro==0,"SI3 fields");
     }
 
+    private static byte[] ilm(int src,int dst,int msg,int size) {
+        byte[] r=new byte[size];
+        r[0]=0x15;put(r,8,src);put(r,10,dst);put(r,14,msg);return r;
+    }
+    private static void put(byte[] r,int o,int v) { r[o]=(byte)v;r[o+1]=(byte)(v>>8); }
+    private static void blocks(GsmIdleScan g,int count,long now,int... sizes) {
+        byte[] r=ilm(0x113,0x11c,0x182e,46);put(r,34,14);put(r,38,count);put(r,40,17);g.record(r,46,now);
+        for(int v:sizes)for(int copy=0x1a;copy<=0x1d;copy++) { byte[] b=ilm(copy,0x11c0,0x11c,16+v);b[5]=2;g.block(b,b.length,now); }
+    }
+    private static void frame(GsmIdleScan g,int n,int first,long now) {
+        byte[] r=ilm(0x11c,0x122,0x1a39,160);put(r,34,8);put(r,40,100);r[60]=0x43;
+        int c=0xc000|n<<2|(first==0x2b?1:3);r[61]=(byte)(c>>8);r[62]=(byte)c;r[63]=(byte)first;g.record(r,160,now);
+    }
+    private static void downlinkBlocks() {
+        GsmAccess a=new GsmAccess();GsmIdleScan g=new GsmIdleScan(new RadioEvents());g.llc=a;
+        GsmAccess.Shown v=a.shown(0,1000);
+        check(v.dlCoding==null&&Double.isNaN(v.rlcDlKbps)&&Double.isNaN(v.llcLost),"nothing received yet");
+        blocks(g,10,1000,74,74);blocks(g,4,1200,56,68);
+        v=a.shown(0,1300);
+        check(Math.abs(v.rlcDlKbps-(740+248)*8/2000.0)<.01&&"MCS-8".equals(v.dlCoding),"blocks by their size "+v.rlcDlKbps+" "+v.dlCoding);
+        blocks(g,2,1400,74);check("MCS-6-9".equals(a.shown(0,1400).dlCoding),"one size, two schemes");
+        blocks(g,2,1500,60);check(a.shown(0,1500).dlCoding==null,"a size of no EGPRS scheme");
+        frame(g,510,0x11,1500);frame(g,511,0x12,1510);frame(g,0,0x2b,1520);frame(g,0,0x13,1530);frame(g,3,0x14,1540);frame(g,200,0x15,1550);
+        check(Math.abs(a.shown(0,1600).llcLost-40)<.01,"two of five numbers, dummies and restarts aside "+a.shown(0,1600).llcLost);
+        check(Double.isNaN(a.shown(0,20000).rlcDlKbps)&&a.shown(0,20000).dlCoding==null&&Double.isNaN(a.shown(0,20000).llcLost),"old values go");
+        RadioState.Snap s=snap("2G",false,"LTE",false);s.nowMs=9000;s.sims[0].gsm.access=v;
+        String page=paint(s,2).all.toString();
+        check(page.contains("CS Used|MCS-8|")&&page.contains("RLC Thpt|4.0 Kbps|"),"downlink column "+page);
+    }
     public static void main(String[] args) throws Exception { frames();switching();pages();broadcast();flows();System.out.println("OK"); }
 }

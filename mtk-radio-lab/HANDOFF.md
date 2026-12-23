@@ -5,6 +5,12 @@
 Версия 1.99: [источники и поля LTE RACH](docs/lte-199-rach.md).
 Версия 1.98: [RB, PMI0 и раздельный RSRQ](docs/lte-198.md).
 
+## 2.48 · Приём 2G: скорость, кодировка, потери
+
+На странице GPRS Data Metrics заполнены RLC Thpt, CS Used и LLC Errors для Downlink. Источник — сами блоки данных RLC и их счёт в потоке модема. MCS-6 и 9, MCS-5 и 7 по размеру блока не различаются, поэтому показаны парой. [Подробно](docs/gsm-248-downlink-blocks.md).
+
+Код: `GsmIdleScan.block`, `GprsTbf.delivered/block/number`; тест `GsmScreenTest.downlinkBlocks`.
+
 ## 2.47 · Счётчики модема и итог вызова
 
 Внизу страницы LTE RACH Analysis — накопленные счётчики своей SIM: хэндоверы (успех / сбой), TAU, Attach, аутентификация, CSFB, потери сети. Внизу VxLTE Analysis — итог последнего вызова: длительность, потери RTP, тишина. На «Обзоре» эти счётчики больше не смешиваются между SIM. [Подробно](docs/lte-247-modem-counters.md).

@@ -8,7 +8,7 @@ import java.util.Locale;
  * and for (E)GPRS the uplink coding scheme from Packet Uplink Ack/Nack and the downlink quality (BEP, C)
  * from EGPRS Packet Downlink Ack/Nack (TS 44.060 11.2.28, 11.2.6a, 12.5.5).
  */
-final class GsmAccess {
+final class GsmAccess implements GsmIdleScan.Llc {
     private static final long WINDOW_MS = 10_000;
 
     private static final class Slot {
@@ -64,10 +64,13 @@ final class GsmAccess {
     synchronized void release(int slot, long nowMs) { s[slot].releaseMs = nowMs; }
 
     /** Own flows and LLC traffic of a SIM. */
-    synchronized void llc(int slot, boolean uplink, int tlli, int octets, long nowMs) {
+    public synchronized void frame(int slot, boolean uplink, int tlli, int octets, long nowMs) {
         s[slot].tbf.tlli(tlli);
         s[slot].tbf.llc(uplink, octets, nowMs);
     }
+    public synchronized void number(int slot, int sapi, int n, long nowMs) { s[slot].tbf.number(sapi, n, nowMs); }
+    public synchronized void delivered(int slot, int blocks, long nowMs) { s[slot].tbf.delivered(blocks, nowMs); }
+    public synchronized void block(int slot, int octets, long nowMs) { s[slot].tbf.block(octets, nowMs); }
 
     /** RLC/MAC control block (MAC header 1 octet, message type in octet 2): JSON fields for the log row, or null. */
     synchronized String rlcMac(int slot, byte[] r, int d, int n, boolean ul, long nowMs) {
@@ -135,14 +138,16 @@ final class GsmAccess {
 
     /** Values of the 2G pages; null or negative when unknown. */
     static final class Shown {
-        String cause, assignment, cipher, ulCoding;
+        String cause, assignment, cipher, ulCoding, dlCoding;
         int requests, delayMs = -1, gmskBep = -1, gmskCv = -1, pskBep = -1, pskCv = -1;
         boolean released;
         // Own packet flows; index 0 downlink, 1 uplink
         final int[] tfi = {-1, -1}, window = {-1, -1};
         final String[] slots = {null, null};
         final double[] llcKbps = {Double.NaN, Double.NaN}, errors = {Double.NaN, Double.NaN};
-        double rlcUlKbps = Double.NaN;
+        double rlcUlKbps = Double.NaN, rlcDlKbps = Double.NaN;
+        /** Downlink LLC frames missing by their numbers, percent. */
+        double llcLost = Double.NaN;
         int ta = -1;
     }
     synchronized Shown shown(int slot, long nowMs) {
@@ -167,6 +172,9 @@ final class GsmAccess {
         }
         if (p.coding >= 0 && v.tfi[1] >= 0) v.ulCoding = mcs(p.coding, p.egprs);
         v.rlcUlKbps = p.rlcKbps(nowMs);
+        v.rlcDlKbps = p.receivedKbps(nowMs);
+        v.llcLost = p.lostFrames(nowMs);
+        if (p.dlCoding(nowMs) >= 0) v.dlCoding = mcs(p.dlCoding(nowMs), true);
         return v;
     }
 
