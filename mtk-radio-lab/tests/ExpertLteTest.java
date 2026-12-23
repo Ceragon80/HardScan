@@ -40,6 +40,12 @@ public final class ExpertLteTest {
         a.dlMbps=0;a.ulMbps=-1;
         a.emPhy=new EmLteScan.Phy(525,54,1,10,3,0,5999,5999,5999);
         a.rxRsrq=new L1CellScan.RxRsrq(-11,-12,525,54,5999,1);
+        for(int page:new int[]{0,3}) {
+            float usual=ExpertLte.draw(new Painter(),snap,null,0,page,320,1),filled=ExpertLte.draw(new Painter(),snap,null,0,page,320,1,900);
+            check(usual<900&&filled<=900&&filled>=898,"the chart fills the screen "+page+" "+usual+" "+filled);
+            check(ExpertLte.draw(new Painter(),snap,null,0,page,320,1,300)==usual,"a low screen scrolls "+page);
+        }
+        check(ExpertLte.draw(new Painter(),snap,null,0,4,320,1,2000)==ExpertLte.draw(new Painter(),snap,null,0,4,320,1),"other pages keep their height");
         check("10".equals(paint(snap,0,6).samples.get("rb_dl")),"RB DL reaches expert page");
         check("3".equals(paint(snap,0,4).samples.get("rb_ul")),"RB UL reaches expert page");
         check("0".equals(paint(snap,0,5).samples.get("pmi0")),"PMI zero reaches expert page");

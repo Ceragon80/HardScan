@@ -129,7 +129,11 @@ public final class RadioActivity extends Activity {
     private static final String UI_PREFS="ui", DEV_MODE="dev_mode";
     private LinearLayout devPage, normalPage;
     private RadioGraphView graph;
-    private TextView normalStatus, startButton, recordButton, expertDots;
+    private TextView normalStatus, startButton, recordButton, quickButton, simButton, panelStatus, expertDots;
+    private final TextView[] simTabs=new TextView[2];
+    private TextView[] screenTiles;
+    private android.app.Dialog panel;
+    private int shownSim;
     private ScrollView graphScroll;
     private int radioPanel; // -2 overview, -1 carriers, 0..11 LTE expert
 
@@ -143,36 +147,29 @@ public final class RadioActivity extends Activity {
         float dp=getResources().getDisplayMetrics().density;
         normalPage=new LinearLayout(this);normalPage.setOrientation(1);normalPage.setBackgroundColor(RadioGraph.BG);
         radioPage.addView(normalPage,new LinearLayout.LayoutParams(-1,-1));
-        LinearLayout bar=new LinearLayout(this);bar.setGravity(Gravity.CENTER_VERTICAL);
-        int ph=(int)(12*dp);bar.setPadding(ph,(int)(6*dp),ph,(int)(4*dp));
-        TextView name=new TextView(this);name.setText("Radio Lab");name.setTextColor(RadioGraph.TEXT);name.setTextSize(22);name.setTypeface(null,Typeface.BOLD);
-        bar.addView(name,new LinearLayout.LayoutParams(0,-2,1));
-        TextView menu=pill("☰",0xff2a303a,RadioGraph.TEXT);
-        bar.addView(menu);
-        menu.setOnClickListener(v->normalMenu());
-        normalPage.addView(bar);
-        // «Подключиться» streams the modem to the screen without saving; «Запись» saves while connected.
-        LinearLayout row=new LinearLayout(this);row.setPadding(ph,(int)(2*dp),ph,(int)(6*dp));
-        startButton=pill("Подключиться к модему",RadioGraph.GREEN,0xff0e1116);
-        startButton.setOnClickListener(v->connectToggle());
-        row.addView(startButton,new LinearLayout.LayoutParams(0,-2,1));
-        recordButton=pill("● Запись",0xff2a303a,RadioGraph.TEXT);
-        for (TextView button : new TextView[]{startButton, recordButton}) {
-            button.setHeight((int)(46*dp));
-            button.setPadding((int)(4*dp),0,(int)(4*dp),0);
-            button.setMaxLines(button == recordButton ? 1 : 2);
-            button.setAutoSizeTextTypeUniformWithConfiguration(10,16,1,android.util.TypedValue.COMPLEX_UNIT_SP);
-        }
-        recordButton.setFontFeatureSettings("tnum");
-        recordButton.setOnClickListener(v->recordToggle());
-        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);lp.leftMargin=(int)(10*dp);
-        row.addView(recordButton,lp);
-        normalPage.addView(row);
-        normalStatus=new TextView(this);normalStatus.setTextColor(RadioGraph.DIM);normalStatus.setTextSize(13);
-        normalStatus.setLines(2);
+        // One thin line; the rest of the controls is in the panel behind ☰.
+        LinearLayout bar=new LinearLayout(this);bar.setGravity(Gravity.CENTER_VERTICAL);bar.setBaselineAligned(false);
+        int ph=(int)(8*dp);bar.setPadding(ph,(int)(3*dp),ph,(int)(3*dp));
+        TextView menu=chip("☰");menu.setTextSize(20);menu.setContentDescription("Панель управления");
+        ((android.graphics.drawable.GradientDrawable)menu.getBackground()).setStroke(0,0);
+        menu.setOnClickListener(v->showPanel());
+        bar.addView(menu,new LinearLayout.LayoutParams((int)(44*dp),(int)(40*dp)));
+        normalStatus=new TextView(this);normalStatus.setTextColor(RadioGraph.DIM);normalStatus.setTextSize(12);
+        normalStatus.setSingleLine(true);
         normalStatus.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        normalStatus.setPadding(ph,0,ph,(int)(4*dp));
-        normalPage.addView(normalStatus);
+        normalStatus.setGravity(Gravity.CENTER_VERTICAL);
+        normalStatus.setPadding((int)(4*dp),0,(int)(8*dp),0);
+        normalStatus.setOnClickListener(v->showPanel());
+        bar.addView(normalStatus,new LinearLayout.LayoutParams(0,(int)(40*dp),1));
+        quickButton=chip("Подключить");
+        quickButton.setSingleLine(true);quickButton.setFontFeatureSettings("tnum");
+        quickButton.setOnClickListener(v->{if(liveSession==null)connectToggle();else recordToggle();});
+        bar.addView(quickButton,new LinearLayout.LayoutParams(-2,(int)(36*dp)));
+        simButton=chip("SIM 1");simButton.setSingleLine(true);
+        simButton.setOnClickListener(v->selectSim(1-shownSim));
+        LinearLayout.LayoutParams simLp=new LinearLayout.LayoutParams(-2,(int)(36*dp));simLp.leftMargin=(int)(6*dp);
+        bar.addView(simButton,simLp);
+        normalPage.addView(bar);
         ScrollView sc=new ScrollView(this) {
             private float downX,downY;
             private boolean swiping;
@@ -203,45 +200,119 @@ public final class RadioActivity extends Activity {
         graph=new RadioGraphView(this);
         graph.opened=item->{ if(item instanceof LteSignal)showSignal((LteSignal)item); };
         graph.screenAudit=()->liveSession==null?null:liveSession.screenAudit;
-        LinearLayout tabs=new LinearLayout(this);
-        tabs.setPadding(ph,0,ph,(int)(6*dp));
-        TextView[] simTabs={pill("SIM 1",RadioGraph.BLUE,RadioGraph.TEXT),pill("SIM 2",RadioGraph.BLUE,RadioGraph.TEXT)};
-        for(int i=0;i<2;i++){
-            final int slot=i;
-            LinearLayout.LayoutParams tab=new LinearLayout.LayoutParams(0,-2,1);
-            if(i==1)tab.leftMargin=(int)(10*dp);
-            simTabs[i].setPadding(0,(int)(8*dp),0,(int)(8*dp));
-            tabs.addView(simTabs[i],tab);
-            simTabs[i].setOnClickListener(v->{
-                graph.selectSlot(slot);
-                for(int j=0;j<2;j++){
-                    simTabs[j].setSelected(j==slot);
-                    setPill(simTabs[j],"SIM "+(j+1),j==slot?RadioGraph.BLUE:0xff2a303a,true);
-                    simTabs[j].setTextColor(j==slot?0xff0e1116:RadioGraph.TEXT);
-                }
-                getPreferences(0).edit().putInt("displaySlot",slot).apply();
-            });
-        }
-        simTabs[getPreferences(0).getInt("displaySlot",0)==1?1:0].performClick();
-        TextView detail=pill("Экран ▾",0xff2a303a,RadioGraph.TEXT);
-        detail.setTextSize(14);
-        detail.setPadding((int)(6*dp),(int)(9*dp),(int)(6*dp),(int)(9*dp));
-        LinearLayout.LayoutParams detailLp=new LinearLayout.LayoutParams(0,-2,1.2f);
-        detailLp.leftMargin=(int)(8*dp);
-        tabs.addView(detail,detailLp);
-        detail.setOnClickListener(v->chooseRadioPanel());
-        normalPage.addView(tabs);
         sc.addView(graph,new FrameLayout.LayoutParams(-1,-2));
         normalPage.addView(sc,new LinearLayout.LayoutParams(-1,0,1));
         expertDots=new TextView(this);
         expertDots.setGravity(Gravity.CENTER);
         expertDots.setTextSize(15);
-        expertDots.setMinHeight((int)(34*dp));
+        expertDots.setMinHeight((int)(28*dp));
         expertDots.setOnClickListener(v->chooseRadioPanel());
         normalPage.addView(expertDots,new LinearLayout.LayoutParams(-1,-2));
+        buildPanel(dp);
+        selectSim(getPreferences(0).getInt("displaySlot",0)==1?1:0);
         int saved=getPreferences(0).getInt("radioPanel",0);
         setRadioPanel(Math.max(-2,Math.min(ExpertLte.TITLES.length-1,saved)));
     }
+
+    private void selectSim(int slot) {
+        shownSim=slot;
+        graph.selectSlot(slot);
+        simButton.setText("SIM "+(slot+1));
+        simButton.setContentDescription("Показана SIM "+(slot+1)+". Переключить");
+        for(int i=0;i<2;i++)mark(simTabs[i],i==slot);
+        getPreferences(0).edit().putInt("displaySlot",slot).apply();
+    }
+
+    /** Panel from the bottom edge: connection, recording, SIM, screens, files. */
+    private void buildPanel(float dp) {
+        int gap=(int)(6*dp),side=(int)(14*dp);
+        LinearLayout box=new LinearLayout(this);box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(side,(int)(12*dp),side,(int)(14*dp));
+        panelStatus=new TextView(this);panelStatus.setTextColor(RadioGraph.DIM);panelStatus.setTextSize(13);panelStatus.setMinLines(2);panelStatus.setMaxLines(4);
+        box.addView(panelStatus);
+        // «Подключиться» streams the modem to the screen without saving; «Запись» saves while connected.
+        startButton=chip("Подключиться к модему");startButton.setOnClickListener(v->{panel.dismiss();connectToggle();});
+        recordButton=chip("● Запись");recordButton.setFontFeatureSettings("tnum");recordButton.setOnClickListener(v->{panel.dismiss();recordToggle();});
+        tiles(box,new TextView[]{startButton,recordButton},(int)(44*dp),gap);
+        for(int i=0;i<2;i++) {
+            final int slot=i;
+            simTabs[i]=chip("SIM "+(i+1));simTabs[i].setOnClickListener(v->selectSim(slot));
+        }
+        tiles(box,simTabs,(int)(38*dp),gap);
+        heading(box,"Экран",dp);
+        screenTiles=new TextView[ExpertLte.TITLES.length+2];
+        for(int i=0;i<screenTiles.length;i++) {
+            final int page=i-2;
+            screenTiles[i]=chip(i==0?"Обзор":i==1?"Несущие":ExpertLte.TITLES[i-2]);
+            screenTiles[i].setOnClickListener(v->{panel.dismiss();setRadioPanel(page);});
+        }
+        tiles(box,screenTiles,(int)(38*dp),gap);
+        heading(box,"Файлы и сервис",dp);
+        String[] names={"Режим разработчика","Тест скорости · Яндекс","Сохранить журнал (.jsonl)","Сохранить сырой поток (.bin.gz)","Сохранить трек GPS (.kml / .csv)","Google Диск · отправить вручную","Облако · режим и очередь","Диагностика DSP · 20 с"};
+        TextView[] service=new TextView[names.length];
+        for(int i=0;i<names.length;i++) {
+            final int action=i;
+            service[i]=chip(names[i]);service[i].setOnClickListener(v->{panel.dismiss();service(action);});
+        }
+        tiles(box,service,(int)(38*dp),gap);
+        ScrollView scroll=new ScrollView(this);scroll.addView(box);
+        panel=new android.app.Dialog(this,android.R.style.Theme_Material_Dialog_NoActionBar);
+        panel.setContentView(scroll);
+        panel.setCanceledOnTouchOutside(true);
+        Window window=panel.getWindow();
+        android.graphics.drawable.GradientDrawable back=new android.graphics.drawable.GradientDrawable();
+        float r=16*dp;back.setCornerRadii(new float[]{r,r,r,r,0,0,0,0});back.setColor(RadioGraph.CARD);
+        window.setBackgroundDrawable(back);
+        window.setGravity(Gravity.BOTTOM);
+        window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT);
+    }
+
+    private void showPanel() {
+        for(int i=0;i<screenTiles.length;i++)mark(screenTiles[i],i==radioPanel+2);
+        refreshGraph();
+        panel.show();
+    }
+
+    private void heading(LinearLayout box,String title,float dp) {
+        TextView t=new TextView(this);t.setText(title);t.setTextColor(RadioGraph.DIM);t.setTextSize(12);
+        t.setPadding((int)(2*dp),(int)(12*dp),0,0);
+        box.addView(t);
+    }
+
+    /** Two equal columns. */
+    private void tiles(LinearLayout box,TextView[] items,int height,int gap) {
+        for(int i=0;i<items.length;i+=2) {
+            // Aligned by text, a one-line and a two-line tile would shift and be cut.
+            LinearLayout row=new LinearLayout(this);row.setBaselineAligned(false);
+            for(int k=0;k<2;k++) {
+                LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,height,1);
+                if(k==1)lp.leftMargin=gap;
+                if(i+k<items.length)items[i+k].setAutoSizeTextTypeUniformWithConfiguration(9,14,1,android.util.TypedValue.COMPLEX_UNIT_SP);
+                row.addView(i+k<items.length?items[i+k]:new View(this),lp);
+            }
+            LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.topMargin=gap;
+            box.addView(row,lp);
+        }
+    }
+
+    /** Thin outline, regular weight; the text shrinks before it is cut. */
+    private TextView chip(String text) {
+        float dp=getResources().getDisplayMetrics().density;
+        TextView t=new TextView(this);t.setText(text);t.setTextColor(RadioGraph.TEXT);t.setTextSize(14);t.setGravity(Gravity.CENTER);
+        t.setPadding((int)(8*dp),0,(int)(8*dp),0);t.setMaxLines(2);
+        android.graphics.drawable.GradientDrawable d=new android.graphics.drawable.GradientDrawable();
+        d.setColor(0);d.setCornerRadius(8*dp);d.setStroke(Math.max(1,(int)dp),0xff3a424e);
+        t.setBackground(d);
+        return t;
+    }
+
+    private void outline(TextView t,int color,boolean enabled) {
+        t.setEnabled(enabled);t.setAlpha(enabled?1f:0.45f);t.setTextColor(color);
+        ((android.graphics.drawable.GradientDrawable)t.getBackground()).setStroke(Math.max(1,(int)getResources().getDisplayMetrics().density),
+            color==RadioGraph.TEXT?0xff3a424e:color);
+    }
+
+    private void mark(TextView t,boolean selected) { outline(t,selected?0xff13c5dd:RadioGraph.TEXT,true); }
 
     private void chooseRadioPanel() {
         String[] names=new String[ExpertLte.TITLES.length+2];
@@ -308,19 +379,7 @@ public final class RadioActivity extends Activity {
         getPreferences(0).edit().putInt("radioPanel",page).apply();
     }
 
-    private TextView pill(String text,int bg,int fg){
-        float dp=getResources().getDisplayMetrics().density;
-        TextView t=new TextView(this);t.setText(text);t.setTextColor(fg);t.setTextSize(16);t.setTypeface(null,Typeface.BOLD);
-        t.setGravity(Gravity.CENTER);t.setPadding((int)(18*dp),(int)(8*dp),(int)(18*dp),(int)(8*dp));
-        android.graphics.drawable.GradientDrawable d=new android.graphics.drawable.GradientDrawable();d.setColor(bg);d.setCornerRadius(20*dp);
-        t.setBackground(d);
-        return t;
-    }
-
-    private void setPill(TextView t,String text,int bg,boolean enabled){
-        t.setText(text);t.setEnabled(enabled);t.setAlpha(enabled?1f:0.5f);
-        ((android.graphics.drawable.GradientDrawable)t.getBackground()).setColor(bg);
-    }
+    private void note(String text) { Toast.makeText(this,text,Toast.LENGTH_LONG).show(); }
 
     private void driveReport(){
         final File selected = log;
@@ -335,20 +394,17 @@ public final class RadioActivity extends Activity {
 
     private static final long DSP_WINDOW_MS=20000;
 
-    private void normalMenu(){
-        String[] items={"Режим разработчика (текстовые страницы, фильтр модема)","Тест скорости · Яндекс","Сохранить журнал (.jsonl)","Сохранить сырой поток (.bin.gz)","Сохранить трек GPS (.kml / .csv)","Google Диск · отправить вручную","Облако · режим и очередь","Диагностика DSP · 20 с"};
-        new android.app.AlertDialog.Builder(this).setTitle("Radio Lab").setItems(items,(d,w)->{
-            switch(w){
-                case 0: setDevMode(true); break;
-                case 1: speedTestButton.performClick(); break;
-                case 2: if(export.isEnabled())export.performClick();else normalStatus.setText("Журнала ещё нет: сначала сделайте замер"); break;
-                case 3: if(exportRaw.isEnabled())exportRaw.performClick();else normalStatus.setText("Сырого потока ещё нет: сначала сделайте замер"); break;
-                case 4: exportTrack.performClick(); break;
-                case 5: driveReport(); break;
-                case 6: cloud.open(log); break;
-                case 7: recordToggle(true); break;
-            }
-        }).show();
+    private void service(int action){
+        switch(action){
+            case 0: setDevMode(true); break;
+            case 1: speedTestButton.performClick(); break;
+            case 2: if(export.isEnabled())export.performClick();else note("Журнала ещё нет: сначала сделайте замер"); break;
+            case 3: if(exportRaw.isEnabled())exportRaw.performClick();else note("Сырого потока ещё нет: сначала сделайте замер"); break;
+            case 4: exportTrack.performClick(); break;
+            case 5: driveReport(); break;
+            case 6: cloud.open(log); break;
+            case 7: recordToggle(true); break;
+        }
     }
 
     private void setDevMode(boolean on){
@@ -378,7 +434,7 @@ public final class RadioActivity extends Activity {
 
     private void recordToggle(boolean dspWindow){
         LiveSession session=liveSession;
-        if(session==null){normalStatus.setText("Сначала нажмите «Подключиться к модему»");return;}
+        if(session==null){note("Сначала нажмите «Подключить»");return;}
         if(recordBusy)return;
         if(dspWindow&&session.recording()){
             Toast.makeText(this,"Сначала завершите текущую запись",Toast.LENGTH_SHORT).show();return;
@@ -417,26 +473,33 @@ public final class RadioActivity extends Activity {
     private void refreshGraph(){
         if(devMode||isDestroyed())return;
         boolean running=liveSession!=null;
-        setPill(startButton,running?"Отключиться":"Подключиться к модему",running?RadioGraph.RED:RadioGraph.GREEN,liveButton.isEnabled()||running);
+        startButton.setText(running?"Отключиться":"Подключиться к модему");
+        outline(startButton,running?RadioGraph.RED:RadioGraph.GREEN,liveButton.isEnabled()||running);
         boolean rec=running&&liveSession.recording();
         if(!rec&&recordStartedMs!=0&&!running)recordStartedMs=0;
         if(rec&&recordStartedMs==0)recordStartedMs=SystemClock.elapsedRealtime();
         long t=rec?(SystemClock.elapsedRealtime()-recordStartedMs)/1000:0;
         String clock=t>=3600?String.format(java.util.Locale.ROOT,"%d:%02d:%02d",t/3600,t/60%60,t%60):String.format(java.util.Locale.ROOT,"%02d:%02d",t/60,t%60);
-        setPill(recordButton,rec?"■ Завершить "+clock:"● Запись",rec?RadioGraph.RED:0xff2a303a,running);
+        recordButton.setText(rec?"■ Завершить "+clock:"● Запись");
+        outline(recordButton,rec?RadioGraph.RED:RadioGraph.TEXT,running);
+        quickButton.setText(!running?"Подключить":rec?"■ "+clock:"● Запись");
+        quickButton.setContentDescription(!running?"Подключиться к модему":rec?"Завершить запись, "+clock:"Начать запись");
+        outline(quickButton,!running?RadioGraph.GREEN:rec?RadioGraph.RED:RadioGraph.TEXT,running||liveButton.isEnabled());
         if(androidRadio==null)androidRadio=new AndroidRadio(getApplicationContext());
         RadioState.Sim[] android=androidRadio.read(SystemClock.elapsedRealtime());
         RadioState.Snap modem=running?liveSession.snapshot(root.isChecked()):null;
         // The worker can publish during the Android poll. Read the clock after taking both snapshots.
         long now=SystemClock.elapsedRealtime();
         RadioState.Snap snap=RadioState.merge(modem,android,androidRadio.dataSlot,now);
-        normalStatus.setText(snap.fromModem?"Источник: модем · "+state.getText():
+        String status=snap.fromModem?"Источник: модем · "+state.getText():
                 !running?"Источник: Android · "+state.getText()
                 :modem!=null?"Источник: Android · пауза потока модема"
                 :"Источник: Android · "+(liveSession.helperStarted?"ждём первые данные модема":"запускаем захват")
-                    +" · "+Math.max(0,(now-liveStartedMs)/1000)+" с");
+                    +" · "+Math.max(0,(now-liveStartedMs)/1000)+" с";
+        panelStatus.setText(status);
+        normalStatus.setText(status.substring("Источник: ".length()));
         snap.gps=androidRadio.gpsLine(now);
-        String hint=!missingPermissions().isEmpty()?"Нет разрешений на геолокацию и телефон: Android не сообщает соты":snap.fromModem?"Нет свежих измерений модема":"Нет данных Android о сети. Нажмите «Подключиться к модему» (нужен root)";
+        String hint=!missingPermissions().isEmpty()?"Нет разрешений на геолокацию и телефон: Android не сообщает соты":snap.fromModem?"Нет свежих измерений модема":"Нет данных Android о сети. Нажмите «Подключить» (нужен root)";
         String displaySource=snap.fromModem?"modem":!running?"android_only"
             :modem==null?"android_waiting":"android_stale";
         graph.show(snap,hint,displaySource);
@@ -700,6 +763,7 @@ public final class RadioActivity extends Activity {
     }
     @Override protected void onDestroy(){
         cloud.destroy();
+        if(panel!=null)panel.dismiss();
         ui.removeCallbacks(graphTick);
         if(androidRadio!=null)androidRadio.release();
         clearSpeedTestBack();

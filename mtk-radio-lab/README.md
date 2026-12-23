@@ -1,5 +1,9 @@
-# MTK Radio Lab 2.25 · Radio Lab 2
+# MTK Radio Lab 2.26 · Radio Lab 2
 Тестовый регистратор LTE/NR для Android 11+. Пакет `dev.hardscan.radio.lab2`.
+
+## 2.26 · Управление во всплывающей панели
+
+Вместо четырёх рядов сверху — одна строка: ☰, состояние, кнопка «Подключить» / «Запись» / «■ время» и переключатель SIM. Остальное (отключение, выбор экрана, файлы, облако, сервис) в панели снизу по ☰ или нажатию на состояние. Графики Cell Graphing и MIMO занимают всю высоту экрана. Код: `RadioActivity.buildPanel`, `RadioGraphView.onMeasure`, `ExpertLte.draw(…, screen)`.
 
 ## 2.25 · Access Delay и тип доступа RACH
 

@@ -226,7 +226,7 @@ final class RadioGraph {
             float h = 120 * d;
             p.rect(m, top, width - m, top + h, 14 * d, CARD);
             p.text(selected < 0 ? "Нет данных сети" : "SIM " + (selected + 1) + " · нет данных", width / 2, top + 50 * d, 18 * d, true, TEXT, GraphPainter.CENTER);
-            if (selected < 0 || s == null || s.sims[1 - selected].empty()) p.text(hint == null ? "Нажмите «Подключиться к модему», чтобы получать данные модема" : hint, width / 2, top + 80 * d, 13 * d, false, DIM, GraphPainter.CENTER);
+            if (selected < 0 || s == null || s.sims[1 - selected].empty()) p.text(hint == null ? "Нажмите «Подключить», чтобы получать данные модема" : hint, width / 2, top + 80 * d, 13 * d, false, DIM, GraphPainter.CENTER);
             y = top + h + m;
         }
         if (s != null) { y += 12 * d; if (s.gps != null) p.text(s.gps, width - m, y, 12 * d, false, DIM, GraphPainter.RIGHT); y += 6 * d; }

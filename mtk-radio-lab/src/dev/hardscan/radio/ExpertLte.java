@@ -24,8 +24,15 @@ final class ExpertLte {
     private float y;
 
     static float draw(GraphPainter p,RadioState.Snap snap,OverviewHistory history,int slot,int page,float width,float density) {
-        return new ExpertLte(p,snap,history,slot,width,density).draw(page);
+        return draw(p,snap,history,slot,page,width,density,0);
     }
+    /** screen: height to fill; the chart of a page that ends with one grows to it. */
+    static float draw(GraphPainter p,RadioState.Snap snap,OverviewHistory history,int slot,int page,float width,float density,float screen) {
+        ExpertLte e=new ExpertLte(p,snap,history,slot,width,density);
+        if(page==0||page==3)e.screen=screen;
+        return e.draw(page);
+    }
+    private float screen;
     private ExpertLte(GraphPainter p,RadioState.Snap snap,OverviewHistory history,int slot,float w,float d) {
         this.p=p; this.snap=snap; this.w=w; this.d=d; this.slot=slot; now=snap==null?0:snap.nowMs;
         RadioState.Sim m=snap==null?null:snap.sims[slot];
@@ -911,7 +918,7 @@ final class ExpertLte {
             }
             y+=16*d;
         }
-        float top=y+7*d,height=250*d; plotGrid(top,height);
+        float top=y+7*d,height=Math.max(250*d,screen-1-top-(speed?34:52)*d); plotGrid(top,height);
         boolean any=false;
         for(int k=0;k<labels.length;k++) {
             float lastX=0,lastY=0;long lastT=-1;
