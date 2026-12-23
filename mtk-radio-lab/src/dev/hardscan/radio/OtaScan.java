@@ -419,7 +419,9 @@ final class OtaScan {
         if (type == 0x321 && expertNasModule(module) && (name.equals("Attach Request") || name.equals("Detach Request") && LteNas.detachesEps(r, d, n)))
             synchronized (recent) { expertBearer[slot].clear(); }
         if (type == 0x2c4 && expertRrcModule(module) && RrcTree.shared != null) {
-            String got = RrcTree.shared.bands(java.util.Arrays.copyOfRange(r, d, d + n));
+            String capability = RrcTree.shared.text(type, java.util.Arrays.copyOfRange(r, d, d + n)), got = RrcTree.bandsOf(capability);
+            int ports = RrcTree.ulPorts(capability);
+            if (ports > 0) { extra += ",\"ulPorts\":" + ports; ulPorts = ports; if (UeProfile.keepUl(slot, ports)) SibCache.changed(); }
             if (got != null) {
                 extra += ",\"bands\":[" + got + "]"; detail = "диапазоны " + got;
                 synchronized (recent) { bands[slot] = got; bandsMs[slot] = System.currentTimeMillis(); }
@@ -565,6 +567,9 @@ final class OtaScan {
     private final java.util.TreeMap<Integer, Bearer>[] expertBearer = new java.util.TreeMap[]{new java.util.TreeMap<>(), new java.util.TreeMap<>()};
     /** Last AMBR of the data bearer and bands of the phone read in this recording, with the wall clock. */
     private final String[] ambrText = new String[2], bands = new String[2];
+    /** Of the phone, see RrcTree.ulPorts. */
+    private volatile int ulPorts;
+    int expertUlPorts() { return ulPorts > 0 ? ulPorts : UeProfile.ulPorts(); }
     private final long[] ambrMs = new long[2], bandsMs = new long[2];
 
     /** One EPS bearer as the NAS messages of this recording left it; its APN and address are not kept. */

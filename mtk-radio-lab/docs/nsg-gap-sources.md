@@ -62,7 +62,8 @@ ICD 0x7006, 0x7082, 0x700A, 0x700D, 0x7014, 0x7581, 0x7582 отсутствую�
 | MIMO Spatial | доли Rank 1/2 по секундам | на экране с 2.17: прирост DMF `rank_indicator_cnt_0..3`, [подробности](lte-217-rank.md) |
 | Dedicated Mode | доли QPSK/16/64/256QAM DL | DSP `0x1c0e`, сделано в 2.21 ([раскладка](lte-221-signaling-modulation.md)) |
 | Dedicated Mode, CA Matrix UL | доли модуляций UL | DSP `0x19f8`, сделано в 2.21 |
-| CA Matrix UL | Hopping, Antennas | не найдено |
+| CA Matrix UL | Antennas | UE Capability, сделано в 2.29 ([подробности](lte-229-ul-antennas-hopping.md)) |
+| CA Matrix UL | Hopping | не найдено, что проверено — [там же](lte-229-ul-antennas-hopping.md) |
 | Cell Configurations | AMBR, список диапазонов телефона | ESM NAS и UE EUTRA Capability, сделано в 2.22 ([подробности](lte-222-ambr-bands-antennas.md)) |
 | Cell Configurations, EUTRA Sessions | GUTI, TMSI, APN, IP, P-CSCF, IMSI | NAS и Android, сделано в 2.23 ([подробности](lte-223-identity.md)) |
 | Frame Timing, Dev. Rx, UL CQI | NSG сам показывает «-» | не искать |
@@ -71,5 +72,5 @@ ICD 0x7006, 0x7082, 0x700A, 0x700D, 0x7014, 0x7581, 0x7582 отсутствую�
 
 1. Доли модуляций DL и UL сделаны в 2.21 по записям DSP; таблицу MCS выдаёт размер блока.
 2. Доли Rank 1–4 сделаны в 2.17. AMBR, диапазоны и четыре антенны сделаны в 2.22, личные поля — в 2.23.
-3. Задержка RACH из EM 16715 сделана в 2.25. Дальше: UL Hopping и UL Antennas.
+3. Задержка RACH из EM 16715 сделана в 2.25. UL Antennas — в 2.29. UL Hopping: нужна запись на соте, где он включён.
 4. Поля EM, доли Rank и RACH на телефоне подтверждены ([2.18](lte-218-field-check.md)).

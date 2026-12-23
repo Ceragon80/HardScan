@@ -614,7 +614,9 @@ final class ExpertLte {
         carrierRow("ReTx Rate",cols,null,i->ulField(i,0));
         p.observation("ul_retx",ulField(0,0),y-6*d);
         carrierRow("RB",cols,null,i->ulField(i,1));
-        carrierRow("Antennas",cols,null,i->NA);
+        String ports=events().ulAntennas();
+        carrierRow("Antennas",cols,null,i->ports!=null&&(i==0?s.earfcn>=0:em(i)!=null&&em(i).ul)?ports:NA);
+        p.observation("ul_antennas",ports!=null&&s.earfcn>=0?ports:NA,y-6*d);
         carrierRow("Hopping",cols,null,i->NA);
         carrierRow("Modulation",cols,null,i->ulField(i,2));
         carrierRow("MCS",cols,null,i->ulField(i,3));

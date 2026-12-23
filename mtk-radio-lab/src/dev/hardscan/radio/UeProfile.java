@@ -17,6 +17,26 @@ final class UeProfile implements Serializable {
         new java.util.concurrent.atomic.AtomicIntegerArray(new int[]{-1,-1});
     String ambr,bands;
     long ambrMs,bandsMs;
+    /** Since 2.29, see RrcTree.ulPorts; 0 in older files. */
+    int ulPorts;
+
+    /** Of the phone, so any card tells it; two differing messages leave the larger one. */
+    static int ulPorts() {
+        int n=0;
+        for(UeProfile p:SAVED.values())n=Math.max(n,p.ulPorts);
+        return n;
+    }
+
+    static synchronized boolean keepUl(int slot,int ports) {
+        int sub=SUBSCRIPTION.get(slot);
+        if(sub<0||ports<=0)return false;
+        UeProfile old=SAVED.get(sub);
+        if(old!=null&&old.ulPorts==ports)return false;
+        UeProfile p=new UeProfile();
+        if(old!=null) { p.ambr=old.ambr;p.ambrMs=old.ambrMs;p.bands=old.bands;p.bandsMs=old.bandsMs; }
+        p.ulPorts=ports;SAVED.put(sub,p);
+        return true;
+    }
 
     static UeProfile saved(int slot) {
         int sub=SUBSCRIPTION.get(slot);
@@ -28,7 +48,7 @@ final class UeProfile implements Serializable {
         int sub=SUBSCRIPTION.get(slot);
         if(sub<0||ambr==null&&bands==null)return false;
         UeProfile old=SAVED.get(sub),p=new UeProfile();
-        if(old!=null) { p.ambr=old.ambr;p.ambrMs=old.ambrMs;p.bands=old.bands;p.bandsMs=old.bandsMs; }
+        if(old!=null) { p.ambr=old.ambr;p.ambrMs=old.ambrMs;p.bands=old.bands;p.bandsMs=old.bandsMs;p.ulPorts=old.ulPorts; }
         boolean changed=false;
         if(ambr!=null&&ambrMs>p.ambrMs) { p.ambr=ambr;p.ambrMs=ambrMs;changed=true; }
         if(bands!=null&&bandsMs>p.bandsMs) { p.bands=bands;p.bandsMs=bandsMs;changed=true; }

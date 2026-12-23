@@ -425,6 +425,19 @@ public final class ExpertLteEventsTest {
         for(int band:new int[]{1,7,20})bits.append(String.format("%6s",Integer.toBinaryString(band-1)).replace(' ','0')).append('0');
         same("1,7,20",tree.bands(pack(bits.toString())));
         same("null",String.valueOf(tree.bands(pack(bits.substring(0,bits.length()-9))))); // the list is not complete
+        // UL MIMO: only a complete message with combinations tells.
+        String cap="supportedBandCombination-r10: 1 элемент\nbandParametersUL-r10: 1 элемент\n";
+        if(RrcTree.ulPorts(cap)!=1||RrcTree.ulPorts(cap+"supportedMIMO-CapabilityUL-r10: twoLayers")!=2||RrcTree.ulPorts(cap+"… дальше не разобрано\n")!=0
+            ||RrcTree.ulPorts("ue-Category: 4")!=0||RrcTree.ulPorts(null)!=0)throw new AssertionError("UL ports");
+        if(ExpertLteEvents.capture(new L1CellScan(),4).ulAntennas()!=null)throw new AssertionError("UL ports unknown");
+        UeProfile.SUBSCRIPTION.set(0,5);
+        if(!UeProfile.keepUl(0,1)||UeProfile.keepUl(0,1)||UeProfile.keepUl(1,1)||UeProfile.SAVED.get(5).ambr==null)throw new AssertionError("UL ports kept");
+        UeProfile.keep(0,null,0,"1,3",Long.MAX_VALUE);
+        same("1",ExpertLteEvents.capture(new L1CellScan(),5).ulAntennas());
+        if(!UiScreenTrace.accepts("ul_antennas","1"))throw new AssertionError("UL antennas in the journal");
+        UeProfile.keepUl(0,2);
+        if(ExpertLteEvents.capture(new L1CellScan(),6).ulAntennas()!=null)throw new AssertionError("UL MIMO is not a count");
+        UeProfile.SAVED.remove(5);UeProfile.SUBSCRIPTION.set(0,-1);
         bits.setLength(bits.length()-7);bits.append("1111110"); // 64 without its number
         same("null",String.valueOf(tree.bands(pack(bits.toString()))));
     }

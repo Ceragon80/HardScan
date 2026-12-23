@@ -96,8 +96,19 @@ final class RrcTree {
     static volatile RrcTree shared;
 
     /** "1,3,7,…,66" of UE-EUTRA-Capability, or null. A band above 64 is written as 64 with its number in the v9e0 list. */
-    String bands(byte[] capability) {
-        String text=text(0x2c4,capability);
+    String bands(byte[] capability) { return bandsOf(text(0x2c4,capability)); }
+
+    /**
+     * PUSCH ports the phone can use: 1 without supportedMIMO-CapabilityUL in any band combination (TS 36.306),
+     * 2 when it is there (the network then decides), 0 when the message does not tell or was not read to its end.
+     */
+    static int ulPorts(String capability) {
+        if(capability==null||capability.contains("дальше не разобрано")||!capability.contains("supportedBandCombination-r10: ")
+            ||!capability.contains("bandParametersUL-r10"))return 0;
+        return capability.contains("supportedMIMO-CapabilityUL")?2:1;
+    }
+
+    static String bandsOf(String text) {
         if(text==null)return null;
         List<Integer> bands=new ArrayList<>();
         Map<Integer,Integer> above=new HashMap<>();

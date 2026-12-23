@@ -1,5 +1,9 @@
-# MTK Radio Lab 2.28 · Radio Lab 2
+# MTK Radio Lab 2.29 · Radio Lab 2
 Тестовый регистратор LTE/NR для Android 11+. Пакет `dev.hardscan.radio.lab2`.
+
+## 2.29 · Число антенн UL
+
+В CA Matrix UL строка Antennas берётся из возможностей телефона (UE Capability). UL Hopping искали в DSP, EM и тексте модема, источника пока нет. [Подробности](docs/lte-229-ul-antennas-hopping.md).
 
 ## 2.28 · Исправлен вылет на странице MIMO
 

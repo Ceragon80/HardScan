@@ -15,9 +15,12 @@ final class ExpertLteEvents {
     private final String[][][] sessions = new String[2][3][7];
     private final List<List<LteSignal>> signaling;
     private final String[][] profile=new String[2][2];
+    /** PUSCH ports the phone can use, 0 unknown. */
+    final int ulPorts;
     private final OtaScan.Ids[] ids={new OtaScan.Ids(),new OtaScan.Ids()};
 
     private ExpertLteEvents(L1CellScan cells,long now) {
+        ulPorts=cells==null?0:cells.ota.expertUlPorts();
         signaling = cells==null ? java.util.Arrays.asList(Collections.emptyList(), Collections.emptyList())
             : java.util.Arrays.asList(Collections.unmodifiableList(cells.ota.expertSignal(0)),
             Collections.unmodifiableList(cells.ota.expertSignal(1)));
@@ -130,6 +133,8 @@ final class ExpertLteEvents {
     OtaScan.Ids ids(int slot) { return ids[slot]; }
     /** AMBR of the data bearer and bands of the phone, null when unknown. */
     String ambr(int slot) { return profile[slot][0]; }
+    /** With UL MIMO in the phone the network decides, and nothing here tells how: only a sure 1 is shown. */
+    String ulAntennas() { return ulPorts==1?"1":null; }
     String bands(int slot) { return profile[slot][1]; }
 
     /** Newest first. */
