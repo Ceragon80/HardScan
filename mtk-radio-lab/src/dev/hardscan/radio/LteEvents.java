@@ -1,0 +1,129 @@
+package dev.hardscan.radio;
+
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+
+/**
+ * LTE procedures of each SIM under the event names NSG uses. Built only from decoded messages and MAC reports;
+ * details hold cells, levels and times, never identities.
+ */
+final class LteEvents {
+    static final int KEEP=200;
+    /** RRC trace and ICD tell of the same procedure within this time. */
+    private static final long SAME_MS=3000;
+
+    static final class Event {
+        final long at;
+        final String name,clock,detail;
+        Event(long at,String name,String clock,String detail) { this.at=at;this.name=name;this.clock=clock;this.detail=detail; }
+    }
+    private final List<ArrayDeque<Event>> list=java.util.Arrays.asList(new ArrayDeque<>(),new ArrayDeque<>());
+    private final java.text.SimpleDateFormat clock=new java.text.SimpleDateFormat("HH:mm:ss.SSS",Locale.ROOT);
+    private final String[] target=new String[2], carriers=new String[2], gap=new String[2];
+
+    synchronized void add(long at,int slot,String name,String detail) {
+        if(slot<0||slot>1)return;
+        ArrayDeque<Event> a=list.get(slot);
+        a.addFirst(new Event(at,name,clock.format(new java.util.Date()),detail==null?"":detail));
+        while(a.size()>KEEP)a.removeLast();
+    }
+    /** Newest first. */
+    synchronized List<Event> of(int slot) { return new ArrayList<>(list.get(slot)); }
+
+    private synchronized boolean known(long at,int slot,String name,String end) {
+        for(Event e:list.get(slot))if(e.name.equals(name)&&at-e.at<=SAME_MS&&at>=e.at&&e.detail.endsWith(end))return true;
+        return false;
+    }
+    private static String cell(int earfcn,int pci) { return earfcn+(pci>=0?", "+pci:""); }
+
+    void handoverStart(long at,int slot,int fromEarfcn,int fromPci,int earfcn,int pci) {
+        String to=cell(earfcn,pci);
+        if(!known(at,slot,"LTE_Handover_Attempt","-> "+to))add(at,slot,"LTE_Handover_Attempt",(fromEarfcn>=0?cell(fromEarfcn,fromPci):"?")+" -> "+to);
+    }
+    void handoverDone(long at,int slot,int earfcn,int pci) {
+        String to="EARFCN: "+earfcn+", PCI: "+pci;
+        if(!known(at,slot,"LTE_Handover_Complete",to))add(at,slot,"LTE_Handover_Complete",to);
+    }
+
+    /** Reconfiguration of one connection: target cell, SCells added or changed, measurement gap; null = not in it. */
+    void reconfiguration(long at,int slot,int earfcn,int pci,int toEarfcn,int toPci,String scells,String newGap) {
+        target[slot]=null;carriers[slot]=null;
+        if(toPci>=0) {
+            handoverStart(at,slot,earfcn,pci,toEarfcn,toPci);
+            target[slot]=toEarfcn+"/"+toPci;
+        }
+        if(scells!=null) { add(at,slot,"LTE_CA_Init",scells);carriers[slot]=scells; }
+        if(newGap!=null&&!newGap.equals(gap[slot]))add(at,slot,"LTE_MeasGap_Setup",newGap);
+        if(newGap!=null)gap[slot]=newGap;
+    }
+    /** SCells of "+SCell1 1724/201 15 МГц … −SCell2 …" that are added, as "1724, 201"; null without one. */
+    static String added(String json) {
+        java.util.regex.Matcher m=java.util.regex.Pattern.compile("\\+SCell[0-9] ([0-9]+)/([0-9]+)").matcher(json);
+        StringBuilder t=new StringBuilder();
+        while(m.find())t.append(t.length()==0?"":" + ").append(m.group(1)).append(", ").append(m.group(2));
+        return t.length()==0?null:t.toString();
+    }
+
+    /** An RRC or NAS message by its name; cause: of a reject, or null. */
+    void message(long at,int slot,String name,String cause) {
+        String e=null,detail=cause;
+        switch(name) {
+            case "RRC Connection Request": e="LTE_RRC_Connection_Attempt";break;
+            case "RRC Connection Setup Complete": e="LTE_RRC_Connection_Success";break;
+            case "RRC Connection Reject": e="LTE_RRC_Connection_Reject";break;
+            case "RRC Connection Release": e="LTE_RRC_Connection_Release";gap[slot]=null;break;
+            case "RRC Connection Reestablishment Request": e="LTE_RRC_Reestablishment_Attempt";break;
+            case "RRC Connection Reestablishment Complete": e="LTE_RRC_Reestablishment_Success";break;
+            case "RRC Connection Reestablishment Reject": e="LTE_RRC_Reestablishment_Reject";break;
+            case "RRC Connection Reconfiguration Complete":
+                if(target[slot]!=null) {
+                    String[] c=target[slot].split("/");
+                    handoverDone(at,slot,Integer.parseInt(c[0]),Integer.parseInt(c[1]));
+                }
+                if(carriers[slot]!=null)add(at,slot,"LTE_CA_Success",carriers[slot]);
+                target[slot]=carriers[slot]=null;
+                return;
+            case "Service Request": e="Service_Request";break;
+            case "Extended Service Request": e="CSFB_Attempt";break;
+            case "Attach Request": e="Attach_Attempt";break;
+            case "Attach Accept": e="Attach_Accept";break;
+            case "Attach Complete": e="Attach_Complete";break;
+            case "Attach Reject": e="Attach_Reject";break;
+            case "TAU Request": e="TAU_Attempt";break;
+            case "TAU Accept": e="TAU_Accept";break;
+            case "TAU Complete": e="TAU_Complete";break;
+            case "TAU Reject": e="TAU_Reject";break;
+            case "Service Reject": e="Service_Reject";break;
+            case "Detach Request": e="Detach_Request";break;
+            case "Activate Default EPS Bearer Request": e="Default_Bearer_Activation";break;
+            case "Activate Dedicated EPS Bearer Request": e="Dedicated_Bearer_Activation";break;
+            case "Deactivate EPS Bearer Request": e="Bearer_Deactivation";break;
+            default: return;
+        }
+        add(at,slot,e,detail);
+    }
+
+    private final java.util.Map<String,Long> reported=new java.util.HashMap<>();
+    /** Measurement report; periodic repeats of one measId count once in ten seconds. */
+    void report(long at,int slot,String json) {
+        java.util.regex.Matcher m=java.util.regex.Pattern.compile("\"measId\":([0-9]+)(?:,\"event\":\"([AB][1-6])\")?.*?\"pcellRsrp\":(-?[0-9]+),\"pcellRsrq\":(-?[0-9.,]+?),?(?=\"|$)").matcher(json);
+        if(!m.find()||m.group(2)==null)return;
+        String key=slot+":"+m.group(1)+m.group(2);
+        Long old=reported.get(key);
+        if(old!=null&&at>=old&&at-old<10000)return;
+        reported.put(key,at);
+        add(at,slot,"LTE_Meas_Report_"+m.group(2),"rsrp: "+m.group(3)+", rsrq: "+m.group(4)+", Id: "+m.group(1));
+    }
+
+    /** A finished random access of the MAC report, by its own stage times. */
+    void access(long at,int slot,EmLteScan.Access a) {
+        String why=EmLteScan.accessReason(a.reason);
+        add(at,slot,"LTE_RACH_Attempt",why==null?null:why);
+        add(at,slot,"LTE_RACH_Msg1",(a.preamble==RadioState.NONE?"":"preamble: "+a.preamble+", ")+"t: "+a.last+" ms");
+        add(at,slot,"LTE_RACH_Msg2","t: "+a.rar+" ms");
+        if(a.msg4!=RadioState.NONE)add(at,slot,"LTE_RACH_Msg4","t: "+a.msg4+" ms");
+        add(at,slot,"LTE_RACH_Attempt_OK","delay: "+a.delay+" ms");
+    }
+}

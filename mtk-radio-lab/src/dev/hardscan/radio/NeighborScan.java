@@ -56,6 +56,9 @@ final class NeighborScan {
      *  report only on change, so a capture started during a connection has none until the next change. */
     void dataServing(int slot, int earfcn, int pci) {
         if (slot < 0 || slot > 1 || earfcn <= 0 || earfcn > 70000 || pci < 0 || pci > 1007) return;
+        // The data SIM changes a moment before or after its cell: the other SIM's own PCell is not this one's.
+        int[] other = mipc == null ? null : mipc.lteServing(1 - slot);
+        if (other != null && other[0] == earfcn && other[1] == pci && mipc.lteServing(slot) == null) return;
         hintEarfcn[slot] = earfcn;
         hintPci[slot] = pci;
         hintEarfcn[1 - slot] = 0;
@@ -166,6 +169,14 @@ final class NeighborScan {
         if (k != null && nowMs - k.ms <= 10000 && nowMs >= k.ms) return k;
         for (Cell c : cells[slot].values()) if (c.serving && nowMs - c.ms <= 10000 && nowMs >= c.ms) return c;
         return null;
+    }
+
+    /** {RSRP, RSRQ} in dB of the cells measured in the last five seconds, by EARFCN * 1000 + PCI. */
+    java.util.Map<Long, double[]> levels(int slot, long nowMs) {
+        java.util.Map<Long, double[]> out = new java.util.HashMap<>();
+        for (Cell c : cells[slot].values())
+            if (c.earfcn > 0 && nowMs >= c.ms && nowMs - c.ms <= 5000 && c.rsrpQ < 0) out.put(c.earfcn * 1000L + c.pci, new double[]{c.rsrpQ / 4.0, c.rsrqQ / 4.0});
+        return out;
     }
 
     private Cell serve(int slot, int earfcn, int pci, long nowMs) {

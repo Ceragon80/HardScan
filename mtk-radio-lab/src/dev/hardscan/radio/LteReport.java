@@ -182,6 +182,10 @@ final class LteReport {
                 switch (tag) {
                     case "mtk.live.lte_cell_identity": keys = "cc band earfcn pci dlBwKHz ulBwKHz"; break;
                     case "mtk.live.lte_em_phy": keys = "earfcn pci dlRb ulRb pmi0 modCw0Code modCw1Code ulMcs ulModCode ulBlocks ulRetxBlocks enbTxPorts puschDbm pucchDbm srsDbm prachDbm phrDb"; break;
+                    case "mtk.live.ims_em_sip": keys = "uplink response method status"; break;
+                    case "mtk.live.ims_em_report": keys = "periodMs lossRate jitter roundTrip"; break;
+                    case "mtk.live.ims_em_codec": keys = "type rate payloadType"; break;
+                    case "mtk.live.ims_em_sent": case "mtk.live.ims_em_received": keys = "durationMs packets lost bytes meanJitter maxDelta"; break;
                     case "mtk.live.lte_serving_meas": keys = "earfcn pci rsrp rsrq rssi sinr"; break;
                     case "mtk.live.lte_throughput": keys = "dlBps ulBps"; break;
                     case "mtk.live.lte_ul_stats": keys = "bps blerPct iblerPct"; break;

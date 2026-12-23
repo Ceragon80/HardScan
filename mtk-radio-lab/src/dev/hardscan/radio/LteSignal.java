@@ -16,6 +16,8 @@ final class LteSignal {
     private final byte[] data;
     /** Identities of a NAS message, for the details on the screen only. */
     String own;
+    /** Session management; the other NAS messages are mobility management. */
+    boolean esm;
 
     LteSignal(String name,String clock,boolean uplink,int type,int earfcn,int pci,String detail,byte[] data) {
         this.name=name;this.clock=clock;this.uplink=uplink;this.type=type;this.earfcn=earfcn;this.pci=pci;
@@ -36,6 +38,9 @@ final class LteSignal {
             default: return "";
         }
     }
+
+    /** Tag of an LTE message as in NSG. */
+    String tag() { return type!=NAS?"LTE":esm?"ESM":"EMM"; }
 
     /** Layer of a GSM message, null for LTE. */
     String layer() {

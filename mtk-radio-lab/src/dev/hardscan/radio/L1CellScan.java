@@ -55,6 +55,7 @@ final class L1CellScan {
     { ota.gsmIdle = gsmIdle; gsm.calls = ota::gsmCall; }
     final RatTransitions rat = new RatTransitions(events);
     final SipScan sip = new SipScan(events);
+    final EmVolteScan emVolte = new EmVolteScan(events);
     private final Map<Long, Cell> cells = new HashMap<>();
 
     private final RxRsrq[] rxRsrq=new RxRsrq[2];
@@ -106,7 +107,7 @@ final class L1CellScan {
                 else blocks++;
                 emBlock = stream == 0 && header0 == 0x10 && blockLeft > 0
                     && head32(8) == ((int)blockLeft ^ head32(4) ^ 0x10efcaac);
-                if (stream == 0 && !emBlock) { em.breakFrame(); emGsm.breakFrame(); }
+                if (stream == 0 && !emBlock) { em.breakFrame(); emGsm.breakFrame(); emVolte.breakFrame(); }
             }
             return;
         }
@@ -114,7 +115,7 @@ final class L1CellScan {
             blockLeft--;
             if (stream == 0) {
                 host.accept(c, nowMs);
-                if (emBlock) { em.accept(c, nowMs, icd); emGsm.accept(c, nowMs); }
+                if (emBlock) { em.accept(c, nowMs, icd); emGsm.accept(c, nowMs); emVolte.accept(c, nowMs, sip.slot); }
                 record(c, nowMs, sink);
                 sip.slot = mipc.volteCall(1) ? 1 : mipc.volteCall(0) ? 0 : mipc.callActive(1) != mipc.callActive(0) ? (mipc.callActive(1) ? 1 : 0) : sip.slot;
                 sip.accept(c, nowMs);

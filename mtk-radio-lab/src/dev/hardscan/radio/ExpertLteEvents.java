@@ -14,6 +14,9 @@ final class ExpertLteEvents {
     private final String[][][] r9=new String[2][R9_ROWS][3], r11=new String[2][R11_ROWS][5];
     private final String[][][] sessions = new String[2][3][7];
     private final List<List<LteSignal>> signaling;
+    private final List<List<LteEvents.Event>> events;
+    /** VoLTE page: see volte(). */
+    private final String[][] volte=new String[2][15];
     private final String[][] profile=new String[2][2];
     /** PUSCH ports the phone can use, 0 unknown. */
     final int ulPorts;
@@ -32,6 +35,12 @@ final class ExpertLteEvents {
         signaling = cells==null ? java.util.Arrays.asList(Collections.emptyList(), Collections.emptyList())
             : java.util.Arrays.asList(Collections.unmodifiableList(cells.ota.expertSignal(0)),
             Collections.unmodifiableList(cells.ota.expertSignal(1)));
+        events = java.util.Arrays.asList(cells==null?Collections.emptyList():cells.events.lte.of(0),
+            cells==null?Collections.emptyList():cells.events.lte.of(1));
+        for(int slot=0;slot<2;slot++) {
+            if(cells!=null)volte(volte[slot],cells,slot,now);
+            for(int i=0;i<volte[slot].length;i++)if(volte[slot][i]==null)volte[slot][i]=NA;
+        }
         for (int slot=0;slot<2;slot++) {
             rach[slot] = cells==null ? new String[22] : cells.icd.expertRach(slot,now,cells.ota);
             EmLteScan.Access access = cells==null ? null : cells.em.access(slot,cells.icd.screenSince);
@@ -111,6 +120,47 @@ final class ExpertLteEvents {
             textBearers(sessions[slot],i,cells.icd.textBearers(slot,cells.ota.expertClosed(slot)));
         }
     }
+
+    /** 0 call id, 1 request, 2 response, 3 technology, 4 type, 5 latency, 6 jitter, 7 payload, 8 loss,
+     *  then downlink and uplink: 9 SSRC, 11 codec, 13 rate. Only what the modem or the SIP text names. */
+    private static void volte(String[] r,L1CellScan cells,int slot,long now) {
+        EmVolteScan.Voice v=cells.emVolte.voice(slot);
+        SipScan sip=cells.sip;
+        // The registration does not tell its SIM in the text; the modem's own event frame next to it does.
+        boolean mine=sip.at>0&&(sip.slot==slot||sip.slot<0&&cells.emVolte.slot==slot);
+        if(mine) { r[0]=sip.callId;r[1]=sip.request;r[2]=sip.response; }
+        if(v.callId!=null&&(r[0]==null||v.callAt>=sip.at))r[0]=v.callId;
+        if(v.sipAt>0&&(!mine||v.sipAt>sip.at+1000)) { r[1]=v.request;r[2]=answer(v.response); }
+        boolean call=cells.mipc.volteCall(slot);
+        if(call||EmVolteScan.fresh(v.last(),now)) { r[3]="VoLTE";r[4]="Voice"; }
+        if(v.latency!=RadioState.NONE)r[5]=aged(v.latency+" ms",v.latencyAt,now);
+        if(v.jitter!=RadioState.NONE)r[6]=aged(v.jitter+" ms",v.jitterAt,now);
+        if(v.payload!=RadioState.NONE)r[7]=aged(Integer.toString(v.payload),v.payloadAt,now);
+        if(!Double.isNaN(v.loss))r[8]=aged(String.format(java.util.Locale.ROOT,"%.1f %%",v.loss),v.lossAt,now);
+        for(int i=0;i<2;i++) {
+            r[9+i]=v.ssrc[i];
+            if(sip.codec!=null&&sip.slot==slot)r[11+i]=sip.codec.split(" ",2)[0];
+            // The codec at work, from the frame that also serves 2G calls; the SIP text only names the agreed one.
+            EmGsmScan.Speech speech=cells.emGsm.speech;
+            if(call&&speech!=null&&EmVolteScan.fresh(speech.at,now)) {
+                String used=EmGsmScan.codec(i==0?speech.dl:speech.ul);
+                if(!NA.equals(used))r[11+i]=used;
+            }
+            if(v.kbps[i]>=0)r[13+i]=aged(String.format(java.util.Locale.ROOT,"%.1f Kbps",v.kbps[i]),v.rateAt[i],now);
+        }
+    }
+    private static String aged(String v,long at,long now) { return now-at<=3000?v:v+" ↺"+(now-at)/1000+"с"; }
+    private static String answer(String code) {
+        if(code==null)return null;
+        switch(code) {
+            case "100": return "100 Trying";case "180": return "180 Ringing";case "183": return "183 Session Progress";
+            case "200": return "200 OK";case "401": return "401 Unauthorized";case "486": return "486 Busy Here";
+            default: return code;
+        }
+    }
+    String[] volte(int slot) { return volte[slot].clone(); }
+    /** Newest first. */
+    List<LteEvents.Event> events(int slot) { return events.get(slot); }
 
     /** QCI and bearer number of a connection made before the recording: the modem names them in its text. */
     static void textBearers(String[][] rows,int used,Map<Integer,Integer> text) {

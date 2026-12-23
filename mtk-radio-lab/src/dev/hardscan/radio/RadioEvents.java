@@ -8,6 +8,8 @@ final class RadioEvents {
     private static final int KEEP = 10;
     private final ArrayDeque<String> list = new ArrayDeque<>();
     private long firstMs = -1;
+    /** The same time line for the «Events» page, under the names of NSG. */
+    final LteEvents lte = new LteEvents();
 
     void start(long nowMs) {
         if (firstMs < 0) firstMs = nowMs;

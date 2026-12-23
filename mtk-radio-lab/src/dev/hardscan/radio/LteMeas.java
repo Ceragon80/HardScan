@@ -39,6 +39,8 @@ final class LteMeas {
         int targetEarfcn = -1, targetPci = -1;
         int[] targetRach;
         boolean measConfig;
+        /** Measurement gap set up by this message, null when it does not touch the gap. */
+        String gap;
     }
 
     /** RRCConnectionSetup (DL-CCCH): radioResourceConfigDedicated of the new connection, with CQI/SR/SRS/TM. */
@@ -109,6 +111,7 @@ final class LteMeas {
             if (b.flag()) {
                 b.flag();
                 gap = b.flag() ? "gp1 (80 мс), смещение " + b.read(7) : "gp0 (40 мс), смещение " + b.read(6);
+                out.gap = gap.replace(" (", ", ").replace(" мс)", " ms").replace("смещение", "offset:");
             } else gap = null;
         }
         if (p[8]) { int v = b.read(7); sMeasure = v == 0 ? null : (v - 140) + " дБм"; }

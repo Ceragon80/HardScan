@@ -33,6 +33,9 @@ final class SipScan {
     /** SIM of the VoLTE call, from MIPC; -1 unknown. */
     int slot = -1;
     String codec, offer;
+    /** Last request and response and the dialog, for the screen only; the call id is never journaled. */
+    String request, response, callId;
+    long at;
 
     SipScan(RadioEvents events) { this.events = events; }
 
@@ -40,7 +43,7 @@ final class SipScan {
 
     void accept(int c, long nowMs) {
         if (slot >= 0 && !waiting.isEmpty() && events != null)
-            for (Object[] w; (w = waiting.pollFirst()) != null; ) events.add((Long) w[0], slot, (String) w[1]);
+            for (Object[] w; (w = waiting.pollFirst()) != null; ) { events.add((Long) w[0], slot, (String) w[1]); call((Long) w[0], (String) w[2]); }
         if (text != null) {
             text[textFill++] = (byte) c;
             if (textFill == text.length) { message(text, nowMs); text = null; }
@@ -78,6 +81,9 @@ final class SipScan {
         }
         messages++;
         if (firstMs < 0) firstMs = nowMs;
+        at = nowMs;
+        callId = header(s, "Call-ID");
+        if (response) this.response = status; else request = method;
         String cseq = header(s, "CSeq");
         String reason = header(s, "Reason");
         boolean ul;
@@ -111,9 +117,17 @@ final class SipScan {
             || status.startsWith("200") && cseq != null && cseq.endsWith("INVITE") || status.charAt(0) >= '4') || sdp != null && !sdp.offer(response)))
         {
             String e = "VoLTE SIP " + what + (sdp != null && !sdp.offer(response) ? " · кодек " + sdp.first : "");
-            if (slot >= 0) events.add(nowMs, slot, e);
-            else if (waiting.size() < 8) waiting.addLast(new Object[]{nowMs, e});   // SIM known from MIPC a moment later
+            boolean invite = cseq != null && cseq.endsWith("INVITE");
+            String name = "INVITE".equals(method) ? "VoLTE_Call_Attempt" : "BYE".equals(method) ? "VoLTE_Call_End" : !response || !invite ? null
+                : status.startsWith("180") ? "VoLTE_Call_Ringing" : status.startsWith("200") ? "VoLTE_Call_Connected"
+                : status.charAt(0) >= '4' ? "VoLTE_Call_Failure" : null;
+            if (slot >= 0) { events.add(nowMs, slot, e); call(nowMs, name); }
+            else if (waiting.size() < 8) waiting.addLast(new Object[]{nowMs, e, name});   // SIM known from MIPC a moment later
         }
+    }
+
+    private void call(long ms, String name) {
+        if (name != null) events.lte.add(ms, slot, name, name.endsWith("Failure") ? response : null);
     }
 
     private static String q(String s) {

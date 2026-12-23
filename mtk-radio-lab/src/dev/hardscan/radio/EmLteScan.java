@@ -154,7 +154,7 @@ final class EmLteScan {
         if(rntiStart[slot]==start&&raRnti[slot]!=0)a.raRnti=raRnti[slot];
         access[slot]=a;
         // The first frame of a recording tells of an access from before it.
-        if(known)icd.emAccess(slot,a.reason,now);
+        if(known) { icd.emAccess(slot,a.reason,now);icd.events.lte.access(now,slot,a); }
         pending.append("{\"source\":\"%SRC%.lte_em_rach\",\"sim\":").append(slot+1).append(",\"elapsedMs\":").append(now)
             .append(",\"earfcn\":").append(earfcn).append(",\"pci\":").append(pci).append(",\"accessDelayMs\":").append(delay)
             .append(",\"contentionBased\":").append(a.contention).append(",\"reasonCode\":").append(a.reason)
@@ -213,7 +213,7 @@ final class EmLteScan {
         if(earfcn==0xffff || pci<0 || pci>503 || running>1) return;
         int macSim=u32(8)-MAC_SIM1;
         if(macSim!=0&&macSim!=1)macSim=-1;
-        if(macSim>=0) { access(macSim,earfcn,pci,now,icd);mac(macSim,earfcn,pci,now); }
+        if(macSim>=0) { access(macSim,earfcn,pci,now,icd);mac(macSim,earfcn,pci,now,icd.events.lte); }
         if(running==0) {
             for(int i=0;i<2;i++) if((macSim<0||macSim==i)&&sameCell(assigned[i],earfcn,pci)) {
                 stoppedEpoch[i]=assignedEpoch[i];
@@ -338,7 +338,7 @@ final class EmLteScan {
     private final int[] scellCnt=new int[2];
     Mac mac(int slot) { return mac[slot]; }
 
-    private void mac(int slot,int earfcn,int pci,long now) {
+    private void mac(int slot,int earfcn,int pci,long now,LteEvents list) {
         Mac a=new Mac(),old=mac[slot];
         a.earfcn=earfcn;a.pci=pci;
         boolean known=old!=null;
@@ -369,12 +369,14 @@ final class EmLteScan {
         long sum=u32(3724)&0xffffffffL,on=u32(3748)&0xffffffffL,at=u32(3740)&0xffffffffL;
         if(known&&more>0) {
             a.scellCount+=more;
+            if(more<=100)list.add(now,slot,"LTE_CA_Activation",more>1?"SCell: "+more:null);
             // An activation without a new configuration adds the clock itself to the sum: no delay is known then.
             long delay=sum-scellSum[slot];
             if(more==1&&delay>=0&&delay!=at&&delay<=600000) { a.scellDelay=(int)delay;a.scellDelayAt=now;event(slot,now,"scellActivationMs",(int)delay); }
         }
         if(known&&scellOn[slot]>=0&&on>scellOn[slot]&&on-scellOn[slot]<=3600000) {
             a.scellActive=(int)(on-scellOn[slot]);a.scellActiveAt=now;event(slot,now,"scellActiveMs",a.scellActive);
+            list.add(now,slot,"LTE_CA_Deactivation","active: "+a.scellActive+" ms");
         }
         scellCnt[slot]=count;scellSum[slot]=sum;scellOn[slot]=on;
         mac[slot]=a;

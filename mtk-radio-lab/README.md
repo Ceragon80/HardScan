@@ -1,5 +1,9 @@
-# MTK Radio Lab 2.38 · Radio Lab 2
+# MTK Radio Lab 2.39 · Radio Lab 2
 Тестовый регистратор LTE/NR для Android 11+. Пакет `dev.hardscan.radio.lab2`.
+
+## 2.39 · События, VxLTE Analysis, графики NSG
+
+Две новые страницы: Events (процедуры под именами NSG) и VxLTE Analysis. Графики ступенчатые, растут слева направо и сжимаются до 5 минут. В Signaling — метки LTE/EMM/ESM; при двух SCell — одна колонка «SCell 1/2»; RSRP/RSRQ соседей с десятыми. Исправлено: чужая сота у SIM1 и потеря соты MIPC при агрегации. Речевые поля VoLTE на записи звонка ещё не проверены. [Подробности](docs/lte-239-events-volte-charts.md).
 
 ## 2.38 · Экраны 2G и автоматическое переключение
 

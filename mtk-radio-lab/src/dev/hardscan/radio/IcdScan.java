@@ -28,7 +28,7 @@ final class IcdScan {
     long messages, decoded;
     // Import evidence: count validated LTE rows after suppression, not probes or control messages.
     long lteRows;
-    private final RadioEvents events;
+    final RadioEvents events;
 
     IcdScan() { this(new RadioEvents()); }
 
@@ -237,7 +237,15 @@ final class IcdScan {
         return live;
     }
 
-    void dmfRach(String field, int value, int ps, long nowMs) { dmfRach.accept(field, value, ps, nowMs, rrc, pending); }
+    void dmfRach(String field, int value, int ps, long nowMs) {
+        DmfRach.Shown[] old = {dmfRach.shown(0, 0), dmfRach.shown(1, 0)};
+        dmfRach.accept(field, value, ps, nowMs, rrc, pending);
+        for (int slot = 0; slot < 2; slot++) {
+            DmfRach.Shown a = dmfRach.shown(slot, 0);
+            if (a != old[slot] && a != null && a.result != 0)
+                events.lte.add(nowMs, slot, "LTE_RACH_Attempt_Failed", DmfRach.RESULT[a.result] + ", try: " + a.tries);
+        }
+    }
 
     private final DmfRank dmfRank = new DmfRank();
     void dmfRank(String field, int value, long nowMs) {
@@ -631,6 +639,7 @@ final class IcdScan {
         rlfText[slot] = new java.text.SimpleDateFormat("HH:mm:ss", Locale.ROOT).format(new java.util.Date()) + " · " + name;
         rlfMs[slot] = nowMs;
         events.add(nowMs, slot, "RLF: " + name);
+        events.lte.add(nowMs, slot, "LTE_Radio_Link_Failure", name);
         pending.append("{\"source\":\"%SRC%.lte_rlf\",\"sim\":").append(slot + 1).append(",\"elapsedMs\":").append(nowMs)
             .append(",\"count\":").append(count).append(",\"causeCode\":").append(cause);
         if (cause == 7) pending.append(",\"otherCode\":").append(other);
@@ -678,7 +687,10 @@ final class IcdScan {
             if (rrc[slot] == 0 && key >= 0) { events.add(nowMs, slot, "LTE: выбрана сота " + pc.earfcn + "/" + pc.pci); lteActivity[slot]++; }
             if ((rrc[slot] == 2 || rrc[slot] == 0) && key >= 0 && key != idleCell[slot]) {
                 reselections[slot]++;
-                if (rrc[slot] == 2) events.add(nowMs, slot, "перевыбор соты → " + pc.earfcn + "/" + pc.pci);
+                if (rrc[slot] == 2) {
+                    events.add(nowMs, slot, "перевыбор соты → " + pc.earfcn + "/" + pc.pci);
+                    events.lte.add(nowMs, slot, "LTE_Cell_Reselection", "EARFCN: " + pc.earfcn + ", PCI: " + pc.pci);
+                }
                 extra = ",\"reselection\":true,\"earfcn\":" + pc.earfcn + ",\"pci\":" + pc.pci;
             }
             if (key >= 0) idleCell[slot] = key;
@@ -894,11 +906,13 @@ final class IcdScan {
             List<MeasCell> rep = reports[slot].get(0);
             if (hoSrcPci[slot] < 0 && rep != null)
                 for (MeasCell m : rep) if (m.kind.equals("serving") && m.earfcn == src) hoSrcPci[slot] = m.pci;
+            events.lte.handoverStart(nowMs, slot, (int) src, hoSrcPci[slot], (int) dst, (int) pci);
             return;
         }
         if (phase == 2) {                                 // failed: neither a completed handover nor a left cell
             int why = r[b + 3] & 255;
             events.add(nowMs, slot, "хэндовер не удался → " + dst + "/" + pci + " · " + (why < HO_FAIL.length ? HO_FAIL[why] : "код " + why));
+            events.lte.add(nowMs, slot, "LTE_Handover_Failure", dst + ", " + pci + " · " + (why < HO_FAIL.length ? HO_FAIL[why] : "code " + why));
             pending.append("{\"source\":\"%SRC%.lte_handover_failure\",\"sim\":").append(slot + 1).append(",\"elapsedMs\":").append(nowMs)
                 .append(",\"fromEarfcn\":").append(src).append(",\"toEarfcn\":").append(dst).append(",\"toPci\":").append(pci)
                 .append(",\"causeCode\":").append(why).append("}\n");
@@ -938,6 +952,7 @@ final class IcdScan {
         pending.append(row).append(",\"elapsedMs\":").append(nowMs).append("}\n");
         hoText[slot] = String.format(Locale.ROOT, "%s %d/%s -> %d/%d", src != dst ? "межчастотный" : sp == pci ? "в той же соте" : "внутричастотный",
             src, sp >= 0 ? String.valueOf(sp) : "?", dst, pci) + (modemMs >= 0 && modemMs < 10000 ? String.format(Locale.ROOT, ", %.0f мс", modemMs) : "");
+        events.lte.handoverDone(nowMs, slot, (int) dst, (int) pci);
         events.add(nowMs, slot, "хэндовер " + hoText[slot] + (pp ? " · пинг-понг" : ""));
         hoStartMs[slot] = 0;
         hoStartTick[slot] = -1;
@@ -1066,6 +1081,7 @@ final class IcdScan {
     }
 
     private final String[] measConfigText = new String[2], lastConfig = new String[2];
+    private final List<List<String>> measEvents = java.util.Arrays.asList(new ArrayList<>(), new ArrayList<>());
 
     /** 0x1d859: RRC measurement configuration. u8 version | u8 items | u16, then items of 28 bytes:
      *  u8 measId | u8 | u8 | u8 event (1..6 = A1..A6) | u8 | u8 | u16 time to trigger ms | u32 EARFCN | u32 |
@@ -1076,6 +1092,7 @@ final class IcdScan {
         decoded++;
         StringBuilder row = new StringBuilder("{\"source\":\"%SRC%.lte_meas_config\",\"sim\":").append(slot + 1).append(",\"icd\":\"0x1d859\",\"events\":[");
         StringBuilder text = new StringBuilder();
+        List<String> lteEvents = new ArrayList<>();
         for (int k = 0; k < items; k++) {
             int o = b + 4 + 28 * k;
             int event = r[o + 3] & 255, ttt = u16(r, o + 6), rat = r[o + 4] & 255;
@@ -1087,6 +1104,8 @@ final class IcdScan {
             String ev = event >= 1 && event <= 6 ? "A" + event : event == 7 ? "B1" : event == 8 ? "B2" : "E" + event;
             String ratName = rat == 3 ? "LTE" : rat == 0 ? "GERAN" : rat == 1 ? "UTRA" : "rat" + rat;
             row.append("{\"measId\":").append(r[o] & 255).append(",\"event\":\"").append(ev).append('"');
+            if (event >= 1 && event <= 8) lteEvents.add("ERRC_Meas_Event_" + ev + (thr1 == null ? "" : (r[o + 17] & 255) == 1 ? "rsrp: " + (u16(r, o + 18) - 140) + ", " : "rsrq: " + q2(u16(r, o + 18) - 40) + ", ")
+                + (event == 3 || event == 6 ? "offset: " + q2(offset) + ", " : "") + "t: " + ttt + " ms, Id: " + (r[o] & 255));
             if (rat != 3) row.append(",\"rat\":\"").append(ratName).append('"');
             row.append(rat == 0 ? ",\"arfcn\":" : rat == 1 ? ",\"uarfcn\":" : ",\"earfcn\":").append(earfcn).append(",\"tttMs\":").append(ttt);
             if (thr1 != null) row.append(",\"threshold1\":\"").append(thr1).append('"');
@@ -1104,6 +1123,9 @@ final class IcdScan {
         String s = row.toString();
         if (s.equals(lastConfig[slot])) return;
         lastConfig[slot] = s;
+        // The modem repeats the whole list with every change: only the new conditions are events.
+        for (String l : lteEvents) if (!measEvents.get(slot).contains(l)) events.lte.add(nowMs, slot, l.substring(0, 18), l.substring(18));
+        measEvents.set(slot, lteEvents);
         pending.append(s).append(",\"elapsedMs\":").append(nowMs).append("}\n");
     }
 

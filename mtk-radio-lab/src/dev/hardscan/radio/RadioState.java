@@ -10,7 +10,7 @@ import java.util.List;
  */
 final class RadioState {
     static final int NONE = Integer.MIN_VALUE;
-    static final int HISTORY = 180;
+    static final int HISTORY = 300;
     /** Two measurements of a chart are joined when no longer apart: the modem skips some around a cell change. */
     static final long JOIN_MS = 5000;
 
@@ -75,6 +75,8 @@ final class RadioState {
     static final class Sim {
         int slot;
         boolean data, android;
+        /** Measured RSRP and RSRQ with quarters of a dB, by EARFCN * 1000 + PCI; null without the modem. */
+        java.util.Map<Long, double[]> levels;
         final DlRow[] unassignedDl = new DlRow[16]; // cellIndex * 2 + codeword
         String tech, rrc, networkCode, plmn, cell, extra, icon, rlcUl;
         /** Android: service state other than in service, roaming and home/network comparison. */
@@ -145,8 +147,26 @@ final class RadioState {
         /** 2G chart: RxLev, C/I, RxQual, transmit power; NaN when not measured. */
         final double[] gsm = {Double.NaN,Double.NaN,Double.NaN,Double.NaN};
         final int[] rf = {NONE,NONE,NONE,NONE,NONE,NONE,NONE,NONE,NONE}; // RSRP/S1, RSSI/S1, SINR/S1, PUSCH, RSRP Rx1−Rx0/S1
-        void expert(Sim m,long now) {
+        /** Shares in %, NaN without data: 64QAM and 256QAM DL, 64QAM and 256QAM UL; [4] RB of the PCell. */
+        final double[] load = {Double.NaN,Double.NaN,Double.NaN,Double.NaN,Double.NaN};
+        /** RI 1-4 in %. */
+        final double[] rank = {Double.NaN,Double.NaN,Double.NaN,Double.NaN};
+        /** Shares of the last two seconds: the records of the running second may still be few. */
+        private void shares(Sim m,DmfRank.Usage u,long now) {
+            if(m.modulation!=null)for(int i=0;i<4;i++)
+                load[i]=m.modulation.percent(-1,i>1,LteTbs.QPSK+(i%2==0?2:3),LteModulation.SECONDS-2,LteModulation.SECONDS-1);
+            EmLteScan.Phy a=m.emPhy;
+            if(a!=null&&a.dlRb>=0&&a.dlAt>=m.displaySince&&now>=a.dlAt&&now-a.dlAt<=3000)load[4]=a.dlRb;
+            int[][] sec=u!=null&&u.total()>0||m.modulation==null?u==null?null:u.seconds:m.modulation.rankSeconds(0);
+            if(sec==null)return;
+            int[] sum=new int[4];int all=0;
+            for(int t=sec.length-2;t<sec.length;t++)for(int i=0;i<4;i++) { sum[i]+=sec[t][i];all+=sec[t][i]; }
+            if(all>0)for(int i=0;i<4;i++)rank[i]=100.0*sum[i]/all;
+        }
+        void expert(Sim m,long now) { expert(m,null,now); }
+        void expert(Sim m,DmfRank.Usage u,long now) {
             lte=m.lte();
+            if(lte)shares(m,u,now);
             if(m.gsm()) {
                 GsmView g=m.gsm;
                 gsm[0]=g!=null&&!Double.isNaN(g.rxlev)?g.rxlev:m.rxlev==NONE?Double.NaN:m.rxlev;
@@ -156,6 +176,7 @@ final class RadioState {
             }
             if(!lte)return;
             rf[0]=validRf(m.rsrp); rf[2]=validRf(m.rssi); rf[4]=validRf(m.sinr);
+            if(rf[0]!=NONE&&rf[0]<=-140)rf[0]=rf[4]=NONE; // The floor of the scale: the cell was not measured.
             for(Carrier c:m.carriers)if(c.index==1&&c.active&&c.measuredUntil>0&&now<=c.measuredUntil) {
                 rf[1]=validRf(c.rsrp);rf[5]=validRf(c.sinr);
                 int a=rxValue(c.rxRssi,0),b=rxValue(c.rxRssi,1);
@@ -235,6 +256,7 @@ final class RadioState {
                 }
             }
             pcellBw(m);
+            if (m.lte()) m.levels = cells.meas.levels(slot, nowMs);
             if (m.lte()) lteExtras(m, cells, slot, nowMs);
             // The PCell row of a configured CA set without 0x415f: it carries the serving cell's level.
             if (m.rsrp != NONE) for (Carrier k : m.carriers)
@@ -300,7 +322,7 @@ final class RadioState {
                 p.rxlev = m.rxlev;
                 p.dl = m.dlMbps;
                 p.ul = m.ulMbps;
-                p.expert(m,nowMs);
+                p.expert(m,s.expertEvents.rank(slot),nowMs);
                 h.add(p);
                 while (h.size() > HISTORY) h.remove(0);
             }

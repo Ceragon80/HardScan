@@ -17,10 +17,11 @@ final class UiScreenTrace {
         "cw0_bps","cw1_bps","cw0_bler","cw1_bler","channel","dl_freq",
         "unbound_cc0_cw0_bps","unbound_cc0_cw1_bps","unbound_cc0_cw0_bler","unbound_cc0_cw1_bler",
         "rlc_retx","tx_phr","path_loss","ul_grants","ul_bytes","ul_pending","bsr_counts","bsr_lcg",
+        "volte_latency","volte_jitter","volte_loss",
         "rach_initial_power","rach_current_power","rach_max_preambles","rach_power_step","rach_preambles","rach_access_delay","rach_cr_timer","rach_rar_window",
         "tx_dbm","rlt","rxlev_full","rxqual_full","rx1_level","rx1_ci","ta_2g","rscp","ecno","ss_rsrp","ss_rsrq","ss_sinr","rxlev","rxqual","ci"));
     private static final Pattern VALUE=Pattern.compile(
-        "(?:[0-9 .,:+/%<~—−≈↺()\u00b7-]|повтор|QPSK|(?:16|64|256)QAM|dBm|dB|Mbps|MHz|дБм|дБ|Мбит/с|бит/с|МГц|м|Б|с){1,64}");
+        "(?:[0-9 .,:+/%<~—−≈↺()\u00b7-]|повтор|QPSK|(?:16|64|256)QAM|ms|dBm|dB|Mbps|MHz|дБм|дБ|Мбит/с|бит/с|МГц|м|Б|с){1,64}");
 
     /** numberOfPreamblesSent is 1..200 in TS 36.331. */
     private static final String PREAMBLES="(?:[1-9]|[1-9][0-9]|1[0-9][0-9]|200)";

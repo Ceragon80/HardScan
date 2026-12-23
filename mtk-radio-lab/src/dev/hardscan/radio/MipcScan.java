@@ -580,7 +580,7 @@ final class MipcScan {
     /** DL EARFCN and PCI of the LTE PCell last reported for this slot (fresh), or null. */
     int[] lteServing(int slot) {
         for (Carrier c : carriers[slot])
-            if (c.rat == 0x1000 && c.status == 1 && c.dlChannel > 0 && c.pci >= 0 && c.pci <= 1007) return new int[]{c.dlChannel, c.pci};
+            if ((c.rat == 0x1000 || c.rat == 0x2000) && c.status == 1 && c.dlChannel > 0 && c.pci >= 0 && c.pci <= 1007) return new int[]{c.dlChannel, c.pci};
         return null;
     }
 

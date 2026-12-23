@@ -302,6 +302,8 @@ final class OtaScan {
                 if (rc.text.length() > 0) detail = rc.text.toString();
                 if (rc.handover != null) eventText = "RRC: хэндовер → " + rc.handover;
                 int target = rc.targetEarfcn >= 0 ? rc.targetEarfcn : earfcn;
+                if (events != null && expertRrcModule(module)) events.lte.reconfiguration(nowMs, slot, earfcn, pci, target,
+                    target >= 0 && target < 65535 ? rc.targetPci : -1, LteEvents.added(rc.json.toString()), rc.gap);
                 if (rc.targetPci >= 0 && target >= 0 && target < 65535 && expertRrcModule(module)) {
                     extra += ",\"targetEarfcn\":" + target + ",\"targetPci\":" + rc.targetPci;
                     if (rc.targetRach != null) {
@@ -340,6 +342,7 @@ final class OtaScan {
                 detail = mr[1].substring(3);
                 reports++;
                 lastReport[slot] = mr[1];
+                if (events != null && expertRrcModule(module)) events.lte.report(nowMs, slot, mr[0]);
                 synchronized (recent) { addLimited(reportHistory[slot], String.format(Locale.ROOT, "%6.1f с %s", (nowMs - (firstMs < 0 ? nowMs : firstMs)) / 1000.0, mr[1]), 12); }
                 if (mr[0].contains("\"event\":\"B") || mr[0].contains("\"event\":\"A3") || mr[0].contains("\"event\":\"A5")) {
                     // Periodic A3/A5 reports of the same measId come every 0.2–5 s: one event per measId per 10 s
@@ -478,6 +481,7 @@ final class OtaScan {
         String cause = nasCause(type, r, d, n, name);
         if (cause != null) { extra += ",\"cause\":\"" + cause + "\""; eventText = name + ": " + cause; }
         if (eventText != null && events != null) events.add(nowMs, slot, eventText);
+        if (events != null && (lte && expertRrcModule(module) || type == 0x321 && expertNasModule(module))) events.lte.message(nowMs, slot, name, cause);
         boolean broadcast = type == 0x2bc || type == 0x2bd || type == 0x1f5;
         pending.append("{\"source\":\"%SRC%.ota\",\"sim\":").append(slot + 1).append(",\"ch\":\"").append(ch).append("\",\"dir\":\"")
             .append(ul ? "ul" : "dl").append("\",\"msg\":\"").append(name).append("\",\"type\":\"0x").append(Integer.toHexString(type))
@@ -499,6 +503,7 @@ final class OtaScan {
                 LteSignal message = new LteSignal(name, expertTime, ul, type, earfcn, pci, cause != null ? cause : detail,
                     java.util.Arrays.copyOfRange(r, d, d + n));
                 message.own = own;
+                message.esm = module == 0x131 || module == 0x132;
                 expertLteSignal[slot].addFirst(message);
                 while (expertLteSignal[slot].size() > SIGNALS) expertLteSignal[slot].removeLast();
             }
