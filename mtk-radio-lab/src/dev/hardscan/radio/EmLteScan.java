@@ -186,6 +186,9 @@ final class EmLteScan {
         return -1;
     }
 
+    /** Voice bearer of a VoLTE call, from the same frame. */
+    final LteVoice voice=new LteVoice();
+
     void breakFrame() { pos=0; }
 
     /** Independent reader; an EM frame never changes where legacy ICD searches for its next record. */
@@ -213,7 +216,7 @@ final class EmLteScan {
         if(earfcn==0xffff || pci<0 || pci>503 || running>1) return;
         int macSim=u32(8)-MAC_SIM1;
         if(macSim!=0&&macSim!=1)macSim=-1;
-        if(macSim>=0) { access(macSim,earfcn,pci,now,icd);mac(macSim,earfcn,pci,now,icd.events.lte); }
+        if(macSim>=0) { access(macSim,earfcn,pci,now,icd);mac(macSim,earfcn,pci,now,icd.events.lte);voice.accept(macSim,frame,earfcn,pci,now); }
         if(running==0) {
             for(int i=0;i<2;i++) if((macSim<0||macSim==i)&&sameCell(assigned[i],earfcn,pci)) {
                 stoppedEpoch[i]=assignedEpoch[i];

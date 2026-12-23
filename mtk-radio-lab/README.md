@@ -1,5 +1,9 @@
-# MTK Radio Lab 2.40 · Radio Lab 2
+# MTK Radio Lab 2.41 · Radio Lab 2
 Тестовый регистратор LTE/NR для Android 11+. Пакет `dev.hardscan.radio.lab2`.
+
+## 2.41 · VxLTE Analysis во время звонка
+
+По записи двух звонков VoLTE заполнены кодек со скоростью, Payload, Throughput, RoHC Rate, Loss Rate и Jitter. ERRC_Meas_Event теперь пишется при отчёте телефона, как в NSG. [Подробности](docs/lte-241-voice-bearer.md)
 
 ## 2.40 · Пакетные данные 2G
 

@@ -33,6 +33,9 @@ final class SipScan {
     /** SIM of the VoLTE call, from MIPC; -1 unknown. */
     int slot = -1;
     String codec, offer;
+    /** Of the last SDP: IP/UDP/RTP header without extensions, bytes; whether the agreed codec is octet aligned. */
+    int header;
+    boolean octets;
     /** Last request and response and the dialog, for the screen only; the call id is never journaled. */
     String request, response, callId;
     long at;
@@ -102,10 +105,11 @@ final class SipScan {
         if (reason != null) row.append(",\"reason\":").append(q(reason));
         String line = String.format(Locale.ROOT, "%6.1f с %s SIP %s", (nowMs - firstMs) / 1000.0, ul ? "↑" : "↓", what);
         if (sdp != null) {
+            if (s.contains("\r\nc=IN IP4 ")) header = 40; else if (s.contains("\r\nc=IN IP6 ")) header = 60;
             row.append(",\"sdp\":").append(q(sdp.text)).append(",\"codecs\":").append(q(sdp.codecs));
             line += " · SDP " + (sdp.offer(response) ? "предложение " : "ответ ") + sdp.codecs;
             if (sdp.offer(response)) offer = sdp.codecs;
-            else { codec = sdp.first; row.append(",\"codec\":").append(q(sdp.first)); }
+            else { codec = sdp.first; octets = sdp.first.contains("octet-align=1"); row.append(",\"codec\":").append(q(sdp.first)); }
         }
         if (reason != null) line += " · " + reason.replaceAll(".*Q\\.850;cause=(\\d+).*", "Q.850 причина $1");
         synchronized (flow) {

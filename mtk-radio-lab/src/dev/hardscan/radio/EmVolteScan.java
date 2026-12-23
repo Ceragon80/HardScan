@@ -73,6 +73,30 @@ final class EmVolteScan {
         if(module==747||module==748)slot=sim;
         decode(id,sim,now);
     }
+    /**
+     * "([IWLAN][INFO] Quality update, CID: 1, RAN: 1, PLR: 0, JIT: 3, …": the IMS stack of the modem reports the RTP
+     * stream of a call every five seconds; it arms this by "RTP monitoring cfg RAN:(1), Duration:(5)" at the answer.
+     * RAN 1 is the cellular leg. Only a zero PLR was ever seen, so its unit is not known and any other stays unshown.
+     */
+    private static final byte[] QUALITY="[IWLAN][INFO] Quality update,".getBytes(java.nio.charset.StandardCharsets.US_ASCII);
+    private int matched;
+    private StringBuilder text;
+    void text(int c,long now,int call) {
+        if(text==null) {
+            matched=c==QUALITY[matched]?matched+1:c=='['?1:0;
+            if(matched==QUALITY.length) { matched=0;text=new StringBuilder(); }
+            return;
+        }
+        if(c>=32&&c<127&&text.length()<120) { text.append((char)c);return; }
+        java.util.regex.Matcher m=java.util.regex.Pattern.compile("RAN: 1, PLR: ([0-9]{1,5}), JIT: ([0-9]{1,5}),").matcher(text);
+        text=null;
+        if(!m.find()||call<0)return;
+        int lost=Integer.parseInt(m.group(1)),jitter=Integer.parseInt(m.group(2));
+        Voice v=voice[call];v.jitter=jitter;v.jitterAt=now;
+        if(lost==0) { v.loss=0;v.lossAt=now; }
+        row("ims_quality",call,now,"plr",lost,"jitter",jitter);
+    }
+
     private void restart(int c) { pos=0;if(c==0x13)frame[pos++]=(byte)c; }
     private int u8(int o) { return frame[o]&255; }
     private int u16(int o) { return u8(o)|u8(o+1)<<8; }

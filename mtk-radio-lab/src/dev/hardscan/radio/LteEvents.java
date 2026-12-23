@@ -119,16 +119,27 @@ final class LteEvents {
         }
     }
 
+    private final java.util.List<java.util.Map<Integer,String>> conditions=new ArrayList<>(java.util.Arrays.asList(new java.util.HashMap<>(),new java.util.HashMap<>()));
+    /** Measurement configuration of the modem: measId to "event|condition". */
+    synchronized void conditions(int slot,java.util.Map<Integer,String> list) { if(slot==0||slot==1)conditions.set(slot,list); }
     private final java.util.Map<String,Long> reported=new java.util.HashMap<>();
-    /** Measurement report; periodic repeats of one measId count once in ten seconds. */
-    void report(long at,int slot,String json) {
-        java.util.regex.Matcher m=java.util.regex.Pattern.compile("\"measId\":([0-9]+)(?:,\"event\":\"([AB][1-6])\")?.*?\"pcellRsrp\":(-?[0-9]+),\"pcellRsrq\":(-?[0-9.,]+?),?(?=\"|$)").matcher(json);
-        if(!m.find()||m.group(2)==null)return;
-        String key=slot+":"+m.group(1)+m.group(2);
+    private static final java.util.regex.Pattern REPORT=java.util.regex.Pattern.compile("\"measId\":([0-9]+)(?:,\"event\":\"([AB][1-6])\")?.*?\"pcellRsrp\":(-?[0-9]+),\"pcellRsrq\":(-?[0-9.]+)");
+    /**
+     * Measurement report: as in NSG, the event is written when the phone reports it, with the condition of the network,
+     * and not when the condition is set. Repeats of one measId within a second count once.
+     */
+    synchronized void report(long at,int slot,String json) {
+        java.util.regex.Matcher m=REPORT.matcher(json);
+        if(slot<0||slot>1||!m.find())return;
+        String known=conditions.get(slot).get(Integer.parseInt(m.group(1))),event=m.group(2);
+        if(known!=null&&event!=null&&!known.startsWith(event+"|"))known=null;
+        if(event==null) { if(known==null)return;event=known.substring(0,known.indexOf('|')); }
+        String key=slot+":"+m.group(1)+event;
         Long old=reported.get(key);
-        if(old!=null&&at>=old&&at-old<10000)return;
+        if(old!=null&&at>=old&&at-old<1000)return;
         reported.put(key,at);
-        add(at,slot,"LTE_Meas_Report_"+m.group(2),"rsrp: "+m.group(3)+", rsrq: "+m.group(4)+", Id: "+m.group(1));
+        add(at,slot,"ERRC_Meas_Event_"+event,known!=null?known.substring(known.indexOf('|')+1)+", Id: "+m.group(1)
+            :"rsrp: "+m.group(3)+", rsrq: "+m.group(4)+", Id: "+m.group(1));
     }
 
     /** A finished random access of the MAC report, by its own stage times. */
@@ -137,6 +148,8 @@ final class LteEvents {
         add(at,slot,"LTE_RACH_Attempt",why==null?null:why);
         add(at,slot,"LTE_RACH_Msg1",(a.preamble==RadioState.NONE?"":"preamble: "+a.preamble+", ")+"t: "+a.last+" ms");
         add(at,slot,"LTE_RACH_Msg2","t: "+a.rar+" ms");
+        // Msg4 answers it; the report keeps no time of its own for Msg3.
+        if(a.msg4!=RadioState.NONE)add(at,slot,"LTE_RACH_Msg3",null);
         if(a.msg4!=RadioState.NONE)add(at,slot,"LTE_RACH_Msg4","t: "+a.msg4+" ms");
         add(at,slot,"LTE_RACH_Attempt_OK","delay: "+a.delay+" ms");
     }

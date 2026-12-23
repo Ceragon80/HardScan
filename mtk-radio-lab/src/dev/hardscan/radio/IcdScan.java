@@ -866,6 +866,7 @@ final class IcdScan {
                 .append(",\"dlSnBits\":").append(dlSn).append(",\"cipher\":\"").append(ci < 4 ? CIPHER[ci] : "" + ci).append("\",\"integrity\":\"EIA").append(in)
                 .append("\",\"discardMs\":").append(discard).append(",\"rohc\":").append(rohc).append('}');
             bearerSet[slot].put(name, desc);
+            if (dlSn == ulSn) snBits.get(slot).put(name, dlSn);
         }
         row.append("],\"all\":\"").append(String.join(" ", bearerSet[slot].keySet())).append('"');
         String s = row.toString();
@@ -873,6 +874,9 @@ final class IcdScan {
         lastBearers[slot] = s;
         pending.append(s).append(",\"elapsedMs\":").append(nowMs).append("}\n");
     }
+
+    /** PDCP sequence number length by bearer, bits. */
+    final List<java.util.Map<String,Integer>> snBits = java.util.Arrays.asList(new java.util.concurrent.ConcurrentHashMap<>(), new java.util.concurrent.ConcurrentHashMap<>());
 
     static final int HANDOVER = 0x1d81d;
     private static final String[] HO_FAIL = {"причина не указана", "другая причина", "неверная конфигурация", "физический уровень", "ошибка RACH", "ошибка RACH, была конфигурация измерений"};
@@ -1081,7 +1085,6 @@ final class IcdScan {
     }
 
     private final String[] measConfigText = new String[2], lastConfig = new String[2];
-    private final List<List<String>> measEvents = java.util.Arrays.asList(new ArrayList<>(), new ArrayList<>());
 
     /** 0x1d859: RRC measurement configuration. u8 version | u8 items | u16, then items of 28 bytes:
      *  u8 measId | u8 | u8 | u8 event (1..6 = A1..A6) | u8 | u8 | u16 time to trigger ms | u32 EARFCN | u32 |
@@ -1092,7 +1095,7 @@ final class IcdScan {
         decoded++;
         StringBuilder row = new StringBuilder("{\"source\":\"%SRC%.lte_meas_config\",\"sim\":").append(slot + 1).append(",\"icd\":\"0x1d859\",\"events\":[");
         StringBuilder text = new StringBuilder();
-        List<String> lteEvents = new ArrayList<>();
+        java.util.Map<Integer,String> conditions = new java.util.HashMap<>();
         for (int k = 0; k < items; k++) {
             int o = b + 4 + 28 * k;
             int event = r[o + 3] & 255, ttt = u16(r, o + 6), rat = r[o + 4] & 255;
@@ -1104,8 +1107,9 @@ final class IcdScan {
             String ev = event >= 1 && event <= 6 ? "A" + event : event == 7 ? "B1" : event == 8 ? "B2" : "E" + event;
             String ratName = rat == 3 ? "LTE" : rat == 0 ? "GERAN" : rat == 1 ? "UTRA" : "rat" + rat;
             row.append("{\"measId\":").append(r[o] & 255).append(",\"event\":\"").append(ev).append('"');
-            if (event >= 1 && event <= 8) lteEvents.add("ERRC_Meas_Event_" + ev + (thr1 == null ? "" : (r[o + 17] & 255) == 1 ? "rsrp: " + (u16(r, o + 18) - 140) + ", " : "rsrq: " + q2(u16(r, o + 18) - 40) + ", ")
-                + (event == 3 || event == 6 ? "offset: " + q2(offset) + ", " : "") + "t: " + ttt + " ms, Id: " + (r[o] & 255));
+            if (event >= 1 && event <= 8) conditions.put(r[o] & 255, ev + "|" + (thr1 == null ? "" : ((r[o + 17] & 255) == 1 ? "rsrp" : "rsrq") + (thr2 == null ? "" : "1") + ": " + thr1.replaceFirst(" .*", "") + ", ")
+                + (thr2 == null ? "" : rat == 3 ? ((r[o + 21] & 255) == 1 ? "rsrp2: " : "rsrq2: ") + thr2.replaceFirst(" .*", "") + ", " : thr2.replace("дБм", "dBm") + ", ")
+                + (event == 3 || event == 6 ? "offset: " + q2(offset) + ", " : "") + "t: " + ttt + " ms");
             if (rat != 3) row.append(",\"rat\":\"").append(ratName).append('"');
             row.append(rat == 0 ? ",\"arfcn\":" : rat == 1 ? ",\"uarfcn\":" : ",\"earfcn\":").append(earfcn).append(",\"tttMs\":").append(ttt);
             if (thr1 != null) row.append(",\"threshold1\":\"").append(thr1).append('"');
@@ -1120,12 +1124,10 @@ final class IcdScan {
         }
         row.append(']');
         measConfigText[slot] = text.toString();
+        events.lte.conditions(slot, conditions);
         String s = row.toString();
         if (s.equals(lastConfig[slot])) return;
         lastConfig[slot] = s;
-        // The modem repeats the whole list with every change: only the new conditions are events.
-        for (String l : lteEvents) if (!measEvents.get(slot).contains(l)) events.lte.add(nowMs, slot, l.substring(0, 18), l.substring(18));
-        measEvents.set(slot, lteEvents);
         pending.append(s).append(",\"elapsedMs\":").append(nowMs).append("}\n");
     }
 

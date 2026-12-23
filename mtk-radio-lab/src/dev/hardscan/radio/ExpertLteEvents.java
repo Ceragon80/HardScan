@@ -16,7 +16,7 @@ final class ExpertLteEvents {
     private final List<List<LteSignal>> signaling;
     private final List<List<LteEvents.Event>> events;
     /** VoLTE page: see volte(). */
-    private final String[][] volte=new String[2][15];
+    private final String[][] volte=new String[2][17];
     private final String[][] profile=new String[2][2];
     /** PUSCH ports the phone can use, 0 unknown. */
     final int ulPorts;
@@ -122,7 +122,7 @@ final class ExpertLteEvents {
     }
 
     /** 0 call id, 1 request, 2 response, 3 technology, 4 type, 5 latency, 6 jitter, 7 payload, 8 loss,
-     *  then downlink and uplink: 9 SSRC, 11 codec, 13 rate. Only what the modem or the SIP text names. */
+     *  then downlink and uplink: 9 SSRC, 11 codec, 13 rate, 15 compressed header. Only what the modem or the SIP text names. */
     private static void volte(String[] r,L1CellScan cells,int slot,long now) {
         EmVolteScan.Voice v=cells.emVolte.voice(slot);
         SipScan sip=cells.sip;
@@ -144,9 +144,25 @@ final class ExpertLteEvents {
             EmGsmScan.Speech speech=cells.emGsm.speech;
             if(call&&speech!=null&&EmVolteScan.fresh(speech.at,now)) {
                 String used=EmGsmScan.codec(i==0?speech.dl:speech.ul);
-                if(!NA.equals(used))r[11+i]=used;
+                // 3 came with "codec=AMR;sr=8k;br=12.20" of the modem and with 32-byte frames in both calls.
+                int code=i==0?speech.dl:speech.ul;
+                if(code==3)r[11+i]="AMR/12.20";
+                else if(!NA.equals(used))r[11+i]=used.replace(" kbps","");
             }
             if(v.kbps[i]>=0)r[13+i]=aged(String.format(java.util.Locale.ROOT,"%.1f Kbps",v.kbps[i]),v.rateAt[i],now);
+        }
+        LteVoice.Voice bearer=call?cells.em.voice.voice(slot,now):null;
+        if(bearer==null)return;
+        if(r[8]==null&&bearer.received>0)r[8]=String.format(java.util.Locale.ROOT,"%.1f %%",100.0*bearer.lost/(bearer.lost+bearer.received));
+        Integer bits=cells.icd.snBits.get(slot).get("DRB"+bearer.rb);
+        if(bits==null||bits!=7&&bits!=12)return;
+        bearer.snBytes=bits==7?1:2;
+        for(int i=0;i<2;i++) {
+            int frame=LteVoice.frame(r[11+i],sip.octets);
+            if(i==0&&r[7]==null&&frame>0)r[7]=Integer.toString(frame+12);
+            double rate=LteVoice.kbps(bearer,i,frame),head=LteVoice.rohc(bearer,i,frame,sip.header);
+            if(r[13+i]==null&&!Double.isNaN(rate))r[13+i]=String.format(java.util.Locale.ROOT,"%.1f Kbps",rate);
+            if(!Double.isNaN(head))r[15+i]=String.format(java.util.Locale.ROOT,"%.1f %%",head);
         }
     }
     private static String aged(String v,long at,long now) { return now-at<=3000?v:v+" ↺"+(now-at)/1000+"с"; }

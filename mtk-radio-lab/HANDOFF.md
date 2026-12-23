@@ -5,6 +5,12 @@
 Версия 1.99: [источники и поля LTE RACH](docs/lte-199-rach.md).
 Версия 1.98: [RB, PMI0 и раздельный RSRQ](docs/lte-198.md).
 
+## 2.41 · VxLTE Analysis во время звонка
+
+По записи двух звонков VoLTE заполнены кодек со скоростью, Payload, Throughput, RoHC Rate, Loss Rate и Jitter. ERRC_Meas_Event теперь пишется при отчёте телефона, как в NSG. [Подробности](docs/lte-241-voice-bearer.md)
+
+Код: `LteVoice`, `EmVolteScan.text`, `ExpertLteEvents.volte`, `LteEvents.report/conditions`; тест `VolteEventsTest.bearer`.
+
 ## 2.40 · Пакетные данные 2G
 
 Страница GPRS Data Metrics заполнена: TFI, таймслоты, окно EDGE, MCS передачи, ошибки RLC, скорости RLC UL и LLC — только по потокам своего телефона. C1/C2 исправлены (были вчетверо больше). В GSM Signaling видны сообщения RLC/MAC (RMAC), добавлена страница Events, график 2G — в стиле NSG, распознан режим VAMOS. [Источники, проверки, ограничения](docs/gsm-240-packet-flows.md).

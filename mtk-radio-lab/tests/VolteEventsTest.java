@@ -72,14 +72,52 @@ public final class VolteEventsTest {
         l.handoverStart(9000,0,1425,102,3250,101);
         check(l.of(0).get(0).at==9000&&l.of(0).get(0).name.equals("LTE_Handover_Attempt"),"the next handover to the same cell");
         String report=",\"measId\":6,\"event\":\"A1\",\"object\":\"LTE 1425\",\"pcellRsrp\":-98,\"pcellRsrq\":-12.5,\"neighbourRat\":\"LTE\"";
-        l.report(2000,1,report);l.report(3000,1,report);l.report(12500,1,report);
-        l.report(12600,1,",\"measId\":7,\"event\":\"период.\",\"pcellRsrp\":-98,\"pcellRsrq\":-12");
-        check(names(e,1).equals("LTE_Meas_Report_A1(rsrp: -98, rsrq: -12.5, Id: 6) LTE_Meas_Report_A1(rsrp: -98, rsrq: -12.5, Id: 6)"),"reports "+names(e,1));
+        l.report(2000,1,report);l.report(2500,1,report);
+        java.util.Map<Integer,String> set=new java.util.HashMap<>();set.put(6,"A1|rsrp: -101, t: 80 ms");set.put(7,"A5|rsrq1: -9.5, rsrq2: -14, t: 80 ms");
+        l.conditions(1,set);l.report(3100,1,report);
+        l.report(3200,1,",\"measId\":7,\"pcellRsrp\":-98,\"pcellRsrq\":-12");
+        l.report(3300,1,",\"measId\":7,\"event\":\"A2\",\"pcellRsrp\":-98,\"pcellRsrq\":-12");
+        l.report(3400,1,",\"measId\":9,\"event\":\"период.\",\"pcellRsrp\":-98,\"pcellRsrq\":-12");
+        check(names(e,1).equals("ERRC_Meas_Event_A1(rsrp: -98, rsrq: -12.5, Id: 6) ERRC_Meas_Event_A1(rsrp: -101, t: 80 ms, Id: 6) "
+            +"ERRC_Meas_Event_A5(rsrq1: -9.5, rsrq2: -14, t: 80 ms, Id: 7) ERRC_Meas_Event_A2(rsrp: -98, rsrq: -12, Id: 7)"),"reports "+names(e,1));
         l.message(13000,1,"TAU Request",null);l.message(13100,1,"TAU Reject","#9");l.message(13200,1,"SIB1",null);
         check(names(e,1).endsWith("TAU_Attempt TAU_Reject(#9)"),"NAS "+names(e,1));
         for(int i=0;i<500;i++)l.add(20000+i,1,"X",null);
         check(l.of(1).size()==LteEvents.KEEP,"bounded list");
         l.add(1,-1,"X",null);l.add(1,2,"X",null);
+    }
+
+    private static byte[] mac(int index,int label,int sfn,int dl,int dlBytes,int ul,int ulBytes,int lost) {
+        byte[] f=new byte[3764];put(f,1836,index==0?255:index-2,4);put(f,3688,sfn,2);
+        int u=1880+68*index,d=2560+68*index;f[u]=f[d]=(byte)label;
+        put(f,d+4,dlBytes,4);put(f,d+44,dl,4);put(f,d+24,lost,4);put(f,u+4,ulBytes,4);put(f,u+28,ul,4);
+        return f;
+    }
+    private static void bearer() throws Exception {
+        check(LteVoice.frame("AMR/12.20",false)==32&&LteVoice.frame("AMR/12.20",true)==33&&LteVoice.frame("AMR-WB/12.65",false)==33&&LteVoice.frame("EVS",false)==-1,"RFC 4867");
+        LteVoice v=new LteVoice();
+        v.accept(1,mac(0,0,900,0,0,0,0,0),350,101,500);
+        check(v.voice(1,500)==null,"no call, no bearer");
+        // 45-byte RTP packets as 36 bytes of PDCP: 2 of the 40 header bytes are left.
+        v.accept(1,mac(4,3,1000,100,9000,100,9000,0),350,101,1000);
+        v.accept(1,mac(4,3,26,125,9900,125,9900,0),350,101,1500); // The frame number wraps.
+        LteVoice.Voice a=v.voice(1,1500);
+        check(a!=null&&a.rb==3&&a.windowMs==500&&a.packets[0]==25,"half a second");
+        check(Math.abs(LteVoice.kbps(a,0,33)-18)<1e-6&&LteVoice.rohc(a,0,33,40)==5&&LteVoice.rohc(a,1,33,0)!=5,"18 Kbps and 5 %");
+        v.accept(1,mac(4,3,76,149,10764,128,9939,1),350,101,2000);
+        a=v.voice(1,2000);
+        check(a.lost==1&&a.received==49&&LteVoice.rohc(a,1,33,40)==5,"loss; a pause of speech does not change the header");
+        double up=LteVoice.kbps(a,1,33);
+        check(up>9.5&&up<9.9,"pause lowers the rate "+up);
+        v.accept(1,mac(4,3,500,10,360,10,360,0),1425,102,2500);
+        check(v.voice(1,2500).windowMs==1000&&v.voice(1,9000)==null&&v.voice(0,2500)==null,"another cell keeps the last rate for one report, old data is not shown");
+        StringWriter w=new StringWriter();v.flush(w,"mtk.live");
+        check(w.toString().contains("\"dlPackets\":25,\"dlBytes\":900"),"journal");
+        EmVolteScan s=new EmVolteScan(new RadioEvents());
+        for(char c:"x[[IWLAN][INFO] Quality update, CID: 1, RAN: 1, PLR: 0, JIT: 6, PCSCF: (0,0)\0".toCharArray())s.text(c,3000,1);
+        check(s.voice(1).jitter==6&&s.voice(1).loss==0&&s.voice(0).jitter==RadioState.NONE,"quality text");
+        for(char c:"[IWLAN][INFO] Quality update, CID: 1, RAN: 1, PLR: 4, JIT: 8, PCSCF: (0,0)\0[IWLAN][INFO] Quality update, CID: 1, RAN: 2, PLR: 0, JIT: 9, \0".toCharArray())s.text(c,4000,1);
+        check(s.voice(1).jitter==8&&s.voice(1).lossAt==3000,"PLR of an unknown unit; the Wi-Fi leg");
     }
 
     private static byte[] pcc(int rat,int slot,int earfcn,int pci) {
@@ -167,7 +205,7 @@ public final class VolteEventsTest {
     }
 
     public static void main(String[] args) throws Exception {
-        ims();events();serving();pages();
+        bearer();ims();events();serving();pages();
         System.out.println("VoLTE and events OK");
     }
 }

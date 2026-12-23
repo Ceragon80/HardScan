@@ -250,6 +250,11 @@ final class OtaScan {
                 } else if (name.startsWith("System Information:")) {
                     LteSib.Result si = LteSib.decode(r, d, n);
                     extra = si.json.toString();
+                    int promised = name.contains("(+") ? Integer.parseInt(name.replaceAll(".*\\(\\+(\\d+)\\).*", "$1")) + 1 : 1;
+                    StringBuilder all = new StringBuilder();
+                    int walked = 0;
+                    for (int i = 0; i < si.text.length; i++) if (si.text[i] != null) { all.append(walked++ == 0 ? "" : ",").append("sib").append(i + 2); }
+                    if (walked == promised) name = "System Information: " + all;
                     if (si.rachConfig != null && expertRrcModule(module) && earfcn >= 0 && pci >= 0) {
                         expertRachConfig[slot] = si.rachConfig; expertRachHandover[slot] = false;
                         expertRachEarfcn[slot] = earfcn; expertRachPci[slot] = pci; expertRachAt[slot] = nowMs;

@@ -119,6 +119,7 @@ final class L1CellScan {
                 record(c, nowMs, sink);
                 sip.slot = mipc.volteCall(1) ? 1 : mipc.volteCall(0) ? 0 : mipc.callActive(1) != mipc.callActive(0) ? (mipc.callActive(1) ? 1 : 0) : sip.slot;
                 sip.accept(c, nowMs);
+                emVolte.text(c, nowMs, sip.slot);
             }
             else if (stream == 0x96) dsp.accept(c, nowMs);
             return;

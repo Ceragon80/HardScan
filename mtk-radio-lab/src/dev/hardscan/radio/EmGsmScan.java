@@ -174,7 +174,7 @@ final class EmGsmScan {
         lastSpeech=t;
         pending.append("{\"source\":\"%SRC%.em_speech\",\"elapsedMs\":").append(now).append(",\"ul\":").append(v.ul).append(",\"dl\":").append(v.dl).append("}\n");
     }
-    private static final String[] WB={"6.60","8.85","12.65","14.25","15.85","18.25","19.85","23.05","23.85"};
+    static final String[] WB={"6.60","8.85","12.65","14.25","15.85","18.25","19.85","23.05","23.85"};
     /** Codes 0x20… are the AMR-WB modes in the order of TS 26.201: checked in a call whose assignment allowed three of them. */
     static String codec(int code) {
         // In 1798030486622 the assignment allowed 7.40, 5.90 and 4.75 only, and exactly these three codes followed.

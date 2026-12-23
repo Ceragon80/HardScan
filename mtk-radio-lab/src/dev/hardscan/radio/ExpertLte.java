@@ -1144,7 +1144,7 @@ final class ExpertLte {
         table("SSRC",false,v[9],v[10]);
         table("Codec",false,v[11],v[12]);
         table("Throughput",false,v[13],v[14]);
-        table("RoHC Rate",false,NA,NA);
+        table("RoHC Rate",false,v[15],v[16]);
         y+=6*d;
         grid(new String[]{"MOS","Max Delay","Min Delay"},new String[]{NA,NA,NA},null,42);
         grid(new String[]{"Pitch R.","Pitch D.","MOS Ver."},new String[]{NA,NA,NA},null,42);
