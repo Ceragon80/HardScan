@@ -124,6 +124,7 @@ public final class RadioActivity extends Activity {
         toggle.setOnClickListener(v->{if(loop!=null) stop();else permissions();});
         export.setOnClickListener(v->{if(askParts(log))return;Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/octet-stream").addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE,log.getName());startActivityForResult(i,SAVE);});
         setDevMode(getSharedPreferences(UI_PREFS,0).getBoolean(DEV_MODE,false));
+        if(saved==null)leaving=false;else if(leaving){finishAndRemoveTask();return;}
         if(saved==null)askPermissions();else ui.postDelayed(this::autoConnect,2000); // the capture of the closed screen ends first
     }
 
@@ -137,6 +138,9 @@ public final class RadioActivity extends Activity {
     private final TextView[] connectTiles=new TextView[2];
     /** Modem data on the screen, not only a running capture. */
     private boolean modemShown, checkingRoot, noRoot, autoDone;
+    /** «Выход» was chosen: nothing connects again until the next start. Static: a rotation meanwhile makes a new activity. */
+    private static volatile boolean leaving;
+    private android.app.Dialog leavingDialog;
     private android.app.Dialog panel;
     private int shownSim;
     private ScrollView graphScroll;
@@ -262,20 +266,20 @@ public final class RadioActivity extends Activity {
 
     /** Once at the start and when the setting is turned on. After «Отключиться» only the button connects again. */
     private void autoConnect() {
-        if(autoDone||!automatic()||!root.isChecked())return;
+        if(leaving||autoDone||!automatic()||!root.isChecked())return;
         autoDone=true;connect();
     }
 
     /** Root first: without it the capture cannot start and the screen stays on what Android tells. */
     private void connect() {
-        if(liveSession!=null||loop!=null||checkingRoot||isDestroyed())return;
+        if(leaving||liveSession!=null||loop!=null||checkingRoot||isDestroyed())return;
         checkingRoot=true;noRoot=false;
         state.setText("Проверяем root…");refreshGraph();
         new Thread(()->{
             boolean ok=RootRadio.available();
             ui.post(()->{
                 checkingRoot=false;
-                if(isDestroyed()||liveSession!=null||loop!=null)return;
+                if(leaving||isDestroyed()||liveSession!=null||loop!=null)return;
                 noRoot=!ok;
                 if(ok) { connectWanted=true;live(3600,true);note("Режим: модем"); }
                 else { state.setText("root не предоставлен");note("Режим: Android · root не предоставлен"); }
@@ -331,7 +335,7 @@ public final class RadioActivity extends Activity {
         }
         tiles(box,nrTiles,(int)(38*dp),gap);
         heading(box,"Файлы и сервис",dp);
-        String[] names={"Режим разработчика","Тест скорости · Яндекс","Сохранить журнал (.jsonl)","Сохранить сырой поток (.bin.gz)","Сохранить трек GPS (.kml / .csv)","Google Диск · отправить вручную","Облако · режим и очередь","Диагностика DSP · 20 с","Словарь модема (MDDB)"};
+        String[] names={"Режим разработчика","Тест скорости · Яндекс","Сохранить журнал (.jsonl)","Сохранить сырой поток (.bin.gz)","Сохранить трек GPS (.kml / .csv)","Google Диск · отправить вручную","Облако · режим и очередь","Диагностика DSP · 20 с","Словарь модема (MDDB)","Выход · остановить модем"};
         TextView[] service=new TextView[names.length];
         for(int i=0;i<names.length;i++) {
             final int action=i;
@@ -515,6 +519,7 @@ public final class RadioActivity extends Activity {
             case 6: cloud.open(log); break;
             case 7: recordToggle(true); break;
             case 8: saveDictionary(); break;
+            case 9: exit(); break;
         }
     }
 
@@ -533,6 +538,27 @@ public final class RadioActivity extends Activity {
         screens.requestApplyInsets();
         ui.removeCallbacks(graphTick);
         if(!on&&resumed)ui.post(graphTick);
+    }
+
+    private void exit(){
+        if(leaving)return;
+        if(liveSession==null||!liveSession.recording()){leave();return;}
+        new android.app.AlertDialog.Builder(this).setTitle("Идёт запись").setMessage("Завершить запись, остановить модем и выйти? Запись сохранится.")
+            .setPositiveButton("Выйти",(d,w)->leave()).setNegativeButton("Отмена",null).show();
+    }
+    /** The screen closes only when the capture has given the modem back, so NSG can take it at once. */
+    private void leave(){
+        if(leaving)return;
+        leaving=true;connectWanted=false;
+        stop();
+        if(liveSession==null){finishAndRemoveTask();return;}
+        leavingDialog=new android.app.AlertDialog.Builder(this).setMessage("Останавливаем модем…").setCancelable(false).show();
+        liveSession.requestStop("exit");
+        ui.postDelayed(()->{
+            if(isDestroyed())return;
+            Toast.makeText(getApplicationContext(),"Модем ещё не освобождён, остановка идёт в фоне",Toast.LENGTH_LONG).show();
+            finishAndRemoveTask();
+        },20000);
     }
 
     private void connectToggle(){
@@ -906,6 +932,7 @@ public final class RadioActivity extends Activity {
     @Override protected void onDestroy(){
         cloud.destroy();
         if(panel!=null)panel.dismiss();
+        if(leavingDialog!=null)leavingDialog.dismiss();
         ui.removeCallbacks(graphTick);
         if(androidRadio!=null)androidRadio.release();
         clearSpeedTestBack();
@@ -944,6 +971,7 @@ public final class RadioActivity extends Activity {
             public void done(String message){
                 CaptureService.stop(getApplicationContext());
                 ui.post(()->{if(isDestroyed())return;liveSession=null;recordStartedMs=0;debug.setText(message);
+                    if(leaving){finishAndRemoveTask();return;}
                     // A connection lasts up to an hour per capture: it reconnects on its own until «Отключиться».
                     if(monitor&&connectWanted&&SystemClock.elapsedRealtime()-liveStartedMs<=60000)connectWanted=false;
                     if(monitor&&connectWanted&&SystemClock.elapsedRealtime()-liveStartedMs>60000&&!message.contains("stock_route_reason=")&&!message.startsWith("Ошибка"))
