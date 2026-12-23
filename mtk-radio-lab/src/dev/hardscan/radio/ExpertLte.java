@@ -39,15 +39,16 @@ final class ExpertLte {
         s=m!=null&&m.lte()?m:new RadioState.Sim();
         meta=snap==null?null:snap.metadata[slot];
         last=history==null?null:history.cell(slot);
-        RadioState.Carrier a=s.primaryCard,b=null;
-        for(RadioState.Carrier c:s.carriers) {
-            if(c.primary) { if(a==null) a=c; }
-            else if(b==null || c.index<=1 && b.index>1) b=c;
-        }
-        pc=a; sc=b;
+        RadioState.Carrier a=s.primaryCard;
+        for(RadioState.Carrier c:s.carriers)if(c.primary&&a==null)a=c;
+        pc=a;
         ca[0]=pc;
         for(RadioState.Carrier c:s.carriers)
             if(c.index>0 && c.index<ca.length && !c.primary && validCarrier(c)) ca[c.index]=c;
+        // Only a carrier with a known index: Android lists its secondary ones without it (index -1).
+        RadioState.Carrier b=null;
+        for(int i=ca.length-1;i>0;i--)if(ca[i]!=null)b=ca[i];
+        sc=b;
     }
     private float draw(int page) {
         p.rect(0,0,w,720*d,0,BG);

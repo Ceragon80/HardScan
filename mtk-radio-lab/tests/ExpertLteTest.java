@@ -29,7 +29,24 @@ public final class ExpertLteTest {
         ExpertLte.draw(p,snap,null,slot,page,320,1);
         return p;
     }
+    /** Android reports carriers without an index; no page may fail on them, nor on any other index. */
+    private static void carriers() {
+        int[] indexes={-1,0,1,2,7,8,99,Integer.MIN_VALUE,Integer.MAX_VALUE,RadioState.NONE};
+        for(int a:indexes)for(int b:indexes)for(int kind=0;kind<4;kind++) {
+            RadioState.Snap snap=new RadioState.Snap();snap.nowMs=6000;snap.fromModem=(kind&1)==0;
+            RadioState.Sim s=snap.sims[0];s.tech="LTE";s.earfcn=525;s.pci=54;
+            for(int index:new int[]{a,b}) {
+                RadioState.Carrier c=new RadioState.Carrier();c.index=index;
+                if((kind&2)==0) { c.channel=1575;c.pci=56;c.rxPower="-87 / -88 / -90 / -91"; }
+                s.carriers.add(c);
+            }
+            for(int page=0;page<ExpertLte.TITLES.length;page++)
+                try { ExpertLte.draw(new Painter(),snap,null,0,page,320,1,900); }
+                catch(RuntimeException e) { throw new AssertionError("page "+page+" indexes "+a+" "+b+" kind "+kind,e); }
+        }
+    }
     public static void main(String[] args) throws Exception {
+        carriers();
         RadioState.Snap snap=new RadioState.Snap();
         snap.nowMs=6000;
         snap.fromModem=true;

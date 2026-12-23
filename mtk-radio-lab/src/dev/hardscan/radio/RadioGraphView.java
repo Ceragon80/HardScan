@@ -74,7 +74,28 @@ final class RadioGraphView extends View implements GraphPainter {
         return true;
     }
 
+    private String failure;
+
+    /** A mistake in one page must not close the application, nor keep it from starting on that page. */
     private float render(float width,float screen) {
+        try { return page(width,screen); }
+        catch(RuntimeException e) {
+            StackTraceElement[] at=e.getStackTrace();
+            String where=at.length==0?"":at[0].getFileName()+":"+at[0].getLineNumber();
+            for(StackTraceElement x:at)if(x.getClassName().startsWith("dev.hardscan.")) { where=x.getFileName()+":"+x.getLineNumber();break; }
+            String text=e.getClass().getSimpleName()+" · "+where;
+            if(!text.equals(failure))android.util.Log.e("RadioLab","page "+expert,e);
+            failure=text;
+            float d=density,h=Math.max(screen,160*d);
+            rect(0,0,width,h,0,RadioGraph.BG);
+            text("Ошибка страницы. Пришлите снимок экрана",width/2,60*d,14*d,false,RadioGraph.TEXT,CENTER);
+            text(text,width/2,84*d,11*d,false,RadioGraph.RED,CENTER);
+            text("Другие страницы работают: листайте или ☰",width/2,108*d,12*d,false,RadioGraph.DIM,CENTER);
+            return h;
+        }
+    }
+
+    private float page(float width,float screen) {
         return expert>=0?ExpertLte.draw(this,snap,overview,slot,expert,width,density,screen)
             :RadioGraph.draw(this,snap,width,density,hint,slot,carriers,overview);
     }
