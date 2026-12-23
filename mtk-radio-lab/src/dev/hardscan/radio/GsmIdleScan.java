@@ -40,6 +40,10 @@ final class GsmIdleScan {
     boolean inCall() { return dedicated && baWithoutMr < 3; }
     private final Sim[] sims = { new Sim(), new Sim() };
 
+    /** Receives the size of every LLC frame between LLC and RLC. */
+    interface Llc { void frame(int slot, boolean uplink, int tlli, int octets, long nowMs); }
+    Llc llc;
+
     GsmIdleScan(RadioEvents events) { this.events = events; }
 
     static final class Ncell {
@@ -90,6 +94,11 @@ final class GsmIdleScan {
         if (len < 40 || (r[5] & 255) != 0) return;
         int msg = u16(r, 14), dst = u16(r, 10), src = u16(r, 8);
         if (msg == 0x803 && (src == 0x111 || src == 0x112) && (dst == 0xea || dst == 0xeb) && len >= 32 + 84) { em(r, len, src - 0x111, nowMs); return; }
+        // LLC 0x122/0x123: frames from the downlink RLC 0x11c, frames to the uplink one 0x113; TLLI @36, octets in the last field.
+        if (msg == 0x1a39 && (dst == 0x122 || dst == 0x123) && src >= 0x11c && src <= 0x11d && len >= 42 && u16(r, 34) == 8 && llc != null)
+            llc.frame(dst - 0x122, false, u16(r, 36) | u16(r, 38) << 16, u16(r, 40), nowMs);
+        else if (msg == 0x12a8 && (src == 0x122 || src == 0x123) && dst >= 0x113 && dst <= 0x114 && len >= 58 && u16(r, 34) == 24 && llc != null)
+            llc.frame(src - 0x122, true, u16(r, 36) | u16(r, 38) << 16, u16(r, 56), nowMs);
         if (dst != 0x111 && dst != 0x112) return;
         int slot = dst - 0x111, b = 32;
         Sim s = sims[slot];

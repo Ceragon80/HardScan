@@ -948,7 +948,7 @@ final class ExpertLte {
     /** Seconds a chart shows: it fills from the left, then the same width takes a longer time. */
     static final int[] SPANS={60,120,180,300};
     static int span(long elapsed) { for(int v:SPANS)if(elapsed<=v*1000L)return v;return SPANS[SPANS.length-1]; }
-    private interface Sample { double of(RadioState.Point q,int k); }
+    interface Sample { double of(RadioState.Point q,int k); }
     private static double known(int v) { return v==RadioState.NONE?Double.NaN:v; }
 
     private void signal() {
@@ -1022,6 +1022,17 @@ final class ExpertLte {
         if(!any)text(NA,w/2,top+height/2,17,false,DIM,GraphPainter.CENTER,w-10*d);
         if(note!=null)legendAt(note,top+height+29*d);
         y=top+height+tail;
+    }
+    /** The same chart and list for the 2G pages; they return the new y. */
+    static float plot(GraphPainter p,RadioState.Snap snap,int slot,float w,float d,float screen,float y,String[] names,int[] colors,double[][] scales,double[] digits,Sample v) {
+        ExpertLte e=new ExpertLte(p,snap,null,slot,w,d);e.y=y;e.screen=screen;
+        e.plot(names,colors,scales,digits,v,300,null);
+        return e.y;
+    }
+    static float events(GraphPainter p,RadioState.Snap snap,int slot,float w,float d,float screen,float y) {
+        ExpertLte e=new ExpertLte(p,snap,null,slot,w,d);e.y=y;e.screen=screen;
+        e.events(e.events().events(slot));
+        return e.y;
     }
     private void legendAt(String text,float at) { text(text,8*d,at,10,false,DIM,GraphPainter.LEFT,w-16*d); }
     private ExpertLteEvents events() { return snap==null||snap.expertEvents==null?ExpertLteEvents.EMPTY:snap.expertEvents; }

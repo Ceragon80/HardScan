@@ -1,14 +1,13 @@
 package dev.hardscan.radio;
 
-import java.util.List;
 import java.util.Locale;
 
 /** Pages of a SIM in 2G, laid out as the GSM pages of NSG. A dash stands for what the modem did not tell. */
 final class ExpertGsm {
     private static final String NA=ExpertLte.NA;
     static final String[] TITLES={"GSM Cell Graphing","GPRS PDP Context Info","GPRS Data Metrics","GSM RACH Analysis",
-        "GSM Cell Table","GSM Cell Configurations","GSM Dedicated Mode","GSM Signaling"};
-    static final String[] KEYS={"graph","pdp","data","rach","cells","config","dedicated","signaling"};
+        "GSM Cell Table","GSM Cell Configurations","GSM Dedicated Mode","GSM Signaling","Events"};
+    static final String[] KEYS={"graph","pdp","data","rach","cells","config","dedicated","signaling","events"};
     private static final int DIM=ExpertLte.DIM,TEXT=ExpertLte.TEXT,GRID=ExpertLte.GRID;
     private static final int STRONG=0xff1f9e3e,GOOD=ExpertLte.GOOD,FAIR=ExpertLte.FAIR,WEAK=ExpertLte.WEAK,BAD=ExpertLte.BAD;
     private static final int[] LINES={0xffab6cd0,0xffff9c32,0xff88b324,0xffe34d51};
@@ -55,51 +54,17 @@ final class ExpertGsm {
             case 5: config();break;
             case 6: dedicated();break;
             case 7: signaling();break;
+            case 8: y=ExpertLte.events(p,snap,slot,w,d,screen,y);break;
             default: throw new IllegalArgumentException("page");
         }
         return y+14*d;
     }
 
     private void chart() {
-        String[] names={"RxLev","Carrier C/I","RxQual","TxPower"};
-        for(int i=0;i<4;i++) {
-            float x=w/4*i+8*d;
-            p.rect(x,y+4*d,x+7*d,y+11*d,1*d,LINES[i]);
-            text(names[i],x+10*d,y+11*d,10,TEXT,GraphPainter.LEFT,w/4-14*d);
-        }
-        y+=20*d;
-        float left=34*d,right=w-34*d,top=y,height=Math.max(300*d,screen-top-34*d),step=height/7;
-        for(int i=1;i<=6;i++) {
-            float at=top+step*i;
-            p.line(left,at,right,at,.7f*d,GRID);
-            text(-20*(i-1)+"/"+(7-i),left-3*d,at-2*d,9,DIM,GraphPainter.RIGHT,left-4*d);
-            text(Math.round(22.5-7.5*(i-1))+"/"+Math.round(-4+10.6*(i-1)),right+3*d,at-2*d,9,DIM,GraphPainter.LEFT,w-right-4*d);
-        }
-        for(int i=0;i<=6;i++) {
-            float x=left+(right-left)*i/6;
-            p.line(x,top,x,top+height,.7f*d,GRID);
-            text(i==6?"0":"-"+(60-10*i),x,top+height+12*d,9,DIM,GraphPainter.CENTER,40*d);
-        }
-        List<RadioState.Point> points=snap==null?java.util.Collections.<RadioState.Point>emptyList():snap.history[slot];
-        // Value of the top edge and of the bottom one; the power grows downwards, as in NSG.
-        double[][] scale={{20,-120},{30,-22.5},{7,0},{-14.6,59.6}};
-        boolean any=false;
-        for(int k=0;k<4;k++) {
-            float lastX=0,lastY=0;long last=-1;
-            for(RadioState.Point q:points) {
-                double v=q.gsm[k];
-                if(q.ms<now-60000||q.ms>now||Double.isNaN(v))continue;
-                float x=(float)(left+(right-left)*(q.ms-(now-60000))/60000);
-                float at=(float)(top+height*Math.max(0,Math.min(1,(v-scale[k][0])/(scale[k][1]-scale[k][0]))));
-                if(last>=0&&q.ms-last<=RadioState.JOIN_MS) {
-                    p.line(lastX,lastY,x,lastY,1.4f*d,LINES[k]);p.line(x,lastY,x,at,1.4f*d,LINES[k]);
-                } else p.rect(x-d,at-d,x+d,at+d,d,LINES[k]);
-                lastX=x;lastY=at;last=q.ms;any=true;
-            }
-        }
-        if(!any)text("-",w/2,top+height/2,17,DIM,GraphPainter.CENTER,w);
-        text("Слева RxLev / RxQual · справа C/I / TxPower",w/2,top+height+26*d,10,DIM,GraphPainter.CENTER,w-16*d);
-        y=top+height+18*d;
+        // RxQual and the power grow downwards, as in NSG: the power is drawn with the opposite sign.
+        double[][] scale={{-120,20},{-22.5,30},{0,7},{-59.6,14.6}};
+        y=ExpertLte.plot(p,snap,slot,w,d,screen,y,new String[]{"RxLev","Carrier C/I","RxQual","TxPower"},LINES,scale,new double[]{0,-20,-40,-60,-80,-100},
+            (q,k)->k==3?-q.gsm[3]:q.gsm[k]);
     }
 
     private void pdp() {
@@ -127,14 +92,23 @@ final class ExpertGsm {
     private void data() {
         GsmAccess.Shown a=g.access;
         columns("","Downlink","Uplink");
-        for(String k:new String[]{"RLC Thpt","RLC Errors","LLC Thpt","LLC Errors"})columns(k,NA,NA);
+        columns("RLC Thpt",NA,kbps(a.rlcUlKbps));
+        columns("RLC Errors",percent(a.errors[0]),percent(a.errors[1]));
+        columns("LLC Thpt",kbps(a.llcKbps[0]),kbps(a.llcKbps[1]));
+        p.observation("gprs_llc_dl",kbps(a.llcKbps[0]),y-8*d);p.observation("gprs_llc_ul",kbps(a.llcKbps[1]),y-8*d);
+        columns("LLC Errors",NA,NA);
         columns("CS Used",NA,text(a.ulCoding));
-        for(String k:new String[]{"TS Used","EDGE Wnd","TFI"})columns(k,NA,NA);
+        columns("TS Used",text(a.slots[0]),text(a.slots[1]));
+        columns("EDGE Wnd",number(a.window[0]),number(a.window[1]));
+        columns("TFI",number(a.tfi[0]),number(a.tfi[1]));
+        p.observation("gprs_tfi_dl",number(a.tfi[0]),y-8*d);p.observation("gprs_tfi_ul",number(a.tfi[1]),y-8*d);
         y+=10*d;
         columns("","Mean","CV");
         columns("8PSK_BEP",number(a.pskBep),number(a.pskCv));
         columns("GMSK_BEP",number(a.gmskBep),number(a.gmskCv));
     }
+    private static String kbps(double v) { return Double.isNaN(v)?NA:one(v)+" Kbps"; }
+    private static String percent(double v) { return Double.isNaN(v)?NA:one(v)+" %"; }
     private void columns(String name,String a,String b) {
         boolean head=name.isEmpty();
         text(name,.38f*w,y+15*d,12,DIM,GraphPainter.RIGHT,.36f*w);

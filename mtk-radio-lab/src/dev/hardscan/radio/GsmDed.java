@@ -156,7 +156,7 @@ final class GsmDed {
         else if ((ct >> 1) == 1) type = "TCH/H" + (ct & 1);
         else if ((ct >> 2) == 1) type = "SDCCH/4." + (ct & 3);
         else if ((ct >> 3) == 1) type = "SDCCH/8." + (ct & 7);
-        else type = "канал " + ct;
+        else type = ct >= 28 ? "TCH VAMOS" : "канал " + ct;
         int tsc = b >> 5;
         StringBuilder t = new StringBuilder(type).append(" TS").append(tn).append(" TSC ").append(tsc);
         j.append(",\"channel\":\"").append(type).append("\",\"tn\":").append(tn).append(",\"tsc\":").append(tsc);
@@ -242,6 +242,10 @@ final class GsmDed {
                 case 0x21: m = "речь EFR"; break;
                 case 0x41: m = "речь AMR"; break;
                 case 0x82: m = "речь AMR-WB"; break;
+                case 0xc1: m = "речь FR/HR, VAMOS"; break;
+                case 0xc2: m = "речь EFR, VAMOS"; break;
+                case 0xc3: m = "речь AMR, VAMOS"; break;
+                case 0xc5: m = "речь AMR-WB, VAMOS"; break;
                 default: m = String.format(Locale.ROOT, "режим 0x%02x", mode);
             }
             j.append(",\"channelMode\":\"").append(m).append('"');

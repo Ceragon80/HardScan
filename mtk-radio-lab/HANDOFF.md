@@ -5,6 +5,12 @@
 Версия 1.99: [источники и поля LTE RACH](docs/lte-199-rach.md).
 Версия 1.98: [RB, PMI0 и раздельный RSRQ](docs/lte-198.md).
 
+## 2.40 · Пакетные данные 2G
+
+Страница GPRS Data Metrics заполнена: TFI, таймслоты, окно EDGE, MCS передачи, ошибки RLC, скорости RLC UL и LLC — только по потокам своего телефона. C1/C2 исправлены (были вчетверо больше). В GSM Signaling видны сообщения RLC/MAC (RMAC), добавлена страница Events, график 2G — в стиле NSG, распознан режим VAMOS. [Источники, проверки, ограничения](docs/gsm-240-packet-flows.md).
+
+Код: `GprsTbf` (свои потоки), `GsmAccess.rlcMac/llc`, `GsmIdleScan.Llc`, `ExpertGsm.data`, `LteEvents.gsm`; тест `GsmScreenTest.flows`.
+
 ## 2.39 · События, VxLTE Analysis, графики NSG
 
 Две новые страницы: Events (процедуры под именами NSG) и VxLTE Analysis. Графики ступенчатые, растут слева направо и сжимаются до 5 минут. В Signaling — метки LTE/EMM/ESM; при двух SCell — одна колонка «SCell 1/2»; RSRP/RSRQ соседей с десятыми. Исправлено: чужая сота у SIM1 и потеря соты MIPC при агрегации. Речевые поля VoLTE на записи звонка ещё не проверены. [Подробности](docs/lte-239-events-volte-charts.md).

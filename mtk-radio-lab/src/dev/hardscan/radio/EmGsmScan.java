@@ -94,7 +94,7 @@ final class EmGsmScan {
         if(u8(767)<=7)m.qSub=u8(767);
         if(u8(768)<=7)m.qFull=u8(768);
         boolean idle=!m.dedicated(); // In a dedicated state C1 and C2 are not calculated: −1 and zeros in the frame.
-        if(idle&&!Double.isNaN(m.sub)) { m.c1=s16(78);m.c2=s16(80); }
+        if(idle&&!Double.isNaN(m.sub)) { m.c1=criterion(78);m.c2=criterion(80); }
         int n=Math.min(32,u8(84));
         for(int i=0;i<n;i++) {
             double v=level(150+2*i);
@@ -102,7 +102,7 @@ final class EmGsmScan {
             Cell c=new Cell();
             c.arfcn=u16(86+2*i);c.dbm=v;
             if(u8(278+i)<=63)c.bsic=u8(278+i);
-            if(idle&&c.bsic>=0) { c.c1=s16(568+2*i);c.c2=s16(632+2*i); }
+            if(idle&&c.bsic>=0) { c.c1=criterion(568+2*i);c.c2=criterion(632+2*i); }
             m.cells.add(c);
         }
         meas[s]=m;
@@ -122,6 +122,8 @@ final class EmGsmScan {
         }
         b.append("]}\n");
     }
+    /** C1 and C2 in quarter dB: the serving cell at −65 dBm gives 160, NSG shows 40; all ones = not calculated. */
+    private int criterion(int o) { int v=s16(o);return v==-1?RadioState.NONE:(int)Math.round(v/4.0); }
     /** Quarter dBm; −250, zero and a quarter stand for "not measured". */
     private double level(int o) { double v=s16(o)/4.0;return v<-120||v>-10?Double.NaN:v; }
 
@@ -144,7 +146,7 @@ final class EmGsmScan {
         }
         t.append("}\n");
     }
-    /** For the journal only: the levels are those of the bursts, the scale of the SNR is not proven. */
+    /** For the journal only. The SNR is in 1/64 dB and agrees with C/I of the bursts in a call; on a packet channel it jumps up to 58 dB, so it is not shown as C/I. */
     private void antennas(int s,long now) {
         if(u8(60)!=1)return;
         row("gsm_em_antennas",s,now).append(",\"active\":").append(u8(72)).append(",\"rx0Dbm\":").append(s16(82)).append(",\"rx1Dbm\":").append(s16(84))
@@ -174,7 +176,11 @@ final class EmGsmScan {
     }
     private static final String[] WB={"6.60","8.85","12.65","14.25","15.85","18.25","19.85","23.05","23.85"};
     /** Codes 0x20… are the AMR-WB modes in the order of TS 26.201: checked in a call whose assignment allowed three of them. */
-    static String codec(int code) { return code>=0x20&&code<0x20+WB.length?"AMR-WB/"+WB[code-0x20]+" kbps":ExpertLte.NA; }
+    static String codec(int code) {
+        // In 1798030486622 the assignment allowed 7.40, 5.90 and 4.75 only, and exactly these three codes followed.
+        if(code==6||code==8||code==10)return "AMR/"+(code==6?"4.75":code==8?"5.90":"7.40")+" kbps";
+        return code>=0x20&&code<0x20+WB.length?"AMR-WB/"+WB[code-0x20]+" kbps":ExpertLte.NA;
+    }
 
     /** APN and address are for the screen only and never get into the journal. */
     private Pdp context() {

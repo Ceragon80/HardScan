@@ -31,6 +31,10 @@ final class UiScreenTrace {
         switch(key) {
             case "ca_configured_count": case "ca_receiving_count":
                 return shown!=null&&(ExpertLte.NA.equals(shown)||shown.matches("[0-7]"));
+            case "gprs_tfi_dl": case "gprs_tfi_ul":
+                return shown!=null&&(ExpertLte.NA.equals(shown)||shown.matches("[0-9]{1,2}"));
+            case "gprs_llc_dl": case "gprs_llc_ul":
+                return shown!=null&&(ExpertLte.NA.equals(shown)||shown.matches("[0-9]{1,4}\\.[0-9] Kbps"));
             case "ambr":
                 return shown!=null&&(ExpertLte.NA.equals(shown)||shown.matches("[0-9.]{1,8} [kM]bps / [0-9.]{1,8} [kM]bps( ↺ [0-3][0-9]\\.[01][0-9])?"));
             case "ue_bands":

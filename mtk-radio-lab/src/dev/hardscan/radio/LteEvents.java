@@ -105,6 +105,20 @@ final class LteEvents {
         add(at,slot,e,detail);
     }
 
+    /** Main steps in 2G; NSG has no names of its own for them in the material at hand. */
+    void gsm(long at,int slot,String name,String detail) {
+        switch(name) {
+            case "Assignment Command": case "Assignment Complete": case "Handover Command": case "Handover Complete": case "Handover Failure":
+            case "Channel Release": case "Ciphering Mode Command": case "GPRS Suspension Request":
+            case "GPRS Attach Request": case "GPRS Attach Accept": case "GPRS Attach Reject": case "Routing Area Update Request": case "Routing Area Update Accept":
+            case "Routing Area Update Reject": case "Location Updating Request": case "Location Updating Accept": case "Location Updating Reject":
+            case "CM Service Request": case "CM Service Reject": case "Paging Response":
+            case "Activate PDP Context Request": case "Activate PDP Context Accept": case "Activate PDP Context Reject": case "Deactivate PDP Context Request":
+                add(at,slot,(name.startsWith("GPRS")?"":"GSM_")+name.replace(' ','_'),detail);break;
+            default:
+        }
+    }
+
     private final java.util.Map<String,Long> reported=new java.util.HashMap<>();
     /** Measurement report; periodic repeats of one measId count once in ten seconds. */
     void report(long at,int slot,String json) {

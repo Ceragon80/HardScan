@@ -52,7 +52,7 @@ final class L1CellScan {
     final HostReply host = new HostReply();
     final GsmIdleScan gsmIdle = new GsmIdleScan(events);
     final OtaScan ota = new OtaScan(events);
-    { ota.gsmIdle = gsmIdle; gsm.calls = ota::gsmCall; }
+    { ota.gsmIdle = gsmIdle; gsm.calls = ota::gsmCall; gsmIdle.llc = ota.gsmAccess::llc; }
     final RatTransitions rat = new RatTransitions(events);
     final SipScan sip = new SipScan(events);
     final EmVolteScan emVolte = new EmVolteScan(events);

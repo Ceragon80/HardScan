@@ -265,7 +265,7 @@ final class GsmRrScan {
         if (released) { arfcn = -1; bsic = -1; hoCount = 0; released = false; }   // next call: forget the old cell
         int ct = r[b] >> 3 & 31, tn = r[b] & 7, tsc = r[b + 1] >> 5 & 7;
         boolean hop = (r[b + 1] & 0x10) != 0;
-        String type = ct == 1 ? "TCH/F" : (ct & 0x1e) == 2 ? "TCH/H" : (ct & 0x1c) == 4 ? "SDCCH/4" : (ct & 0x18) == 8 ? "SDCCH/8" : "ct" + ct;
+        String type = ct == 1 ? "TCH/F" : (ct & 0x1e) == 2 ? "TCH/H" : (ct & 0x1c) == 4 ? "SDCCH/4" : (ct & 0x18) == 8 ? "SDCCH/8" : ct >= 28 ? "TCH VAMOS" : "ct" + ct;
         chanType = type;
         chan = new Chan();
         chan.type = type; chan.tn = tn; chan.tsc = tsc; chan.hopping = hop;
@@ -322,10 +322,15 @@ final class GsmRrScan {
             case 0x81: v = "OFR AMR-WB"; break;   // version 4 (O-TCH)
             case 0x82: v = "AMR-WB"; break;       // version 5: FR AMR-WB, HD voice (seen in 1796837839202)
             case 0x83: v = "OHR AMR"; break;      // version 6
+            case 0xc1: v = "FR/HR"; break;        // 0xc_: the same speech versions in VAMOS mode
+            case 0xc2: v = "EFR"; break;
+            case 0xc3: v = "AMR"; break;
+            case 0xc5: v = "AMR-WB"; break;
             case -1: v = codec == null ? "AMR" : codec.replaceAll(" .*", ""); break;
             default: v = String.format(Locale.ROOT, "режим 0x%02x", cm);
         }
-        return (cm == 0x41 || cm == 0x81 || cm == 0x82 || cm == 0x83 || cm == -1) && amrSet != null ? v + " " + amrSet : v;
+        if ((cm == 0x41 || cm == 0x81 || cm == 0x82 || cm == 0x83 || cm == 0xc3 || cm == 0xc5 || cm == -1) && amrSet != null) v += " " + amrSet;
+        return cm >= 0xc0 ? v + " · VAMOS" : v;
     }
 
     /** Multi-rate configuration (TS 44.018 10.5.2.21aa): octet 3 bits 8–6 speech version (1 AMR, 2 AMR-WB),

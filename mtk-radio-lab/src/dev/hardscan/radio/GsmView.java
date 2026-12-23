@@ -81,6 +81,7 @@ final class GsmView {
         String[] search=cells.gsmIdle.search(slot,v.bcch);
         v.qSearch=search[0];v.qOffset=search[1];
         v.access=cells.ota.gsmAccess.shown(slot,now);
+        if(v.ta<0)v.ta=v.access.ta;
         GsmRrScan.Chan c=v.call?cells.gsm.chan:null;
         String first=v.call&&!v.access.released?v.access.assignment:null;
         if(c!=null) {

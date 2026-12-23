@@ -482,6 +482,8 @@ final class OtaScan {
         if (cause != null) { extra += ",\"cause\":\"" + cause + "\""; eventText = name + ": " + cause; }
         if (eventText != null && events != null) events.add(nowMs, slot, eventText);
         if (events != null && (lte && expertRrcModule(module) || type == 0x321 && expertNasModule(module))) events.lte.message(nowMs, slot, name, cause);
+        if (events != null && slot >= 0 && slot < 2 && (type == 0x1f4 || type == 0x1a2 || type >= 0x191 && type <= 0x194))
+            events.lte.gsm(nowMs, type == 0x1f4 && gsmSlot >= 0 ? gsmSlot : slot, name, cause != null ? cause : detail);
         boolean broadcast = type == 0x2bc || type == 0x2bd || type == 0x1f5;
         pending.append("{\"source\":\"%SRC%.ota\",\"sim\":").append(slot + 1).append(",\"ch\":\"").append(ch).append("\",\"dir\":\"")
             .append(ul ? "ul" : "dl").append("\",\"msg\":\"").append(name).append("\",\"type\":\"0x").append(Integer.toHexString(type))
@@ -490,7 +492,15 @@ final class OtaScan {
         pending.append(",\"len\":").append(n).append(extra);
         if (broadcast || DEBUG) pending.append(",\"hex\":\"").append(hex(r, d, Math.min(n, DEBUG ? 4000 : 400))).append('"');
         pending.append(",\"elapsedMs\":").append(nowMs).append("}\n");
-        if (type == 0xc8 || type == 0xc9) return;   // GPRS RLC/MAC blocks (Ack/Nack every 20–100 ms): in the log only
+        if (type == 0xc8 || type == 0xc9) {         // GPRS RLC/MAC blocks (Ack/Nack every 20–100 ms): not in the text history
+            if (!name.contains("Dummy") && !name.startsWith("RLC"))
+                synchronized (recent) {
+                    gsmSignal(slot, new LteSignal(name, expertClock.format(new java.util.Date()), ul, type, -1, -1,
+                        extra.replace(",\"own\":true", "").replace(",\"own\":false", ", другой телефон").replaceAll("[\"{}]", "").replace(":", " ").replaceFirst("^,", "").replace(",", ", ").replace(",  ", ", ").trim(),
+                        java.util.Arrays.copyOfRange(r, d, d + n)));
+                }
+            return;
+        }
         if (firstMs < 0) firstMs = nowMs;
         String line = String.format(Locale.ROOT, "%6.1f с SIM%d %s %s %s%s", (nowMs - firstMs) / 1000.0, slot + 1, ul ? "↑" : "↓",
             lte || type == 0x321 ? "LTE" : "GSM", name, earfcn >= 0 ? " " + earfcn + "/" + pci : "") + (detail != null ? " · " + detail : "")
@@ -731,6 +741,10 @@ final class OtaScan {
     private void gsmSignal(int slot, LteSignal m) {
         expertGsmSignal[slot].addFirst(m);
         while (expertGsmSignal[slot].size() > 200) expertGsmSignal[slot].removeLast();
+        if (!"RMAC".equals(m.layer())) return;
+        int blocks = 0;                             // Frequent blocks never push out the other messages.
+        for (java.util.Iterator<LteSignal> i = expertGsmSignal[slot].iterator(); i.hasNext(); )
+            if ("RMAC".equals(i.next().layer()) && ++blocks > 60) i.remove();
     }
 
     /** Call control is not in this trace: it comes from the RR peer buffers, without the called number. */
@@ -1063,6 +1077,7 @@ final class OtaScan {
         private Bits(byte[] r, int bit, int end, boolean bits) { this.r = r; this.bit = bit; this.end = end; }
         void skip(int n) { if (bit + n > end) throw new IndexOutOfBoundsException(); bit += n; }
         boolean flag() { return read(1) == 1; }
+        int left() { return end - bit; }
         /** Unconstrained PER length determinant (unaligned). */
         int length() {
             if (read(1) == 0) return read(7);

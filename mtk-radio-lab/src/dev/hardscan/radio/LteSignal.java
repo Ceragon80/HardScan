@@ -44,6 +44,7 @@ final class LteSignal {
 
     /** Layer of a GSM message, null for LTE. */
     String layer() {
+        if(type==0xc8||type==0xc9)return "RMAC";
         if(type==0x1f4||type==0x1f5||type==0x1f7)return "RR";
         return type>=0x191&&type<=0x194?"MM":type==0x1a2?"SM":type==CALL?"CC":null;
     }

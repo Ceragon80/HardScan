@@ -1,5 +1,9 @@
-# MTK Radio Lab 2.39 · Radio Lab 2
+# MTK Radio Lab 2.40 · Radio Lab 2
 Тестовый регистратор LTE/NR для Android 11+. Пакет `dev.hardscan.radio.lab2`.
+
+## 2.40 · Пакетные данные 2G
+
+Страница GPRS Data Metrics заполнена: TFI, таймслоты, окно EDGE, MCS передачи, ошибки RLC, скорости RLC UL и LLC — только по потокам своего телефона. C1/C2 исправлены (были вчетверо больше). В GSM Signaling видны сообщения RLC/MAC (RMAC), добавлена страница Events, график 2G — в стиле NSG, распознан режим VAMOS. [Источники, проверки, ограничения](docs/gsm-240-packet-flows.md).
 
 ## 2.39 · События, VxLTE Analysis, графики NSG
 

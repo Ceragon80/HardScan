@@ -20,6 +20,7 @@ final class GsmAccess {
         long releaseMs = -1;
         String pktCause, pktIa; long pktReqMs = -1, pktLastReqMs = -1, pktIaMs = -1; int pktRequests;
         // packet
+        final GprsTbf tbf = new GprsTbf();
         final java.util.ArrayDeque<long[]> ulMcs = new java.util.ArrayDeque<>();   // {ms, code, egprs 1/0}
         final java.util.ArrayDeque<long[]> acks = new java.util.ArrayDeque<>();      // {ms, 1 = Packet Uplink Ack/Nack, 0 = DL}
         long packetMs = -1;
@@ -62,48 +63,60 @@ final class GsmAccess {
     synchronized void assignment(int slot, String text, long nowMs) { s[slot].assign = text; s[slot].assignMs = nowMs; }
     synchronized void release(int slot, long nowMs) { s[slot].releaseMs = nowMs; }
 
-    /** RLC/MAC control block (MAC header 1 octet, message type in octet 2). */
-    /** Returns JSON fields for the log row, or null. */
+    /** Own flows and LLC traffic of a SIM. */
+    synchronized void llc(int slot, boolean uplink, int tlli, int octets, long nowMs) {
+        s[slot].tbf.tlli(tlli);
+        s[slot].tbf.llc(uplink, octets, nowMs);
+    }
+
+    /** RLC/MAC control block (MAC header 1 octet, message type in octet 2): JSON fields for the log row, or null. */
     synchronized String rlcMac(int slot, byte[] r, int d, int n, boolean ul, long nowMs) {
         if (n < 4 || (r[d] & 255) >> 6 != 1) return null;
-        String out;
         Slot x = s[slot];
+        StringBuilder out = new StringBuilder();
         try {
             OtaScan.Bits b = new OtaScan.Bits(r, d + 1, n - 1);
             int type = b.read(6);
-            if (!ul && type == 9) {                                  // Packet Uplink Ack/Nack
-                b.read(2);                                           // page mode
-                if (b.read(2) != 0) return null;
-                b.read(5);                                           // uplink TFI
-                boolean egprs = b.flag();
-                int code;
-                if (egprs) { if (b.read(2) != 0) return null; code = b.read(4); } else code = b.read(2);
-                // PACCH is shared: GPRS-format Ack/Nack for other mobiles' TBFs (other TFI, bitmap all ones) come on the same PDCH.
-                // This phone asked for EGPRS (11-bit RA), so a GPRS-format one is not ours (1796935294978: 17 "CS-4" among MCS-5…8).
-                if (!egprs && x.pktCause != null && x.pktCause.startsWith("EGPRS")) return ",\"otherMs\":true";
-                x.ulMcs.addLast(new long[]{nowMs, code, egprs ? 1 : 0});
-                x.acks.addLast(new long[]{nowMs, 1});
-                out = ",\"ulCoding\":\"" + mcs(code, egprs) + "\"";
-            } else if (ul && type == 8) {                            // EGPRS Packet Downlink Ack/Nack
-                b.read(5); b.read(1);                                // downlink TFI, MS out of memory
-                x.acks.addLast(new long[]{nowMs, 0});
-                out = "";
-                if (b.flag()) {
-                    StringBuilder j = new StringBuilder();
-                    if (b.flag()) { x.gmskBep = b.read(5); x.gmskCv = b.read(3); j.append(",\"gmskMeanBep\":").append(x.gmskBep).append(",\"gmskCvBep\":").append(x.gmskCv); }
-                    if (b.flag()) { x.pskBep = b.read(5); x.pskCv = b.read(3); j.append(",\"pskMeanBep\":").append(x.pskBep).append(",\"pskCvBep\":").append(x.pskCv); }
-                    x.cValue = b.read(6);
-                    out = j.append(",\"cDbm\":").append(x.cValue - 110).toString();
+            if (!ul) {
+                if (type != 2 && type != 7 && type != 8 && type != 9 && type != 10) return null;
+                if (!x.tbf.down(type, b, nowMs)) return ",\"own\":false";
+                out.append(",\"own\":true");
+                if (type == 9) {
+                    x.ulMcs.addLast(new long[]{nowMs, x.tbf.coding, x.tbf.egprs ? 1 : 0});
+                    x.acks.addLast(new long[]{nowMs, 1});
+                    out.append(",\"ulCoding\":\"").append(mcs(x.tbf.coding, x.tbf.egprs)).append('"');
+                } else {
+                    field(out, "dlTfi", x.tbf.dl.tfi); field(out, "ulTfi", x.tbf.ul.tfi);
+                    field(out, "dlWindow", x.tbf.dl.window); field(out, "ulWindow", x.tbf.ul.window);
+                    out.append(",\"dlSlots\":\"").append(GprsTbf.slotText(x.tbf.dl.slots)).append("\",\"ulSlots\":\"").append(GprsTbf.slotText(x.tbf.ul.slots)).append('"');
+                    field(out, "ta", x.tbf.ta);
                 }
+            } else if (type == 5) {                                  // Packet Resource Request
+                if (b.flag()) b.read(2);
+                if (b.flag()) x.tbf.tlli(b.read(32));
+                return null;
+            } else if (type == 8) {                                  // EGPRS Packet Downlink Ack/Nack
+                x.tbf.downlinkAck(b.read(5), nowMs); b.read(1);      // MS out of memory
+                x.acks.addLast(new long[]{nowMs, 0});
+                field(out, "dlTfi", x.tbf.dl.tfi);
+                if (b.flag()) {
+                    if (b.flag()) { x.gmskBep = b.read(5); x.gmskCv = b.read(3); field(out, "gmskMeanBep", x.gmskBep); field(out, "gmskCvBep", x.gmskCv); }
+                    if (b.flag()) { x.pskBep = b.read(5); x.pskCv = b.read(3); field(out, "pskMeanBep", x.pskBep); field(out, "pskCvBep", x.pskCv); }
+                    x.cValue = b.read(6);
+                    out.append(",\"cDbm\":").append(x.cValue - 110);
+                    for (int k = 0; k < 2; k++) if (b.flag()) for (int i = 0; i < 8; i++) if (b.flag()) b.read(4);
+                }
+                try { x.tbf.downlinkBlocks(b, nowMs); } catch (IndexOutOfBoundsException e) { /* the quality is good without the bitmap */ }
             } else return null;
-            x.packetMs = nowMs;
-            while (!x.ulMcs.isEmpty() && nowMs - x.ulMcs.peekFirst()[0] > WINDOW_MS) x.ulMcs.removeFirst();
-            while (!x.acks.isEmpty() && nowMs - x.acks.peekFirst()[0] > WINDOW_MS) x.acks.removeFirst();
-            return out;
         } catch (IndexOutOfBoundsException e) {
             return null;                                             // truncated block
         }
+        x.packetMs = nowMs;
+        while (!x.ulMcs.isEmpty() && nowMs - x.ulMcs.peekFirst()[0] > WINDOW_MS) x.ulMcs.removeFirst();
+        while (!x.acks.isEmpty() && nowMs - x.acks.peekFirst()[0] > WINDOW_MS) x.acks.removeFirst();
+        return out.toString();
     }
+    private static void field(StringBuilder t, String name, int v) { if (v >= 0) t.append(",\"").append(name).append("\":").append(v); }
 
     static String mcs(int code, boolean egprs) {
         if (!egprs) return "CS-" + (code + 1);
@@ -125,6 +138,12 @@ final class GsmAccess {
         String cause, assignment, cipher, ulCoding;
         int requests, delayMs = -1, gmskBep = -1, gmskCv = -1, pskBep = -1, pskCv = -1;
         boolean released;
+        // Own packet flows; index 0 downlink, 1 uplink
+        final int[] tfi = {-1, -1}, window = {-1, -1};
+        final String[] slots = {null, null};
+        final double[] llcKbps = {Double.NaN, Double.NaN}, errors = {Double.NaN, Double.NaN};
+        double rlcUlKbps = Double.NaN;
+        int ta = -1;
     }
     synchronized Shown shown(int slot, long nowMs) {
         Slot x = s[slot];
@@ -134,10 +153,20 @@ final class GsmAccess {
         if (x.iaMs >= x.reqMs && x.reqMs >= 0) v.delayMs = (int) (x.iaMs - x.reqMs);
         v.released = x.releaseMs >= 0 && x.releaseMs >= x.reqMs;
         if (x.packetMs >= 0 && nowMs - x.packetMs <= WINDOW_MS) {
-            long[] last = x.ulMcs.peekLast();
-            if (last != null) v.ulCoding = mcs((int) last[1], last[2] == 1);
             v.gmskBep = x.gmskBep; v.gmskCv = x.gmskCv; v.pskBep = x.pskBep; v.pskCv = x.pskCv;
         }
+        GprsTbf p = x.tbf;
+        GprsTbf.Flow[] flows = {p.dl, p.ul};
+        for (int i = 0; i < 2; i++) {
+            v.llcKbps[i] = p.llcKbps(flows[i], nowMs);
+            v.errors[i] = p.errors(flows[i], nowMs);
+            if (!p.active(flows[i], nowMs)) continue;
+            v.tfi[i] = flows[i].tfi; v.window[i] = flows[i].window;
+            if (flows[i].slots != 0) v.slots[i] = GprsTbf.slotText(flows[i].slots);
+            v.ta = p.ta;
+        }
+        if (p.coding >= 0 && v.tfi[1] >= 0) v.ulCoding = mcs(p.coding, p.egprs);
+        v.rlcUlKbps = p.rlcKbps(nowMs);
         return v;
     }
 

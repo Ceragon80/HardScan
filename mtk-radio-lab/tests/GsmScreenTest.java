@@ -18,7 +18,7 @@ public final class GsmScreenTest {
         put(f,68,-245,2);put(f,72,-250,2);put(f,764,-290,2);put(f,78,-1,2);put(f,80,-1,2);
         f[84]=3;
         int[] arfcn={77,81,90},dbm={-250,-280,-330},bsic={21,33,255};
-        for(int i=0;i<3;i++) { put(f,86+2*i,arfcn[i],2);put(f,150+2*i,dbm[i],2);f[278+i]=(byte)bsic[i];put(f,568+2*i,30-i,2);put(f,632+2*i,34-i,2); }
+        for(int i=0;i<3;i++) { put(f,86+2*i,arfcn[i],2);put(f,150+2*i,dbm[i],2);f[278+i]=(byte)bsic[i];put(f,568+2*i,120-4*i,2);put(f,632+2*i,136-4*i,2); }
         f[761]=2;put(f,762,10,2);put(f,770,23,2);f[767]=0;f[768]=5;
         return f;
     }
@@ -34,7 +34,7 @@ public final class GsmScreenTest {
         check(m.ta==2&&m.txDbm==23&&m.txLevel==10&&m.cells.size()==3&&m.cells.get(2).bsic==-1,"power, advance, cells");
         check(m.c1==RadioState.NONE&&m.cells.get(1).c1==RadioState.NONE,"no C1 in a call");
         feed(s,measured(273,3),5000);
-        check(s.meas[0].c2==-1&&s.meas[0].cells.get(1).c1==29&&s.meas[0].cells.get(1).c2==33&&s.meas[0].cells.get(2).c1==RadioState.NONE,"C1 and C2 while idle");
+        check(s.meas[0].c2==RadioState.NONE&&s.meas[0].cells.get(1).c1==29&&s.meas[0].cells.get(1).c2==33&&s.meas[0].cells.get(2).c1==RadioState.NONE,"C1 and C2 while idle");
         byte[] b=measured(273,6);put(b,68,-1000,2);feed(s,b,5100);
         check(Double.isNaN(s.meas[0].sub)&&Double.isNaN(s.meas[0].full),"-250 is not a level");
         feed(s,frame(16479,274,6,944),6000);
@@ -51,7 +51,7 @@ public final class GsmScreenTest {
         check(s.select[0].crh==6&&s.select[0].accessMin==5&&s.select[0].neci,"cell selection");
         b=frame(16847,1147,630,64);b[60]=0x21;b[61]=0x22;feed(s,b,7000);
         check("AMR-WB/8.85 kbps".equals(EmGsmScan.codec(s.speech.ul))&&"AMR-WB/12.65 kbps".equals(EmGsmScan.codec(s.speech.dl)),"codec");
-        check(ExpertLte.NA.equals(EmGsmScan.codec(5)),"an unproven code has no name");
+        check(ExpertLte.NA.equals(EmGsmScan.codec(5))&&"AMR/5.90 kbps".equals(EmGsmScan.codec(8)),"an unproven code has no name");
         b=frame(16546,307,58,504);b[60]=1;b[70]=0x21;b[71]=10;b[72]=1;b[73]=2;b[74]=3;
         String apn="\u0004test\u0003lab";for(int i=0;i<apn.length();i++)b[94+i]=(byte)apn.charAt(i);
         b[396]=4;b[397]=3;b[398]=9;b[399]=2;b[400]=31;b[401]=3;b[402]=2;b[409]=16;
@@ -138,6 +138,63 @@ public final class GsmScreenTest {
         check(UiScreenTrace.export(row)!=null,"pane in the journal");
     }
 
+    /** Writes the bits of an invented control block. */
+    private static final class Out {
+        final StringBuilder b=new StringBuilder();
+        Out(int type) { bits(1,2);bits(0,6);bits(type,6); }
+        Out bits(int v,int n) { for(int i=n-1;i>=0;i--)b.append(v>>>i&1);return this; }
+        Out raw(String s) { b.append(s.replace(" ",""));return this; }
+        String block(GsmAccess a,boolean up,long now) {
+            byte[] r=new byte[Math.max(23,(b.length()+7)/8)];
+            for(int i=0;i<b.length();i++)if(b.charAt(i)=='1')r[i/8]|=128>>i%8;
+            return a.rlcMac(0,r,0,r.length,up,now);
+        }
+    }
+    /** Packet Uplink Ack/Nack of a flow: bitmap after SSN with its length. */
+    private static Out ack(int tfi,int mcs,int ssn,String map) {
+        return new Out(9).bits(0,2).bits(0,2).bits(tfi,5).raw("1 00").bits(mcs-1,4).raw("1 000 0 0 0 0 0 0 1").bits(15+map.length(),8).raw("0 1 1").bits(ssn,11).raw("0"+map);
+    }
+    private static Out downAck(int tfi,int ssn,String map) {
+        return new Out(8).bits(tfi,5).raw("0 1 1").bits(28,5).bits(3,3).raw("0").bits(40,6).raw("0 0 0 0 0 1").bits(15+map.length(),8).raw("0 1 1").bits(ssn,11).raw("0"+map);
+    }
+    /** Timeslot Reconfigure for a downlink flow: new TFIs, windows, slots 1–3 down and 2–3 up. */
+    private static Out reconfigure(int to,int dl,int ul) {
+        return new Out(7).bits(0,2).raw("0 1").bits(to,5).raw("1 00 0").bits(7,4).raw("0 1").bits(10,5).raw("1").bits(6,5).raw("00 1").bits(4,6).raw("0 0 0 00 1").bits(dl,5).raw("1").bits(ul,5)
+            .raw("01110000 0 0 0 0 0 0 0 0 0 0 1 101 1 010 0 0 0 0");
+    }
+    private static void flows() {
+        GsmAccess a=new GsmAccess();
+        check(",\"own\":false".equals(ack(9,5,10,"").block(a,false,1000)),"uplink flow of another phone");
+        check(a.shown(0,1000).tfi[1]==-1&&a.shown(0,1000).ulCoding==null,"nothing without proof");
+        check(reconfigure(3,12,9).block(a,false,1000).contains("false"),"not addressed to a known flow yet");
+        check(downAck(12,20,"").block(a,true,1100).contains("\"dlTfi\":12"),"own acknowledgement");
+        GsmAccess.Shown v=a.shown(0,1100);
+        check(v.tfi[0]==12&&v.tfi[1]==9&&v.window[0]==384&&v.window[1]==256&&"1, 2, 3".equals(v.slots[0])&&"2, 3".equals(v.slots[1])&&v.ta==4,"the assignment behind the acknowledged TFI");
+        check(v.gmskBep==28&&v.gmskCv==3,"quality");
+        ack(9,9,30,"").block(a,false,1200);
+        ack(9,9,45,"1101").block(a,false,1300);              // 30…43 good, 44 and 47 missing, up to 48
+        check(ack(8,5,45,"").block(a,false,1300).contains("false"),"another uplink flow stays out");
+        v=a.shown(0,1400);
+        check("MCS-9".equals(v.ulCoding)&&Math.abs(v.errors[1]-200/19.0)<.01&&Math.abs(v.rlcUlKbps-19*74*8/2000.0)<.01,"errors and rate "+v.errors[1]+" "+v.rlcUlKbps);
+        ack(9,9,49,"").block(a,false,1500);
+        check(Math.abs(a.shown(0,1500).errors[1]-200/19.0)<.01,"a repaired block is not counted again");
+        downAck(12,30,"").block(a,true,1600);
+        check(a.shown(0,1600).errors[0]==0,"downlink errors");
+        reconfigure(12,5,6).block(a,false,1700);
+        v=a.shown(0,1700);
+        check(v.tfi[0]==5&&v.tfi[1]==6&&"MCS-8".equals(v.ulCoding),"moved by its own flow");
+        a.llc(0,true,0x12345678,250,1700);a.llc(0,false,0x12345678,500,1800);
+        v=a.shown(0,1900);
+        check(v.llcKbps[1]==1&&v.llcKbps[0]==2,"LLC");
+        check(a.shown(0,5000).llcKbps[0]==0&&a.shown(0,30000).tfi[0]==-1&&Double.isNaN(a.shown(0,30000).llcKbps[0]),"old values leave the page");
+        check(new Out(8).raw("00 0 1").bits(5,5).raw("0 1 0000").block(a,false,1900).contains("true")&&a.shown(0,1900).tfi[0]==-1&&a.shown(0,1900).tfi[1]==6,"release of the downlink");
+        for(int n=2;n<20;n++)a.rlcMac(0,new byte[]{0x40,0x24,0,0,1,2,3,4,5,6,7,8,9,1,2,3,4,5,6,7},0,n,false,2000); // Short blocks never throw.
+        RadioState.Snap s=snap("2G",false,"LTE",false);s.nowMs=9000;s.sims[0].gsm.access=v;
+        Paint p=paint(s,2);
+        check(p.all.toString().contains("EDGE Wnd|384|256|")&&p.all.toString().contains("TS Used|1, 2, 3|2, 3|")&&"5".equals(p.seen.get("gprs_tfi_dl"))&&"2.0 Kbps".equals(p.seen.get("gprs_llc_dl")),"data page "+p.all);
+        check("RMAC".equals(new LteSignal("x","",true,0xc9,-1,-1,"",new byte[1]).layer()),"tag");
+    }
+
     /** SI3 of the signalling trace has no ARFCN: found by the identity of the cell. */
     private static void broadcast() {
         GsmIdleScan i=new GsmIdleScan(new RadioEvents());
@@ -150,5 +207,5 @@ public final class GsmScreenTest {
         check(c.crh==3&&c.accessMin==5&&c.neci&&c.t3212==40&&c.bsAgBlksRes==2&&c.bsPaMfrms==3&&c.rlt==16&&c.maxRetrans==2&&c.txInteger==32&&!c.barred&&!c.reNotAllowed&&c.cro==0,"SI3 fields");
     }
 
-    public static void main(String[] args) throws Exception { frames();switching();pages();broadcast();System.out.println("OK"); }
+    public static void main(String[] args) throws Exception { frames();switching();pages();broadcast();flows();System.out.println("OK"); }
 }
