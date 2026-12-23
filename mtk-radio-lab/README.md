@@ -1,5 +1,9 @@
-# MTK Radio Lab 2.22 · Radio Lab 2
+# MTK Radio Lab 2.23 · Radio Lab 2
 Тестовый регистратор LTE/NR для Android 11+. Пакет `dev.hardscan.radio.lab2`.
+
+## 2.23 · Быстрые TAC и ECellID, APN, IP, IMSI, TMSI
+
+TAC, ECellID и PLMN видны в первые секунды, а не после отчёта о смене соты. На экранах Cell Configurations и EUTRA Sessions есть GUTI, TMSI, IMSI, APN, IP и P-CSCF; в журнал они не пишутся. [Подробности и доказательства](docs/lte-223-identity.md).
 
 ## 2.22 · AMBR, диапазоны телефона, четыре антенны
 

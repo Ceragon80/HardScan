@@ -331,6 +331,21 @@ public class CaCardTest {
         if(!"250 01".equals(c.mipc.registrationCode(1,s.sims[1],1110))
             || c.mipc.registrationCode(0,s.sims[1],1110)!=null || c.mipc.registrationCode(1,s.sims[1],11200)!=null)
             throw new AssertionError("registration");
+        // The registration names the PCell of the channel list only when it came after that cell.
+        MipcScan early=new MipcScan();
+        if(early.pcellIdentity(1,1300,11,1150)!=null)throw new AssertionError("identity without a cell");
+        early.record(pcc(1300,11),105,1050);
+        if(early.pcellIdentity(1,1300,11,1060)!=null)throw new AssertionError("identity without a registration");
+        early.record(reg.array(),120,1100);
+        long[] own=early.pcellIdentity(1,1300,11,1110);
+        if(own==null||own[0]!=7||own[1]!=12345||!"250 01".equals(early.servingCode(1,12345,7))||early.servingCode(1,12346,7)!=null
+            ||early.pcellIdentity(1,1300,12,1110)!=null||early.pcellIdentity(0,1300,11,1110)!=null)throw new AssertionError("identity of the PCell");
+        early.record(pcc(1300,12),105,1200);
+        if(early.pcellIdentity(1,1300,12,1210)!=null)throw new AssertionError("old registration, new cell");
+        early.record(reg.array(),120,1250);
+        if(early.pcellIdentity(1,1300,12,1260)!=null)throw new AssertionError("registration still names the old cell");
+        reg.putInt(94,12399);early.record(reg.array(),120,1300);reg.putInt(94,12345);
+        if(early.pcellIdentity(1,1300,12,1310)==null)throw new AssertionError("new registration, new cell");
         s.sims[1].identitySince=1100;
         if(c.mipc.registrationCode(1,s.sims[1],1110)!=null)throw new AssertionError("MIPC same timestamp");
         scan=new IcdScan();RadioState.reset();
@@ -881,5 +896,15 @@ public class CaCardTest {
         send(frame(0x5c415,0).putInt(60,1724).putShort(64,(short)21),2200);
         expect(snap(2200),"--");
         System.out.println("PASS synthetic ICD -> RadioGraph CA, SIM, CW, PCI, expiry and release");
+    }
+
+    /** Channel list of SIM2 with one LTE primary cell. */
+    private static byte[] pcc(int earfcn,int pci) {
+        ByteBuffer b=ByteBuffer.allocate(105).order(ByteOrder.LITTLE_ENDIAN);
+        b.putInt(16,8).putInt(20,65).position(32);b.put("ttyCMIPC".getBytes());
+        b.putInt(48,0x24541984).put(56,(byte)2).putShort(58,(short)0x4419).putShort(62,(short)41)
+            .putShort(64,(short)0x7fe0).putShort(66,(short)37);
+        b.putInt(68,0x1000).put(72,(byte)1).putInt(73,15000).putInt(77,15000).putInt(81,earfcn).putInt(85,earfcn+18000).putInt(93,pci).putInt(97,3);
+        return b.array();
     }
 }

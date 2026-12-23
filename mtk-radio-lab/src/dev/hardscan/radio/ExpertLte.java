@@ -203,7 +203,7 @@ final class ExpertLte {
     }
     private int eci() { return s.eci>0?s.eci:meta!=null&&meta.eci>0?meta.eci:s.lastEci; }
     private int tac() { return s.tac>0?s.tac:meta!=null&&meta.tac>0?meta.tac:s.lastTac; }
-    private String plmn() { return val(s.networkCode!=null?s.networkCode:meta==null?null:meta.networkCode); }
+    private String plmn() { return val(s.servingCode!=null?s.servingCode:s.networkCode!=null?s.networkCode:meta==null?null:meta.networkCode); }
     private int bandNumber() {
         if(s.band>0)return s.band;
         double[] b=RadioState.lteBand(s.earfcn);
@@ -736,7 +736,9 @@ final class ExpertLte {
         double[] b=RadioState.lteBand(s.earfcn);
         String duplex=b==null?NA:b[4]==0?"TDD":b[4]>0?"FDD":"SDL";
         pair("Duplex Mode",duplex,"3GPP Band Number",band());
-        grid(new String[]{"MME Group","MME Code","TMSI"},new String[]{NA,NA,NA},null,43);
+        OtaScan.Ids ids=events().ids(slot);NasIds.Guti g=ids.guti;
+        grid(new String[]{"MME Group","MME Code","TMSI"},new String[]{g==null||g.group<0?NA:g.group+ids.gutiDate,g==null?NA:g.code+ids.gutiDate,
+            g==null?NA:String.format("H:%08X",g.tmsi)+ids.gutiDate},null,43);
         grid(new String[]{"Phy Cell ID","PhyCellID Group","PhyID"},
             new String[]{positive(s.pci),s.pci>=0?positive(s.pci/3):NA,s.pci>=0?positive(s.pci%3):NA},null,43);
         pair("EARFCN / Frequency DL",dlFreq(),"Bandwidth DL",bw());
@@ -745,9 +747,15 @@ final class ExpertLte {
         pair("Frame Timing Rx1",NA,"Frame Timing Rx2",NA);
         pair("S1 Frame Timing Rx1",NA,"S1 Frame Timing Rx2",NA);
         String ambr=val(events().ambr(slot)),bands=val(events().bands(slot));
-        pair("APN",NA,"AMBR DL/UL",ambr);
+        NasIds.Net data=NasIds.net(slot,false),voice=NasIds.net(slot,true);
+        String apn=data==null?NA:val(data.apn);
+        for(NasIds.Pdn x:ids.pdns.values())if(NA.equals(apn)&&x.qci!=5)apn=val(x.apn);
+        if(NA.equals(apn)&&ids.data!=null&&ids.data.apn!=null)apn=ids.data.apn+NasIds.date(ids.data.wallMs);
+        pair("APN",apn,"AMBR DL/UL",ambr);
         p.observation("ambr",ambr,y-11*d);
-        row("P-CSCF #1",NA);row("P-CSCF #2",NA);
+        boolean present=voice!=null&&!voice.pcscf.isEmpty();
+        List<String> csc=present?voice.pcscf:ids.ims==null?java.util.Collections.emptyList():ids.ims.pcscf;
+        for(int i=0;i<2;i++)row("P-CSCF #"+(i+1),i<csc.size()?csc.get(i)+(present||ids.pdns.containsValue(ids.ims)?"":NasIds.date(ids.ims.wallMs)):NA);
         grid(new String[]{"Bands"},new String[]{bands},null,43);
         p.observation("ue_bands",bands,y-11*d);
     }
@@ -954,7 +962,13 @@ final class ExpertLte {
         y+=23*d;
     }
     private void sessions() {
-        row("GUTI",NA); String[][] a=events().sessions(slot);
+        OtaScan.Ids ids=events().ids(slot);
+        row("GUTI",ids.guti==null?NA:ids.guti.text()+ids.gutiDate);
+        row("IMSI",val(ids.imsi));
+        String[][] a=events().sessions(slot);
+        // Android knows the present address of the data connection, also when the recording began after the attach.
+        RadioState.Sim phone=snap==null?null:snap.androidReference[slot];
+        if(phone!=null&&phone.dataIp!=null)for(String[] row:a)if(!"5".equals(row[1])) { row[6]=phone.dataIp;break; }
         for(int i=0;i<3;i++) {
             title("Session #"+(i+1));String[] b=i<a.length?a[i]:new String[0];
             grid(new String[]{"Context","QCI","BearerID","State"},new String[]{at(b,0),at(b,1),at(b,2),at(b,3)},null,42);

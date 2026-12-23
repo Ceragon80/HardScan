@@ -62,11 +62,12 @@ ICD 0x7006, 0x7082, 0x700A, 0x700D, 0x7014, 0x7581, 0x7582 отсутствую�
 | Dedicated Mode, CA Matrix UL | доли модуляций UL | DSP `0x19f8`, сделано в 2.21 |
 | CA Matrix UL | Hopping, Antennas | не найдено |
 | Cell Configurations | AMBR, список диапазонов телефона | ESM NAS и UE EUTRA Capability, сделано в 2.22 ([подробности](lte-222-ambr-bands-antennas.md)) |
-| Frame Timing, Dev. Rx, UL CQI, P-CSCF | NSG сам показывает «-» | не искать |
+| Cell Configurations, EUTRA Sessions | GUTI, TMSI, APN, IP, P-CSCF, IMSI | NAS и Android, сделано в 2.23 ([подробности](lte-223-identity.md)) |
+| Frame Timing, Dev. Rx, UL CQI | NSG сам показывает «-» | не искать |
 
 ## Порядок дальнейшей работы
 
 1. Доли модуляций DL и UL сделаны в 2.21 по записям DSP; таблицу MCS выдаёт размер блока.
-2. Доли Rank 1–4 сделаны в 2.17. AMBR, диапазоны и четыре антенны сделаны в 2.22.
+2. Доли Rank 1–4 сделаны в 2.17. AMBR, диапазоны и четыре антенны сделаны в 2.22, личные поля — в 2.23.
 3. Разобрать EM 16715 (MAC) на задержку и мощность RACH.
 4. Поля EM, доли Rank и RACH на телефоне подтверждены ([2.18](lte-218-field-check.md)).

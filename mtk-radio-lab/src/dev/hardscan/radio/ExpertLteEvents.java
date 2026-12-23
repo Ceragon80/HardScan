@@ -15,6 +15,7 @@ final class ExpertLteEvents {
     private final String[][][] sessions = new String[2][3][7];
     private final List<List<LteSignal>> signaling;
     private final String[][] profile=new String[2][2];
+    private final OtaScan.Ids[] ids={new OtaScan.Ids(),new OtaScan.Ids()};
 
     private ExpertLteEvents(L1CellScan cells,long now) {
         signaling = cells==null ? java.util.Arrays.asList(Collections.emptyList(), Collections.emptyList())
@@ -29,6 +30,7 @@ final class ExpertLteEvents {
             fill(r11[slot],cells,OtaScan.RACH_R11,slot,now);
             if(cells==null) continue;
             profile[slot]=cells.ota.expertProfile(slot);
+            OtaScan.Ids own=ids[slot]=cells.ota.expertIds(slot);
             int i=0;
             for (Map.Entry<Integer,OtaScan.Bearer> bearer:cells.ota.expertBearers(slot).entrySet()) {
                 if (i==sessions[slot].length) break;
@@ -39,6 +41,33 @@ final class ExpertLteEvents {
                 row[2]=Integer.toString(bearer.getKey());
                 row[3]=b.active?"Active":"Active Pending"; // Active only after the phone's Accept.
                 if(b.ambr!=null)row[5]=b.ambr;
+                NasIds.Pdn p=own.pdns.get(bearer.getKey());
+                if(p!=null) { if(p.apn!=null)row[4]=p.apn;if(p.ip!=null)row[6]=p.ip; }
+            }
+            // What Android has now goes before the saved values; the modem hides the addresses in its trace.
+            for(boolean ims:new boolean[]{false,true}) {
+                NasIds.Net live=NasIds.net(slot,ims);
+                if(live==null||own.detached&&i==0)continue;
+                String[] row=null;
+                for(int j=0;j<i&&row==null;j++)if("Default".equals(sessions[slot][j][0])&&"5".equals(sessions[slot][j][1])==ims)row=sessions[slot][j];
+                if(row==null&&i<sessions[slot].length) {
+                    row=sessions[slot][i++];row[0]="Default";row[3]="Active";
+                    NasIds.Pdn known=ims?own.ims:own.data;
+                    // The saved bearer describes this connection only when it is the same APN.
+                    if(known!=null&&known.apn!=null&&known.apn.equalsIgnoreCase(live.apn)) {
+                        row[1]=Integer.toString(known.qci);row[2]=Integer.toString(known.ebi);
+                        if(known.ambr!=null)row[5]=known.ambr+NasIds.date(known.wallMs);
+                    }
+                }
+                if(row==null)continue;
+                if(live.apn!=null)row[4]=live.apn;
+                if(live.ip!=null)row[6]=live.ip;
+            }
+            // No activation in this recording: the last connections of this SIM card, with their date instead of a state.
+            if(i==0&&!own.detached)for(NasIds.Pdn p:new NasIds.Pdn[]{own.data,own.ims})if(p!=null) {
+                String[] row=sessions[slot][i++];
+                row[0]="Default";row[1]=Integer.toString(p.qci);row[2]=Integer.toString(p.ebi);row[3]=NasIds.date(p.wallMs).trim();
+                if(p.apn!=null)row[4]=p.apn;if(p.ambr!=null)row[5]=p.ambr;if(p.ip!=null)row[6]=p.ip;
             }
         }
     }
@@ -72,6 +101,8 @@ final class ExpertLteEvents {
         return rows;
     }
 
+    /** Identities for the screen only; they are not observed by the screen trace. */
+    OtaScan.Ids ids(int slot) { return ids[slot]; }
     /** AMBR of the data bearer and bands of the phone, null when unknown. */
     String ambr(int slot) { return profile[slot][0]; }
     String bands(int slot) { return profile[slot][1]; }

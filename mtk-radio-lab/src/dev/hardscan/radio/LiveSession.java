@@ -123,6 +123,7 @@ final class LiveSession {
             catch (Exception e) { appVersion="?"; }
             log.write(new JSONObject().put("source","mtk.live.app").put("version",appVersion).put("package",context.getPackageName()).toString()+"\n");
             SibCache.load(filesDir);
+            NasIds.readImsi();
             if(RrcTree.shared==null)
                 try { RrcTree.shared=new RrcTree(context.getAssets().open("lte_rrc.bin")); }
                 catch(IOException|RuntimeException e) { log.write(new JSONObject().put("source","mtk.live.rrc_schema").put("error",e.toString()).toString()+"\n"); }
@@ -282,6 +283,7 @@ final class LiveSession {
             if(first) gate.appendHeader("{\"source\":\"mtk.live.first_modem_snapshot\",\"elapsedMs\":"+nowMs
                 +",\"startupMs\":"+Math.max(0,nowMs-requestedAtMs)+"}\n");
         }
+        NasIds.refresh();
         if(filesDir!=null)SibCache.saveIfDue(filesDir);
         if(nowMs-lastPowerLog>=5000){
             String j=reader.powerMcs.json();

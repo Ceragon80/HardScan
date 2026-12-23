@@ -369,6 +369,27 @@ final class MipcScan {
         return code.substring(0,3) + " " + code.substring(3);
     }
 
+    private final long[] pcellKey = {-1, -1}, pcellSince = new long[2], staleCid = {-1, -1};
+
+    /**
+     * {TAC, ECI} of the registration when the modem gave it after naming this very PCell in its channel list, or null.
+     * The cell report 0x5c401 comes only with a new cell or a new connection, up to minutes after the start.
+     * 39 of 39 such registrations of nine captures agree with 0x5c401.
+     */
+    long[] pcellIdentity(int slot, int earfcn, int pci, long now) {
+        if (!registeredLte[slot] || earfcn < 0 || pci < 0 || pcellKey[slot] != earfcn * 1000L + pci || regMs[slot] < pcellSince[slot]
+                || now < regMs[slot] || regCid[slot] == staleCid[slot]
+                || regCid[slot] <= 0 || regCid[slot] >= 0x10000000L || regLac[slot] <= 0 || regLac[slot] >= 0xffff) return null;
+        return new long[]{regLac[slot], regCid[slot]};
+    }
+
+    /** Network the phone is registered in, for the same cell identity: a shared cell lists several networks. */
+    String servingCode(int slot, int eci, int tac) {
+        String code = regPlmn[slot];
+        return !registeredLte[slot] || code == null || !code.matches("[0-9]{5,6}") || code.startsWith("000")
+            || eci <= 0 || eci != regCid[slot] || tac != regLac[slot] ? null : code.substring(0, 3) + " " + code.substring(3);
+    }
+
     long registeredLac(int slot) { return regLac[slot]; }
     long registeredCid(int slot) { return regCid[slot]; }
     String registeredPlmn(int slot) { return regPlmn[slot] == null ? "" : regPlmn[slot]; }
@@ -506,6 +527,18 @@ final class MipcScan {
         }
         carriers[slot] = shown;
         carriersMs[slot] = nowMs;
+        Carrier primary = null;
+        int primaries = 0;
+        for (Carrier c : list) if (c.status == 1 && (c.rat == 0x1000 || c.rat == 0x2000)) { primary = c; primaries++; }
+        if (primaries == 1) {
+            long cell = primary.dlChannel * 1000L + primary.pci;
+            if (cell != pcellKey[slot]) {
+                // The registration of the previous cell must not name the new one.
+                staleCid[slot] = pcellKey[slot] < 0 ? -1 : regCid[slot];
+                pcellKey[slot] = cell;
+                pcellSince[slot] = nowMs;
+            }
+        }
         decoded++;
         pending.append("{\"source\":\"%SRC%.mipc_pcc\",\"sim\":").append(slot + 1).append(",\"msg\":\"")
             .append(msg == PCC_IND ? "MIPC_NW_PHYSICAL_CHANNEL_CONFIGS_IND" : "MIPC_NW_GET_PHYSICAL_CHANNEL_CONFIGS_CNF")

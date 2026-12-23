@@ -32,6 +32,8 @@ final class SibCache {
     /** Copy outside the app's data: a CI build signed with a new key cannot update the app, it is removed and
      *  reinstalled, which deletes getFilesDir(). Copied with root, as the app already uses it for the modem log. */
     static final String SHARED = "/sdcard/Download/RadioLab/radiolab_sib_cache.bin";
+    /** Identities stay in the private directory: no shared copy. */
+    private static final String PRIVATE = "radiolab_nas_ids.bin";
     private static boolean loaded;
     /** Result of the last load and save, for the session log. */
     static volatile String loadStatus = "не загружался", saveStatus = "не сохранялся";
@@ -51,6 +53,7 @@ final class SibCache {
 
     /** Saves at most every 30 s while recording when something changed, so a killed app loses little. */
     static void saveIfDue(File dir) {
+        if (NasIds.changed) saveIds(dir);
         if (changedMs > savedMs && System.currentTimeMillis() - savedMs >= 30000) save(dir);
     }
 
@@ -60,6 +63,10 @@ final class SibCache {
     static synchronized void load(File dir) {
         if (loaded) { loadStatus = "в памяти с прошлой записи: " + LTE.size() + " LTE, " + GsmIdleScan.SI2Q_CACHE.size() + " 2G"; return; }
         loaded = true;
+        File ids = new File(dir, PRIVATE);
+        if (ids.isFile()) try (ObjectInputStream in = new ObjectInputStream(new FileInputStream(ids))) {
+            for (Map.Entry<Integer, NasIds.Saved> e : ((Map<Integer, NasIds.Saved>) in.readObject()).entrySet()) NasIds.SAVED.putIfAbsent(e.getKey(), e.getValue());
+        } catch (Exception | LinkageError e) { /* Damaged: they are read again at the next attach. */ }
         File f = new File(dir, FILE);
         String restored = "";
         if (!f.isFile()) {
@@ -83,7 +90,16 @@ final class SibCache {
         }
     }
 
+    private static synchronized void saveIds(File dir) {
+        NasIds.changed = false;
+        File f = new File(dir, PRIVATE), tmp = new File(dir, PRIVATE + ".tmp");
+        try (ObjectOutputStream out = new ObjectOutputStream(new FileOutputStream(tmp))) { out.writeObject(new HashMap<>(NasIds.SAVED)); }
+        catch (Exception | LinkageError e) { tmp.delete(); return; }
+        if (!tmp.renameTo(f)) tmp.delete();
+    }
+
     static synchronized void save(File dir) {
+        if (NasIds.changed) saveIds(dir);
         File f = new File(dir, FILE), tmp = new File(dir, FILE + ".tmp");
         try (ObjectOutputStream out = new ObjectOutputStream(new FileOutputStream(tmp))) {
             out.writeObject(new HashMap<>(LTE));

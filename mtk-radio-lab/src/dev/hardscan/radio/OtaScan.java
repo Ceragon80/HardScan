@@ -435,6 +435,33 @@ final class OtaScan {
                 }
             }
         }
+        String own = null;
+        if (type == 0x321 && expertNasModule(module)) {
+            StringBuilder t = new StringBuilder();
+            NasIds.Guti g = NasIds.guti(name, r, d, n);
+            String i = NasIds.imsi(name, r, d, n);
+            NasIds.Pdn p = name.equals("Activate Default EPS Bearer Request") && (module == 0x131 || module == 0x132) ? NasIds.pdn(r, d, n) : null;
+            if (g != null) t.append("GUTI: ").append(g.text()).append('\n');
+            if (i != null) t.append("IMSI: ").append(i).append('\n');
+            if (p != null) t.append("APN: ").append(p.apn).append("\nPDN IP: ").append(p.ip).append(p.pcscf.isEmpty() ? "" : "\nP-CSCF: " + String.join(", ", p.pcscf)).append('\n');
+            synchronized (recent) {
+                if (name.equals("Attach Request") || name.equals("Detach Request") && LteNas.detachesEps(r, d, n)) { pdns[slot].clear(); detached[slot] = true; }
+                if (g != null) { g.wallMs = System.currentTimeMillis(); guti[slot] = g; }
+                if (i != null) imsi[slot] = i;
+                if (p != null) {
+                    long[] a = LteNas.ambr(r, d, n);
+                    if (a != null) p.ambr = LteNas.ambrText(a);
+                    p.wallMs = System.currentTimeMillis(); pdns[slot].put(p.ebi, p);
+                }
+            }
+            if (t.length() > 0) own = t.toString();
+        } else if (type == 0x2c1 && name.equals("RRC Connection Request") && expertRrcModule(module)) {
+            NasIds.Guti g = NasIds.stmsi(r, d, n);
+            if (g != null) synchronized (recent) {
+                g.wallMs = System.currentTimeMillis();
+                if (guti[slot] == null || !fuller(guti[slot], g)) guti[slot] = g;
+            }
+        }
         String rrc = rrcProcedure(type, name, r, d, n, slot, nowMs);
         if (rrc != null) { extra += rrc; if (rrc.contains("waitTime")) eventText = "RRC Connection Reject · " + rrc.replaceAll("[^0-9]", "") + " с ожидания"; }
         String cause = nasCause(type, r, d, n, name);
@@ -458,8 +485,10 @@ final class OtaScan {
             while (recent.size() > HISTORY) recent.removeFirst();
             if ((lte && expertRrcModule(module)) || (type == 0x321 && expertNasModule(module))) {
                 String expertTime = expertClock.format(new java.util.Date());
-                expertLteSignal[slot].addFirst(new LteSignal(name, expertTime, ul, type, earfcn, pci, cause != null ? cause : detail,
-                    java.util.Arrays.copyOfRange(r, d, d + n)));
+                LteSignal message = new LteSignal(name, expertTime, ul, type, earfcn, pci, cause != null ? cause : detail,
+                    java.util.Arrays.copyOfRange(r, d, d + n));
+                message.own = own;
+                expertLteSignal[slot].addFirst(message);
                 while (expertLteSignal[slot].size() > SIGNALS) expertLteSignal[slot].removeLast();
             }
             if (rrcLine != null) addLimited(rrcHistory[slot], line, 14);
@@ -564,6 +593,52 @@ final class OtaScan {
         if (a == null && old != null && old.ambr != null) a = old.ambr + stored(old.ambrMs);
         if (b == null && old != null && old.bands != null) b = old.bands + stored(old.bandsMs);
         return new String[]{a, b};
+    }
+
+    /** Identities read in this recording; for the screen, never for the journal or texts that are exported. */
+    private final NasIds.Guti[] guti = new NasIds.Guti[2];
+    private final String[] imsi = new String[2];
+    @SuppressWarnings("unchecked")
+    private final java.util.TreeMap<Integer, NasIds.Pdn>[] pdns = new java.util.TreeMap[]{new java.util.TreeMap<>(), new java.util.TreeMap<>()};
+
+    /** The connections ended in this recording: the saved ones are not shown as the present ones. */
+    private final boolean[] detached = new boolean[2];
+
+    private static boolean fuller(NasIds.Guti a, NasIds.Guti b) { return a.group >= 0 && a.code == b.code && a.tmsi == b.tmsi; }
+
+    /** What the screen shows of one SIM: this recording first, else the saved values of the same SIM card with their date. */
+    static final class Ids {
+        NasIds.Guti guti;
+        String gutiDate = "", imsi;
+        final java.util.TreeMap<Integer, NasIds.Pdn> pdns = new java.util.TreeMap<>();
+        NasIds.Pdn data, ims;
+        boolean detached;
+    }
+
+    Ids expertIds(int slot) {
+        Ids out = new Ids();
+        synchronized (recent) {
+            out.guti = guti[slot]; out.imsi = imsi[slot]; out.pdns.putAll(pdns[slot]); out.detached = detached[slot];
+        }
+        NasIds.Saved old = NasIds.of(slot, out.guti != null || out.imsi != null || !out.pdns.isEmpty());
+        if (old == null) return out;
+        synchronized (old) {
+            if (out.guti == null) { out.guti = old.guti; if (old.guti != null) out.gutiDate = NasIds.date(old.guti.wallMs); }
+            else if (old.guti != null && out.guti.group < 0 && fuller(old.guti, out.guti)) out.guti = old.guti;
+            else if (old.guti != out.guti) { old.guti = out.guti; NasIds.changed = true; }
+            if (out.imsi == null) out.imsi = old.imsi;
+            else if (!out.imsi.equals(old.imsi)) { old.imsi = out.imsi; NasIds.changed = true; }
+            for (NasIds.Pdn p : out.pdns.values()) {
+                if (p.qci == 5) { if (old.ims != p) { old.ims = p; NasIds.changed = true; } }
+                else if (p == firstData(out.pdns) && old.data != p) { old.data = p; NasIds.changed = true; }
+            }
+            out.data = old.data; out.ims = old.ims;
+        }
+        return out;
+    }
+    private static NasIds.Pdn firstData(java.util.TreeMap<Integer, NasIds.Pdn> all) {
+        for (NasIds.Pdn p : all.values()) if (p.qci != 5) return p;
+        return null;
     }
 
     private static String stored(long wallMs) { return " ↺ " + new java.text.SimpleDateFormat("dd.MM", Locale.ROOT).format(new java.util.Date(wallMs)); }

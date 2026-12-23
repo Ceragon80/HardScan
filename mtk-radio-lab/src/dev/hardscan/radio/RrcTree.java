@@ -16,12 +16,12 @@ import java.util.zip.GZIPInputStream;
 /**
  * Text tree of one LTE RRC message (3GPP TS 36.331, unaligned PER) for the details of a signalling message.
  * The definitions come from assets/lte_rrc.bin (format and generator: tools/rrc_schema.py).
- * Identities of the subscriber, his place and raw contents that may carry them are never put into the text.
+ * The text is for the screen and holds TMSI, RNTI and IMSI; it must not go to the journal. The place of the phone, its IMEI
+ * and names of networks around are never put into it.
  */
 final class RrcTree {
     static final String HIDDEN="скрыто";
-    private static final Pattern PRIVATE=Pattern.compile("tmsi|rnti|^(new)?ue-identity|^im[se]i|resumeid|shortmac|shortresumemac|randomvalue"
-        +"|^(coarse|waypoint)?location(info|coordinates|report|-r)|ellipsoid|velocity|^heightue|gnss-tod"
+    private static final Pattern PRIVATE=Pattern.compile("^imei|^(coarse|waypoint)?location(info|coordinates|report|-r)|ellipsoid|velocity|^heightue|gnss-tod"
         +"|ssid|^bt-(addr|name)|^w(lan|t)-(mac|name|id)|ike-identity|ip-address|callerid",Pattern.CASE_INSENSITIVE);
     private static final int LINES=4000, DEPTH=80;
 
@@ -188,8 +188,10 @@ final class RrcTree {
                 case 'B': {
                     int size=size(n);
                     StringBuilder v=new StringBuilder();
-                    for(int i=0;i<size;i++)v.append(bit()?'1':'0');
-                    leaf(depth,name,"'"+v+"'B",hide);
+                    boolean hex=size>=8&&size%4==0;
+                    if(hex)for(int i=0;i<size;i+=4)v.append(Character.toUpperCase(Character.forDigit((int)bits(4),16)));
+                    else for(int i=0;i<size;i++)v.append(bit()?'1':'0');
+                    leaf(depth,name,"'"+v+(hex?"'H":"'B"),hide);
                     return;
                 }
                 case 'O': {

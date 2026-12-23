@@ -5,6 +5,10 @@
 Версия 1.99: [источники и поля LTE RACH](docs/lte-199-rach.md).
 Версия 1.98: [RB, PMI0 и раздельный RSRQ](docs/lte-198.md).
 
+## 2.23 · Быстрые TAC и ECellID, APN, IP, IMSI, TMSI
+
+TAC, ECellID и PLMN видны в первые секунды, а не после отчёта о смене соты. На экранах Cell Configurations и EUTRA Sessions есть GUTI, TMSI, IMSI, APN, IP и P-CSCF; в журнал они не пишутся. [Подробности и доказательства](docs/lte-223-identity.md).
+
 ## 2.22 · AMBR, диапазоны телефона, четыре антенны
 
 EUTRA Sessions: тип и состояние канала, AMBR. Cell Configurations: AMBR и диапазоны, в том числе сохранённые с датой. MIMO: антенны 2 и 3, «2 x 4». [Подробности и доказательства](docs/lte-222-ambr-bands-antennas.md).

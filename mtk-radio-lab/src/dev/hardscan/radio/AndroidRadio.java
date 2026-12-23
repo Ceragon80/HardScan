@@ -75,6 +75,7 @@ final class AndroidRadio {
             if (m.data && !m.empty()) { m.dlMbps = dl; m.ulMbps = ul; }
             if (!m.lte() && m.plmn == null && info.getCarrierName() != null && !m.empty()) m.plmn = info.getCarrierName().toString();
         }
+        dataAddresses(out, cards);
         for (int slot = 0; slot < out.length; slot++)
             if (!out[slot].lte()) { lastTa[slot] = null; taSub[slot] = -1; }
         // A neighbour that is the other SIM's serving cell is not this SIM's neighbour.
@@ -244,16 +245,15 @@ final class AndroidRadio {
                 RadioState.network(m, c.getMccString(), c.getMncString());
             if (c.getCi() > 0 && c.getCi() < 0x10000000) m.eci = c.getCi();
             if (c.getTac() > 0 && c.getTac() < 65535) m.tac = c.getTac();
-            // Only a unique primary from this subscription's callback, confirmed by its WWAN registration.
+            // A primary cell of the list that is the one of this subscription's own WWAN registration in every number.
             if (latest != null && id == ps && m.networkCode != null && m.eci > 0 && m.tac > 0) {
                 for (CellInfo item : latest) {
                     if (!(item instanceof CellInfoLte) || !item.isRegistered()
                             || item.getCellConnectionStatus() != CellInfo.CONNECTION_PRIMARY_SERVING) continue;
-                    if (m.pcellMs != 0) { m.pcellMs = 0; break; }
                     CellIdentityLte x = ((CellInfoLte)item).getCellIdentity();
                     if (x.getCi() != m.eci || x.getTac() != m.tac || x.getPci() != m.pci || x.getEarfcn() != m.earfcn
-                            || !m.networkCode.equals(x.getMccString() + " " + x.getMncString())) break;
-                    m.pcellMs = item.getTimestampMillis();
+                            || !m.networkCode.equals(x.getMccString() + " " + x.getMncString())) continue; // PCell of the other SIM
+                    m.pcellMs = Math.max(m.pcellMs, item.getTimestampMillis());
                 }
             }
             // Shared CellInfo can match both subscriptions on the same sector.
@@ -390,6 +390,32 @@ final class AndroidRadio {
                 if (lm.getAllProviders().contains(p)) { lm.requestLocationUpdates(p, 1000, 0, gps, android.os.Looper.getMainLooper()); gpsOn = true; }
         } catch (RuntimeException e) {
             // no location service: no GPS line
+        }
+    }
+
+    /** Addresses of the mobile internet connection per SIM, also under a VPN. */
+    private void dataAddresses(RadioState.Sim[] out, int[] cards) {
+        try {
+            android.net.ConnectivityManager cm = context.getSystemService(android.net.ConnectivityManager.class);
+            if (cm == null) return;
+            for (android.net.Network n : cm.getAllNetworks()) {
+                android.net.NetworkCapabilities c = cm.getNetworkCapabilities(n);
+                if (c == null || !c.hasTransport(android.net.NetworkCapabilities.TRANSPORT_CELLULAR) || c.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN)
+                        || !c.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET)) continue;
+                int slot = -1;
+                if (c.getNetworkSpecifier() instanceof android.net.TelephonyNetworkSpecifier) {
+                    int sub = ((android.net.TelephonyNetworkSpecifier) c.getNetworkSpecifier()).getSubscriptionId();
+                    for (int i = 0; i < 2; i++) if (cards[i] == sub) slot = i;
+                }
+                android.net.LinkProperties l = cm.getLinkProperties(n);
+                if (slot < 0 || l == null) continue;
+                StringBuilder s = new StringBuilder();
+                for (android.net.LinkAddress a : l.getLinkAddresses())
+                    if (!a.getAddress().isLinkLocalAddress()) s.append(s.length() == 0 ? "" : " · ").append(a.getAddress().getHostAddress());
+                if (s.length() > 0) out[slot].dataIp = s.toString();
+            }
+        } catch (RuntimeException e) {
+            // no address then
         }
     }
 

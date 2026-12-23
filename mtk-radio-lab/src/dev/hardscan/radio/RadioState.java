@@ -86,6 +86,10 @@ final class RadioState {
         }
         long pcellMs, identitySince, registrationUntil;
         int lastEci = NONE, lastTac = NONE;
+        /** Registered network of this very cell (MIPC). */
+        String servingCode;
+        /** Addresses of the mobile data connection as Android has them now; for the screen only. */
+        String dataIp;
         long lastIdentityAt;
         List<String> broadcast;
         long broadcastUntil;
@@ -229,6 +233,11 @@ final class RadioState {
                 m.rxRsrq=cells.pcellRsrq(m,slot,nowMs);
                 cells.icd.fillTimingAdvance(m, slot, nowMs);
                 cells.icd.broadcast(m, slot, nowMs, cells.ota.broadcast[slot]);
+                if (m.pcellMs > 0 && (m.eci == NONE || m.tac == NONE)) {
+                    long[] own = cells.mipc.pcellIdentity(slot, m.earfcn, m.pci, nowMs);
+                    if (own != null && (m.eci == NONE || m.eci == own[1]) && (m.tac == NONE || m.tac == own[0])) { m.tac = (int) own[0]; m.eci = (int) own[1]; }
+                }
+                m.servingCode = cells.mipc.servingCode(slot, m.eci, m.tac);
                 m.registration = cells.mipc.registrationCode(slot, m, nowMs);
                 m.registrationUntil = cells.mipc.registrationUntil(slot);
             }

@@ -4,7 +4,7 @@ import java.util.Locale;
 
 /**
  * One LTE RRC or NAS message of the signalling page. The bytes stay in memory for the details of the message only:
- * the journal and the files never get them, and RrcTree leaves identities out of the text.
+ * the journal and the files never get them. The details show identities too: the owner asked for them on the screen.
  */
 final class LteSignal {
     static final int NAS=0x321;
@@ -12,6 +12,8 @@ final class LteSignal {
     final boolean uplink;
     final int type,earfcn,pci;
     private final byte[] data;
+    /** Identities of a NAS message, for the details on the screen only. */
+    String own;
 
     LteSignal(String name,String clock,boolean uplink,int type,int earfcn,int pci,String detail,byte[] data) {
         this.name=name;this.clock=clock;this.uplink=uplink;this.type=type;this.earfcn=earfcn;this.pci=pci;
@@ -39,8 +41,9 @@ final class LteSignal {
         String channel=channel();
         t.append(String.format(Locale.ROOT,"Message Identifier: OTA_LTE_%s\nlength: %d\n\n",type==NAS?"NAS":channel.isEmpty()?"RRC":"RRC_"+channel,length));
         if(type==NAS) {
-            // NAS carries identities, addresses and APN next to the harmless fields: only the decoded ones are shown.
-            return t.append(detail==null||detail.isEmpty()?"Поля этого сообщения NAS не разбираются":detail).append('\n').toString();
+            boolean none=detail==null||detail.isEmpty();
+            if(own!=null)t.append(own);
+            return t.append(none?own==null?"Поля этого сообщения NAS не разбираются\n":"":detail+"\n").toString();
         }
         String body=tree==null?null:tree.text(type,data);
         return t.append(body==null?"Нет описания этого канала\n":body).toString();

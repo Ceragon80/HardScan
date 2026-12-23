@@ -368,7 +368,7 @@ public final class ExpertLteEventsTest {
         RrcTree tree=new RrcTree(new java.io.FileInputStream("assets/lte_rrc.bin"));
         byte[] request={0x4a,(byte)0xbc,(byte)0xde,(byte)0xf0,0x12,0x36};
         String t=new LteSignal("RRC Connection Request","12:00:00.000",true,0x2c1,1425,352,null,request).details(tree);
-        for(String v:new String[]{"RRC Connection Request","arfcn: 1425","pci: 352","OTA_LTE_RRC_UL_CCCH","rrcConnectionRequest","m-TMSI: скрыто","mmec: скрыто","establishmentCause: mo-Signalling"})
+        for(String v:new String[]{"RRC Connection Request","arfcn: 1425","pci: 352","OTA_LTE_RRC_UL_CCCH","rrcConnectionRequest","m-TMSI: 'CDEF0123'H","mmec: 'AB'H","establishmentCause: mo-Signalling"})
             if(!t.contains(v))throw new AssertionError(v+" in "+t);
         if(t.toLowerCase(java.util.Locale.ROOT).contains("abcdef")||t.contains("10101011"))throw new AssertionError("identity shown");
         t=tree.text(0x2c1,java.util.Arrays.copyOf(request,3));
@@ -376,9 +376,9 @@ public final class ExpertLteEventsTest {
         if(tree.text(0x999,request)!=null)throw new AssertionError("unknown channel");
         t=new LteSignal("Attach Request","12:00:00.000",true,LteSignal.NAS,-1,-1,null,request).details(tree);
         if(t.contains("4a")||!t.contains("не разбираются"))throw new AssertionError("NAS bytes "+t);
-        for(String v:new String[]{"c-RNTI","newUE-Identity","s-TMSI","imsi","resumeIdentity-r13","locationInfo-r10","shortMAC-I","semiPersistSchedC-RNTI"})
+        for(String v:new String[]{"imei","locationInfo-r10","ssid-r15"})
             if(!RrcTree.hidden(v))throw new AssertionError(v);
-        for(String v:new String[]{"plmn-Identity","cellIdentity","locationAreaCode","resourceAllocationOffset","drb-Identity","physCellId"})
+        for(String v:new String[]{"c-RNTI","s-TMSI","plmn-Identity","cellIdentity","locationAreaCode","resourceAllocationOffset","drb-Identity","physCellId"})
             if(RrcTree.hidden(v))throw new AssertionError(v);
     }
 
@@ -397,7 +397,7 @@ public final class ExpertLteEventsTest {
         ExpertLteEvents e=ExpertLteEvents.capture(cells,1200);
         same("Default",e.sessions(0)[0][0]);same("Active Pending",e.sessions(0)[0][3]);
         same("256 Mbps / 256 Mbps",e.sessions(0)[0][5]);same("400 Mbps / 400 Mbps",e.sessions(0)[1][5]);
-        same("n/a",e.sessions(0)[0][4]);same("n/a",e.sessions(0)[0][6]);
+        same("x",e.sessions(0)[0][4]);same("10.0.0.1",e.sessions(0)[0][6]);
         same("256 Mbps / 256 Mbps",e.ambr(0));
         ota(cells,0x131,0x321,1300,0x52,0,0xc2);
         same("Active",ExpertLteEvents.capture(cells,1400).sessions(0)[0][3]);
@@ -428,6 +428,68 @@ public final class ExpertLteEventsTest {
         bits.setLength(bits.length()-7);bits.append("1111110"); // 64 without its number
         same("null",String.valueOf(tree.bands(pack(bits.toString()))));
     }
+    /** Made-up identities: on the screen, saved per SIM card, never in the journal. */
+    private static void identities() throws Exception {
+        NasIds.SAVED.clear();UeProfile.SUBSCRIPTION.set(0,7);UeProfile.SUBSCRIPTION.set(1,-1);
+        L1CellScan cells=new L1CellScan();
+        ota(cells,0x14f,0x321,900,7,0x56,8,0x29,0x10,0x32,0x54,0x76,0x98,0x10,0x32);
+        ota(cells,0x14f,0x321,950,7,0x49,1,0x5a,0x49,0x50,11,0xf6,0x52,0xf0,0x99,0x80,0xff,0x98,1,2,3,4,0x54,1,0);
+        ota(cells,0x131,0x321,1000,0x52,1,0xc1,1,8,2,1,0x78,5,1,10,0,0,1,0x5e,2,0xfe,0xfe);
+        ota(cells,0x131,0x321,1100,0x62,2,0xc1,1,5,4,3,0x69,0x6d,0x73,5,1,10,0,0,2,0x27,8,0x80,0,12,4,10,1,2,3);
+        ExpertLteEvents e=ExpertLteEvents.capture(cells,1200);
+        same("201234567890123",e.ids(0).imsi.replaceFirst("^2","2"));
+        same("250 99 80FF 98 01020304",e.ids(0).guti.text());
+        same("x",e.sessions(0)[0][4]);same("10.0.0.1",e.sessions(0)[0][6]);same("ims",e.sessions(0)[1][4]);
+        same("10.1.2.3",e.ids(0).ims.pcscf.get(0));
+        // The same S-TMSI in an RRC request keeps the full GUTI, another one leaves the MME group unknown.
+        ota(cells,0x2d6,0x2c1,1300,0x49,0x80,0x10,0x20,0x30,0x46);
+        same("250 99 80FF 98 01020304",ExpertLteEvents.capture(cells,1400).ids(0).guti.text());
+        ota(cells,0x2d6,0x2c1,1500,0x49,0x80,0x10,0x20,0x30,0x56);
+        same("- - - 98 01020305",ExpertLteEvents.capture(cells,1600).ids(0).guti.text());
+        java.io.StringWriter out=new java.io.StringWriter();
+        cells.ota.flush(out,"mtk.live");
+        StringBuilder text=new StringBuilder(out.toString());
+        cells.ota.overview(text);
+        for(String secret:new String[]{"2012345","01020304","16909060","10.0.0.1","10.1.2.3","ims\""})
+            if(text.indexOf(secret)>=0)throw new AssertionError("journal has "+secret);
+        String details="";
+        for(LteSignal m:e.signaling(0))details+=m.details(null);
+        if(!details.contains("IMSI: 2")||!details.contains("APN: x")||!details.contains("GUTI: 250 99"))throw new AssertionError(details);
+        cells=new L1CellScan();
+        e=ExpertLteEvents.capture(cells,1);
+        same("x",e.sessions(0)[0][4]);
+        if(!e.sessions(0)[0][3].startsWith("↺")||e.ids(0).gutiDate.isEmpty())throw new AssertionError("saved without a date");
+        UeProfile.SUBSCRIPTION.set(0,8);
+        e=ExpertLteEvents.capture(cells,2);
+        if(e.ids(0).imsi!=null||e.ids(0).guti!=null||!"n/a".equals(e.sessions(0)[0][4]))throw new AssertionError("another card");
+        NasIds.siminfo("Row: 0 _id=8, imsi=250000000000001\nRow: 1 _id=9, imsi=NULL\n");
+        same("250000000000001",ExpertLteEvents.capture(cells,3).ids(0).imsi);
+        // Zeros written by the modem over the values are not values.
+        cells=new L1CellScan();
+        ota(cells,0x14f,0x321,900,7,0x56,8,9,0,0,0,0,0,0,0);
+        ota(cells,0x131,0x321,1000,0x52,1,0xc1,1,8,2,1,0x78,5,1,0,0,0,0,0x27,8,0x80,0,12,4,0,0,0,0);
+        e=ExpertLteEvents.capture(cells,1100);
+        same("250000000000001",e.ids(0).imsi);same("n/a",e.sessions(0)[0][6]);same("x",e.sessions(0)[0][4]);
+        if(!e.ids(0).pdns.get(5).pcscf.isEmpty())throw new AssertionError("zero P-CSCF");
+        // The same connection and IMS from Android; the Wi-Fi line and the other SIM do not count.
+        String agent="  NetworkAgentInfo{network{101}  handle{1}  ni{MOBILE[LTE] CONNECTED extra: %s}  Score(50)  created 1 lp{{InterfaceName: ccmni0 LinkAddresses: [ %s ] "
+            +"DnsAddresses: [ /9.9.9.9 ] %sRoutes: [ 0.0.0.0/0 -> 10.7.7.7 ccmni0 ]}} nc{[ Transports: CELLULAR Capabilities: %s Specifier: <TelephonyNetworkSpecifier [mSubId = %d]>]}}\n";
+        NasIds.take(String.format(agent,"x","10.0.0.9/32,fe80::1/64,2001:db8::1/64","","SUPL&INTERNET&NOT_VPN",8)
+            +String.format(agent,"ims","10.0.0.8/32","PcscfAddresses: [ /10.5.5.5,/10.5.5.6 ] ","IMS&NOT_VPN",8)
+            +String.format(agent,"other","10.0.0.7/32","","INTERNET",9)
+            +"  NetworkAgentInfo{network{99} ni{WIFI CONNECTED} lp{{LinkAddresses: [ 192.168.0.2/24 ]}} nc{[ Transports: WIFI Capabilities: INTERNET]}}\n");
+        e=ExpertLteEvents.capture(cells,1200);
+        same("10.0.0.9 · 2001:db8::1",e.sessions(0)[0][6]);same("8",e.sessions(0)[0][1]);
+        same("ims",e.sessions(0)[1][4]);same("10.0.0.8",e.sessions(0)[1][6]);same("n/a",e.sessions(0)[2][4]);
+        same("10.5.5.6",NasIds.net(0,true).pcscf.get(1));
+        e=ExpertLteEvents.capture(new L1CellScan(),1);
+        same("Active",e.sessions(0)[0][3]);same("5",e.sessions(0)[0][2]);
+        NasIds.take("");
+        NasIds.SAVED.clear();UeProfile.SUBSCRIPTION.set(0,-1);
+        byte[] whole={7,0x42,1,0x49,6,0,0x52,(byte)0xf0,(byte)0x99,1,2,0,1,9,0x50,11,(byte)0xf6,0x52,(byte)0xf0,(byte)0x99,1,2,3,4,5,6,7};
+        same("250 99 0102 03 04050607",NasIds.guti("Attach Accept",whole,0,whole.length).text());
+        for(int cut=0;cut<whole.length;cut++)if(NasIds.guti("Attach Accept",whole,0,cut)!=null)throw new AssertionError("cut GUTI "+cut);
+    }
     private static byte[] pack(String bits) {
         byte[] b=new byte[(bits.length()+7)/8];
         for(int i=0;i<bits.length();i++)if(bits.charAt(i)=='1')b[i/8]|=(byte)(0x80>>i%8);
@@ -435,7 +497,7 @@ public final class ExpertLteEventsTest {
     }
 
     public static void main(String[] args) throws Exception {
-        previousAccess();reportHistory();fieldSequence();storedSib2();linkFailures();handoverSettings();dmfAttempts();rankShares();rankBeforeRrc();macFailure();profile();
+        previousAccess();reportHistory();fieldSequence();storedSib2();linkFailures();handoverSettings();dmfAttempts();rankShares();rankBeforeRrc();macFailure();profile();identities();
         L1CellScan cells=new L1CellScan();
         ota(cells,0x2d6,0x2c2,1000,8); // UL-DCCH C1 Measurement Report
         ota(cells,0x2d7,0x2c1,1100,64); // UL-CCCH Connection Request
