@@ -84,7 +84,8 @@ final class ExpertLte {
     private void title(String name) {
         y+=24*d; text(name,w/2,y,19,false,TEXT,GraphPainter.CENTER,w-12*d); y+=13*d;
     }
-    private void text(String t,float x,float yy,float size,boolean bold,int color,int align,float available) {
+    private void text(String t,float x,float yy,float size,boolean bold,int color,int align,float available) { text(p,d,t,x,yy,size,bold,color,align,available); }
+    static void text(GraphPainter p,float d,String t,float x,float yy,float size,boolean bold,int color,int align,float available) {
         t=t==null||t.isEmpty()?"-":t.replace(NA,"-"); // The journal keeps n/a; the screen shows a dash as NSG does.
         float q=size*d;
         while(q>8*d && p.measure(t,q,bold)>available)q-=d/2;
@@ -136,7 +137,8 @@ final class ExpertLte {
         for(int i=0;i<names.length;i++)text(names[i],left+(i+.5f)*col,y+15*d,12,false,DIM,GraphPainter.CENTER,col-6*d);
         y+=20*d;
     }
-    private void bar(float x,float y,float width,float height,float f,int color) {
+    private void bar(float x,float y,float width,float height,float f,int color) { bar(p,d,x,y,width,height,f,color); }
+    static void bar(GraphPainter p,float d,float x,float y,float width,float height,float f,int color) {
         p.rect(x,y,x+width,y+height,2*d,0xff1a1a1a);
         if(f<0)return;
         float full=Math.max(2*d,width*f);
@@ -149,7 +151,7 @@ final class ExpertLte {
     private static final java.util.Set<String> BARS=new java.util.HashSet<>(java.util.Arrays.asList(
         "RB","MCS","Rx/Tx Error","SINR","BLER","TxPower","ReTx Rate","Rank3 Usage","Rank4 Usage","16Q Usage","64Q Usage","256Q Usage",
         "RSSI #0/1","SINR #0/1","RSRP #0/1","RSRQ #0/1","RSSI #2/3","SINR #2/3","RSRP #2/3"));
-    private static final int GOOD=0xff1fdc22,FAIR=0xffdcdc2e,WEAK=0xffee7c1e,BAD=0xffc02a2c,COUNT=0xff0f7fe2,CQI=0xfff2b02e;
+    static final int GOOD=0xff1fdc22,FAIR=0xffdcdc2e,WEAK=0xffee7c1e,BAD=0xffc02a2c,COUNT=0xff0f7fe2,CQI=0xfff2b02e;
     /** Number at the start of a shown value, NaN when there is none. */
     private static float leading(String v) {
         if(v==null||NA.equals(v)||v.contains(" / "))return Float.NaN;

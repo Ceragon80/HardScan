@@ -64,7 +64,7 @@ final class GsmRrScan {
             else if (type == 0x2b && b + 7 <= end) handover(r, b, end, nowMs);
             else if (type == 0x2e && b + 4 <= end) { decoded++; mode(r, b + 4, end, "gsm_assignment", ",\"channel\":" + channel(r, b), nowMs); }
             else if (type == 0x10 && b + 4 <= end) { decoded++; codec = modeName(r[b + 3] & 255, null); mode(r, b + 4, end, "gsm_channel_mode_modify", ",\"channel\":" + channel(r, b) + ",\"channelMode\":" + (r[b + 3] & 255), nowMs); }
-            else if (type == 0x0d && b + 1 <= end) { decoded++; row("gsm_channel_release", ",\"rrCause\":" + (r[b] & 255), nowMs); released = true; dedicated = false; events.add(nowMs, slot, "2G: канал освобождён"); lockedSlot = -1; }
+            else if (type == 0x0d && b + 1 <= end) { decoded++; row("gsm_channel_release", ",\"rrCause\":" + (r[b] & 255), nowMs); released = true; dedicated = false; chan = null; codec = null; events.add(nowMs, slot, "2G: канал освобождён"); lockedSlot = -1; }
         } else if (type == 0x15 && b + 16 <= end) measurementReport(r, b, nowMs);
         else if (type == 0x2c) { decoded++; row("gsm_handover_complete", "", nowMs); }
     }
@@ -225,6 +225,7 @@ final class GsmRrScan {
         int opt = b + 7 < r.length ? r[b + 7] & 255 : -1;          // Cell Options (SACCH), 10.5.2.3a
         int rl = opt < 0 ? -1 : 4 * ((opt & 15) + 1);
         decoded++;
+        si6Ms = nowMs;
         if (idle != null && lockedSlot < 0) {
             boolean s0 = idle.servingCid(0) == c, s1 = idle.servingCid(1) == c;
             if (s0 != s1) { lockedSlot = s1 ? 1 : 0; slot = lockedSlot; }
@@ -251,6 +252,13 @@ final class GsmRrScan {
 
     private String chanType;
 
+    /** The dedicated channel of the last assignment, handover or mode change; null after the release. */
+    static final class Chan { String type; int tn, tsc, arfcn = -1, maio = -1, hsn = -1; boolean hopping; }
+    Chan chan;
+    /** Receives a call control message for the signalling page: name, direction, text without numbers. */
+    interface Calls { void message(int slot, String name, boolean dl, String text); }
+    Calls calls;
+
     private boolean released;
 
     private String channel(byte[] r, int b) {
@@ -259,6 +267,10 @@ final class GsmRrScan {
         boolean hop = (r[b + 1] & 0x10) != 0;
         String type = ct == 1 ? "TCH/F" : (ct & 0x1e) == 2 ? "TCH/H" : (ct & 0x1c) == 4 ? "SDCCH/4" : (ct & 0x18) == 8 ? "SDCCH/8" : "ct" + ct;
         chanType = type;
+        chan = new Chan();
+        chan.type = type; chan.tn = tn; chan.tsc = tsc; chan.hopping = hop;
+        if (hop) { chan.maio = (r[b + 1] & 15) << 2 | (r[b + 2] & 255) >> 6; chan.hsn = r[b + 2] & 63; }
+        else chan.arfcn = (r[b + 1] & 3) << 8 | (r[b + 2] & 255);
         String s = "{\"type\":\"" + type + "\",\"tn\":" + tn + ",\"tsc\":" + tsc + ",\"hopping\":" + hop;
         if (!hop) {
             int a = (r[b + 1] & 3) << 8 | (r[b + 2] & 255);
@@ -362,6 +374,7 @@ final class GsmRrScan {
         qSub = in.get(3);
         int n = in.get(3);
         decoded++;
+        if (!dedicated) sessionMs = nowMs - 3000;   // the channel is a little older than its first report
         mrMs = nowMs; dedicated = true; mrCount++;
         ncells.clear();
         if (n != 7) for (int i = 0; i < n; i++) {
@@ -476,6 +489,7 @@ final class GsmRrScan {
         row("gsm_cc", j.toString(), nowMs);
         ccText = (dl ? "↓ " : "↑ ") + t;
         ccMs = nowMs;
+        if (calls != null) calls.message(slot, name, dl, t.toString());
         if (type == 0x25 || (causeText != null && type != 0x2a)) events.add(nowMs, slot, "2G CC " + t);
     }
 
@@ -625,6 +639,14 @@ final class GsmRrScan {
     }
 
     long lastMs() { return mrMs; }
+    /** Start of the present dedicated session. */
+    long sessionMs;
+    int servingArfcn() { return arfcn; }
+    int servingBsic() { return bsic; }
+    /** {ci, lac, mcc, mnc} of SI6 on this channel, or null. */
+    int[] identity() { return released || cid < 0 || si6Ms < sessionMs ? null : new int[] {cid, lac, mcc, mnc}; }
+    private long si6Ms = -1;
+    String codec() { return codec; }
 
     /** Between the first measurement report of a call and its channel release. */
     boolean dedicated;

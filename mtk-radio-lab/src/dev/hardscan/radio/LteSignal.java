@@ -8,6 +8,8 @@ import java.util.Locale;
  */
 final class LteSignal {
     static final int NAS=0x321;
+    /** Call control of a 2G call; not a trace type of the modem. */
+    static final int CALL=0x10000;
     final String name,clock,detail;
     final boolean uplink;
     final int type,earfcn,pci;
@@ -35,9 +37,22 @@ final class LteSignal {
         }
     }
 
+    /** Layer of a GSM message, null for LTE. */
+    String layer() {
+        if(type==0x1f4||type==0x1f5||type==0x1f7)return "RR";
+        return type>=0x191&&type<=0x194?"MM":type==0x1a2?"SM":type==CALL?"CC":null;
+    }
+
     String details(RrcTree tree) {
         StringBuilder t=new StringBuilder(name).append('\n').append(clock).append(uplink?"  ↑ UL":"  ↓ DL").append('\n');
         if(earfcn>=0)t.append("arfcn: ").append(earfcn).append("\npci: ").append(pci).append('\n');
+        if(layer()!=null) {
+            t.append("Message Identifier: OTA_GSM_").append(layer()).append('\n');
+            if(detail!=null&&!detail.isEmpty())t.append(detail).append('\n');
+            if(data.length>0)t.append("length: ").append(length).append("\n\n");
+            for(int i=0;i<data.length;i++)t.append(String.format("%02X",data[i]&255)).append(i%8==7?'\n':' ');
+            return t.toString();
+        }
         String channel=channel();
         t.append(String.format(Locale.ROOT,"Message Identifier: OTA_LTE_%s\nlength: %d\n\n",type==NAS?"NAS":channel.isEmpty()?"RRC":"RRC_"+channel,length));
         if(type==NAS) {

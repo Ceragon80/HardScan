@@ -1,0 +1,211 @@
+package dev.hardscan.radio;
+
+import java.io.IOException;
+import java.io.Writer;
+import java.util.ArrayList;
+import java.util.List;
+
+/**
+ * GSM frames of the modem's engineering mode (EM), offsets from the layout of the phone's own firmware. Module
+ * "101" at 16 is common; the source module at 8 tells the stack: RR 273/274, GSM L1 374/375.
+ * 16479 measurements and cell table (2 s), 16557 antennas (1 s), 16558 level and C/I of the bursts (24 ms),
+ * 16478 radio link counter, 16473 cell selection, 16847 speech codec, 16546 PDP context of NSAPI 5.
+ */
+final class EmGsmScan {
+    private static final int MEAS=16479, ANTENNA=16557, BURST=16558, LINK=16478, SELECT=16473, SPEECH=16847, PDP=16546;
+    /** RR state of a call or of signalling on a dedicated channel. */
+    static final int DEDICATED=6;
+    static final long FRESH_MS=10000;
+    private static final int[][] FRAMES={{MEAS,944},{ANTENNA,180},{BURST,84},{LINK,72},{SELECT,68},{SPEECH,64},{PDP,504}};
+    private final byte[] frame=new byte[944];
+    private int pos,length;
+    private final StringBuilder pending=new StringBuilder();
+
+    static final class Cell { int arfcn,bsic=-1,c1=RadioState.NONE,c2=RadioState.NONE;double dbm; }
+    static final class Meas {
+        long at;
+        int state,arfcn,bsic,band,ta=-1,txLevel=-1,txDbm=RadioState.NONE,qFull=-1,qSub=-1;
+        /** NaN until measured. */
+        double full=Double.NaN,sub=Double.NaN,bcch=Double.NaN;
+        int c1=RadioState.NONE,c2=RadioState.NONE;
+        final List<Cell> cells=new ArrayList<>();
+        boolean dedicated() { return state==DEDICATED; }
+    }
+    /** Two receive paths of the same bursts; NSG calls them time slots 0 and 1. */
+    static final class Burst { long at;int arfcn;final int[] rx=new int[2];final double[] ci=new double[2]; }
+    static final class Link { long at;int max,current; }
+    static final class Select { long at;int crh,txLevel,accessMin;boolean neci; }
+    static final class Speech { long at;int ul,dl; }
+    static final class Pdp { String apn,ip;final int[] qos=new int[10]; }
+
+    final Meas[] meas=new Meas[2];
+    final Burst[] burst=new Burst[2];
+    final Link[] link=new Link[2];
+    final Select[] select=new Select[2];
+    final Pdp[] pdp=new Pdp[2];
+    Speech speech;
+    private final long[] burstRow=new long[2];
+    private String lastSpeech="";
+
+    static boolean fresh(long at,long now) { return at>0&&now>=at&&now-at<=FRESH_MS; }
+
+    void breakFrame() { pos=0; }
+
+    void accept(int c,long now) {
+        if(pos==0&&c!=0x13)return;
+        if(pos==2) {
+            length=(frame[1]&255)|c<<8;
+            boolean known=false;
+            for(int[] f:FRAMES)known|=f[1]==length;
+            if(!known) { restart(c);return; }
+        }
+        if(pos==3&&c!=0) { restart(c);return; }
+        frame[pos++]=(byte)c;
+        if(pos==32) {
+            boolean known=false;
+            for(int[] f:FRAMES)known|=f[0]==u32(20)&&f[1]==length;
+            if(!known||u32(16)!=101||u32(24)!=length-52||u32(28)!=0) { restart(c);return; }
+        }
+        if(pos==60&&u32(56)!=u16(6)) { pos=0;return; }
+        if(pos<32||pos!=length)return;
+        pos=0;
+        int module=u16(8);
+        switch(u32(20)) {
+            case MEAS: { int s=module-273;if(s==0||s==1)measured(s,now);break; }
+            case LINK: { int s=module-273;if(s==0||s==1)link(s,now);break; }
+            case SELECT: { int s=module-273;if(s==0||s==1)select(s,now);break; }
+            case ANTENNA: { int s=module-374;if(s==0||s==1)antennas(s,now);break; }
+            case BURST: { int s=module-374;if(s==0||s==1)burst(s,now);break; }
+            case PDP: { int s=module-307;if(s==0||s==1)pdp[s]=context();break; }
+            default: speech(now);
+        }
+    }
+    private void restart(int c) { pos=0;if(c==0x13)frame[pos++]=(byte)c; }
+
+    private void measured(int s,long now) {
+        Meas m=new Meas();
+        m.at=now;m.state=u8(60);m.arfcn=u16(62);m.bsic=u8(64);m.band=u8(65);
+        if(m.arfcn>1023||m.bsic>63||m.arfcn==0&&m.bsic==0&&m.band==0) { meas[s]=null;return; } // All zero while the SIM is not in GSM.
+        m.sub=level(68);m.bcch=level(72);m.full=level(764);
+        if(Double.isNaN(m.sub))m.full=Double.NaN;
+        if(u8(761)<=63)m.ta=u8(761);
+        if(u16(762)<=31)m.txLevel=u16(762);
+        if(u16(770)<=39)m.txDbm=u16(770);
+        if(u8(767)<=7)m.qSub=u8(767);
+        if(u8(768)<=7)m.qFull=u8(768);
+        boolean idle=!m.dedicated(); // In a dedicated state C1 and C2 are not calculated: −1 and zeros in the frame.
+        if(idle&&!Double.isNaN(m.sub)) { m.c1=s16(78);m.c2=s16(80); }
+        int n=Math.min(32,u8(84));
+        for(int i=0;i<n;i++) {
+            double v=level(150+2*i);
+            if(Double.isNaN(v)||u16(86+2*i)>1023)continue;
+            Cell c=new Cell();
+            c.arfcn=u16(86+2*i);c.dbm=v;
+            if(u8(278+i)<=63)c.bsic=u8(278+i);
+            if(idle&&c.bsic>=0) { c.c1=s16(568+2*i);c.c2=s16(632+2*i); }
+            m.cells.add(c);
+        }
+        meas[s]=m;
+        StringBuilder b=row("gsm_em_meas",s,now).append(",\"state\":").append(m.state).append(",\"arfcn\":").append(m.arfcn).append(",\"bsic\":").append(m.bsic);
+        if(!Double.isNaN(m.sub))b.append(",\"rxlevFullDbm\":").append(m.full).append(",\"rxlevSubDbm\":").append(m.sub);
+        if(m.qSub>=0)b.append(",\"rxqualFull\":").append(m.qFull).append(",\"rxqualSub\":").append(m.qSub);
+        if(m.txDbm!=RadioState.NONE)b.append(",\"txDbm\":").append(m.txDbm).append(",\"txLevel\":").append(m.txLevel);
+        if(m.ta>=0)b.append(",\"ta\":").append(m.ta);
+        if(m.c1!=RadioState.NONE)b.append(",\"c1\":").append(m.c1).append(",\"c2\":").append(m.c2);
+        b.append(",\"cells\":[");
+        for(int i=0;i<m.cells.size();i++) {
+            Cell c=m.cells.get(i);
+            b.append(i==0?"":",").append("{\"arfcn\":").append(c.arfcn).append(",\"dbm\":").append(c.dbm);
+            if(c.bsic>=0)b.append(",\"bsic\":").append(c.bsic);
+            if(c.c1!=RadioState.NONE)b.append(",\"c1\":").append(c.c1).append(",\"c2\":").append(c.c2);
+            b.append('}');
+        }
+        b.append("]}\n");
+    }
+    /** Quarter dBm; −250, zero and a quarter stand for "not measured". */
+    private double level(int o) { double v=s16(o)/4.0;return v<-120||v>-10?Double.NaN:v; }
+
+    private void burst(int s,long now) {
+        if(u8(60)!=1||u16(62)>1023)return;
+        Burst b=new Burst();
+        b.at=now;b.arfcn=u16(62);
+        for(int i=0;i<2;i++) {
+            int rx=s16(66+2*i),ci=u32(72+4*i);
+            b.rx[i]=rx<-10&&rx>=-120?rx:RadioState.NONE;
+            b.ci[i]=b.rx[i]==RadioState.NONE||ci<-64*30||ci>64*60?Double.NaN:ci/64.0;
+        }
+        burst[s]=b;
+        if(now-burstRow[s]<450&&now>=burstRow[s])return;
+        burstRow[s]=now;
+        StringBuilder t=row("gsm_em_bursts",s,now).append(",\"arfcn\":").append(b.arfcn);
+        for(int i=0;i<2;i++)if(b.rx[i]!=RadioState.NONE) {
+            t.append(",\"rx").append(i).append("Dbm\":").append(b.rx[i]);
+            if(!Double.isNaN(b.ci[i]))t.append(",\"ci").append(i).append("Db\":").append(Math.round(b.ci[i]*10)/10.0);
+        }
+        t.append("}\n");
+    }
+    /** For the journal only: the levels are those of the bursts, the scale of the SNR is not proven. */
+    private void antennas(int s,long now) {
+        if(u8(60)!=1)return;
+        row("gsm_em_antennas",s,now).append(",\"active\":").append(u8(72)).append(",\"rx0Dbm\":").append(s16(82)).append(",\"rx1Dbm\":").append(s16(84))
+            .append(",\"snrRaw\":").append(s16(98)).append(",\"txDbm\":").append(s16(130)).append("}\n");
+    }
+    private void link(int s,long now) {
+        int max=u16(60),current=u16(62);
+        if(max<4||max>64||current>max)return;
+        Link l=link[s],k=new Link();
+        k.at=now;k.max=max;k.current=current;link[s]=k;
+        if(l==null||l.max!=max||l.current!=current)row("gsm_em_link",s,now).append(",\"max\":").append(max).append(",\"current\":").append(current).append("}\n");
+    }
+    private void select(int s,long now) {
+        if(u8(60)>14||u8(61)>31||u8(62)>63)return;
+        Select v=new Select();
+        v.at=now;v.crh=u8(60);v.txLevel=u8(61);v.accessMin=u8(62);v.neci=u8(64)==1;
+        select[s]=v;
+    }
+    private void speech(long now) {
+        Speech v=new Speech();
+        v.at=now;v.ul=u8(60);v.dl=u8(61);
+        speech=v.ul==255&&v.dl==255?null:v;
+        String t=v.ul+"/"+v.dl;
+        if(t.equals(lastSpeech))return;
+        lastSpeech=t;
+        pending.append("{\"source\":\"%SRC%.em_speech\",\"elapsedMs\":").append(now).append(",\"ul\":").append(v.ul).append(",\"dl\":").append(v.dl).append("}\n");
+    }
+    private static final String[] WB={"6.60","8.85","12.65","14.25","15.85","18.25","19.85","23.05","23.85"};
+    /** Codes 0x20… are the AMR-WB modes in the order of TS 26.201: checked in a call whose assignment allowed three of them. */
+    static String codec(int code) { return code>=0x20&&code<0x20+WB.length?"AMR-WB/"+WB[code-0x20]+" kbps":ExpertLte.NA; }
+
+    /** APN and address are for the screen only and never get into the journal. */
+    private Pdp context() {
+        if(u8(60)==0)return null;
+        Pdp v=new Pdp();
+        StringBuilder a=new StringBuilder();
+        for(int o=94,end=194;o<end;) {
+            int n=u8(o++);
+            if(n==0||n>63||o+n>end)break;
+            if(a.length()>0)a.append('.');
+            for(int i=0;i<n;i++) { int ch=u8(o++);if(ch<33||ch>126)return null;a.append((char)ch); }
+        }
+        v.apn=a.length()==0?null:a.toString();
+        int any=0;for(int i=0;i<4;i++)any|=u8(71+i);
+        if(any!=0&&u8(70)!=0x57)v.ip=u8(71)+"."+u8(72)+"."+u8(73)+"."+u8(74);
+        // delay, reliability, peak, precedence, mean, traffic, order of the negotiated QoS; transfer delay after them
+        for(int i=0;i<7;i++)v.qos[i]=u8(396+i);
+        v.qos[7]=u8(409);
+        return v;
+    }
+
+    private StringBuilder row(String name,int s,long now) {
+        return pending.append("{\"source\":\"%SRC%.").append(name).append("\",\"sim\":").append(s+1).append(",\"elapsedMs\":").append(now);
+    }
+    void flush(Writer out,String prefix) throws IOException {
+        if(pending.length()==0)return;
+        out.write(pending.toString().replace("%SRC%",prefix));
+        pending.setLength(0);
+    }
+    private int u8(int o) { return frame[o]&255; }
+    private int u16(int o) { return u8(o)|u8(o+1)<<8; }
+    private int s16(int o) { return (short)u16(o); }
+    private int u32(int o) { return u16(o)|u16(o+2)<<16; }
+}

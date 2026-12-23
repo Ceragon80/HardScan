@@ -24,6 +24,11 @@ final class OtaScan {
     private final StringBuilder pending = new StringBuilder();
     private final ArrayDeque<String> recent = new ArrayDeque<>();
     private long firstMs = -1;
+    /** The SIM on the dedicated 2G channel when proven, else -1: RR of both SIMs uses the address of the first one there. */
+    int gsmSlot = -1;
+    GsmIdleScan gsmIdle;
+    @SuppressWarnings("unchecked")
+    private final ArrayDeque<LteSignal>[] expertGsmSignal = new ArrayDeque[]{new ArrayDeque<>(), new ArrayDeque<>()};
     @SuppressWarnings("unchecked")
     private final ArrayDeque<LteSignal>[] expertLteSignal = new ArrayDeque[]{new ArrayDeque<>(), new ArrayDeque<>()};
     private final java.text.SimpleDateFormat expertClock = new java.text.SimpleDateFormat("HH:mm:ss.SSS", Locale.ROOT);
@@ -348,6 +353,10 @@ final class OtaScan {
             java.util.TreeSet<Integer> ca = new java.util.TreeSet<>();
             if (GsmRrScan.frequencies(r, d + 3, false, ca) != null && !ca.isEmpty()) GsmDed.lastSi1(slot, ca);
         }
+        if (type == 0x1f5 && gsmIdle != null && slot >= 0 && slot < 2 && n >= 17) {
+            if ((r[d + 2] & 255) == 0x1b) gsmIdle.si3(slot, r, d + 3, d + n, nowMs);
+            else if ((r[d + 2] & 255) == 0x00) gsmIdle.si13(slot, r, d + 3, d + n, nowMs);
+        }
         if (type >= 0x191 && type <= 0x194) {
             String[] g = GsmMm.decode(r, d, n);
             if (g != null) {
@@ -367,7 +376,7 @@ final class OtaScan {
                     eventText = "2G " + name + ": " + g[1];
                 switch (name) {
                     case "Channel Request": gsmAccess.channelRequest(slot, g[1], nowMs); break;
-                    case "Immediate Assignment": gsmAccess.immediateAssignment(slot, g[1], nowMs); break;
+                    case "Immediate Assignment": gsmAccess.immediateAssignment(slot, g[1], nowMs, g[0]); break;
                     case "Ciphering Mode Command": gsmAccess.cipher(slot, g[1]); break;
                     case "Assignment Command": gsmAccess.assignment(slot, g[1], nowMs); break;
                     case "GPRS Suspension Request": gsmAccess.suspension(slot, g[1]); break;
@@ -493,6 +502,9 @@ final class OtaScan {
                 expertLteSignal[slot].addFirst(message);
                 while (expertLteSignal[slot].size() > SIGNALS) expertLteSignal[slot].removeLast();
             }
+            if (type == 0x1a2 || type >= 0x191 && type <= 0x194 || type == 0x1f4 || type == 0x1f5 || type == 0x1f7)
+                gsmSignal(type == 0x1f4 && gsmSlot >= 0 ? gsmSlot : slot, new LteSignal(name, expertClock.format(new java.util.Date()), ul, type, -1, -1, cause != null ? cause : detail,
+                    java.util.Arrays.copyOfRange(r, d, d + n)));
             if (rrcLine != null) addLimited(rrcHistory[slot], line, 14);
         }
     }
@@ -704,6 +716,21 @@ final class OtaScan {
     /** LTE messages of the SIM, newest first. */
     java.util.List<LteSignal> expertSignal(int slot) {
         synchronized (recent) { return new java.util.ArrayList<>(expertLteSignal[slot]); }
+    }
+
+    /** GSM messages of the SIM, newest first. */
+    java.util.List<LteSignal> expertGsm(int slot) {
+        synchronized (recent) { return new java.util.ArrayList<>(expertGsmSignal[slot]); }
+    }
+
+    private void gsmSignal(int slot, LteSignal m) {
+        expertGsmSignal[slot].addFirst(m);
+        while (expertGsmSignal[slot].size() > 200) expertGsmSignal[slot].removeLast();
+    }
+
+    /** Call control is not in this trace: it comes from the RR peer buffers, without the called number. */
+    void gsmCall(int slot, String name, boolean dl, String text) {
+        synchronized (recent) { gsmSignal(slot, new LteSignal(name, expertClock.format(new java.util.Date()), !dl, LteSignal.CALL, -1, -1, text, new byte[0])); }
     }
 
     /** True when the settings came in the handover command, not in SIB2. */

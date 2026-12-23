@@ -102,6 +102,8 @@ final class RadioState {
         double dlMbps = -1, ulMbps = -1;
         // GSM (in a call or idle)
         int rxlev = NONE, rxqual = NONE, ci = NONE, c1 = NONE;
+        /** The 2G pages; null while the SIM is not in 2G or the source is Android. */
+        GsmView gsm;
         String codec, ta, lastTa, accessTa, taDiagnostic;
         long taAt, lastTaAt, accessTaAt, emMacTaAt;
         int emMacTa = NONE;
@@ -128,6 +130,7 @@ final class RadioState {
         int handovers, releases;
 
         boolean lte() { return "LTE".equals(tech); }
+        boolean gsm() { return "2G".equals(tech); }
         /** LTE, NR and 3G share the RSRP/RSRQ/SINR fields (RSCP and Ec/No in 3G). */
         boolean rsrpLike() { return "LTE".equals(tech) || "NR".equals(tech) || "3G".equals(tech); }
         boolean empty() { return tech == null; }
@@ -139,9 +142,18 @@ final class RadioState {
         int rsrp = NONE, sinr = NONE, rxlev = NONE;
         double dl = -1, ul = -1;
         boolean lte;
+        /** 2G chart: RxLev, C/I, RxQual, transmit power; NaN when not measured. */
+        final double[] gsm = {Double.NaN,Double.NaN,Double.NaN,Double.NaN};
         final int[] rf = {NONE,NONE,NONE,NONE,NONE,NONE,NONE,NONE,NONE}; // RSRP/S1, RSSI/S1, SINR/S1, PUSCH, RSRP Rx1−Rx0/S1
         void expert(Sim m,long now) {
             lte=m.lte();
+            if(m.gsm()) {
+                GsmView g=m.gsm;
+                gsm[0]=g!=null&&!Double.isNaN(g.rxlev)?g.rxlev:m.rxlev==NONE?Double.NaN:m.rxlev;
+                gsm[1]=g!=null&&!Double.isNaN(g.ci)?g.ci:m.ci==NONE?Double.NaN:m.ci;
+                gsm[2]=g!=null&&g.qSub>=0?g.qSub:m.rxqual==NONE?Double.NaN:m.rxqual;
+                gsm[3]=g==null||g.txDbm==NONE?Double.NaN:g.txDbm;
+            }
             if(!lte)return;
             rf[0]=validRf(m.rsrp); rf[2]=validRf(m.rssi); rf[4]=validRf(m.sinr);
             for(Carrier c:m.carriers)if(c.index==1&&c.active&&c.measuredUntil>0&&now<=c.measuredUntil) {
@@ -227,6 +239,13 @@ final class RadioState {
             // The PCell row of a configured CA set without 0x415f: it carries the serving cell's level.
             if (m.rsrp != NONE) for (Carrier k : m.carriers)
                 if (k.label.startsWith("PCell") && !k.active) { k.active = true; k.rsrp = m.rsrp; k.rsrq = m.rsrq; k.sinr = m.sinr; }
+            // The LTE reports live on for seconds after the SIM has moved to 2G; one taken since the move is LTE again.
+            if (m.lte() && cells.rat.rat(slot) == 0 && m.pcellMs <= cells.rat.since(slot) && cells.rat.since(slot) > 0) {
+                m = s.sims[slot] = new Sim();
+                m.slot = slot;
+                m.data = slot == dataSlot;
+                m.tech = "2G";
+            }
             boolean callHere = cells.gsmIdle.inCall() && cells.gsm.slot == slot;
             if (!callHere && cells.gsmIdle.active(slot, nowMs) && cells.gsmIdle.lastMs(slot) >= cells.gsm.lastMs()) cells.gsmIdle.fill(m, slot, nowMs);
             else {
@@ -235,6 +254,9 @@ final class RadioState {
                 // Hopping channel and no handover: the call stays on the cell it was set up on (camped before the call).
                 if ("2G".equals(m.tech) && m.earfcn == NONE && cells.gsmIdle.campArfcn(slot) > 0) m.earfcn = cells.gsmIdle.campArfcn(slot);
             }
+            EmGsmScan.Meas two = cells.emGsm.meas[slot];
+            if (m.empty() && two != null && EmGsmScan.fresh(two.at, nowMs)) m.tech = "2G";
+            if (m.gsm()) gsm(m, cells, slot, nowMs);
             if (m.lte()) {
                 m.rxRsrq=cells.pcellRsrq(m,slot,nowMs);
                 cells.icd.fillTimingAdvance(m, slot, nowMs);
@@ -287,6 +309,15 @@ final class RadioState {
         if (second) lastPointMs = nowMs;
         latest = s;
         return s;
+    }
+
+    private static void gsm(Sim m, L1CellScan cells, int slot, long nowMs) {
+        GsmView g = m.gsm = GsmView.capture(cells, m, slot, nowMs);
+        if (m.earfcn == NONE && g.bcch >= 0) m.earfcn = g.bcch;
+        if (m.pci == NONE && g.bsic >= 0) m.pci = g.bsic;
+        if (m.rxlev == NONE && !Double.isNaN(g.rxlev)) m.rxlev = (int) Math.round(g.rxlev);
+        if (m.cell == null && g.cid >= 0) m.cell = "LAC " + g.lac + " · CID " + g.cid;
+        if (m.plmn == null && g.mcc >= 0) m.plmn = operator(g.mcc, g.mnc);
     }
 
     /** Path loss, estimated PUSCH power and DL modulation of an LTE SIM from data already decoded. */

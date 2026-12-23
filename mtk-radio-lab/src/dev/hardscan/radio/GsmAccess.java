@@ -14,7 +14,7 @@ final class GsmAccess {
     private static final class Slot {
         String start; long startMs = -1;
         String cause; long reqMs = -1, lastReqMs = -1; int requests;
-        String ia; long iaMs = -1;
+        String ia, iaFields; long iaMs = -1;
         String cipher, suspend;
         String assign; long assignMs = -1;
         long releaseMs = -1;
@@ -52,10 +52,10 @@ final class GsmAccess {
         x.lastReqMs = nowMs;
     }
 
-    synchronized void immediateAssignment(int slot, String text, long nowMs) {
+    synchronized void immediateAssignment(int slot, String text, long nowMs, String fields) {
         Slot x = s[slot];
         if (text.startsWith("TBF")) { x.pktIa = text; x.pktIaMs = nowMs; }
-        else { x.ia = text; x.iaMs = nowMs; }
+        else { x.ia = text; x.iaMs = nowMs; x.iaFields = fields; }
     }
     synchronized void cipher(int slot, String text) { s[slot].cipher = text; }
     synchronized void suspension(int slot, String text) { s[slot].suspend = text; }
@@ -118,6 +118,27 @@ final class GsmAccess {
         if (v >= 31) return "31 (BEP < 10^-3.6)";
         double hi = -0.60 - 0.10 * (v - 1);
         return String.format(Locale.ROOT, "%d (BEP ≈ 10^%.1f)", v, v == 0 ? -0.6 : hi - 0.05);
+    }
+
+    /** Values of the 2G pages; null or negative when unknown. */
+    static final class Shown {
+        String cause, assignment, cipher, ulCoding;
+        int requests, delayMs = -1, gmskBep = -1, gmskCv = -1, pskBep = -1, pskCv = -1;
+        boolean released;
+    }
+    synchronized Shown shown(int slot, long nowMs) {
+        Slot x = s[slot];
+        Shown v = new Shown();
+        v.cause = x.cause; v.requests = x.requests; v.cipher = x.cipher; v.assignment = x.iaFields;
+        if (x.ia == null) v.assignment = null;
+        if (x.iaMs >= x.reqMs && x.reqMs >= 0) v.delayMs = (int) (x.iaMs - x.reqMs);
+        v.released = x.releaseMs >= 0 && x.releaseMs >= x.reqMs;
+        if (x.packetMs >= 0 && nowMs - x.packetMs <= WINDOW_MS) {
+            long[] last = x.ulMcs.peekLast();
+            if (last != null) v.ulCoding = mcs((int) last[1], last[2] == 1);
+            v.gmskBep = x.gmskBep; v.gmskCv = x.gmskCv; v.pskBep = x.pskBep; v.pskCv = x.pskCv;
+        }
+        return v;
     }
 
     synchronized boolean page(StringBuilder t, int slot, long nowMs) {

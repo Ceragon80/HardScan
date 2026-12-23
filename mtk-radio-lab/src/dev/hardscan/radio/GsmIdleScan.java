@@ -70,6 +70,9 @@ final class GsmIdleScan {
         final Map<Integer, Cell> byCi = new HashMap<>();
         List<EmCell> em = new ArrayList<>();
         EmCell emServing;
+        Cell traced;
+        long tracedMs;
+        String tracedGprs;
         long emMs;
         String lastCell = "";
         int blocksSinceEm;
@@ -372,7 +375,7 @@ final class GsmIdleScan {
     private static boolean dcs(int arfcn) { return arfcn >= 512 && arfcn <= 885; }
 
     /** MS_TXPWR_MAX_CCH power control level to dBm, TS 45.005 §4.1.1. */
-    private static int txDbm(int arfcn, int n) {
+    static int txDbm(int arfcn, int n) {
         if (n < 0) return -1;
         if (dcs(arfcn)) return n <= 15 ? 30 - 2 * n : n == 29 ? 36 : n == 30 ? 34 : 32;
         return n <= 2 ? 39 : 43 - 2 * n;
@@ -422,6 +425,77 @@ final class GsmIdleScan {
     }
 
     long lastMs(int slot) { return sims[slot].rxMs; }
+
+    /** SI3 as the signalling trace carries it, without an ARFCN: identified by the CI and LAC inside. p: after the message type. */
+    void si3(int slot, byte[] r, int p, int end, long nowMs) {
+        if (p + 14 > end) return;
+        Cell c = new Cell();
+        c.ci = u16be(r, p);
+        lai(c, r, p + 2);
+        si3Control(c, r, p + 7);
+        selection(c, r, p + 11);
+        rach(c, r, p + 13);
+        if (p + 20 <= end) restOctets(c, r, p + 16);
+        Sim s = sims[slot];
+        if (s.traced == null || s.traced.ci != c.ci || s.traced.lac != c.lac) s.tracedGprs = null;
+        s.traced = c;
+        s.tracedMs = nowMs;
+    }
+
+    /** SI13 has no identity of its own: taken for the cell whose SI3 was read just before it. */
+    void si13(int slot, byte[] r, int p, int end, long nowMs) {
+        Sim s = sims[slot];
+        if (s.traced != null && nowMs - s.tracedMs <= 2000) s.tracedGprs = GsmSysInfo.si13(r, p, end - p);
+    }
+
+    /** Parameters of the serving 2G cell of this SIM, or null while its SI3 has not been read. */
+    Cell servingCell(int slot, int ci, int lac) {
+        Sim s = sims[slot];
+        Cell c = s.byCi.get(ci);
+        if (c != null && c.lac == lac) return c;
+        return s.traced != null && s.traced.ci == ci && s.traced.lac == lac ? s.traced : null;
+    }
+
+    /** Identity from the modem's own GSM report 0x803: {ci, lac, mcc, mnc}, or null. */
+    int[] servingIdentity(int slot, long nowMs) {
+        Sim s = sims[slot];
+        EmCell c = s.emServing;
+        return c == null || c.ci < 0 || nowMs - s.emMs > FRESH_MS ? null : new int[] {c.ci, c.lac, c.mcc, c.mnc, c.arfcn, c.bsic};
+    }
+
+    /** JSON fields of SI13 of a cell, or null. */
+    String gprs(int slot, int arfcn, Cell cell) {
+        Sim s = sims[slot];
+        String own = s.gprs.get(arfcn);
+        return own != null ? own : cell != null && cell == s.traced ? s.tracedGprs : null;
+    }
+
+    /** Cells of 0x803 with calculated C1 and C2; the serving one first. */
+    List<EmGsmScan.Cell> screenCells(int slot, long nowMs) {
+        List<EmGsmScan.Cell> l = new ArrayList<>();
+        Sim s = sims[slot];
+        if (s.emServing == null || nowMs - s.emMs > FRESH_MS) return l;
+        for (int i = -1; i < s.em.size(); i++) {
+            EmCell e = i < 0 ? s.emServing : s.em.get(i);
+            EmGsmScan.Cell c = new EmGsmScan.Cell();
+            c.arfcn = e.arfcn; c.dbm = e.rxlev - 110; c.bsic = e.bsic == 0xff ? -1 : e.bsic;
+            int[] k = inCall() ? null : c12(s, e, i < 0, nowMs);
+            if (k != null) { c.c1 = k[0]; c.c2 = k[1]; }
+            l.add(c);
+        }
+        return l;
+    }
+
+    /** Search threshold for 3G and its offset from SI2quater of a cell: {Qsearch_I, FDD_Qoffset}, null when not read. */
+    String[] search(int slot, int arfcn) {
+        java.util.TreeMap<Integer, GsmSysInfo.Si2quater> q = sims[slot].si2q.get(arfcn);
+        String[] out = new String[2];
+        if (q != null) for (GsmSysInfo.Si2quater x : q.values()) {
+            if (x.qsearchI >= 0) out[0] = GsmSysInfo.qsearch(x.qsearchI);
+            if (x.fddQoffset >= 0) out[1] = GsmSysInfo.fddQoffset(x.fddQoffset);
+        }
+        return out;
+    }
 
     /** True while idle measurements of this SIM are fresh. */
     boolean active(int slot, long nowMs) {

@@ -36,6 +36,9 @@ final class RatTransitions {
 
     /** Current RAT of a SIM as followed here: 0 = 2G, 1 = LTE, -1 = unknown. */
     int rat(int slot) { return rat[slot]; }
+    private final long[] since = new long[2];
+    /** When the SIM moved to its present RAT, 0 when it was there from the start. */
+    long since(int slot) { return since[slot]; }
 
     void update(MipcScan mipc, GsmIdleScan gsm, IcdScan icd, OtaScan ota, long nowMs) {
         this.ota = ota;
@@ -81,6 +84,7 @@ final class RatTransitions {
             if (now < 0 || now == rat[slot]) continue;
             int was = rat[slot];
             rat[slot] = now;
+            since[slot] = nowMs;
             if (was < 0) { fromPlmn[slot] = mipc.registeredPlmn(slot); continue; }
             transitions++;
             if (now == 1) {

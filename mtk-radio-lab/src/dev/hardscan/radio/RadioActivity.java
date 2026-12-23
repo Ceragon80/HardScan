@@ -133,11 +133,13 @@ public final class RadioActivity extends Activity {
     private RadioGraphView graph;
     private TextView startButton, recordButton, menuButton, simButton, panelStatus, expertDots;
     private final TextView[] simTabs=new TextView[2];
-    private TextView[] screenTiles;
+    private TextView[] screenTiles,gsmTiles;
     private android.app.Dialog panel;
     private int shownSim;
     private ScrollView graphScroll;
     private int radioPanel; // -2 overview, -1 carriers, 0..11 LTE expert
+    private int gsmPanel; // the page of the 2G set
+    private final GsmSwitch network=new GsmSwitch();
 
     private boolean connectWanted, monitorSession;
     private long recordStartedMs, liveStartedMs;
@@ -156,7 +158,7 @@ public final class RadioActivity extends Activity {
                 int a=e.getActionMasked();
                 if(a==android.view.MotionEvent.ACTION_DOWN) {
                     downX=e.getX();downY=e.getY();swiping=false;
-                } else if(a==android.view.MotionEvent.ACTION_MOVE && radioPanel>=0) {
+                } else if(a==android.view.MotionEvent.ACTION_MOVE && (network.gsm||radioPanel>=0)) {
                     float x=e.getX()-downX,y=e.getY()-downY;
                     if(!swiping&&Math.abs(x)>22*dp&&Math.abs(x)>1.65f*Math.abs(y)) {
                         swiping=true;
@@ -167,7 +169,11 @@ public final class RadioActivity extends Activity {
                     if(swiping)return true;
                 } else if(a==android.view.MotionEvent.ACTION_UP && swiping) {
                     float x=e.getX()-downX;
-                    if(Math.abs(x)>50*dp)setRadioPanel(Math.max(0,Math.min(ExpertLte.TITLES.length-1,radioPanel+(x<0?1:-1))));
+                    if(Math.abs(x)>50*dp){
+                        int next=(network.gsm?gsmPanel:radioPanel)+(x<0?1:-1);
+                        next=Math.max(0,Math.min((network.gsm?ExpertGsm.TITLES:ExpertLte.TITLES).length-1,next));
+                        if(network.gsm)setGsmPanel(next);else setRadioPanel(next);
+                    }
                     swiping=false;
                     return true;
                 }
@@ -190,11 +196,13 @@ public final class RadioActivity extends Activity {
         expertDots.setOnClickListener(v->chooseRadioPanel());
         foot.addView(expertDots,new LinearLayout.LayoutParams(0,high,1));
         simButton=footer("SIM 1",12);simButton.setFontFeatureSettings("tnum");
-        simButton.setOnClickListener(v->selectSim(1-shownSim));
+        simButton.setOnClickListener(v->pickSim(1-shownSim));
         foot.addView(simButton,new LinearLayout.LayoutParams((int)(64*dp),high));
         normalPage.addView(foot,new LinearLayout.LayoutParams(-1,-2));
         buildPanel(dp);
         selectSim(getPreferences(0).getInt("displaySlot",0)==1?1:0);
+        network.slot=shownSim;
+        gsmPanel=Math.max(0,Math.min(ExpertGsm.TITLES.length-1,getPreferences(0).getInt("gsmPanel",0)));
         int saved=getPreferences(0).getInt("radioPanel",0);
         setRadioPanel(Math.max(-2,Math.min(ExpertLte.TITLES.length-1,saved)));
     }
@@ -205,13 +213,23 @@ public final class RadioActivity extends Activity {
         return t;
     }
 
+    /** By hand: kept for the next start, unlike the SIM of a 2G call that comes to the screen by itself. */
+    private void pickSim(int slot) {
+        getPreferences(0).edit().putInt("displaySlot",slot).apply();
+        boolean two=network.gsm;
+        network.choose(slot);
+        selectSim(slot);
+        if(two!=network.gsm)showPages();
+    }
+
+    private void showPages() { if(network.gsm)setGsmPanel(gsmPanel);else setRadioPanel(radioPanel); }
+
     private void selectSim(int slot) {
         shownSim=slot;
         graph.selectSlot(slot);
         simButton.setText("SIM "+(slot+1));
         simButton.setContentDescription("Показана SIM "+(slot+1)+". Переключить");
         for(int i=0;i<2;i++)mark(simTabs[i],i==slot);
-        getPreferences(0).edit().putInt("displaySlot",slot).apply();
     }
 
     /** Panel from the bottom edge: connection, recording, SIM, screens, files. */
@@ -227,7 +245,7 @@ public final class RadioActivity extends Activity {
         tiles(box,new TextView[]{startButton,recordButton},(int)(44*dp),gap);
         for(int i=0;i<2;i++) {
             final int slot=i;
-            simTabs[i]=chip("SIM "+(i+1));simTabs[i].setOnClickListener(v->selectSim(slot));
+            simTabs[i]=chip("SIM "+(i+1));simTabs[i].setOnClickListener(v->pickSim(slot));
         }
         tiles(box,simTabs,(int)(38*dp),gap);
         heading(box,"Экран",dp);
@@ -235,9 +253,17 @@ public final class RadioActivity extends Activity {
         for(int i=0;i<screenTiles.length;i++) {
             final int page=i-2;
             screenTiles[i]=chip(i==0?"Обзор":i==1?"Несущие":ExpertLte.TITLES[i-2]);
-            screenTiles[i].setOnClickListener(v->{panel.dismiss();setRadioPanel(page);});
+            screenTiles[i].setOnClickListener(v->{panel.dismiss();pickPage(page);});
         }
         tiles(box,screenTiles,(int)(38*dp),gap);
+        heading(box,"Экран 2G · сам включается в 2G",dp);
+        gsmTiles=new TextView[ExpertGsm.TITLES.length];
+        for(int i=0;i<gsmTiles.length;i++) {
+            final int page=ExpertLte.TITLES.length+i;
+            gsmTiles[i]=chip(ExpertGsm.TITLES[i]);
+            gsmTiles[i].setOnClickListener(v->{panel.dismiss();pickPage(page);});
+        }
+        tiles(box,gsmTiles,(int)(38*dp),gap);
         heading(box,"Файлы и сервис",dp);
         String[] names={"Режим разработчика","Тест скорости · Яндекс","Сохранить журнал (.jsonl)","Сохранить сырой поток (.bin.gz)","Сохранить трек GPS (.kml / .csv)","Google Диск · отправить вручную","Облако · режим и очередь","Диагностика DSP · 20 с"};
         TextView[] service=new TextView[names.length];
@@ -259,7 +285,8 @@ public final class RadioActivity extends Activity {
     }
 
     private void showPanel() {
-        for(int i=0;i<screenTiles.length;i++)mark(screenTiles[i],i==radioPanel+2);
+        for(int i=0;i<screenTiles.length;i++)mark(screenTiles[i],!network.gsm&&i==radioPanel+2);
+        for(int i=0;i<gsmTiles.length;i++)mark(gsmTiles[i],network.gsm&&i==gsmPanel);
         refreshGraph();
         panel.show();
     }
@@ -306,12 +333,13 @@ public final class RadioActivity extends Activity {
     private void mark(TextView t,boolean selected) { outline(t,selected?0xff13c5dd:RadioGraph.TEXT,true); }
 
     private void chooseRadioPanel() {
-        String[] names=new String[ExpertLte.TITLES.length+2];
+        String[] names=new String[ExpertLte.TITLES.length+2+ExpertGsm.TITLES.length];
         names[0]="Обзор · Radio Lab";
         names[1]="Несущие · Radio Lab";
         System.arraycopy(ExpertLte.TITLES,0,names,2,ExpertLte.TITLES.length);
+        System.arraycopy(ExpertGsm.TITLES,0,names,2+ExpertLte.TITLES.length,ExpertGsm.TITLES.length);
         new android.app.AlertDialog.Builder(this).setTitle("Экран Radio Lab")
-            .setSingleChoiceItems(names,radioPanel+2,(d,w)->{setRadioPanel(w-2);d.dismiss();})
+            .setSingleChoiceItems(names,2+(network.gsm?ExpertLte.TITLES.length+gsmPanel:radioPanel),(d,w)->{pickPage(w-2);d.dismiss();})
             .setNegativeButton("Закрыть",null).show();
     }
 
@@ -350,25 +378,43 @@ public final class RadioActivity extends Activity {
         },"rrc-details").start();
     }
 
+    /** By hand; the 2G pages follow the LTE ones in the numbering. */
+    private void pickPage(int page) {
+        boolean two=page>=ExpertLte.TITLES.length;
+        network.pages(two);
+        if(two)setGsmPanel(page-ExpertLte.TITLES.length);else setRadioPanel(page);
+    }
+
+    private void setGsmPanel(int page) {
+        gsmPanel=page;
+        graph.showCarriers(false);
+        graph.showExpert(page,true);
+        graphScroll.scrollTo(0,0);
+        dots(ExpertGsm.TITLES,page);
+        getPreferences(0).edit().putInt("gsmPanel",page).apply();
+    }
+
     private void setRadioPanel(int page) {
         radioPanel=page;
         graph.showCarriers(page==-1);
-        graph.showExpert(page);
+        graph.showExpert(page,false);
         graphScroll.scrollTo(0,0);
         if(page<0) {
             expertDots.setText(page==-1?"Несущие ▾":"Обзор ▾");expertDots.setContentDescription("Выбрать экран");
-        } else {
-            android.text.SpannableStringBuilder s=new android.text.SpannableStringBuilder();
-            for(int i=0;i<ExpertLte.TITLES.length;i++) {
-                if(i>0)s.append(" ");
-                int at=s.length();
-                s.append("●");
-                s.setSpan(new android.text.style.ForegroundColorSpan(i==page?0xff13c5dd:0xff505050),at,s.length(),0);
-            }
-            expertDots.setText(s);
-            expertDots.setContentDescription(ExpertLte.TITLES[page]+": "+(page+1)+" из "+ExpertLte.TITLES.length+". Выбрать экран");
-        }
+        } else dots(ExpertLte.TITLES,page);
         getPreferences(0).edit().putInt("radioPanel",page).apply();
+    }
+
+    private void dots(String[] titles,int page) {
+        android.text.SpannableStringBuilder s=new android.text.SpannableStringBuilder();
+        for(int i=0;i<titles.length;i++) {
+            if(i>0)s.append(" ");
+            int at=s.length();
+            s.append("●");
+            s.setSpan(new android.text.style.ForegroundColorSpan(i==page?0xff13c5dd:0xff505050),at,s.length(),0);
+        }
+        expertDots.setText(s);
+        expertDots.setContentDescription(titles[page]+": "+(page+1)+" из "+titles.length+". Выбрать экран");
     }
 
     private void note(String text) { Toast.makeText(this,text,Toast.LENGTH_LONG).show(); }
@@ -493,6 +539,11 @@ public final class RadioActivity extends Activity {
         String hint=!missingPermissions().isEmpty()?"Нет разрешений на геолокацию и телефон: Android не сообщает соты":snap.fromModem?"Нет свежих измерений модема":"Нет данных Android о сети. Нажмите ☰ внизу → «Подключиться к модему» (нужен root)";
         String displaySource=snap.fromModem?"modem":!running?"android_only"
             :modem==null?"android_waiting":"android_stale";
+        boolean two=network.gsm;
+        if(network.update(snap)) {
+            if(network.slot!=shownSim)selectSim(network.slot);
+            if(network.gsm!=two)showPages();
+        }
         graph.show(snap,hint,displaySource);
     }
     /** Shows which emdlogger filter is installed and offers the full one or the stock one back. */
