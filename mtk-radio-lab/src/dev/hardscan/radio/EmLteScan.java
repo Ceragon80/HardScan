@@ -40,6 +40,7 @@ final class EmLteScan {
         final Cc[] cc=new Cc[CARRIERS];
         /** The frame itself named the SIM, so the other SIM on the same cell does not make it ambiguous. */
         boolean named;
+        long at;
     }
 
     /**
@@ -140,9 +141,10 @@ final class EmLteScan {
         int carriers=frame[60]&255,ulCarriers=frame[61]&255;
         if(carriers<1 || carriers>CARRIERS || ulCarriers>UL_CARRIERS)return;
         for(int i=0;i<carriers;i++) {
-            if((frame[298+192*i]&255)!=i)return;
-            if(i>0 && ((frame[71+32*i]&255)!=i || u32(76+32*i)<0 || u32(76+32*i)>=65535 || u16(72+32*i)>503))return;
-            if(i>0 && u32(256+192*i)!=u32(260+192*i)+u32(264+192*i))return;
+            if(i==0) { if((frame[298]&255)!=0)return;continue; }
+            // Another layout, not merely an SCell that is not filled in yet.
+            if((frame[298+192*i]&255)!=i && cell(i))return;
+            if(filled(i) && u32(256+192*i)!=u32(260+192*i)+u32(264+192*i))return;
         }
         int earfcn=u32(76),pci=u16(72);
         if(earfcn<0 || earfcn>65535 || pci>503)return;
@@ -150,6 +152,8 @@ final class EmLteScan {
         boolean named=source==0||source==1;
         if(named) { seenCell[source]=earfcn*1000L+pci;seenAt[source]=now; }
         int slot=!named?icd.emTaSlot(earfcn,pci,now):icd.emPcellNow(source,earfcn,pci,now)||icd.caNamesPcell(source,earfcn,pci,now)?source:-1;
+        // The frame names SIM and cell; blocks on the cell that ICD last named need no fresh measurement of it.
+        if(slot<0 && named && u16(272)>0 && icd.emPcellKept(source,earfcn,pci))slot=source;
         if(slot<0)return;
         long epoch=icd.emTaEpoch(slot);
         Phy old=phy[slot];
@@ -180,7 +184,8 @@ final class EmLteScan {
         }
         next.ports=goodPorts?ports:old==null?RadioState.NONE:old.ports;
         next.portsAt=goodPorts?now:old==null?0:old.portsAt;
-        for(int i=0;i<carriers;i++)next.cc[i]=carrier(i,i<ulCarriers,now,old==null?null:old.cc[i]);
+        for(int i=0;i<carriers;i++)if(i==0||filled(i))next.cc[i]=carrier(i,ulCarriers,now,old==null?null:old.cc[i]);
+        next.at=now;
         phy[slot]=next;
         if(!goodDl&&!goodUl&&!goodPmi&&!portsNews&&carriers==1)return;
         pending.append("{\"source\":\"%SRC%.lte_em_phy\",\"sim\":").append(slot+1)
@@ -199,14 +204,21 @@ final class EmLteScan {
         if(goodPorts)field("enbTxPorts",ports);
         if(carriers>1) {
             pending.append(",\"carriers\":[");
-            for(int i=0;i<carriers;i++)journal(next.cc[i],i);
+            for(int i=0;i<carriers;i++)if(next.cc[i]!=null)journal(next.cc[i],i);
             pending.append(']');
         }
         pending.append("}\n");
     }
 
-    private Cc carrier(int i,boolean ul,long now,Cc old) {
-        int a=32*i,b=192*i,u=244*i;
+    /** An SCell just being added is reported first with EARFCN 0, PCI 65535 and DL index 0: not a carrier yet. */
+    private boolean filled(int i) { return (frame[298+192*i]&255)==i && cell(i); }
+    private boolean cell(int i) { int channel=u32(76+32*i);return channel>0 && channel<65535 && u16(72+32*i)<=503; }
+
+    /** Byte 71 of a cell is the number of its UL block, 255 when the cell has no uplink. */
+    private Cc carrier(int i,int ulCarriers,long now,Cc old) {
+        int ulIndex=frame[71+32*i]&255;
+        boolean ul=ulIndex<ulCarriers;
+        int a=32*i,b=192*i,u=244*ulIndex;
         Cc c=new Cc();
         c.index=i;c.at=now;c.earfcn=u32(76+a);c.pci=u16(72+a);
         if(old!=null&&(old.earfcn!=c.earfcn||old.pci!=c.pci))old=null;
@@ -296,7 +308,9 @@ final class EmLteScan {
             RadioState.Sim sim=snap.sims[slot];
             Phy status=phy[slot];
             if(status!=null && sim.lte() && status.earfcn==sim.earfcn && status.pci==sim.pci
-                    && status.epoch==icd.emTaEpoch(slot) && icd.showAssignedPcell(slot,status.earfcn,status.pci,snap.nowMs,status.named))
+                    && status.epoch==icd.emTaEpoch(slot) && (icd.showAssignedPcell(slot,status.earfcn,status.pci,snap.nowMs,status.named)
+                    || status.named && status.dlAt==status.at && snap.nowMs>=status.at && snap.nowMs-status.at<=4000
+                        && icd.emPcellKept(slot,status.earfcn,status.pci)))
                 sim.emPhy=status;
             Sample sample=assigned[slot];
             long epoch=icd.emTaEpoch(slot);

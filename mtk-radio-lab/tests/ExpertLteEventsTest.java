@@ -363,6 +363,25 @@ public final class ExpertLteEventsTest {
         if(RadioState.update(cells,null,0,1100).sims[0].accessTa!=null)throw new AssertionError("failure cannot supply TA");
     }
 
+    /** Details of a message: every field by name, no identities, a cut message keeps its readable part. */
+    private static void details() throws Exception {
+        RrcTree tree=new RrcTree(new java.io.FileInputStream("assets/lte_rrc.bin"));
+        byte[] request={0x4a,(byte)0xbc,(byte)0xde,(byte)0xf0,0x12,0x36};
+        String t=new LteSignal("RRC Connection Request","12:00:00.000",true,0x2c1,1425,352,null,request).details(tree);
+        for(String v:new String[]{"RRC Connection Request","arfcn: 1425","pci: 352","OTA_LTE_RRC_UL_CCCH","rrcConnectionRequest","m-TMSI: скрыто","mmec: скрыто","establishmentCause: mo-Signalling"})
+            if(!t.contains(v))throw new AssertionError(v+" in "+t);
+        if(t.toLowerCase(java.util.Locale.ROOT).contains("abcdef")||t.contains("10101011"))throw new AssertionError("identity shown");
+        t=tree.text(0x2c1,java.util.Arrays.copyOf(request,3));
+        if(!t.contains("rrcConnectionRequest")||!t.contains("дальше не разобрано"))throw new AssertionError("cut message "+t);
+        if(tree.text(0x999,request)!=null)throw new AssertionError("unknown channel");
+        t=new LteSignal("Attach Request","12:00:00.000",true,LteSignal.NAS,-1,-1,null,request).details(tree);
+        if(t.contains("4a")||!t.contains("не разбираются"))throw new AssertionError("NAS bytes "+t);
+        for(String v:new String[]{"c-RNTI","newUE-Identity","s-TMSI","imsi","resumeIdentity-r13","locationInfo-r10","shortMAC-I","semiPersistSchedC-RNTI"})
+            if(!RrcTree.hidden(v))throw new AssertionError(v);
+        for(String v:new String[]{"plmn-Identity","cellIdentity","locationAreaCode","resourceAllocationOffset","drb-Identity","physCellId"})
+            if(RrcTree.hidden(v))throw new AssertionError(v);
+    }
+
     public static void main(String[] args) throws Exception {
         previousAccess();reportHistory();fieldSequence();storedSib2();linkFailures();handoverSettings();dmfAttempts();rankShares();rankBeforeRrc();macFailure();
         L1CellScan cells=new L1CellScan();
@@ -393,7 +412,9 @@ public final class ExpertLteEventsTest {
         same("5",got.sessions(1)[0][2]);
         same("n/a",got.sessions(1)[0][3]);
         same("n/a",got.sessions(1)[0][6]);
-        same("↑ Measurement Report",got.signaling(0).get(0).split("\\n")[0]);
+        boolean report=false;
+        for(LteSignal m:got.signaling(0)) report|=m.name.equals("Measurement Report")&&m.uplink;
+        if(!report) throw new AssertionError("uplink report listed");
         if(got.signaling(0).size()!=2 || got.signaling(1).size()!=2)
             throw new AssertionError("known stack isolation / NAS framing");
         ota(cells,0x132,0x321,1600,0x52,1,0xcd,36);
@@ -403,6 +424,7 @@ public final class ExpertLteEventsTest {
         same("9",got.sessions(1)[0][1]);
         same("n/a",ExpertLteEvents.EMPTY.rach(0)[0]);
         if(!ExpertLteEvents.EMPTY.signaling(0).isEmpty()) throw new AssertionError("empty state");
+        details();
         System.out.println("PASS expert RACH placeholders, LTE signaling directions and SIM isolation, validated EPS QoS");
     }
 }

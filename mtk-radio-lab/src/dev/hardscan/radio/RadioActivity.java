@@ -201,6 +201,7 @@ public final class RadioActivity extends Activity {
         sc.setFillViewport(true);
         graphScroll=sc;
         graph=new RadioGraphView(this);
+        graph.opened=item->{ if(item instanceof LteSignal)showSignal((LteSignal)item); };
         graph.screenAudit=()->liveSession==null?null:liveSession.screenAudit;
         LinearLayout tabs=new LinearLayout(this);
         tabs.setPadding(ph,0,ph,(int)(6*dp));
@@ -250,6 +251,43 @@ public final class RadioActivity extends Activity {
         new android.app.AlertDialog.Builder(this).setTitle("Экран Radio Lab")
             .setSingleChoiceItems(names,radioPanel+2,(d,w)->{setRadioPanel(w-2);d.dismiss();})
             .setNegativeButton("Закрыть",null).show();
+    }
+
+    private static volatile RrcTree rrcTree;
+
+    /** Fields of one signalling message as a tree, over the list. */
+    private void showSignal(LteSignal m) {
+        new Thread(()->{
+            RrcTree tree=rrcTree;
+            if(tree==null)
+                try { rrcTree=tree=new RrcTree(getAssets().open("lte_rrc.bin")); }
+                catch(java.io.IOException e) { /* The header is shown without the fields. */ }
+            String details=m.details(tree);
+            runOnUiThread(()->{
+                if(isFinishing()||isDestroyed())return;
+                float dp=getResources().getDisplayMetrics().density;
+                int pad=(int)(12*dp);
+                TextView body=new TextView(this);
+                body.setTypeface(Typeface.MONOSPACE);
+                body.setTextSize(12);
+                body.setTextColor(RadioGraph.TEXT);
+                body.setTextIsSelectable(true);
+                body.setPadding(pad,pad,pad,pad);
+                body.setText(details);
+                android.widget.HorizontalScrollView wide=new android.widget.HorizontalScrollView(this);
+                wide.addView(body);
+                android.widget.ScrollView tall=new android.widget.ScrollView(this);
+                tall.setBackgroundColor(RadioGraph.BG);
+                tall.addView(wide);
+                android.app.AlertDialog box=new android.app.AlertDialog.Builder(this).setView(tall)
+                    .setPositiveButton("Копировать",(d,w)->{
+                        ((android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE))
+                            .setPrimaryClip(android.content.ClipData.newPlainText(m.name,details));
+                        Toast.makeText(this,"Сообщение скопировано",Toast.LENGTH_SHORT).show();
+                    }).setNegativeButton("Закрыть",null).show();
+                if(box.getWindow()!=null)box.getWindow().setLayout(-1,-2);
+            });
+        },"rrc-details").start();
     }
 
     private void setRadioPanel(int page) {

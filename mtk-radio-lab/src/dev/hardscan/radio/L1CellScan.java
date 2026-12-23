@@ -41,6 +41,8 @@ final class L1CellScan {
     long blocks, records, cellRecords, rejected;
     final EmLteScan em = new EmLteScan();
     final LteL1Stream dsp = new LteL1Stream();
+    /** EARFCN and PCI the modulation counters of a SIM belong to. */
+    final long[] modulationCell = {-1, -1};
     final RadioEvents events = new RadioEvents();
     final MipcScan mipc = new MipcScan(events);
     final NeighborScan meas = new NeighborScan(mipc);

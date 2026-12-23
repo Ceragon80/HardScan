@@ -1200,6 +1200,12 @@ final class IcdScan {
         return pc!=null && pc.earfcn==earfcn && pc.pci==pci;
     }
 
+    /** The last PCell ICD named for this SIM, however old; a later carrier configuration of another cell cancels it. */
+    boolean emPcellKept(int slot,int earfcn,int pci) {
+        return emPcellIs(slot,earfcn,pci)
+                && (lastCa[slot]==null || caPcell[slot][0]==earfcn && caPcell[slot][1]==pci);
+    }
+
     /** Source module 101 is generic: this requires fresh, distinct PCell evidence from both SIMs. */
     int emTaSlot(int earfcn,int pci,long now) {
         int match=-1;

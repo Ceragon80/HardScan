@@ -20,12 +20,12 @@ import java.util.Locale;
  */
 final class OtaScan {
     private static final int MARK = 0x8d9a9a8f;
-    private static final int KEEP = 16;
+    private static final int KEEP = 16, SIGNALS = 60;
     private final StringBuilder pending = new StringBuilder();
     private final ArrayDeque<String> recent = new ArrayDeque<>();
     private long firstMs = -1;
     @SuppressWarnings("unchecked")
-    private final ArrayDeque<String>[] expertLteSignal = new ArrayDeque[]{new ArrayDeque<>(), new ArrayDeque<>()};
+    private final ArrayDeque<LteSignal>[] expertLteSignal = new ArrayDeque[]{new ArrayDeque<>(), new ArrayDeque<>()};
     private final java.text.SimpleDateFormat expertClock = new java.text.SimpleDateFormat("HH:mm:ss.SSS", Locale.ROOT);
     private final int[][] expertRachConfig = new int[2][];
     private final boolean[] expertRachHandover = new boolean[2];
@@ -428,7 +428,9 @@ final class OtaScan {
             while (recent.size() > HISTORY) recent.removeFirst();
             if ((lte && expertRrcModule(module)) || (type == 0x321 && expertNasModule(module))) {
                 String expertTime = expertClock.format(new java.util.Date());
-                addLimited(expertLteSignal[slot], (ul ? "↑ " : "↓ ") + name + "\n" + expertTime, 48);
+                expertLteSignal[slot].addFirst(new LteSignal(name, expertTime, ul, type, earfcn, pci, cause != null ? cause : detail,
+                    java.util.Arrays.copyOfRange(r, d, d + n)));
+                while (expertLteSignal[slot].size() > SIGNALS) expertLteSignal[slot].removeLast();
             }
             if (rrcLine != null) addLimited(rrcHistory[slot], line, 14);
         }
@@ -554,7 +556,8 @@ final class OtaScan {
         return t.length() > len;
     }
 
-    java.util.List<String> expertSignal(int slot) {
+    /** LTE messages of the SIM, newest first. */
+    java.util.List<LteSignal> expertSignal(int slot) {
         synchronized (recent) { return new java.util.ArrayList<>(expertLteSignal[slot]); }
     }
 

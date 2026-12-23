@@ -24,5 +24,8 @@ interface GraphPainter {
     /** Observation after formatting a radio measurement; no effect on the painter itself. */
     default void observation(String key, String shown, float baseline) {}
 
+    /** The full-width row between top and bottom opens the details of the item. */
+    default void touch(Object item, float top, float bottom) {}
+
     float measure(String s, float size, boolean bold);
 }

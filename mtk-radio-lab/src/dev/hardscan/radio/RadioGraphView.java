@@ -40,6 +40,40 @@ final class RadioGraphView extends View implements GraphPainter {
         invalidate();
     }
 
+    private static final class Row {
+        final Object item;final float top,bottom;
+        Row(Object item,float top,float bottom) { this.item=item;this.top=top;this.bottom=bottom; }
+    }
+    private final java.util.ArrayList<Row> rows=new java.util.ArrayList<>();
+    java.util.function.Consumer<Object> opened;
+    private Object pressed;
+    private float pressX,pressY;
+
+    @Override public void touch(Object item,float top,float bottom) { if(canvas!=null)rows.add(new Row(item,top,bottom)); }
+
+    /** The item under the finger at the moment of the press: the list may have moved by the release. */
+    @Override public boolean onTouchEvent(android.view.MotionEvent e) {
+        int a=e.getActionMasked();
+        if(a==android.view.MotionEvent.ACTION_DOWN) {
+            pressed=null;pressX=e.getX();pressY=e.getY();
+            for(Row r:rows)if(pressY>=r.top&&pressY<r.bottom)pressed=r.item;
+            return pressed!=null;
+        }
+        if(pressed==null)return false;
+        int slop=android.view.ViewConfiguration.get(getContext()).getScaledTouchSlop();
+        if(a==android.view.MotionEvent.ACTION_CANCEL||Math.abs(e.getX()-pressX)>slop||Math.abs(e.getY()-pressY)>slop)pressed=null;
+        else if(a==android.view.MotionEvent.ACTION_UP)performClick();
+        return true;
+    }
+
+    @Override public boolean performClick() {
+        super.performClick();
+        Object item=pressed;pressed=null;
+        if(item==null||opened==null)return false;
+        opened.accept(item);
+        return true;
+    }
+
     private float render(float width) {
         return expert>=0?ExpertLte.draw(this,snap,overview,slot,expert,width,density)
             :RadioGraph.draw(this,snap,width,density,hint,slot,carriers,overview);
@@ -98,6 +132,7 @@ final class RadioGraphView extends View implements GraphPainter {
         }
         try {
             canvas = c;
+            rows.clear();
             c.drawColor(RadioGraph.BG);
             render(getWidth());
             if(displayed!=null) writeScreen(audit);

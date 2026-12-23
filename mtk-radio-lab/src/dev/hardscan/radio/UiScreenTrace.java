@@ -11,7 +11,7 @@ import java.util.regex.Pattern;
 /** Only explicitly selected measurements formatted by the renderer; no free text or GPS. */
 final class UiScreenTrace {
     private static final Set<String> METRICS=new HashSet<>(Arrays.asList(
-        "ta_icd","ta_rar","ta_em","ta_unassigned","ta_android","ta_gsm",
+        "mod_share_dl0","mod_share_dl1","mod_share_dl2","mod_share_dl3","mod_share_ul0","mod_share_ul1","mod_share_ul2","mod_share_ul3","ta_icd","ta_rar","ta_em","ta_unassigned","ta_android","ta_gsm",
         "rsrp","rsrq","sinr","rssi","rsrq_rx0","rsrq_rx1","rb_dl","rb_ul","pmi0","rank1_use","rank2_use","rank3_use","rank4_use","cqi","cqi0","cqi1","ri","tm","bler_dl","bler_ul",
         "mcs_dl","mod_dl","mcs_ul","mod_ul","ul_retx","mod_cw0","mod_cw1","enb_tx","pusch","pucch","dl","ul","rsrp_rx","sinr_rx","rssi_rx","bw",
         "cw0_bps","cw1_bps","cw0_bler","cw1_bler","channel","dl_freq",

@@ -224,6 +224,65 @@ public final class EmLteScanTest {
         check(four.rank()==RadioState.NONE,"four ports: layers are not guessed");
     }
 
+    /** Seen on 23.12.2026: an SCell without uplink, an SCell not filled in yet, a PCell without a fresh measurement. */
+    private static void partialAggregation() throws IOException {
+        L1CellScan c=new L1CellScan();
+        cc(c,1,3048,432,1000);
+        send(c,aggregated(true).put(61,(byte)1).put(103,(byte)255).put(99,(byte)0).putInt(112,0),1010);
+        RadioState.Snap s=RadioState.update(c,null,1,1020);
+        EmLteScan.Phy a=s.sims[1].emPhy;
+        check(a!=null&&a.dlRb==69&&a.cc[1].dlRb==52&&!a.cc[1].ul&&a.cc[1].ulBps==0&&a.cc[0].ul,"SCell without uplink");
+        check(ExpertLteTest.paint(s,1,6).labels.containsKey("2 carrier(s)")&&ExpertLteTest.paint(s,1,4).labels.containsKey("UL_CA: 1")
+            &&!ExpertLteTest.paint(s,1,4).labels.containsKey("SCell"),"one uplink column");
+        check(rows(s,"D")==2&&rows(s,"U")==1,"two downlinks and one uplink");
+        // Three carriers, the second uplink block belongs to the third one.
+        ByteBuffer three=aggregated(true).put(60,(byte)3).put(103,(byte)255).put(129,(byte)2).put(130,(byte)200).put(131,(byte)200)
+            .put(135,(byte)1).putShort(136,(short)107).putInt(140,1425).putInt(144,19425).put(682,(byte)2);
+        send(c,three,1100);
+        a=RadioState.update(c,null,1,1110).sims[1].emPhy;
+        check(!a.cc[1].ul&&a.cc[2].ul&&a.cc[2].earfcn==1425&&a.cc[2].ulRb==19&&a.cc[2].ulBps==399952,"uplink block by its number");
+        send(c,aggregated(true).putInt(108,0).putShort(104,(short)65535).put(490,(byte)0).put(103,(byte)255),1200);
+        a=RadioState.update(c,null,1,1210).sims[1].emPhy;
+        check(a.dlAt==1200&&a.cc[1]==null,"empty SCell does not take the PCell away");
+        StringWriter out=new StringWriter();c.em.flush(out,"t");
+        for(String line:out.toString().trim().split("\n"))
+            try { new JSONObject(line); } catch(org.json.JSONException e) { throw new AssertionError(line); }
+        s=RadioState.update(c,null,1,1210);
+        for(int page:new int[]{3,4,6})for(String v:new String[]{"SCell","SCC","Carrier 2 · -"})
+            check(!ExpertLteTest.paint(s,1,page).labels.containsKey(v),"no second column without aggregation: "+page+" "+v);
+        send(c,phy(3048,432,10,3,0,false).putInt(8,775),9000);
+        a=RadioState.update(c,null,1,9001).sims[1].emPhy;
+        check(a==null||a.dlAt==1200,"idle report needs a fresh measurement");
+        send(c,phy(3048,432,10,3,0,true).putInt(8,775),9100);
+        a=RadioState.update(c,null,1,9101).sims[1].emPhy;
+        check(a!=null&&a.dlRb==10,"traffic on the known PCell of the named SIM");
+        send(c,phy(3048,433,10,3,0,true).putInt(8,775),9200);
+        check(RadioState.update(c,null,1,9201).sims[1].emPhy.pci==432,"another cell is still refused");
+    }
+
+    /** Sizes from captures of 23.12.2026: the size names the MCS table; nothing is guessed without it. */
+    private static void modulation() {
+        check(LteTbs.fits(true,false,18,1064,3)&&!LteTbs.fits(true,true,18,1064,3),"UL 64QAM table");
+        check(LteTbs.fits(true,true,1,72,2)&&!LteTbs.fits(true,false,1,72,2),"UL 256QAM table");
+        check(LteTbs.fits(false,true,13,39232,0)&&!LteTbs.fits(false,false,13,39232,0)&&LteTbs.fits(false,false,20,39232,0),"DL tables");
+        check(LteTbs.named(true,false,18)==LteTbs.QAM16&&LteTbs.named(true,true,6)==LteTbs.QAM16&&LteTbs.named(false,true,20)==LteTbs.QAM256
+            &&LteTbs.named(false,false,28)==LteTbs.QAM64&&LteTbs.named(false,false,29)==LteTbs.RETX,"names");
+        StringBuilder out=new StringBuilder();
+        LteModulation m=new LteModulation(2,out);
+        for(int i=0;i<3;i++)m.add(true,0,18,1064,3,10000);
+        m.add(true,1,5,2*8*9,2,10010);     // 144 bits do fit MCS 5 and 2 RB
+        m.add(true,0,18,999,3,10020);      // no such size
+        m.add(true,0,30,0,3,10030);        // repetition
+        m.add(false,0,13,39232,0,10040);
+        LteModulation.Shares s=m.shares(0,10500);
+        check(s.percent(0,true,LteTbs.QAM16,59,59)==100&&s.percent(-1,true,LteTbs.QPSK,59,59)==25&&s.recent(-1,false,LteTbs.QAM64,10500)==100,"shares");
+        check(Double.isNaN(s.recent(1,false,LteTbs.QPSK,10500)),"no blocks, no share");
+        m.add(true,0,18,1064,3,11000);
+        check(out.toString().contains("\"cellIndex\":0,\"dlBlocks\":[0, 0, 0, 1, 0],\"ulBlocks\":[1, 0, 3, 0, 0]"),"journal "+out);
+        check(Double.isNaN(m.shares(0,99000).percent(-1,true,LteTbs.QAM16,0,59)),"old seconds leave");
+        m.clear();check(m.shares(0,11001).at(-1,true)==0,"another cell starts anew");
+    }
+
     private static void rx(L1CellScan c,int v0,int v1,long at) throws IOException {
         byte[] bytes=ByteBuffer.allocate(35).order(ByteOrder.LITTLE_ENDIAN)
             .put(0,(byte)0x15).putInt(1,35).put(5,(byte)1).put(6,(byte)0xf8).put(7,(byte)0xf9)
@@ -273,7 +332,8 @@ public final class EmLteScanTest {
 
     public static void main(String[] args) throws Exception {
         phyAndRx();
-        aggregation();phyDetails();
+        aggregation();
+        partialAggregation();phyDetails();
         namedSim();
         secondaryCarrierRefresh();
         incompleteCarrierReport();

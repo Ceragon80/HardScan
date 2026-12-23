@@ -109,6 +109,7 @@ final class RadioState {
         long displaySince;
         LteL1Stream.Tx tx;
         IcdScan.Bsr bsr;
+        LteModulation.Shares modulation;
         IcdScan.UlGrant ulGrant;
         final List<Carrier> carriers = new ArrayList<>();
         final List<Neighbour> neighbours = new ArrayList<>();
@@ -268,6 +269,11 @@ final class RadioState {
         LteL1Stream.Tx tx = cells.dsp.tx[slot];
         m.displaySince=Math.max(cells.icd.screenSince,cells.icd.displayReset[slot]+1);
         if (tx != null && tx.at >= m.displaySince) m.tx = tx;
+        long cell = m.lte() ? m.earfcn * 1000L + m.pci : -1;
+        if (cell >= 0) {
+            if (cells.modulationCell[slot] != cell) { cells.modulationCell[slot] = cell; cells.dsp.modulation[slot].clear(); }
+            else m.modulation = cells.dsp.modulation[slot].shares(cells.icd.screenSince, nowMs);
+        }
         IcdScan.Bsr bsr = cells.icd.bsr(slot);
         if (bsr != null && bsr.at >= m.displaySince) m.bsr = bsr;
         IcdScan.UlGrant grant = cells.icd.ulGrant(slot);

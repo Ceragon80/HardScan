@@ -1,0 +1,224 @@
+package dev.hardscan.radio;
+
+import java.io.BufferedReader;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.regex.Pattern;
+import java.util.zip.GZIPInputStream;
+
+/**
+ * Text tree of one LTE RRC message (3GPP TS 36.331, unaligned PER) for the details of a signalling message.
+ * The definitions come from assets/lte_rrc.bin (format and generator: tools/rrc_schema.py).
+ * Identities of the subscriber, his place and raw contents that may carry them are never put into the text.
+ */
+final class RrcTree {
+    static final String HIDDEN="скрыто";
+    private static final Pattern PRIVATE=Pattern.compile("tmsi|rnti|^(new)?ue-identity|^im[se]i|resumeid|shortmac|shortresumemac|randomvalue"
+        +"|^(coarse|waypoint)?location(info|coordinates|report|-r)|ellipsoid|velocity|^heightue|gnss-tod"
+        +"|ssid|^bt-(addr|name)|^w(lan|t)-(mac|name|id)|ike-identity|ip-address|callerid",Pattern.CASE_INSENSITIVE);
+    private static final int LINES=4000, DEPTH=80;
+
+    private static final class Node {
+        char kind;
+        boolean ext;
+        long lb,ub;
+        boolean bounded,floor;
+        int content=-1;
+        String[] names=new String[0];
+        int[] refs;
+        boolean[] optional;
+        /** Number of root entries; the rest are extension additions. */
+        int root;
+    }
+    private final Node[] nodes;
+    private final Map<Integer,Integer> roots=new HashMap<>();
+
+    RrcTree(InputStream gz) throws IOException {
+        List<Node> all=new ArrayList<>();
+        try(BufferedReader in=new BufferedReader(new InputStreamReader(new GZIPInputStream(gz),StandardCharsets.UTF_8))) {
+            for(String line;(line=in.readLine())!=null;) {
+                String[] f=line.split("\t",-1);
+                if(f[0].equals("R")) {
+                    for(int i=1;i<f.length;i++) {
+                        String[] r=f[i].split("=");
+                        roots.put(Integer.parseInt(r[0],16),Integer.parseInt(r[1]));
+                    }
+                } else all.add(node(f));
+            }
+        }
+        nodes=all.toArray(new Node[0]);
+    }
+
+    private static Node node(String[] f) {
+        Node n=new Node();
+        n.kind=f[0].charAt(0);
+        if(f.length<2)return n;
+        n.ext=f[1].equals("1");
+        if("SCE".indexOf(n.kind)<0) {
+            n.floor=!f[2].equals("-");n.bounded=n.floor&&!f[3].equals("-");
+            if(n.floor)n.lb=Long.parseLong(f[2]);
+            if(n.bounded)n.ub=Long.parseLong(f[3]);
+            if(f.length>4&&!f[4].equals("-"))n.content=Integer.parseInt(f[4]);
+            return n;
+        }
+        List<String> items=new ArrayList<>(Arrays.asList(f).subList(2,f.length));
+        n.root=items.indexOf("|");
+        if(n.root<0)n.root=items.size(); else items.remove(n.root);
+        n.names=new String[items.size()];n.refs=new int[items.size()];n.optional=new boolean[items.size()];
+        for(int i=0;i<n.names.length;i++) {
+            String[] p=items.get(i).split(":");
+            n.names[i]=p[0];
+            if(n.kind=='E')continue;
+            n.refs[i]=Integer.parseInt(p[1]);n.optional[i]=p[2].equals("1");
+        }
+        return n;
+    }
+
+    /** null when the channel has no definition; a message that ends early keeps the part read before the error. */
+    String text(int type,byte[] data) {
+        Integer root=roots.get(type);
+        if(root==null)return null;
+        StringBuilder out=new StringBuilder();
+        Reader r=new Reader(data,out);
+        try { r.value(root,"",0,false); }
+        catch(RuntimeException e) { out.append(out.length()>0&&out.charAt(out.length()-1)!='\n'?"\n":"").append("… дальше не разобрано\n"); }
+        return out.toString();
+    }
+
+    static boolean hidden(String name) { return PRIVATE.matcher(name).find(); }
+
+    private final class Reader {
+        private final byte[] data;
+        private final StringBuilder out;
+        private int pos,lines;
+        Reader(byte[] data,StringBuilder out) { this.data=data;this.out=out; }
+
+        private long bits(int n) {
+            if(n<0||n>63||pos+n>data.length*8)throw new IndexOutOfBoundsException();
+            long v=0;
+            for(int i=0;i<n;i++,pos++)v=v<<1|(data[pos>>3]>>7-(pos&7)&1);
+            return v;
+        }
+        private boolean bit() { return bits(1)!=0; }
+        private long range(long lb,long ub) { return lb+bits(64-Long.numberOfLeadingZeros(ub-lb)); }
+        private int length() {
+            if(!bit())return (int)bits(7);
+            if(bit())throw new IllegalArgumentException("fragments"); // 16 K and more: no RRC message is that long
+            return (int)bits(14);
+        }
+        /** Normally small number (X.691 11.6). */
+        private int small() {
+            if(!bit())return (int)bits(6);
+            int n=length();
+            if(n>3)throw new IllegalArgumentException();
+            return (int)bits(8*n);
+        }
+        private int size(Node n) {
+            boolean more=n.ext&&bit();
+            if(more||!n.bounded||n.ub>=65536)return length();
+            return (int)range(n.lb,n.ub);
+        }
+        private byte[] octets(int count) {
+            if(count<0||pos+8L*count>8L*data.length)throw new IndexOutOfBoundsException();
+            byte[] b=new byte[count];
+            for(int i=0;i<count;i++)b[i]=(byte)bits(8);
+            return b;
+        }
+        private void line(int depth,String s) {
+            if(++lines>LINES)throw new IllegalStateException("too long");
+            for(int i=0;i<depth;i++)out.append("  ");
+            out.append(s).append('\n');
+        }
+        private void leaf(int depth,String name,String v,boolean hide) { line(depth,(name.isEmpty()?"":name+": ")+(hide?HIDDEN:v)); }
+
+        private void value(int ref,String name,int depth,boolean hide) {
+            if(depth>DEPTH)throw new IllegalStateException("too deep");
+            hide|=hidden(name);
+            Node n=nodes[ref];
+            switch(n.kind) {
+                case 'N': leaf(depth,name,"NULL",hide);return;
+                case 'Z': { boolean v=bit();leaf(depth,name,v?"true":"false",hide);return; }
+                case 'I':
+                    // Every INTEGER of the module has both bounds and no extension (checked by the generator).
+                    leaf(depth,name,Long.toString(range(n.lb,n.ub)),hide);
+                    return;
+                case 'E': {
+                    int i=n.ext&&bit()?n.root+small():(int)range(0,n.root-1);
+                    if(i<n.root||n.names.length>i)leaf(depth,name,n.names[i],hide);
+                    else leaf(depth,name,"новое значение "+(i-n.root),hide);
+                    return;
+                }
+                case 'B': {
+                    int size=size(n);
+                    StringBuilder v=new StringBuilder();
+                    for(int i=0;i<size;i++)v.append(bit()?'1':'0');
+                    leaf(depth,name,"'"+v+"'B",hide);
+                    return;
+                }
+                case 'O': {
+                    byte[] b=octets(size(n));
+                    if(n.content<0||hide) { leaf(depth,name,"<"+b.length+" байт>",hide);return; }
+                    line(depth,name);
+                    nested(b,n.content,"",depth+1,false);
+                    return;
+                }
+                case 'L': {
+                    int size=size(n);
+                    line(depth,name+": "+size+(size==1?" элемент":" элем."));
+                    for(int i=0;i<size;i++) value(n.content,"["+i+"]",depth+1,hide);
+                    return;
+                }
+                case 'C': choice(n,name,depth,hide);return;
+                case 'S': {
+                    int inner=depth;
+                    if(!name.isEmpty()) { line(depth,name);inner++; }
+                    sequence(n,inner,hide);
+                    return;
+                }
+                default: throw new IllegalArgumentException();
+            }
+        }
+
+        private void choice(Node n,String name,int depth,boolean hide) {
+            boolean more=n.ext&&bit();
+            int i=more?n.root+small():(int)range(0,n.root-1);
+            if(!name.isEmpty()) { line(depth,name);depth++; }
+            if(!more) { value(n.refs[i],n.names[i],depth,hide);return; }
+            byte[] b=octets(length());
+            if(i<n.names.length)nested(b,n.refs[i],n.names[i],depth,hide);
+            else leaf(depth,"новое поле","<"+b.length+" байт>",hide);
+        }
+
+        private void sequence(Node n,int depth,boolean hide) {
+            boolean more=n.ext&&bit();
+            boolean[] present=new boolean[n.root];
+            for(int i=0;i<n.root;i++)present[i]=!n.optional[i]||bit();
+            for(int i=0;i<n.root;i++)if(present[i])value(n.refs[i],n.names[i],depth,hide);
+            if(!more)return;
+            int count=bit()?length():(int)bits(6)+1;
+            boolean[] added=new boolean[count];
+            for(int i=0;i<count;i++)added[i]=bit();
+            for(int i=0;i<count;i++) {
+                if(!added[i])continue;
+                byte[] b=octets(length());
+                int k=n.root+i;
+                if(k>=n.names.length)leaf(depth,"новое поле","<"+b.length+" байт>",hide);
+                else nested(b,n.refs[k],n.names[k].equals("[[")?"":n.names[k],depth,hide);
+            }
+        }
+
+        private void nested(byte[] b,int ref,String name,int depth,boolean hide) {
+            Reader r=new Reader(b,out);
+            r.lines=lines;
+            r.value(ref,name,depth,hide);
+            lines=r.lines;
+        }
+    }
+}

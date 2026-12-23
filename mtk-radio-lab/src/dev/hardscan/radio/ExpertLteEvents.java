@@ -13,7 +13,7 @@ final class ExpertLteEvents {
     static final int R9_ROWS=4, R11_ROWS=2;
     private final String[][][] r9=new String[2][R9_ROWS][3], r11=new String[2][R11_ROWS][5];
     private final String[][][] sessions = new String[2][3][7];
-    private final List<List<String>> signaling;
+    private final List<List<LteSignal>> signaling;
 
     private ExpertLteEvents(L1CellScan cells,long now) {
         signaling = cells==null ? java.util.Arrays.asList(Collections.emptyList(), Collections.emptyList())
@@ -67,5 +67,6 @@ final class ExpertLteEvents {
         return rows;
     }
 
-    List<String> signaling(int slot) { return signaling.get(slot); }
+    /** Newest first. */
+    List<LteSignal> signaling(int slot) { return signaling.get(slot); }
 }
