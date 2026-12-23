@@ -40,6 +40,8 @@ final class ExpertLteEvents {
                 r[2]=String.format("%d (0x%04X)",access.cRnti,access.cRnti);
                 r[9]=access.delay+" мс";
                 if (access.preamble!=RadioState.NONE) r[20]=access.preamble+(access.contention?"":" · выделенная");
+                // The modem's own value; without it stays the one computed from prach-ConfigIndex.
+                if (access.raRnti!=RadioState.NONE) r[3]=Integer.toString(access.raRnti);
                 if (r[10]==null) r[10]=access.contention?"Contention Based":"Contention Free";
                 if (r[11]==null) r[11]="Success";
                 r[19]="Msg1 "+(access.last>access.first?access.first+"…"+access.last:""+access.first)+" · RAR "+access.rar

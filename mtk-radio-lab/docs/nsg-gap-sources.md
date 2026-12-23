@@ -59,7 +59,7 @@ ICD 0x7006, 0x7082, 0x700A, 0x700D, 0x7014, 0x7581, 0x7582 отсутствую�
 | RACH | Initial / Current Tx Power | EM 16735, сделано в 2.24 ([подробности](lte-224-tx-power.md)) |
 | CA Matrix UL | TxPower PCell и SCell | EM 16735, сделано в 2.24 |
 | RACH | Access Delay 331 мс, тип доступа | EM 16715, сделано в 2.25 ([подробности](lte-225-access-delay.md)) |
-| RACH | RA-RNTI | расчёт по `prach-ConfigIndex`, сделано в 2.31 ([подробности](lte-231-ra-rnti-preamble-qci.md)) |
+| RACH | RA-RNTI | EM 16715 `ra_rnti` (2.35), иначе расчёт по `prach-ConfigIndex` (2.31) ([подробности](lte-235-mdmlayout.md)) |
 | EUTRA Sessions | QCI, BearerID без сообщения NAS | DMF `qci` + `eps_bearer_id`, сделано в 2.31 |
 | MIMO Spatial | доли Rank 1/2 по секундам | на экране с 2.17: прирост DMF `rank_indicator_cnt_0..3`, [подробности](lte-217-rank.md) |
 | Dedicated Mode | доли QPSK/16/64/256QAM DL | DSP `0x1c0e`, сделано в 2.21 ([раскладка](lte-221-signaling-modulation.md)) |
@@ -68,6 +68,7 @@ ICD 0x7006, 0x7082, 0x700A, 0x700D, 0x7014, 0x7581, 0x7582 отсутствую�
 | CA Matrix UL | Hopping | EM 16735, UL-блок +52, сделано в 2.32 ([подробности](lte-232-hopping-layout.md)) |
 | Cell Configurations | AMBR, список диапазонов телефона | ESM NAS и UE EUTRA Capability, сделано в 2.22 ([подробности](lte-222-ambr-bands-antennas.md)) |
 | Cell Configurations, EUTRA Sessions | GUTI, TMSI, APN, IP, P-CSCF, IMSI | NAS и Android, сделано в 2.23 ([подробности](lte-223-identity.md)) |
+| Dedicated Mode | Norm / Ext DL CP | не найдено; в EM нет ([проверено](lte-235-mdmlayout.md)) |
 | Frame Timing, Dev. Rx, UL CQI | NSG сам показывает «-» | не искать |
 
 ## Порядок дальнейшей работы

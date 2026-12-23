@@ -61,11 +61,21 @@ final class EmLteScan {
         int dlRb=RadioState.NONE,bler=RadioState.NONE,blocks,dlBlocks;
         int ulMcs=RadioState.NONE,ulMod=RadioState.NONE,ulRb=RadioState.NONE,ulBlocks=RadioState.NONE,ulRetx=RadioState.NONE;
         /**
-         * PUSCH frequency hopping, 0 off, 1 on. The name (hop_en) and place come from the published layout of the same
-         * message on MT6761, where the neighbours match ours after a shift of two bytes; it was 0 in 627 of 627
+         * PUSCH frequency hopping, 0 off, 1 on: hop_en at 1236 in the modem's own md1_mdmlayout. It was 0 in 627 of 627
          * blocks with traffic of eight captures, and NSG shows Off. "On" was never captured.
          */
         int ulHop=RadioState.NONE;
+        /**
+         * Percent of downlink grants that carried two codewords: dl_sm_ratio, equal to (blocks - grants) / grants of the
+         * same report. Unlike the RI reports this is what the base station really sent.
+         */
+        int twoCw=RadioState.NONE;
+        /** PDCCH aggregation: DCIs found on 1, 2, 4 and 8 CCEs (pdcch_agg_lv); null when there were none. */
+        int[] cce;
+        long cceAt;
+        /** dB; the modem's own, once it knows the reference signal power of the cell. */
+        int pathLoss=RadioState.NONE;
+        long pathLossAt;
         final int[] rsrq={RadioState.NONE,RadioState.NONE};
         /** Transmit power, dBm, of the last report that had this channel; PUCCH and headroom exist on the PCell only. */
         final Power pusch=new Power(),pucch=new Power(),srs=new Power(),phr=new Power();
@@ -87,8 +97,8 @@ final class EmLteScan {
         void set(Power old) { dbm=old.dbm;at=old.at; }
     }
     private static boolean sent(int dbm) { return dbm>-50&&dbm<=33; }
-    /** Byte 1192 was 1 in every real uplink block; an empty block must not read as 0 dBm. */
-    private boolean powers(int u) { return u16(1192+u)==1; }
+    /** 1192 is the uplink transmission mode, 1 or 2; an empty block has 0 there and must not read as 0 dBm. */
+    private boolean powers(int u) { int tm=u16(1192+u);return tm==1||tm==2; }
 
     /** Last random access of the SIM and the cell it was on. */
     static final class Prach { int dbm,earfcn,pci;long at; }
@@ -110,7 +120,7 @@ final class EmLteScan {
      */
     static final class Access {
         /** preamble: ra-PreambleIndex of the last Msg1; in 11 of 11 handovers it is the one the network assigned. */
-        int earfcn,pci,reason,delay,cRnti,preamble=RadioState.NONE;
+        int earfcn,pci,reason,delay,cRnti,preamble=RadioState.NONE,raRnti=RadioState.NONE;
         boolean contention;
         /** ms from the start: first and last Msg1, RAR, Msg4 (NONE without contention). */
         int first,last,rar,msg4=RadioState.NONE;
@@ -118,11 +128,14 @@ final class EmLteScan {
     }
     private final Access[] access=new Access[2];
     private final long[] accessStart={-1,-1};
+    /** ra_rnti is there only while the access runs, zero in the final report: kept with the start stamp it belongs to. */
+    private final int[] rntiStart=new int[2], raRnti=new int[2];
     /** Causes as in the frame; 6 was seen three times and stays unnamed. */
     static String accessReason(int code) { return code==0?"Connection Request":code==1?"RLF":code==2?"UL Data":code==5?"Handover":null; }
 
     private void access(int slot,int earfcn,int pci,long now,IcdScan icd) {
         int start=u32(3356),kind=frame[3328]&255,delay=u32(3364);
+        if(start!=0&&u32(3416)>=1&&u32(3416)<=10) { rntiStart[slot]=start;raRnti[slot]=u32(3416); }
         // Without a stamp, unfinished, failed, or already taken.
         if(start==0||kind>1||(frame[3329]&255)!=0)return;
         int first=u32(3372)-start,last=u32(3388)-start,rar=u32(3396)-start,msg4=u32(3404)-start,end=kind==1?msg4:rar;
@@ -136,6 +149,7 @@ final class EmLteScan {
         a.first=first;a.last=last;a.rar=rar;if(kind==1)a.msg4=msg4;
         a.cRnti=u16(3420);a.at=now;
         if((u32(3352)&~63)==0)a.preamble=u32(3352);
+        if(rntiStart[slot]==start&&raRnti[slot]!=0)a.raRnti=raRnti[slot];
         access[slot]=a;
         // The first frame of a recording tells of an access from before it.
         if(known)icd.emAccess(slot,a.reason,now);
@@ -144,7 +158,7 @@ final class EmLteScan {
             .append(",\"contentionBased\":").append(a.contention).append(",\"reasonCode\":").append(a.reason)
             .append(",\"beforeRecording\":").append(!known)
             .append(",\"msg1Ms\":").append(first).append(",\"msg1LastMs\":").append(last).append(",\"rarMs\":").append(rar);
-        field("msg4Ms",a.msg4);field("preambleIndex",a.preamble);
+        field("msg4Ms",a.msg4);field("preambleIndex",a.preamble);field("raRnti",a.raRnti);
         pending.append("}\n");
     }
     /** On this cell, or null: C-RNTI and the rest belong to one cell. */
@@ -326,10 +340,19 @@ final class EmLteScan {
             c.rsrq[0]=s16(232+b);c.rsrq[1]=s16(234+b);c.rsrqAt=now;
         } else if(old!=null) { c.rsrq[0]=old.rsrq[0];c.rsrq[1]=old.rsrq[1];c.rsrqAt=old.rsrqAt; }
         c.blocks=u16(272+b);
+        int[] cce=new int[4];
+        int dci=0;
+        for(int k=0;k<4;k++)dci+=cce[k]=u16(304+2*k+b);
+        if(dci>0) { c.cce=cce;c.cceAt=now; } else if(old!=null) { c.cce=old.cce;c.cceAt=old.cceAt; }
+        // Before the modem has read the power of the reference signal it writes RSRP with the sign changed.
+        int loss=frame[412+b]&255,rsrp=s16(240+b);
+        if(loss>=40&&loss<=180&&rsrp<-20&&rsrp>=-140&&loss!=-rsrp) { c.pathLoss=loss;c.pathLossAt=now; }
+        else if(old!=null) { c.pathLoss=old.pathLoss;c.pathLossAt=old.pathLossAt; }
         c.bps[0]=8L*u32(260+b);c.bps[1]=8L*u32(264+b);
         int rb=u16(270+b);
         if(c.blocks>0&&rb<=100&&u16(274+b)<=100) {
             c.dlAt=now;c.dlRb=rb;c.bler=u16(274+b);c.dlBlocks=c.blocks;
+            if(u16(296+b)>0&&u16(330+b)<=100)c.twoCw=u16(330+b);
             for(int w=0;w<2;w++) {
                 int mcs=frame[299+w+b]&255;
                 if(mcs<=31)c.mcs[w]=mcs;
@@ -337,7 +360,7 @@ final class EmLteScan {
                 c.cwBler[w]=u16(324+2*w+b);
             }
         } else if(old!=null) {
-            c.dlAt=old.dlAt;c.dlRb=old.dlRb;c.bler=old.bler;c.dlBlocks=old.dlBlocks;
+            c.dlAt=old.dlAt;c.dlRb=old.dlRb;c.bler=old.bler;c.dlBlocks=old.dlBlocks;c.twoCw=old.twoCw;
             for(int w=0;w<2;w++) { c.mcs[w]=old.mcs[w];c.mod[w]=old.mod[w];c.cwBler[w]=old.cwBler[w]; }
         }
         if(!ul)return c;
@@ -384,8 +407,10 @@ final class EmLteScan {
         field("tm",c.tm);field("cqi0",c.cqi0);field("cqi1",c.cqi1);field("ri",c.ri);
         if(c.dlAt==c.at) {
             field("dlRb",c.dlRb);field("blerPct",c.bler);field("mcsCw0",c.mcs[0]);field("mcsCw1",c.mcs[1]);
-            field("modCw0Code",c.mod[0]);field("modCw1Code",c.mod[1]);
+            field("modCw0Code",c.mod[0]);field("modCw1Code",c.mod[1]);field("twoCodewordPct",c.twoCw);
         }
+        if(c.pathLossAt==c.at)field("pathLossDb",c.pathLoss);
+        if(c.cce!=null&&c.cceAt==c.at)pending.append(",\"cce\":").append(java.util.Arrays.toString(c.cce).replace(" ",""));
         if(c.ul) {
             field("ulEarfcn",c.ulEarfcn);
             pending.append(",\"ulBps\":").append(c.ulBps);

@@ -233,6 +233,37 @@ public final class EmLteScanTest {
         send(c,phy(525,54,6,0,0,false).putInt(8,774).put(65,(byte)2),1010);
         check(RadioState.update(c,null,0,1020).sims[0].emPhy.cc[0].ulHop==RadioState.NONE,"no transmission");
     }
+    /** Fields named by the modem's own layout; numbers of a field frame with two carriers. */
+    private static void namedFields() throws IOException {
+        L1CellScan c=new L1CellScan();
+        cc(c,1,3048,432,1000);
+        ByteBuffer b=aggregated(true).putShort(240,(short)-95).put(412,(byte)109).putShort(296,(short)773).putShort(330,(short)99)
+            .putShort(304,(short)55).putShort(306,(short)587).putShort(308,(short)362).putShort(310,(short)554)
+            .putShort(432,(short)-114).put(604,(byte)131).putShort(488,(short)821).putShort(522,(short)100);
+        send(c,power(b,0,-50,9,22,23,4).putShort(1192,(short)2),1010);
+        RadioState.Snap s=RadioState.update(c,null,1,1020);
+        check(s.sims[1].emPhy.cc[0].pusch.dbm==22,"uplink TM2 has power too");
+        ExpertLteTest.Painter p=ExpertLteTest.paint(s,1,6);
+        for(String[] v:new String[][]{{"cc0_two_cw","99 %"},{"cc1_two_cw","100 %"},{"cc0_pdcch_cce","4/38/23/36"},{"cc1_pdcch_cce","n/a"},{"cc0_path_loss","109 dB"},{"cc1_path_loss","131 dB"}}) {
+            check(v[1].equals(p.samples.get(v[0])),v[0]+" "+p.samples.get(v[0]));
+            check(UiScreenTrace.accepts(v[0],v[1]),"journal "+v[0]);
+        }
+        StringWriter out=new StringWriter();c.em.flush(out,"t");
+        check(out.toString().contains("\"twoCodewordPct\":99")&&out.toString().contains("\"cce\":[55,587,362,554]")&&out.toString().contains("\"pathLossDb\":131"),"journal "+out);
+        // Reference power not read yet: RSRP with the sign changed is not a loss.
+        c=new L1CellScan();
+        cc(c,1,3048,432,1000);
+        send(c,aggregated(true).putShort(240,(short)-95).put(412,(byte)95),1010);
+        check(RadioState.update(c,null,1,1020).sims[1].emPhy.cc[0].pathLoss==RadioState.NONE,"no reference power");
+        // RA-RNTI is reported only while the access runs.
+        c=new L1CellScan();
+        cc(c,0,525,54,1000);
+        send(c,access(525,54,713,41000000,1,2,2,0,17,17,21,30).putInt(3416,7),1010);
+        send(c,access(525,54,713,41000000,1,0,2,33,17,17,21,30),1500);
+        check("7".equals(RadioState.update(c,null,0,1510).expertEvents.rach(0)[3]),"RA-RNTI of this access");
+        send(c,access(525,54,713,42000000,1,0,2,33,17,17,21,30),2500);
+        check(!"7".equals(RadioState.update(c,null,0,2510).expertEvents.rach(0)[3]),"not carried to the next one");
+    }
     private static void image(java.io.ByteArrayOutputStream to,String name,byte[] data,boolean extended) throws IOException {
         ByteBuffer h=ByteBuffer.allocate(512).order(ByteOrder.LITTLE_ENDIAN).putInt(0,0x58881688).putInt(4,data.length);
         for(int i=0;i<name.length();i++)h.put(8+i,(byte)name.charAt(i));
@@ -480,7 +511,7 @@ public final class EmLteScanTest {
 
     public static void main(String[] args) throws Exception {
         phyAndRx();
-        aggregation();powers();hopping();layout();delays();
+        aggregation();powers();hopping();layout();namedFields();delays();
         partialAggregation();phyDetails();
         namedSim();
         secondaryCarrierRefresh();

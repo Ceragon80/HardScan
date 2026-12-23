@@ -568,6 +568,26 @@ final class ExpertLte {
             carrierRow("Rank"+(k+1)+" Usage",cols,null,i->rankUse(i,n));
             p.observation("rank"+(k+1)+"_use",rankUse(k),y-6*d);
         }
+        carrierRow("2 потока факт.",cols,"two_cw",i->twoCodewords(i));
+        carrierRow("CCE 1/2/4/8, %",cols,"pdcch_cce",i->cce(i));
+        carrierRow("Path Loss",cols,"path_loss",i->pathLoss(i));
+    }
+    private String twoCodewords(int i) {
+        EmLteScan.Cc e=em(i);
+        return e==null||e.twoCw==RadioState.NONE?NA:recent(e.twoCw+" %",e.dlAt);
+    }
+    private String cce(int i) {
+        EmLteScan.Cc e=em(i);
+        if(e==null||e.cce==null)return NA;
+        int sum=0;
+        for(int v:e.cce)sum+=v;
+        StringBuilder out=new StringBuilder();
+        for(int v:e.cce)out.append(out.length()==0?"":"/").append(Math.round(100f*v/sum));
+        return recent(out.toString(),e.cceAt);
+    }
+    private String pathLoss(int i) {
+        EmLteScan.Cc e=em(i);
+        return e==null||e.pathLoss==RadioState.NONE?NA:recent(e.pathLoss+" dB",e.pathLossAt);
     }
 
     private void cqiRow(int[] cols) {
