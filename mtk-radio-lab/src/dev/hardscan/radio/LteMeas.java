@@ -310,7 +310,8 @@ final class LteMeas {
         }
         boolean prachInfo = b.flag();
         j.append("\"rootSequenceIndex\":").append(b.read(10));
-        if (prachInfo) { j.append(",\"prachConfigIndex\":").append(b.read(6)); b.skip(12); }
+        int prachIndex = prachInfo ? b.read(6) : -1;
+        if (prachInfo) { j.append(",\"prachConfigIndex\":").append(prachIndex); b.skip(12); }
         if (pdsch) { j.append(",\"referenceSignalPowerDbm\":").append(b.read(7) - 60); b.read(2); }
         b.skip(21);                                                 // pusch-ConfigCommon
         if (phich) b.skip(3);
@@ -323,7 +324,7 @@ final class LteMeas {
         boolean extendedCp = b.flag();
         j.append(",\"extendedCp\":").append(extendedCp);
         if (ext) b.extensions();
-        if (rach) out.targetRach = new int[]{transMax, step, timer, window, extendedCp ? 1 : 0};
+        if (rach) out.targetRach = new int[]{transMax, step, timer, window, extendedCp ? 1 : 0, prachIndex};
         if (dedicated) j.append(",\"dedicatedPreamble\":").append(b.read(6));
         out.json.append(",\"targetRach\":{").append(j).append('}');
     }

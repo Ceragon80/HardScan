@@ -146,6 +146,7 @@ public final class ExpertLteEventsTest {
         bcch(cells,0x2d6,525,54,1010,SIB2);
         String[] now=ExpertLteEvents.capture(cells,1100).rach(0);
         same("10",now[6]);same("2 дБ",now[7]);same("64 мс",now[12]);same("10 мс",now[13]);same("эта запись",now[17]);
+        same("3",now[21]);same("2",now[3]);
 
         // A later recording on the same cell reads SIB1 only: SIB2 of that cell must survive, marked as stored.
         cells=serving(525,54,1000);
@@ -224,6 +225,7 @@ public final class ExpertLteEventsTest {
         cells.ota.record(b.array(),b.capacity(),1201);
         String[] a=ExpertLteEvents.capture(cells,1210).rach(0);
         same("3",a[6]);same("6 дБ",a[7]);same("64 мс",a[12]);same("2 мс",a[13]);same("команда хэндовера",a[17]);
+        same("7",a[21]);same("3 / 8",a[3]);
         if(!UiScreenTrace.accepts("rach_sib2_source",a[17])) throw new AssertionError(a[17]);
         java.io.StringWriter w=new java.io.StringWriter();cells.ota.flush(w,"mtk.live");
         String line=null;for(String x:w.toString().split("\n")) if(x.contains("targetRach")) line=x;
@@ -441,6 +443,36 @@ public final class ExpertLteEventsTest {
         bits.setLength(bits.length()-7);bits.append("1111110"); // 64 without its number
         same("null",String.valueOf(tree.bands(pack(bits.toString()))));
     }
+    private static void raRnti() {
+        // TS 36.211 table 5.7.1-2: 3 is subframe 1, 20 is 4, 5 is 7, 6 is 1 and 6, 15 is 9, 57 is 1, 4 and 7.
+        same("2",LteSib.raRnti(3,525));same("5",LteSib.raRnti(20,1724));same("8",LteSib.raRnti(5,3250));same("2 / 7",LteSib.raRnti(6,3048));
+        same("10",LteSib.raRnti(15,525));same("2 / 5 / 8",LteSib.raRnti(57,525));
+        for(int i:new int[]{-1,12,14,30,46,60,62,64})if(LteSib.raRnti(i,525)!=null)throw new AssertionError("index "+i);
+        if(LteSib.raRnti(3,38000)!=null)throw new AssertionError("TDD");
+        for(String v:new String[]{"2","2 / 7","2 / 5 / 8 ↺"})if(!UiScreenTrace.accepts("rach_ra_rnti",v))throw new AssertionError(v);
+    }
+    private static void textBearers() {
+        L1CellScan c=new L1CellScan();
+        java.util.Map<Integer,Long> none=new java.util.HashMap<>();
+        c.icd.dmfBearer("qci",8,0,100,1000);c.icd.dmfBearer("eps_bearer_id",5,0,166,1000);
+        c.icd.dmfBearer("qci",9,0,300,1000);c.icd.dmfBearer("eps_bearer_id",6,1,366,1000);     // the mark changed in between
+        c.icd.dmfBearer("qci",9,0,500,1000);c.icd.dmfBearer("eps_bearer_id",6,0,900,1000);     // another record
+        c.icd.dmfBearer("qci",0,0,1000,1000);c.icd.dmfBearer("eps_bearer_id",6,0,1066,1000);   // no bearer
+        same("{5=8}",c.icd.textBearers(0,none).toString());same("{}",c.icd.textBearers(1,none).toString());
+        ExpertLteEvents e=ExpertLteEvents.capture(c,1100);
+        same("8",e.sessions(0)[0][1]);same("5",e.sessions(0)[0][2]);same("Active",e.sessions(0)[0][3]);same("n/a",e.sessions(0)[0][0]);
+        none.put(5,1500L);same("{}",c.icd.textBearers(0,none).toString());
+        c.icd.dmfBearer("qci",8,0,2000,1600);c.icd.dmfBearer("eps_bearer_id",5,0,2066,1600);
+        same("{5=8}",c.icd.textBearers(0,none).toString());
+        // Beside the data connection known from Android, and a message of the network goes first.
+        String[][] rows={{"Default","n/a","n/a","Active","x","n/a","n/a"},{"Default","n/a","n/a","Active","ims","n/a","n/a"},{"n/a","n/a","n/a","n/a","n/a","n/a","n/a"}};
+        java.util.Map<Integer,Integer> text=new java.util.TreeMap<>();text.put(5,8);
+        ExpertLteEvents.textBearers(rows,2,text);
+        same("8",rows[0][1]);same("5",rows[0][2]);same("n/a",rows[1][1]);same("n/a",rows[2][1]);
+        rows[0][1]="9";ExpertLteEvents.textBearers(rows,2,text);same("9",rows[0][1]);same("n/a",rows[2][1]);
+        ota(c,0x131,0x321,3000,0x52,1,0xcd,5);
+        same("{}",c.icd.textBearers(0,c.ota.expertClosed(0)).toString());
+    }
     /** Made-up identities: on the screen, saved per SIM card, never in the journal. */
     private static void identities() throws Exception {
         NasIds.SAVED.clear();UeProfile.SUBSCRIPTION.set(0,7);UeProfile.SUBSCRIPTION.set(1,-1);
@@ -510,7 +542,7 @@ public final class ExpertLteEventsTest {
     }
 
     public static void main(String[] args) throws Exception {
-        previousAccess();reportHistory();fieldSequence();storedSib2();linkFailures();handoverSettings();dmfAttempts();rankShares();rankBeforeRrc();macFailure();profile();identities();
+        raRnti();textBearers();previousAccess();reportHistory();fieldSequence();storedSib2();linkFailures();handoverSettings();dmfAttempts();rankShares();rankBeforeRrc();macFailure();profile();identities();
         L1CellScan cells=new L1CellScan();
         ota(cells,0x2d6,0x2c2,1000,8); // UL-DCCH C1 Measurement Report
         ota(cells,0x2d7,0x2c1,1100,64); // UL-CCCH Connection Request

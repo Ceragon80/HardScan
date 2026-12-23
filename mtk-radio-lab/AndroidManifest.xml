@@ -1,4 +1,4 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="dev.hardscan.radio.lab2" android:versionCode="230" android:versionName="2.30">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="dev.hardscan.radio.lab2" android:versionCode="231" android:versionName="2.31">
  <uses-sdk android:minSdkVersion="30" android:targetSdkVersion="35"/>
  <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
  <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>

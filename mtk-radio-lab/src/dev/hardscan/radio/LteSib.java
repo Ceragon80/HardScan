@@ -156,9 +156,25 @@ final class LteSib {
             rsPower, pB, p0Pusch, alpha, p0Pucch, pagingCycle, nB, qam64 ? "да" : "нет"));
         t.append(String.format(Locale.ROOT, "\n      T300 %d, T301 %d, T310 %d, N310 %d, T311 %d, N311 %d мс/раз", t300, t301, t310, n310, t311, n311));
         if (ulEarfcn >= 0 || ulRb >= 0) t.append(" · UL ").append(ulEarfcn >= 0 ? ulEarfcn + " " : "").append(ulRb >= 0 ? ulRb + " RB" : "");
-        out.rachConfig = new int[]{transMax, step, crTimer, window, extendedCp?1:0};
+        out.rachConfig = new int[]{transMax, step, crTimer, window, extendedCp?1:0, prachIndex};
         out.text[0] = t.toString();
         out.json.append(j);
+    }
+
+    /**
+     * RA-RNTI = 1 + subframe of the preamble (TS 36.321 5.1.4), the subframes by prach-ConfigIndex (TS 36.211
+     * table 5.7.1-2, FDD): one value when the cell has one subframe, all possible ones when it has two or three.
+     */
+    static String raRnti(int index,int earfcn) {
+        if(index<0||index>63||earfcn<0||earfcn>=36000&&earfcn<65536)return null;     // TDD counts otherwise
+        String[] table={"1","4","7","1","4","7","16","27","38","147","258","369"};
+        int k=index&15;
+        String subframes=k<12?table[k]:k==15?"9":null;
+        // 48..63: the same up to 59, 60..62 are not used.
+        if(subframes==null)return null;
+        StringBuilder t=new StringBuilder();
+        for(char c:subframes.toCharArray())t.append(t.length()==0?"":" / ").append(c-'0'+1);
+        return t.toString();
     }
 
     private static String acBarring(OtaScan.Bits b) {

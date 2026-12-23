@@ -103,7 +103,8 @@ final class EmLteScan {
      * finished accesses of six captures it is 2-4 ms more than the stamp of Msg4, or of the RAR without contention.
      */
     static final class Access {
-        int earfcn,pci,reason,delay,cRnti;
+        /** preamble: ra-PreambleIndex of the last Msg1; in 11 of 11 handovers it is the one the network assigned. */
+        int earfcn,pci,reason,delay,cRnti,preamble=RadioState.NONE;
         boolean contention;
         /** ms from the start: first and last Msg1, RAR, Msg4 (NONE without contention). */
         int first,last,rar,msg4=RadioState.NONE;
@@ -128,6 +129,7 @@ final class EmLteScan {
         a.earfcn=earfcn;a.pci=pci;a.reason=frame[3413]&255;a.delay=delay;a.contention=kind==1;
         a.first=first;a.last=last;a.rar=rar;if(kind==1)a.msg4=msg4;
         a.cRnti=u16(3420);a.at=now;
+        if((u32(3352)&~63)==0)a.preamble=u32(3352);
         access[slot]=a;
         // The first frame of a recording tells of an access from before it.
         if(known)icd.emAccess(slot,a.reason,now);
@@ -136,7 +138,7 @@ final class EmLteScan {
             .append(",\"contentionBased\":").append(a.contention).append(",\"reasonCode\":").append(a.reason)
             .append(",\"beforeRecording\":").append(!known)
             .append(",\"msg1Ms\":").append(first).append(",\"msg1LastMs\":").append(last).append(",\"rarMs\":").append(rar);
-        field("msg4Ms",a.msg4);
+        field("msg4Ms",a.msg4);field("preambleIndex",a.preamble);
         pending.append("}\n");
     }
     /** On this cell, or null: C-RNTI and the rest belong to one cell. */

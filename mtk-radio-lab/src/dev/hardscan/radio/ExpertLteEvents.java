@@ -25,7 +25,7 @@ final class ExpertLteEvents {
             : java.util.Arrays.asList(Collections.unmodifiableList(cells.ota.expertSignal(0)),
             Collections.unmodifiableList(cells.ota.expertSignal(1)));
         for (int slot=0;slot<2;slot++) {
-            rach[slot] = cells==null ? new String[20] : cells.icd.expertRach(slot,now,cells.ota);
+            rach[slot] = cells==null ? new String[22] : cells.icd.expertRach(slot,now,cells.ota);
             EmLteScan.Access access = cells==null ? null : cells.em.access(slot,cells.icd.screenSince);
             DmfRach.Shown attempt = cells==null ? null : cells.icd.rachAttempt(slot);
             // The frame comes up to 1.5 s after the attempt: until then it still tells of the access before.
@@ -39,6 +39,7 @@ final class ExpertLteEvents {
                 if (r[1]==null) r[1]=EmLteScan.accessReason(access.reason);
                 r[2]=String.format("%d (0x%04X)",access.cRnti,access.cRnti);
                 r[9]=access.delay+" мс";
+                if (access.preamble!=RadioState.NONE) r[20]=access.preamble+(access.contention?"":" · выделенная");
                 if (r[10]==null) r[10]=access.contention?"Contention Based":"Contention Free";
                 if (r[11]==null) r[11]="Success";
                 r[19]="Msg1 "+(access.last>access.first?access.first+"…"+access.last:""+access.first)+" · RAR "+access.rar
@@ -97,6 +98,28 @@ final class ExpertLteEvents {
                 row[0]="Default";row[1]=Integer.toString(p.qci);row[2]=Integer.toString(p.ebi);row[3]=NasIds.date(p.wallMs).trim();
                 if(p.apn!=null)row[4]=p.apn;if(p.ambr!=null)row[5]=p.ambr;if(p.ip!=null)row[6]=p.ip;
             }
+            textBearers(sessions[slot],i,cells.icd.textBearers(slot,cells.ota.expertClosed(slot)));
+        }
+    }
+
+    /** QCI and bearer number of a connection made before the recording: the modem names them in its text. */
+    static void textBearers(String[][] rows,int used,Map<Integer,Integer> text) {
+        int data=0;
+        for(int q:text.values())if(q>5)data++;
+        for(Map.Entry<Integer,Integer> t:text.entrySet()) {
+            String qci=t.getValue().toString(),ebi=t.getKey().toString();
+            String[] row=null;boolean known=false;
+            for(int j=0;j<used;j++) {
+                known|=ebi.equals(rows[j][2]);
+                // Android names the APN of the data connection, not its bearer: only a single one can be meant.
+                if(row==null&&data==1&&t.getValue()>5&&"Default".equals(rows[j][0])&&NA.equals(rows[j][1])&&!"ims".equalsIgnoreCase(rows[j][4]))row=rows[j];
+            }
+            if(known)continue;
+            if(row==null) {
+                if(used==rows.length)continue;
+                row=rows[used++];row[3]="Active";
+            }
+            row[1]=qci;row[2]=ebi;
         }
     }
 

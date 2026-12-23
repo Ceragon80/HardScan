@@ -394,7 +394,7 @@ final class OtaScan {
                     else if (nas[1].contains("QCI")) bearers[slot].put(ebi, nas[1]);
                     if ((module == 0x131 || module == 0x132) && ebi >= 5 && ebi <= 15) {
                         Bearer old = expertBearer[slot].get(ebi);
-                        if (name.startsWith("Deactivate")) expertBearer[slot].remove(ebi);
+                        if (name.startsWith("Deactivate")) { expertBearer[slot].remove(ebi); closed.get(slot).put(ebi, nowMs); }
                         else if (nas.length>2 || old != null && ambr != null)
                             expertBearer[slot].put(ebi, new Bearer(nas.length>2 ? Integer.parseInt(nas[2]) : old.qci,
                                 name.startsWith("Modify") && old != null ? old.dedicated : name.contains("Dedicated"),
@@ -417,7 +417,7 @@ final class OtaScan {
             }
         }
         if (type == 0x321 && expertNasModule(module) && (name.equals("Attach Request") || name.equals("Detach Request") && LteNas.detachesEps(r, d, n)))
-            synchronized (recent) { expertBearer[slot].clear(); }
+            synchronized (recent) { expertBearer[slot].clear(); closed.get(slot).put(0, nowMs); }
         if (type == 0x2c4 && expertRrcModule(module) && RrcTree.shared != null) {
             String capability = RrcTree.shared.whole(type, java.util.Arrays.copyOfRange(r, d, d + n)), got = RrcTree.bandsOf(capability);
             int ports = RrcTree.ulPorts(capability);
@@ -580,6 +580,12 @@ final class OtaScan {
         Bearer(int qci, boolean dedicated, boolean active, String ambr) { this.qci = qci; this.dedicated = dedicated; this.active = active; this.ambr = ambr; }
         /** QCI 5 is the signalling bearer of IMS. */
         boolean data() { return !dedicated && qci != 5 && ambr != null; }
+    }
+
+    /** When a bearer was closed; 0 stands for all of them (attach, detach). */
+    private final java.util.List<java.util.Map<Integer, Long>> closed = java.util.Arrays.asList(new java.util.HashMap<>(), new java.util.HashMap<>());
+    java.util.Map<Integer, Long> expertClosed(int slot) {
+        synchronized (recent) { return new java.util.HashMap<>(closed.get(slot)); }
     }
 
     java.util.Map<Integer, Bearer> expertBearers(int slot) {

@@ -177,6 +177,9 @@ final class DmfTrace {
                   } else if (this.currentPs >= 0 && var3 - this.psOffset > PS_WINDOW_BYTES) {
                      this.currentPs = -1;
                   }
+                  if (this.live && (var21.equals("qci") || var21.equals("eps_bearer_id"))) {
+                     this.cells.icd.dmfBearer(var21, var7, this.currentPs, var3 + var25.start(), this.elapsedClock.getAsLong());
+                  }
                   int dataPs = this.dataPs;
                   if (dataPs >= 0 && this.currentPs >= 0 && this.currentPs != dataPs
                      && CELL_FIELDS.matcher(var21).matches()) {

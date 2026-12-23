@@ -219,7 +219,7 @@ public final class EmLteScanTest {
     private static ByteBuffer access(int earfcn,int pci,int module,int start,int kind,int result,int reason,int delay,int first,int last,int rar,int msg4) {
         return report(earfcn,pci,9,1).putInt(8,module).put(3328,(byte)kind).put(3329,(byte)result).putInt(3356,start).putInt(3364,delay)
             .putInt(3372,start+first).putInt(3388,start+last).putInt(3396,start+rar).putInt(3404,start+msg4)
-            .put(3412,(byte)1).put(3413,(byte)reason).putShort(3420,(short)0x1234);
+            .putInt(3352,53).put(3412,(byte)1).put(3413,(byte)reason).putShort(3420,(short)0x1234);
     }
     private static void delays() throws IOException {
         L1CellScan c=new L1CellScan();
@@ -229,6 +229,7 @@ public final class EmLteScanTest {
         String[] r=s.expertEvents.rach(0);
         check(r[9].equals("82 мс")&&r[10].equals("Contention Based")&&r[1].equals("Connection Request")&&r[2].equals("4660 (0x1234)")
             &&r[19].equals("Msg1 17…57 · RAR 61 · Msg4 79 мс"),"access of SIM1 "+java.util.Arrays.toString(r));
+        check(r[20].equals("53")&&UiScreenTrace.accepts("rach_preamble_index",r[20])&&UiScreenTrace.accepts("rach_preamble_index","53 · выделенная"),"preamble");
         check(s.expertEvents.rach(1)[9].equals("n/a"),"not of SIM2");
         check(UiScreenTrace.accepts("rach_access_delay",r[9])&&"82 мс".equals(ExpertLteTest.paint(s,0,1).samples.get("rach_access_delay")),"screen and journal");
         // Handover without contention: Msg4 stamp is of the access before.

@@ -955,12 +955,15 @@ final class ExpertLte {
         grid(new String[]{"Последний RLF · эта SIM"},new String[]{at(a,18)},null,44);
         p.observation("rach_last_rlf",at(a,18),y-13*d);
         pair("C-RNTI",at(a,2),"RA-RNTI",at(a,3));
+        p.observation("rach_ra_rnti",at(a,3),y-11*d);
         pair("Initial Tx Power",at(a,4),"Current Tx Power",at(a,5));
         p.observation("rach_initial_power",at(a,4),y-11*d); p.observation("rach_current_power",at(a,5),y-11*d);
         pair("Max Preambles",at(a,6),"Preamble Step",at(a,7));
         p.observation("rach_max_preambles",at(a,6),y-11*d); p.observation("rach_power_step",at(a,7),y-11*d);
         pair("Preamble TX Count · MAC",at(a,8),"Access Delay",at(a,9));
         p.observation("rach_preambles",at(a,8),y-11*d); p.observation("rach_access_delay",at(a,9),y-11*d);
+        pair("Preamble Index",at(a,20),"PRACH Config Index",at(a,21));
+        p.observation("rach_preamble_index",at(a,20),y-11*d); p.observation("rach_prach_config",at(a,21),y-11*d);
         grid(new String[]{"Этапы доступа от начала"},new String[]{at(a,19)},null,44);
         grid(new String[]{"Type"},new String[]{at(a,10)},null,44);
         p.observation("rach_type",at(a,10),y-11*d);

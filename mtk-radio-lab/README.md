@@ -1,5 +1,9 @@
-# MTK Radio Lab 2.30 · Radio Lab 2
+# MTK Radio Lab 2.31 · Radio Lab 2
 Тестовый регистратор LTE/NR для Android 11+. Пакет `dev.hardscan.radio.lab2`.
+
+## 2.31 · RA-RNTI, номер преамбулы, QCI
+
+На экране RACH появились RA-RNTI, Preamble Index и PRACH Config Index. QCI и BearerID видны и для соединения, созданного до подключения к модему. [Подробности](docs/lte-231-ra-rnti-preamble-qci.md).
 
 ## 2.30 · Сохранение файлов при подключённом модеме
 
