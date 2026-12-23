@@ -668,6 +668,16 @@ final class ExpertLte {
         carrierRow("Throughput",cols,null,i->ulField(i,4));
         carrierRow("PHICH NACK",cols,"phich_nack",i->phich(i,true));
         carrierRow("ACK / NACK · 5 с",cols,"phich_counts",i->phich(i,false));
+        EmLteScan.Mac m=events().mac(slot);
+        if(m==null)return;
+        boolean here=events().shown(m.phichAt)&&m.earfcn==s.earfcn&&m.pci==s.pci;
+        String counts=here?recent(m.sr[0]+" / "+m.sr[2]+" / "+m.sr[3],m.phichAt):NA;
+        String each=here&&m.sr[0]>0?recent(String.format(Locale.ROOT,"%.1f",(double)m.sr[1]/m.sr[0]),m.phichAt):NA;
+        String period=here&&m.srPeriod>0?m.srPeriod+" мс":NA;
+        row("SR: запр./ответ/сбой",counts);p.observation("sr_counts",counts,y-8*d);
+        row("SR: передач на запрос",each);p.observation("sr_tx",each,y-8*d);
+        row("SR: период",period);p.observation("sr_period",period,y-8*d);
+        row("SR: сбоев за замер",Integer.toString(m.srFailed));p.observation("sr_failed",Integer.toString(m.srFailed),y-8*d);
     }
 
     private void caSummary() {
@@ -974,10 +984,10 @@ final class ExpertLte {
             for(RadioState.Point q:points) {
                 if(q.ms<now-60000||q.ms>now)continue;
                 double value=speed?(!q.lte?-1:k==0?q.dl:q.ul):q.rf[first+k];
-                if(value==RadioState.NONE||speed&&value<0){lastT=-1;continue;}
+                if(value==RadioState.NONE||speed&&value<0)continue;
                 float x=(float)(20*d+(w-30*d)*(q.ms-(now-60000))/60000);
                 float yy=(float)(top+height*(1-(Math.max(min,Math.min(hi,value))-min)/(hi-min)));
-                if(lastT>=0&&q.ms-lastT<=2200) {
+                if(lastT>=0&&q.ms-lastT<=RadioState.JOIN_MS) {
                     p.line(lastX,lastY,x,lastY,1.3f*d,colors[k]);p.line(x,lastY,x,yy,1.3f*d,colors[k]);
                 } else p.rect(x-d,yy-d,x+d,yy+d,d,colors[k]);
                 lastX=x;lastY=yy;lastT=q.ms;any=true;

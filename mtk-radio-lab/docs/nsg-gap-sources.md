@@ -66,6 +66,7 @@ ICD 0x7006, 0x7082, 0x700A, 0x700D, 0x7014, 0x7581, 0x7582 отсутствую�
 | Dedicated Mode, CA Matrix UL | доли модуляций UL | DSP `0x19f8`, сделано в 2.21 |
 | CA Matrix UL | Antennas | UE Capability, сделано в 2.29 ([подробности](lte-229-ul-antennas-hopping.md)) |
 | Шапка, Cell Configurations | TAC, ECellID, PLMN, полоса | ICD `0x5c401`, EM 16680 и 16794 (2.36), MIPC, Android ([подробности](lte-236-identity-mac.md)) |
+| CA Matrix UL | SR: запросы, передачи, сбои, период | EM 16715, сделано в 2.37 ([подробности](lte-237-charts-sr.md)) |
 | CA Matrix UL | Hopping | EM 16735, UL-блок +52, сделано в 2.32 ([подробности](lte-232-hopping-layout.md)) |
 | Cell Configurations | AMBR, список диапазонов телефона | ESM NAS и UE EUTRA Capability, сделано в 2.22 ([подробности](lte-222-ambr-bands-antennas.md)) |
 | Cell Configurations, EUTRA Sessions | GUTI, TMSI, APN, IP, P-CSCF, IMSI | NAS и Android, сделано в 2.23 ([подробности](lte-223-identity.md)) |

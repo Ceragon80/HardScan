@@ -322,6 +322,43 @@ public final class EmLteScanTest {
         send(c,rac(243,4,0x123457,0x4321),4010);
         check(RadioState.update(c,null,0,4020).sims[0].eci==RadioState.NONE,"identity known for another cell");
     }
+    private static ByteBuffer requests(int raised,int sent,int ok,int failed) {
+        return report(3048,432,9,1).putInt(8,714).put(3262,(byte)1).put(3263,(byte)20)
+            .putInt(3572,raised).putInt(3576,sent).putInt(3580,ok).putInt(3584,failed);
+    }
+    private static void schedulingRequests() throws IOException {
+        L1CellScan c=new L1CellScan();
+        cc(c,1,3048,432,1000);
+        send(c,requests(8655,11584,8363,270),1010);
+        send(c,requests(8659,11650,8366,271),1500);
+        ExpertLteTest.Painter p=ExpertLteTest.paint(RadioState.update(c,null,1,1510),1,4);
+        check("4 / 3 / 1".equals(p.samples.get("sr_counts"))&&"16.5".equals(p.samples.get("sr_tx"))
+            &&"20 мс".equals(p.samples.get("sr_period"))&&"1".equals(p.samples.get("sr_failed")),"SR "+p.samples);
+        for(String[] v:new String[][]{{"sr_counts","4 / 3 / 1"},{"sr_tx","16.5"},{"sr_period","20 мс"},{"sr_failed","1"}})
+            check(UiScreenTrace.accepts(v[0],v[1]),"journal "+v[0]);
+        send(c,requests(2,2,2,0),2000);
+        check(c.em.mac(1).srFailed==1&&c.em.mac(1).sr[0]==0,"counters started anew");
+        cc(c,1,3048,433,2100);
+        p=ExpertLteTest.paint(RadioState.update(c,null,1,2110),1,4);
+        check("n/a".equals(p.samples.get("sr_counts")),"another cell");
+    }
+    /** The screen is closed for 19 s while the reader goes on; power comes from the EM frame. */
+    private static void chartHistory() throws IOException {
+        RadioState.reset();
+        L1CellScan c=new L1CellScan();
+        RadioState.Snap last=null;
+        for(int t=1000;t<=31000;t+=1000) {
+            cc(c,0,700,9,t);
+            send(c,phy(700,9,6,3,0,true).putInt(8,774).putShort(1188,(short)11).putShort(1192,(short)1),t+10);
+            last=RadioState.update(c,null,0,t+20);
+            if(t<9000||t>28000)RadioState.merge(last,null,0,t+30);
+        }
+        java.util.List<RadioState.Point> h=RadioState.merge(last,null,0,31040).history[0];
+        check(h.size()==31,"points "+h.size());
+        for(int i=1;i<h.size();i++)check(h.get(i).ms-h.get(i-1).ms==1000&&h.get(i).rf[0]!=RadioState.NONE,"no gap");
+        check(h.get(30).rf[6]==11,"PUSCH power "+h.get(30).rf[6]);
+        RadioState.reset();
+    }
     private static ByteBuffer counters(int module,int nack,int ack,int hoStart,int hoEnd,int sum,int count,int on,int active) {
         return report(3048,432,9,1).putInt(8,module).putInt(3508,nack).putInt(3512,ack).putInt(3552,ack/2).putInt(3596,hoStart).putInt(3604,hoEnd)
             .putInt(3724,sum).putInt(3732,count).putInt(3740,on).putInt(3748,active);
@@ -600,7 +637,7 @@ public final class EmLteScanTest {
 
     public static void main(String[] args) throws Exception {
         phyAndRx();
-        aggregation();powers();hopping();layout();namedFields();servingCell();registration();macCounters();delays();
+        aggregation();powers();hopping();layout();namedFields();servingCell();registration();macCounters();schedulingRequests();chartHistory();delays();
         partialAggregation();phyDetails();
         namedSim();
         secondaryCarrierRefresh();

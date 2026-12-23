@@ -11,6 +11,8 @@ import java.util.List;
 final class RadioState {
     static final int NONE = Integer.MIN_VALUE;
     static final int HISTORY = 180;
+    /** Two measurements of a chart are joined when no longer apart: the modem skips some around a cell change. */
+    static final long JOIN_MS = 5000;
 
     static final class DlRow {
         final long at, bps, bler, ibler, tb;
@@ -152,6 +154,10 @@ final class RadioState {
             for(Carrier c:m.carriers)if(c.primary&&c.measuredUntil>0&&now<=c.measuredUntil)rf[7]=rxDifference(c.rxPower);
             if(m.tx!=null&&m.tx.puschAt>0&&m.tx.puschAt>=m.displaySince&&now>=m.tx.puschAt&&now-m.tx.puschAt<=3000)
                 rf[6]=m.tx.pusch;
+            else if(m.emPhy!=null&&m.emPhy.cc[0]!=null&&m.emPhy.cc[0].ul) {
+                EmLteScan.Power q=m.emPhy.cc[0].pusch;
+                if(q.at>0&&q.at>=m.displaySince&&now>=q.at&&now-q.at<=3000)rf[6]=q.dbm;
+            }
         }
         private static int rxValue(String values,int rx) {
             String[] a=values==null?new String[0]:values.split(" / ");
@@ -429,6 +435,9 @@ final class RadioState {
                     s.metadata[slot] = a;
             }
         }
+        // The reader keeps the points of the modem also while the screen is closed or another app is open.
+        if (s.fromModem) for (int slot = 0; slot < 2; slot++) for (Point p : modem.history[slot]) if (p.ms <= nowMs) s.history[slot].add(p);
+        if (s.fromModem) return s;
         boolean second = uiLastMs < 0 || nowMs - uiLastMs >= 900 || nowMs < uiLastMs;
         for (int slot = 0; slot < 2; slot++) {
             List<Point> h = uiHist[slot];

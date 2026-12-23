@@ -316,12 +316,15 @@ final class EmLteScan {
 
     /**
      * Counters and stamps of 16715 that tell something only by their change; a new object with every frame.
-     * phich: NACK and ACK of the PCell, then of the uplink SCell, over the last 5 s on this cell.
+     * phich: NACK and ACK of the PCell, then of the uplink SCell, over the last 5 s on this cell;
+     * sr: scheduling requests raised, sent on PUCCH, answered and given up, over the same time.
      */
     static final class Mac {
         int earfcn,pci;
-        final int[] phich=new int[4];
+        final int[] phich=new int[4],sr=new int[4];
         long phichAt;
+        /** Period of the SR resource, ms; 0 without one. Requests given up since the start. */
+        int srPeriod,srFailed;
         /** Handover command to its random access done, by the modem's clock. */
         int handover=RadioState.NONE;
         long handoverAt;
@@ -331,7 +334,7 @@ final class EmLteScan {
     }
     private final Mac[] mac=new Mac[2];
     private final java.util.List<java.util.ArrayDeque<int[]>> phich=java.util.Arrays.asList(new java.util.ArrayDeque<>(),new java.util.ArrayDeque<>());
-    private final long[] phichPrev=new long[2], hoStart={-1,-1}, scellSum={-1,-1}, scellOn={-1,-1};
+    private final long[] hoStart={-1,-1}, scellSum={-1,-1}, scellOn={-1,-1};
     private final int[] scellCnt=new int[2];
     Mac mac(int slot) { return mac[slot]; }
 
@@ -341,16 +344,18 @@ final class EmLteScan {
         boolean known=old!=null;
         if(known) {
             a.handover=old.handover;a.handoverAt=old.handoverAt;a.scellDelay=old.scellDelay;a.scellDelayAt=old.scellDelayAt;
-            a.scellActive=old.scellActive;a.scellActiveAt=old.scellActiveAt;a.scellCount=old.scellCount;
+            a.scellActive=old.scellActive;a.scellActiveAt=old.scellActiveAt;a.scellCount=old.scellCount;a.srFailed=old.srFailed;
         }
         java.util.ArrayDeque<int[]> q=phich.get(slot);
-        int[] c={u32(3508),u32(3512),u32(3548),u32(3552),(int)now},last=q.peekLast();
-        if(!known||old.earfcn!=earfcn||old.pci!=pci||last==null||now-last[4]>5000)q.clear();
-        else for(int k=0;k<4;k++)if(c[k]-last[k]<0) { q.clear();break; }
+        int[] c={u32(3508),u32(3512),u32(3548),u32(3552),u32(3572),u32(3576),u32(3580),u32(3584),(int)now},last=q.peekLast();
+        if(!known||old.earfcn!=earfcn||old.pci!=pci||last==null||now-last[8]>5000)q.clear();
+        else for(int k=0;k<8;k++)if(c[k]-last[k]<0) { q.clear();break; }
         q.add(c);
-        while(q.size()>2&&now-q.peekFirst()[4]>5000)q.removeFirst();
+        while(q.size()>2&&now-q.peekFirst()[8]>5000)q.removeFirst();
         int[] first=q.peekFirst();
-        for(int k=0;k<4;k++)a.phich[k]=c[k]-first[k];
+        for(int k=0;k<4;k++) { a.phich[k]=c[k]-first[k];a.sr[k]=c[k+4]-first[k+4]; }
+        a.srPeriod=frame[3263]&255;
+        if(last!=null&&c[7]-last[7]>0&&c[7]-last[7]<1000)a.srFailed+=c[7]-last[7];
         if(q.size()>1)a.phichAt=now;
 
         // The end stamp is still that of the handover before while a new one runs.
@@ -377,6 +382,12 @@ final class EmLteScan {
             pending.append("{\"source\":\"%SRC%.lte_em_phich\",\"sim\":").append(slot+1).append(",\"elapsedMs\":").append(now)
                 .append(",\"nack\":").append(c[0]).append(",\"ack\":").append(c[1]).append(",\"nackScell\":").append(c[2])
                 .append(",\"ackScell\":").append(c[3]).append("}\n");
+        if(known&&last!=null&&(c[4]!=last[4]||c[5]!=last[5]||c[6]!=last[6]||c[7]!=last[7]))srJournal(slot,now,c);
+    }
+    private void srJournal(int slot,long now,int[] c) {
+        pending.append("{\"source\":\"%SRC%.lte_em_sr\",\"sim\":").append(slot+1).append(",\"elapsedMs\":").append(now)
+            .append(",\"requests\":").append(c[4]).append(",\"sent\":").append(c[5]).append(",\"success\":").append(c[6])
+            .append(",\"failed\":").append(c[7]).append(",\"periodMs\":").append(frame[3263]&255).append("}\n");
     }
     private void event(int slot,long now,String name,int value) {
         pending.append("{\"source\":\"%SRC%.lte_em_mac_event\",\"sim\":").append(slot+1).append(",\"elapsedMs\":").append(now)
