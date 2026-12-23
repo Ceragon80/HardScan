@@ -115,7 +115,8 @@ final class RadioGraphView extends View implements GraphPainter {
         int width = MeasureSpec.getSize(w);
         canvas = null;
         // ScrollView measures a page shorter than itself again with its own height.
-        float height = render(width, MeasureSpec.getMode(h) == MeasureSpec.EXACTLY ? MeasureSpec.getSize(h) : 0);
+        int screen = MeasureSpec.getMode(h) == MeasureSpec.EXACTLY ? MeasureSpec.getSize(h) : 0;
+        float height = Math.max(screen, render(width, screen));
         // Keep the scroll range across gaps, without retaining any previous readings.
         if (!resetScroll && getParent() instanceof android.widget.ScrollView) {
             View scroll = (View)getParent();
@@ -134,7 +135,7 @@ final class RadioGraphView extends View implements GraphPainter {
         try {
             canvas = c;
             rows.clear();
-            c.drawColor(RadioGraph.BG);
+            c.drawColor(expert>=0?ExpertLte.BG:RadioGraph.BG);
             render(getWidth(), getHeight());
             if(displayed!=null) writeScreen(audit);
         } finally {
