@@ -14,6 +14,7 @@ final class ExpertLteEvents {
     private final String[][][] r9=new String[2][R9_ROWS][3], r11=new String[2][R11_ROWS][5];
     private final String[][][] sessions = new String[2][3][7];
     private final List<List<LteSignal>> signaling;
+    private final String[][] profile=new String[2][2];
 
     private ExpertLteEvents(L1CellScan cells,long now) {
         signaling = cells==null ? java.util.Arrays.asList(Collections.emptyList(), Collections.emptyList())
@@ -27,13 +28,17 @@ final class ExpertLteEvents {
             fill(r9[slot],cells,OtaScan.RACH_R9,slot,now);
             fill(r11[slot],cells,OtaScan.RACH_R11,slot,now);
             if(cells==null) continue;
+            profile[slot]=cells.ota.expertProfile(slot);
             int i=0;
-            for (Map.Entry<Integer,Integer> bearer:cells.ota.expertBearers(slot).entrySet()) {
+            for (Map.Entry<Integer,OtaScan.Bearer> bearer:cells.ota.expertBearers(slot).entrySet()) {
                 if (i==sessions[slot].length) break;
                 String[] row=sessions[slot][i++];
-                row[1]=Integer.toString(bearer.getValue());
+                OtaScan.Bearer b=bearer.getValue();
+                row[0]=b.dedicated?"Dedicated":"Default";
+                row[1]=Integer.toString(b.qci);
                 row[2]=Integer.toString(bearer.getKey());
-                // Activation/modify requests do not prove the context is active, nor its APN, AMBR or IP.
+                row[3]=b.active?"Active":"Active Pending"; // Active only after the phone's Accept.
+                if(b.ambr!=null)row[5]=b.ambr;
             }
         }
     }
@@ -66,6 +71,10 @@ final class ExpertLteEvents {
         for(int i=0;i<rows.length;i++) rows[i]=rows[i].clone();
         return rows;
     }
+
+    /** AMBR of the data bearer and bands of the phone, null when unknown. */
+    String ambr(int slot) { return profile[slot][0]; }
+    String bands(int slot) { return profile[slot][1]; }
 
     /** Newest first. */
     List<LteSignal> signaling(int slot) { return signaling.get(slot); }

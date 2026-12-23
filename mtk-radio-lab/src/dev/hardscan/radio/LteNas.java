@@ -59,6 +59,56 @@ final class LteNas {
             :new String[]{j.toString(), t.toString()};
     }
 
+    /** APN-AMBR (9.9.4.2) of an activation or modification: {downlink, uplink} in kbit/s, or null. */
+    static long[] ambr(byte[] r, int d, int n) {
+        int end = d + n, o = d + 3;
+        if (n < 3 || end > r.length || (r[d] & 15) != 2) return null;
+        int type = r[d + 2] & 255;
+        if (type == 0xc1) for (int i = 0; i < 3; i++) {              // EPS QoS, APN and PDN address: skipped, never output
+            if (o >= end) return null;
+            o += 1 + (r[o] & 255);
+        } else if (type != 0xc9) return null;
+        while (o + 1 < end) {
+            int iei = r[o] & 255;
+            if (iei >= 0x80) { o++; continue; }
+            if (iei == 0x58 || iei == 0x32) { o += 2; continue; }    // ESM cause, LLC SAPI
+            if (iei >= 0x78) {                                       // TLV-E
+                if (o + 2 >= end) return null;
+                o += 3 + ((r[o + 1] & 255) << 8 | r[o + 2] & 255);
+                continue;
+            }
+            int len = r[o + 1] & 255, v = o + 2;
+            if (v + len > end) return null;
+            if (iei == 0x5e) {
+                if (len < 2) return null;
+                long dl = ambrRate(r[v] & 255, len >= 4 ? r[v + 2] & 255 : 0, len >= 6 ? r[v + 4] & 255 : 0),
+                    ul = ambrRate(r[v + 1] & 255, len >= 4 ? r[v + 3] & 255 : 0, len >= 6 ? r[v + 5] & 255 : 0);
+                return dl < 0 || ul < 0 ? null : new long[]{dl, ul};
+            }
+            o = v + len;
+        }
+        return null;
+    }
+
+    /** Octet 3/4, extended (100 kbit/s, then 1 and 2 Mbit/s steps up to 256) and extended-2 (256 Mbit/s steps); -1 reserved. */
+    static long ambrRate(int base, int ext, int ext2) {
+        if (base == 0 || ext > 0xfa || ext2 == 0xff) return -1;
+        long v = ext == 0 ? rate(base) : ext <= 0x4a ? 8600 + 100L * ext : ext <= 0xba ? 1000L * (16 + ext - 0x4a) : 1000L * (128 + 2 * (ext - 0xba));
+        return v + 256000L * ext2;
+    }
+
+    static String ambrText(long[] v) { return speed(v[0]) + " / " + speed(v[1]); }
+    private static String speed(long kbps) {
+        return kbps < 1000 ? kbps + " kbps" : new java.math.BigDecimal(kbps).movePointLeft(3).stripTrailingZeros().toPlainString() + " Mbps";
+    }
+
+    /** False for an IMSI detach, which leaves the EPS bearers alone. The phone's request carries its identity and is longer. */
+    static boolean detachesEps(byte[] r, int d, int n) {
+        int h = (r[d] & 255) >> 4, o = d + (h >= 1 && h <= 4 ? 6 : 0);
+        if (o + 3 > d + n) return true;
+        return (r[o + 2] & 7) != (d + n - o > 6 ? 2 : 3);
+    }
+
     /** Bit rate (9.9.4.3, octets 4–7): 1–63 kbps, 64–568 in 8 kbps steps, 576–8640 in 64 kbps steps; 0xff = 0. */
     static int rate(int v) {
         if (v == 0 || v == 0xff) return 0;

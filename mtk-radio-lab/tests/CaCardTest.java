@@ -46,6 +46,26 @@ public class CaCardTest {
         RadioGraph.draw(p,s,392,1,null);
         if(!expected.equals(actual.toString()))throw new AssertionError(expected+" vs "+actual);
     }
+    /** 0x415f: four antennas; -140, -145 and SINR -20 on every antenna mean no measurement. */
+    static void antennas(){
+        scan=new IcdScan();
+        ByteBuffer b=frame(0x415f,0).putShort(76,(short)21).putInt(80,1724).putShort(244,(short)-90).putShort(248,(short)4);
+        int[] rsrp={-91,-90,-102,-95},rssi={-80,-81,-92,-85};
+        for(int i=0;i<4;i++)b.putShort(390+2*i,(short)rsrp[i]).putShort(382+2*i,(short)rssi[i]).putShort(398+2*i,(short)(3+i));
+        send(b,1000);
+        RadioState.Carrier c=snap(1100).sims[0].carriers.get(0);
+        if(!"-91 / -90 / -102 / -95".equals(c.rxPower)||!"3 / 4 / 5 / 6".equals(c.rxSinr)||ExpertLte.antennaCount(c.rxPower)!=4)throw new AssertionError(c.rxPower+" "+c.rxSinr);
+        b.putShort(394,(short)-145).putShort(396,(short)-145);
+        for(int i=0;i<4;i++)b.putShort(398+2*i,(short)-20);
+        send(b,1200);
+        c=snap(1300).sims[0].carriers.get(0);
+        if(!"-91 / -90 / — / —".equals(c.rxPower)||!"-80 / -81 / — / —".equals(c.rxRssi)||c.rxSinr!=null||c.sinr!=4)throw new AssertionError(c.rxPower+" "+c.rxRssi+" "+c.rxSinr);
+        for(int i=0;i<4;i++)b.putShort(390+2*i,(short)-140);
+        b.putShort(248,(short)-20);
+        send(b,1400);
+        c=snap(1500).sims[0].carriers.get(0);
+        if(c.rxPower!=null||c.rsrp!=-90||c.sinr!=RadioState.NONE)throw new AssertionError("filled antennas "+c.rxPower+" "+c.sinr);
+    }
     static void exports() throws Exception {
         scan=new IcdScan();
         dl(0,1,0,0,0,1);dl(0,1,1,-1,0,2);dl(0,0,1,0,1023,3);
@@ -833,7 +853,7 @@ public class CaCardTest {
     }
 
     public static void main(String[] args) throws Exception {
-        unassigned();
+        unassigned();antennas();
         txPower();bsr();mcsTable();dspMcs();
         pdschImport();
         imports();

@@ -92,6 +92,36 @@ final class RrcTree {
         return out.toString();
     }
 
+    /** Set when a recording starts: the decoder has no access to the assets. */
+    static volatile RrcTree shared;
+
+    /** "1,3,7,…,66" of UE-EUTRA-Capability, or null. A band above 64 is written as 64 with its number in the v9e0 list. */
+    String bands(byte[] capability) {
+        String text=text(0x2c4,capability);
+        if(text==null)return null;
+        List<Integer> bands=new ArrayList<>();
+        Map<Integer,Integer> above=new HashMap<>();
+        int part=0,index=-1,announced=-1;
+        for(String line:text.split("\n")) {
+            String s=line.trim();
+            if(s.startsWith("supportedBandListEUTRA: ")&&announced<0) {
+                part=1;announced=Integer.parseInt(s.substring(24).split(" ")[0]);
+            } else if(s.startsWith("supportedBandListEUTRA-v9e0: "))part=2;
+            else if(s.startsWith("[")&&s.endsWith("]"))index=Integer.parseInt(s.substring(1,s.length()-1));
+            else if(part==1&&s.startsWith("bandEUTRA: "))bands.add(Integer.parseInt(s.substring(11)));
+            else if(part==2&&s.startsWith("bandEUTRA-v9e0: "))above.put(index,Integer.parseInt(s.substring(16)));
+            else if(!s.startsWith("halfDuplex"))part=0;
+        }
+        if(bands.isEmpty()||bands.size()!=announced)return null;
+        java.util.TreeSet<Integer> all=new java.util.TreeSet<>();
+        for(int i=0;i<bands.size();i++) {
+            Integer band=bands.get(i)==64?above.get(i):bands.get(i);
+            if(band==null)return null;
+            all.add(band);
+        }
+        return all.toString().replaceAll("[\\[\\] ]","");
+    }
+
     static boolean hidden(String name) { return PRIVATE.matcher(name).find(); }
 
     private final class Reader {

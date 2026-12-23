@@ -47,6 +47,8 @@ final class SibCache {
         changedMs = e.wallMs;
     }
 
+    static void changed() { changedMs = System.currentTimeMillis(); }
+
     /** Saves at most every 30 s while recording when something changed, so a killed app loses little. */
     static void saveIfDue(File dir) {
         if (changedMs > savedMs && System.currentTimeMillis() - savedMs >= 30000) save(dir);
@@ -72,6 +74,9 @@ final class SibCache {
             Map<String, TreeMap<Integer, GsmSysInfo.Si2quater>> si2q = (Map<String, TreeMap<Integer, GsmSysInfo.Si2quater>>) in.readObject();
             for (Map.Entry<String, Lte> e : lte.entrySet()) LTE.putIfAbsent(e.getKey(), e.getValue());
             for (Map.Entry<String, TreeMap<Integer, GsmSysInfo.Si2quater>> e : si2q.entrySet()) GsmIdleScan.SI2Q_CACHE.putIfAbsent(e.getKey(), e.getValue());
+            try {
+                for (Map.Entry<Integer, UeProfile> e : ((Map<Integer, UeProfile>) in.readObject()).entrySet()) UeProfile.SAVED.putIfAbsent(e.getKey(), e.getValue());
+            } catch (java.io.EOFException e) { /* Written before 2.22. */ }
             loadStatus = "загружен " + f.length() + " байт" + restored;
         } catch (Exception | LinkageError e) {
             loadStatus = "ошибка чтения: " + e;            // an old or damaged file: start afresh
@@ -85,6 +90,7 @@ final class SibCache {
             Map<String, TreeMap<Integer, GsmSysInfo.Si2quater>> si2q = new HashMap<>();
             for (Map.Entry<String, TreeMap<Integer, GsmSysInfo.Si2quater>> e : GsmIdleScan.SI2Q_CACHE.entrySet()) si2q.put(e.getKey(), new TreeMap<>(e.getValue()));
             out.writeObject(si2q);
+            out.writeObject(new HashMap<>(UeProfile.SAVED));
         } catch (Exception | LinkageError e) {
             tmp.delete();
             saveStatus = "ошибка записи: " + e;

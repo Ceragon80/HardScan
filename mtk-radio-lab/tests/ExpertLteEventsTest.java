@@ -382,8 +382,60 @@ public final class ExpertLteEventsTest {
             if(RrcTree.hidden(v))throw new AssertionError(v);
     }
 
+    /** AMBR, bearer state and phone bands; the rate octets are those of the captures of 23.12.2026, the APN is made up. */
+    private static void profile() throws Exception {
+        same("256 Mbps / 256 Mbps",LteNas.ambrText(new long[]{LteNas.ambrRate(0xfe,0xfa,0),LteNas.ambrRate(0xfe,0xfa,0)}));
+        same("1660 Mbps / 2000 Mbps",LteNas.ambrText(new long[]{LteNas.ambrRate(0xfe,0xb6,6),LteNas.ambrRate(0xfe,0xe2,7)}));
+        same("8.7 Mbps / 128 kbps",LteNas.ambrText(new long[]{LteNas.ambrRate(0xfe,1,0),LteNas.ambrRate(0x48,0,0)}));
+        if(LteNas.ambrRate(0,0,0)!=-1||LteNas.ambrRate(0xfe,0xfb,0)!=-1)throw new AssertionError("reserved rates");
+        java.util.Arrays.asList(5,6).forEach(UeProfile.SAVED::remove);
+        UeProfile.SUBSCRIPTION.set(0,5);UeProfile.SUBSCRIPTION.set(1,-1);
+        L1CellScan cells=new L1CellScan();
+        int[] data={0x52,1,0xc1,1,8,2,1,0x78,5,1,10,0,0,1,0x5d,1,0,0x32,3,0x84,0x34,1,0,0x5e,4,0xfe,0xfe,0xfa,0xfa,0x58,0x32,0x27,1,0x80};
+        ota(cells,0x131,0x321,1000,data);
+        ota(cells,0x131,0x321,1100,0x62,2,0xc1,1,5,2,1,0x79,5,1,10,0,0,2,0x5e,6,0xfe,0xfe,0xc2,0xc2,1,1); // IMS
+        ExpertLteEvents e=ExpertLteEvents.capture(cells,1200);
+        same("Default",e.sessions(0)[0][0]);same("Active Pending",e.sessions(0)[0][3]);
+        same("256 Mbps / 256 Mbps",e.sessions(0)[0][5]);same("400 Mbps / 400 Mbps",e.sessions(0)[1][5]);
+        same("n/a",e.sessions(0)[0][4]);same("n/a",e.sessions(0)[0][6]);
+        same("256 Mbps / 256 Mbps",e.ambr(0));
+        ota(cells,0x131,0x321,1300,0x52,0,0xc2);
+        same("Active",ExpertLteEvents.capture(cells,1400).sessions(0)[0][3]);
+        ota(cells,0x14f,0x321,1500,7,0x45,0x0a,11,1,2,3,4,5,6,7,8,9,10,11); // IMSI detach only
+        same("8",ExpertLteEvents.capture(cells,1600).sessions(0)[0][1]);
+        ota(cells,0x14f,0x321,1700,7,0x45,0x09,11,1,2,3,4,5,6,7,8,9,10,11);
+        e=ExpertLteEvents.capture(cells,1800);
+        same("n/a",e.sessions(0)[0][1]);
+        if(!e.ambr(0).matches("256 Mbps / 256 Mbps ↺ \\d\\d\\.\\d\\d")||!UiScreenTrace.accepts("ambr",e.ambr(0)))throw new AssertionError(e.ambr(0));
+        // Another recording: the same card has the saved value, another card and an unknown one have none.
+        cells=new L1CellScan();
+        if(ExpertLteEvents.capture(cells,1).ambr(0)==null)throw new AssertionError("saved AMBR");
+        UeProfile.SUBSCRIPTION.set(0,6);
+        if(ExpertLteEvents.capture(cells,2).ambr(0)!=null)throw new AssertionError("AMBR of another card");
+        UeProfile.SUBSCRIPTION.set(0,-1);
+        if(ExpertLteEvents.capture(cells,3).ambr(0)!=null)throw new AssertionError("AMBR of an unknown card");
+        for(int cut=3;cut<data.length;cut++) { // a cut message never gives a rate that is not in it
+            byte[] b=new byte[cut];for(int i=0;i<cut;i++)b[i]=(byte)data[i];
+            long[] v=LteNas.ambr(b,0,cut);
+            if(v!=null&&(v[0]!=256000||v[1]!=256000))throw new AssertionError("cut "+cut);
+        }
+        // UE-EUTRA-Capability up to the band list: rel15, category 4, ROHC, PHY, then bands 1, 7 and 20.
+        RrcTree tree=new RrcTree(new java.io.FileInputStream("assets/lte_rrc.bin"));
+        StringBuilder bits=new StringBuilder("0"+"0"+"0111"+"011"+"0"+"0"+"000000000"+"00"+"000010");
+        for(int band:new int[]{1,7,20})bits.append(String.format("%6s",Integer.toBinaryString(band-1)).replace(' ','0')).append('0');
+        same("1,7,20",tree.bands(pack(bits.toString())));
+        same("null",String.valueOf(tree.bands(pack(bits.substring(0,bits.length()-9))))); // the list is not complete
+        bits.setLength(bits.length()-7);bits.append("1111110"); // 64 without its number
+        same("null",String.valueOf(tree.bands(pack(bits.toString()))));
+    }
+    private static byte[] pack(String bits) {
+        byte[] b=new byte[(bits.length()+7)/8];
+        for(int i=0;i<bits.length();i++)if(bits.charAt(i)=='1')b[i/8]|=(byte)(0x80>>i%8);
+        return b;
+    }
+
     public static void main(String[] args) throws Exception {
-        previousAccess();reportHistory();fieldSequence();storedSib2();linkFailures();handoverSettings();dmfAttempts();rankShares();rankBeforeRrc();macFailure();
+        previousAccess();reportHistory();fieldSequence();storedSib2();linkFailures();handoverSettings();dmfAttempts();rankShares();rankBeforeRrc();macFailure();profile();
         L1CellScan cells=new L1CellScan();
         ota(cells,0x2d6,0x2c2,1000,8); // UL-DCCH C1 Measurement Report
         ota(cells,0x2d7,0x2c1,1100,64); // UL-CCCH Connection Request
@@ -410,7 +462,7 @@ public final class ExpertLteEventsTest {
         same("n/a",got.sessions(0)[0][1]);
         same("9",got.sessions(1)[0][1]);
         same("5",got.sessions(1)[0][2]);
-        same("n/a",got.sessions(1)[0][3]);
+        same("Active Pending",got.sessions(1)[0][3]);
         same("n/a",got.sessions(1)[0][6]);
         boolean report=false;
         for(LteSignal m:got.signaling(0)) report|=m.name.equals("Measurement Report")&&m.uplink;

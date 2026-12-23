@@ -123,6 +123,9 @@ final class LiveSession {
             catch (Exception e) { appVersion="?"; }
             log.write(new JSONObject().put("source","mtk.live.app").put("version",appVersion).put("package",context.getPackageName()).toString()+"\n");
             SibCache.load(filesDir);
+            if(RrcTree.shared==null)
+                try { RrcTree.shared=new RrcTree(context.getAssets().open("lte_rrc.bin")); }
+                catch(IOException|RuntimeException e) { log.write(new JSONObject().put("source","mtk.live.rrc_schema").put("error",e.toString()).toString()+"\n"); }
             log.write(new JSONObject().put("source","mtk.live.sib_cache").put("lteCells",SibCache.lteCells()).put("gsmCells",SibCache.gsmCells())
                 .put("load",SibCache.loadStatus).put("dir",context.getFilesDir().getPath()).toString()+"\n");
             try{

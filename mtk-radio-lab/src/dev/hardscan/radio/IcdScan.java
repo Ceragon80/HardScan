@@ -1602,8 +1602,12 @@ final class IcdScan {
                 cc.rsrp4[i] = s16(r, b + 176 + 2 * i);
                 cc.sinr4[i] = s16(r, b + 184 + 2 * i);
                 cc.raw[i] = s16(r, b + 38 + 2 * i);
-                if (cc.rsrp4[i] == -255) cc.rssi4[i] = cc.sinr4[i] = -255;
+                // -140 and -145 fill antennas without a measurement, even while the carrier itself has one of -112 dBm.
+                if (cc.rsrp4[i] <= -140) cc.rsrp4[i] = cc.rssi4[i] = cc.sinr4[i] = -255;
             }
+            boolean noSinr = true;
+            for (int v : cc.sinr4) noSinr &= v == -20 || v == -255;
+            if (noSinr) java.util.Arrays.fill(cc.sinr4, -255);        // the same for SINR, next to a carrier SINR of 4 dB
             cc.measured = cc.rsrp > -140 && cc.rsrp < 0;
             if (k < 8 && goodCc[slot][k] != null && (goodCc[slot][k].earfcn != cc.earfcn || goodCc[slot][k].pci != cc.pci))
                 goodCc[slot][k] = null;
@@ -1879,7 +1883,7 @@ final class IcdScan {
                 k.reportedUl = m.reportedUl;
                 k.ulReportedAt = m.ulReportedAt;
             }
-            if (c.measured) { k.rsrp = c.rsrp; k.rsrq = c.rsrq; k.sinr = c.sinr; }
+            if (c.measured) { k.rsrp = c.rsrp; k.rsrq = c.rsrq; if (c.sinr != -20 || c.sinr4[0] != -255) k.sinr = c.sinr; } // -20 without one antenna: not measured
             else if (c.index > 0 && c.index < 8) {
                 // An SCell row without values between two measured ones: keep the last values for FRESH_MS.
                 Cc g = goodCc[slot][c.index];

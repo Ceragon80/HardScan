@@ -253,14 +253,12 @@ public final class RadioActivity extends Activity {
             .setNegativeButton("Закрыть",null).show();
     }
 
-    private static volatile RrcTree rrcTree;
-
     /** Fields of one signalling message as a tree, over the list. */
     private void showSignal(LteSignal m) {
         new Thread(()->{
-            RrcTree tree=rrcTree;
+            RrcTree tree=RrcTree.shared;
             if(tree==null)
-                try { rrcTree=tree=new RrcTree(getAssets().open("lte_rrc.bin")); }
+                try { RrcTree.shared=tree=new RrcTree(getAssets().open("lte_rrc.bin")); }
                 catch(java.io.IOException e) { /* The header is shown without the fields. */ }
             String details=m.details(tree);
             runOnUiThread(()->{

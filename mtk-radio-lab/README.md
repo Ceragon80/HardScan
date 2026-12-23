@@ -1,5 +1,9 @@
-# MTK Radio Lab 2.21 · Radio Lab 2
+# MTK Radio Lab 2.22 · Radio Lab 2
 Тестовый регистратор LTE/NR для Android 11+. Пакет `dev.hardscan.radio.lab2`.
+
+## 2.22 · AMBR, диапазоны телефона, четыре антенны
+
+EUTRA Sessions: тип и состояние канала, AMBR. Cell Configurations: AMBR и диапазоны, в том числе сохранённые с датой. MIMO: антенны 2 и 3, «2 x 4». [Подробности и доказательства](docs/lte-222-ambr-bands-antennas.md).
 
 ## 2.21 · Сигнализация, пропадания, модуляции
 

@@ -50,6 +50,9 @@ final class AndroidRadio {
         if (subs == null) return out;
         int dataSub = SubscriptionManager.getDefaultDataSubscriptionId();
         dataSlot = -1;
+        int[] cards = {-1, -1};
+        for (SubscriptionInfo info : subs) if (info.getSimSlotIndex() >= 0 && info.getSimSlotIndex() < 2) cards[info.getSimSlotIndex()] = info.getSubscriptionId();
+        for (int i = 0; i < 2; i++) UeProfile.SUBSCRIPTION.set(i, cards[i]);
         for (SubscriptionInfo info : subs) {
             int slot = info.getSimSlotIndex();
             if (slot < 0 || slot > 1) continue;

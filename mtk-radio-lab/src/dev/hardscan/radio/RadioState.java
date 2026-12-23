@@ -27,6 +27,9 @@ final class RadioState {
         int reportedUl = NONE;
         final String[] lastRx=new String[3];
         final long[] rxTime=new long[3];
+        /** Antennas 2 and 3 were measured last at this time, together with this many antennas. */
+        long wideAt;
+        int wideCount;
         final int[] shown=new int[7];
         final long[] time=new long[7];
         void remember(Carrier old) {
@@ -35,6 +38,9 @@ final class RadioState {
                 reportedUl = old.reportedUl;
             }
             String[] rx={rxPower,rxSinr,rxRssi};
+            int antennas=ExpertLte.antennaCount(rxPower);
+            if(antennas>2) { wideAt=observed;wideCount=antennas; }
+            else if(old!=null) { wideAt=old.wideAt;wideCount=old.wideCount; }
             for(int i=0;i<3;i++) {
                 if(rx[i]!=null) { lastRx[i]=rx[i]; rxTime[i]=observed; }
                 else if(old!=null) { lastRx[i]=old.lastRx[i]; rxTime[i]=old.rxTime[i]; }

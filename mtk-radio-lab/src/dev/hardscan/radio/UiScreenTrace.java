@@ -30,6 +30,10 @@ final class UiScreenTrace {
         switch(key) {
             case "ca_configured_count": case "ca_receiving_count":
                 return shown!=null&&(ExpertLte.NA.equals(shown)||shown.matches("[0-7]"));
+            case "ambr":
+                return shown!=null&&(ExpertLte.NA.equals(shown)||shown.matches("[0-9.]{1,8} [kM]bps / [0-9.]{1,8} [kM]bps( ↺ [0-3][0-9]\\.[01][0-9])?"));
+            case "ue_bands":
+                return shown!=null&&(ExpertLte.NA.equals(shown)||shown.matches("[0-9]{1,3}(,[0-9]{1,3}){0,63}( ↺ [0-3][0-9]\\.[01][0-9])?"));
             case "rach_ue_history":
                 return shown!=null&&(ExpertLte.NA.equals(shown)||shown.matches(
                     PREAMBLES+" · (?:коллизия была|без коллизии) · [0-9]{1,12} с назад"));

@@ -383,16 +383,46 @@ final class OtaScan {
             if (nas != null) {
                 extra += nas[0];
                 detail = nas[1];
+                long[] ambr = LteNas.ambr(r, d, n);
+                if (ambr != null) {
+                    extra += ",\"ambrDlKbps\":" + ambr[0] + ",\"ambrUlKbps\":" + ambr[1];
+                    detail += " · AMBR DL/UL " + LteNas.ambrText(ambr);
+                }
                 int ebi = (r[d] & 255) >> 4;
                 synchronized (recent) {
                     if (name.startsWith("Deactivate")) bearers[slot].remove(ebi);
                     else if (nas[1].contains("QCI")) bearers[slot].put(ebi, nas[1]);
                     if ((module == 0x131 || module == 0x132) && ebi >= 5 && ebi <= 15) {
-                        if (name.startsWith("Deactivate")) expertQci[slot].remove(ebi);
-                        else if (nas.length>2) expertQci[slot].put(ebi, Integer.parseInt(nas[2]));
+                        Bearer old = expertBearer[slot].get(ebi);
+                        if (name.startsWith("Deactivate")) expertBearer[slot].remove(ebi);
+                        else if (nas.length>2 || old != null && ambr != null)
+                            expertBearer[slot].put(ebi, new Bearer(nas.length>2 ? Integer.parseInt(nas[2]) : old.qci,
+                                name.startsWith("Modify") && old != null ? old.dedicated : name.contains("Dedicated"),
+                                name.startsWith("Modify") && old != null && old.active,
+                                ambr != null ? LteNas.ambrText(ambr) : old != null && name.startsWith("Modify") ? old.ambr : null));
+                        Bearer now = expertBearer[slot].get(ebi);
+                        if (ambr != null && now != null && now.data()) { ambrText[slot] = now.ambr; ambrMs[slot] = System.currentTimeMillis(); }
                     }
                 }
                 if (nas[1].contains("QCI 1 ") || name.startsWith("Deactivate")) eventText = "LTE " + name.replace(" Request", "") + ": " + nas[1];
+            }
+        }
+        if (type == 0x321 && (module == 0x131 || module == 0x132) && name.contains("EPS Bearer ") && !name.endsWith("Request")) {
+            int ebi = (r[d] & 255) >> 4;
+            synchronized (recent) {
+                Bearer b = expertBearer[slot].get(ebi);
+                if (b != null && name.startsWith("Activate"))
+                    if (name.endsWith("Accept")) expertBearer[slot].put(ebi, new Bearer(b.qci, b.dedicated, true, b.ambr));
+                    else expertBearer[slot].remove(ebi);
+            }
+        }
+        if (type == 0x321 && expertNasModule(module) && (name.equals("Attach Request") || name.equals("Detach Request") && LteNas.detachesEps(r, d, n)))
+            synchronized (recent) { expertBearer[slot].clear(); }
+        if (type == 0x2c4 && expertRrcModule(module) && RrcTree.shared != null) {
+            String got = RrcTree.shared.bands(java.util.Arrays.copyOfRange(r, d, d + n));
+            if (got != null) {
+                extra += ",\"bands\":[" + got + "]"; detail = "диапазоны " + got;
+                synchronized (recent) { bands[slot] = got; bandsMs[slot] = System.currentTimeMillis(); }
             }
         }
         if (type == 0x321 && (name.equals("TAU Accept") || name.equals("EMM Information"))) {
@@ -416,7 +446,7 @@ final class OtaScan {
             .append("\",\"module\":\"0x").append(Integer.toHexString(module)).append('"');
         if (earfcn >= 0) pending.append(",\"earfcn\":").append(earfcn).append(",\"pci\":").append(pci);
         pending.append(",\"len\":").append(n).append(extra);
-        if (broadcast || DEBUG) pending.append(",\"hex\":\"").append(hex(r, d, Math.min(n, 400))).append('"');
+        if (broadcast || DEBUG) pending.append(",\"hex\":\"").append(hex(r, d, Math.min(n, DEBUG ? 4000 : 400))).append('"');
         pending.append(",\"elapsedMs\":").append(nowMs).append("}\n");
         if (type == 0xc8 || type == 0xc9) return;   // GPRS RLC/MAC blocks (Ack/Nack every 20–100 ms): in the log only
         if (firstMs < 0) firstMs = nowMs;
@@ -503,11 +533,40 @@ final class OtaScan {
     @SuppressWarnings("unchecked")
     private final java.util.TreeMap<Integer, String>[] bearers = new java.util.TreeMap[]{new java.util.TreeMap<>(), new java.util.TreeMap<>()};
     @SuppressWarnings("unchecked")
-    private final java.util.TreeMap<Integer, Integer>[] expertQci = new java.util.TreeMap[]{new java.util.TreeMap<>(), new java.util.TreeMap<>()};
+    private final java.util.TreeMap<Integer, Bearer>[] expertBearer = new java.util.TreeMap[]{new java.util.TreeMap<>(), new java.util.TreeMap<>()};
+    /** Last AMBR of the data bearer and bands of the phone read in this recording, with the wall clock. */
+    private final String[] ambrText = new String[2], bands = new String[2];
+    private final long[] ambrMs = new long[2], bandsMs = new long[2];
 
-    java.util.Map<Integer, Integer> expertBearers(int slot) {
-        synchronized (recent) { return new java.util.TreeMap<>(expertQci[slot]); }
+    /** One EPS bearer as the NAS messages of this recording left it; its APN and address are not kept. */
+    static final class Bearer {
+        final int qci;
+        final boolean dedicated, active;
+        final String ambr;
+        Bearer(int qci, boolean dedicated, boolean active, String ambr) { this.qci = qci; this.dedicated = dedicated; this.active = active; this.ambr = ambr; }
+        /** QCI 5 is the signalling bearer of IMS. */
+        boolean data() { return !dedicated && qci != 5 && ambr != null; }
     }
+
+    java.util.Map<Integer, Bearer> expertBearers(int slot) {
+        synchronized (recent) { return new java.util.TreeMap<>(expertBearer[slot]); }
+    }
+
+    /** {AMBR, bands}: of this recording, or the saved ones of this SIM card marked with their date; null when never seen. */
+    String[] expertProfile(int slot) {
+        String a = null, b;
+        synchronized (recent) {
+            for (Bearer x : expertBearer[slot].values()) if (a == null && x.data()) a = x.ambr;
+            b = bands[slot];
+            if (UeProfile.keep(slot, ambrText[slot], ambrMs[slot], bands[slot], bandsMs[slot])) SibCache.changed();
+        }
+        UeProfile old = UeProfile.saved(slot);
+        if (a == null && old != null && old.ambr != null) a = old.ambr + stored(old.ambrMs);
+        if (b == null && old != null && old.bands != null) b = old.bands + stored(old.bandsMs);
+        return new String[]{a, b};
+    }
+
+    private static String stored(long wallMs) { return " ↺ " + new java.text.SimpleDateFormat("dd.MM", Locale.ROOT).format(new java.util.Date(wallMs)); }
     /** 2G access procedure and (E)GPRS coding per SIM (GSM page). */
     final GsmAccess gsmAccess = new GsmAccess();
 

@@ -140,7 +140,7 @@ final class ExpertLte {
     }
     private static final java.util.Set<String> BARS=new java.util.HashSet<>(java.util.Arrays.asList(
         "RB","MCS","Rx/Tx Error","SINR","BLER","TxPower","ReTx Rate","Rank3 Usage","Rank4 Usage","16Q Usage","64Q Usage","256Q Usage",
-        "RSSI #0/1","SINR #0/1","RSRP #0/1","RSRQ #0/1"));
+        "RSSI #0/1","SINR #0/1","RSRP #0/1","RSRQ #0/1","RSSI #2/3","SINR #2/3","RSRP #2/3"));
     private static final int GOOD=0xff1fdc22,FAIR=0xffdcdc2e,WEAK=0xffee7c1e,BAD=0xffc02a2c,COUNT=0xff0f7fe2,CQI=0xfff2b02e;
     /** Number at the start of a shown value, NaN when there is none. */
     private static float leading(String v) {
@@ -343,17 +343,17 @@ final class ExpertLte {
         return at<s.displaySince?NA:timed(metric(pucch?t.pucch:t.pusch," dBm"),at);
     }
     private static String[] splitRx(String r) {
-        String[] a={NA,NA};
+        String[] a={NA,NA,NA,NA};
         if(r==null)return a;
         String[] words=r.split(" / ");
-        for(int i=0;i<2&&i<words.length;i++)a[i]=val(words[i]);
+        for(int i=0;i<4&&i<words.length;i++)a[i]=val(words[i]);
         return a;
     }
     private String[] rx(RadioState.Carrier c,int i) {
         if(c==null)return splitRx(null);
         String[] r={c.rxPower,c.rxSinr,c.rxRssi};
         String[] v=splitRx(r[i]==null?c.lastRx[i]:r[i]);
-        if(r[i]==null) for(int j=0;j<2;j++)v[j]=timed(v[j],c.rxTime[i]);
+        if(r[i]==null) for(int j=0;j<4;j++)v[j]=timed(v[j],c.rxTime[i]);
         return v;
     }
     private static String unit(String v,String unit) {
@@ -361,17 +361,32 @@ final class ExpertLte {
         int age=v.indexOf(" ↺");
         return age<0?v+unit:v.substring(0,age)+unit+v.substring(age);
     }
-    private void rx(String label,int i,String unit,boolean two) {
+    /** first: 0 for antennas 0 and 1, 2 for antennas 2 and 3. */
+    private void rx(String label,int i,String unit,boolean two,int first) {
         String[] a=rx(pc,i),b=rx(sc,i);
-        if(!two)table(label,false,unit(a[0],unit),unit(a[1],unit));
-        else table(label,false,unit(a[0],unit),unit(a[1],unit),unit(b[0],unit),unit(b[1],unit));
+        if(!two)table(label,false,unit(a[first],unit),unit(a[first+1],unit));
+        else table(label,false,unit(a[first],unit),unit(a[first+1],unit),unit(b[first],unit),unit(b[first+1],unit));
+    }
+    /** Antennas with a value in "-87 / -88 / — / —". */
+    static int antennaCount(String values) {
+        int n=0;
+        if(values!=null)for(String v:values.split(" / "))if(!v.equals("—"))n++;
+        return n;
+    }
+    /** The modem leaves antennas 2 and 3 out of single reports; the rows stay for five seconds. */
+    private boolean wide(RadioState.Carrier c) { return c!=null&&(antennaCount(c.rxPower)>2||c.wideAt>0&&c.wideAt>=s.displaySince&&now-c.wideAt<=5000); }
+    private String receivers(int i) {
+        RadioState.Carrier c=i>=0&&i<ca.length&&validCarrier(ca[i])?ca[i]:null;
+        int n=wide(c)?Math.max(c.wideCount,antennaCount(c.rxPower)):c==null?0:antennaCount(c.rxPower);
+        return n==0?"-":Integer.toString(n);
     }
     private String emRsrq(int i,int rx) { EmLteScan.Cc e=em(i);return e==null?NA:timed(metric(e.rsrq[rx],""),e.rsrqAt); }
-    /** «2 x -»: base-station ports; the report does not name the receive antennas. */
+    /** «2 x 4»: base-station ports and antennas of the phone with a measurement now. */
     private String antennas(int i) {
         EmLteScan.Cc e=em(i);
         String v=i==0?enbTx():e==null?NA:timed(positive(e.ports),e.at);
-        return NA.equals(v)?"- x -":v.contains(" ")?v.replaceFirst(" "," x - "):v+" x -";
+        String r=receivers(i);
+        return NA.equals(v)?"- x "+r:v.contains(" ")?v.replaceFirst(" "," x "+r+" "):v+" x "+r;
     }
     private static String difference(String[] rx) {
         float a=leading(rx[0]),b=leading(rx[1]);
@@ -385,12 +400,13 @@ final class ExpertLte {
         String ports=enbTx();
         if(two)table("eNB Tx/Dev. Rx",false,antennas(0),antennas(second)); else table("eNB Tx/Dev. Rx",false,antennas(0));
         p.observation("enb_tx",ports,y-6*d);
-        rx("RSSI #0/1",2," dBm",two); rx("SINR #0/1",1," dB",two); rx("RSRP #0/1",0," dBm",two);
+        rx("RSSI #0/1",2," dBm",two,0); rx("SINR #0/1",1," dB",two,0); rx("RSRP #0/1",0," dBm",two,0);
         L1CellScan.RxRsrq rq=s.rxRsrq;
         String q0=rq==null?emRsrq(0,0):timed(metric(rq.rx0,""),rq.at), q1=rq==null?emRsrq(0,1):timed(metric(rq.rx1,""),rq.at);
         if(two)table("RSRQ #0/1",false,unit(q0," dB"),unit(q1," dB"),unit(emRsrq(second,0)," dB"),unit(emRsrq(second,1)," dB"));
         else table("RSRQ #0/1",false,unit(q0," dB"),unit(q1," dB"));
         p.observation("rsrq_rx0",q0,y-6*d);p.observation("rsrq_rx1",q1,y-6*d);
+        if(wide(pc)||two&&wide(sc)) { rx("RSSI #2/3",2," dBm",two,2); rx("SINR #2/3",1," dB",two,2); rx("RSRP #2/3",0," dBm",two,2); }
         title("eNB TX Antenna Differences");
         heads("Frame Timing Rx1/Rx2","Difference");
         row(positive(s.earfcn),NA,difference(rx(pc,0)));
@@ -728,8 +744,12 @@ final class ExpertLte {
         pair("Cell ID",positive(eci()),"eNB/Cell",eci()>0?(eci()>>8)+" / "+(eci()&255):NA);
         pair("Frame Timing Rx1",NA,"Frame Timing Rx2",NA);
         pair("S1 Frame Timing Rx1",NA,"S1 Frame Timing Rx2",NA);
-        pair("APN",NA,"AMBR DL/UL",NA);
-        row("P-CSCF #1",NA);row("P-CSCF #2",NA);row("Bands",NA);
+        String ambr=val(events().ambr(slot)),bands=val(events().bands(slot));
+        pair("APN",NA,"AMBR DL/UL",ambr);
+        p.observation("ambr",ambr,y-11*d);
+        row("P-CSCF #1",NA);row("P-CSCF #2",NA);
+        grid(new String[]{"Bands"},new String[]{bands},null,43);
+        p.observation("ue_bands",bands,y-11*d);
     }
     private void data() {
         grid(new String[]{"Thput DL","Thput UL"},new String[]{heldRate("DL",s.dlMbps),heldRate("UL",s.ulMbps)},null,40);
