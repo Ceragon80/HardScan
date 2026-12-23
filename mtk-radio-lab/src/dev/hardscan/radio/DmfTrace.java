@@ -123,6 +123,8 @@ final class DmfTrace {
    private void emit(byte[] var1, int var2, long var3, LtePdschProbe var5) throws IOException {
       long var9 = var3;
       if (var2 != 0) {
+         int counterSim = this.cells.counters.line(new String(var1, 0, var2, StandardCharsets.US_ASCII),
+            this.live && this.elapsedClock != null ? this.elapsedClock.getAsLong() : 0L, this.output, this.live ? "mtk.live" : "nsg");
          if (var1[0] == 91) {
             String counterText = new String(var1, 0, var2, StandardCharsets.US_ASCII);
             this.emitBlerCounters(counterText, var3);
@@ -182,15 +184,17 @@ final class DmfTrace {
                      this.cells.icd.dmfBearer(var21, var7, this.currentPs, var3 + var25.start(), this.elapsedClock.getAsLong());
                   }
                   int dataPs = this.dataPs;
-                  if (dataPs >= 0 && this.currentPs >= 0 && this.currentPs != dataPs
-                     && CELL_FIELDS.matcher(var21).matches()) {
+                  // The block head names the SIM of a counter; the last ps_id line may be of the other one.
+                  int owner = counterSim >= 0 ? counterSim : this.currentPs;
+                  if (dataPs >= 0 && owner >= 0 && owner != dataPs
+                     && (counterSim >= 0 || CELL_FIELDS.matcher(var21).matches())) {
                      // A cell record of the other SIM's protocol stack: journal it, keep data-SIM cell state intact.
                      this.foreignPsFields++;
                      if (WANTED.matcher(var21).matches()) {
                         this.events++;
                         this.output.write("{\"timeMs\":" + var11 + ",\"source\":\"mtk.live\",\"part\":" + this.parts +
                            ",\"byteOffset\":" + var3 + ",\"field\":\"" + var21 + "\",\"value\":" + var7 +
-                           ",\"ps\":" + this.currentPs + ",\"foreignPs\":true}\n");
+                           ",\"ps\":" + owner + ",\"foreignPs\":true}\n");
                      }
                      continue;
                   }

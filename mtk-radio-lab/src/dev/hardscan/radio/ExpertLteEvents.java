@@ -21,17 +21,19 @@ final class ExpertLteEvents {
     /** PUSCH ports the phone can use, 0 unknown. */
     final int ulPorts;
     private final EmLteScan.Mac[] mac=new EmLteScan.Mac[2];
+    private final ModemCounters.Sim[] counters={new ModemCounters.Sim(),new ModemCounters.Sim()};
     private final long since;
     private final OtaScan.Ids[] ids={new OtaScan.Ids(),new OtaScan.Ids()};
 
     /** Counters of the MAC frame, null before the first one; stamps older than the screen are not for it. */
     EmLteScan.Mac mac(int slot) { return mac[slot]; }
+    ModemCounters.Sim counters(int slot) { return counters[slot]; }
     boolean shown(long at) { return at>0&&at>=since; }
 
     private ExpertLteEvents(L1CellScan cells,long now) {
         ulPorts=cells==null?0:cells.ota.expertUlPorts();
         since=cells==null?0:cells.icd.screenSince;
-        for(int slot=0;slot<2&&cells!=null;slot++)mac[slot]=cells.em.mac(slot);
+        for(int slot=0;slot<2&&cells!=null;slot++) { mac[slot]=cells.em.mac(slot);counters[slot]=cells.counters.sim(slot).copy(); }
         signaling = cells==null ? java.util.Arrays.asList(Collections.emptyList(), Collections.emptyList())
             : java.util.Arrays.asList(Collections.unmodifiableList(cells.ota.expertSignal(0)),
             Collections.unmodifiableList(cells.ota.expertSignal(1)));

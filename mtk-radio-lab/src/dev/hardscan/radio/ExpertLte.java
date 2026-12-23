@@ -1076,7 +1076,17 @@ final class ExpertLte {
         legend("Неудачные подключения · отчёт UE R11");
         reportRow(new String[]{"Время отчёта","Преамбул","Конфликт","Макс. Tx","От сбоя"},DIM);
         for(int i=0;i<ExpertLteEvents.R11_ROWS;i++) report("rach_r11_"+(i+1),events().r11(slot,i));
+        ModemCounters.Sim c=events().counters(slot);
+        legend("Счётчики модема · эта SIM · накоплено");
+        grid(new String[]{"HO успех/сбой","TAU всего/ОК","Attach всего/ОК"},new String[]{
+            of(c,ModemCounters.HO_OK,ModemCounters.HO_FAIL),of(c,ModemCounters.TAU,ModemCounters.TAU_OK),of(c,ModemCounters.ATTACH,ModemCounters.ATTACH_OK)},null,42);
+        grid(new String[]{"Auth всего/ОК","CSFB успех/сбой","Потери LTE"},new String[]{
+            of(c,ModemCounters.AUTH,ModemCounters.AUTH_OK),of(c,ModemCounters.CSFB_OK,ModemCounters.CSFB_FAIL),count(c,ModemCounters.LTE_LOST)},null,42);
     }
+    private String of(ModemCounters.Sim c,int a,int b) {
+        return c.value[a]==RadioState.NONE&&c.value[b]==RadioState.NONE?NA:count(c,a)+" / "+count(c,b);
+    }
+    private String count(ModemCounters.Sim c,int a) { return c.value[a]==RadioState.NONE?NA:Integer.toString(c.value[a]); }
     private void report(String key,String[] v) {
         reportRow(v,TEXT);
         p.observation(key,NA.equals(v[0])?NA:String.join(" · ",v),y-8*d);
@@ -1148,5 +1158,11 @@ final class ExpertLte {
         y+=6*d;
         grid(new String[]{"MOS","Max Delay","Min Delay"},new String[]{NA,NA,NA},null,42);
         grid(new String[]{"Pitch R.","Pitch D.","MOS Ver."},new String[]{NA,NA,NA},null,42);
+        ModemCounters.Sim c=events().counters(slot);
+        boolean ended=events().shown(c.callAt);
+        legend("Итог последнего вызова · модем");
+        grid(new String[]{"Длительность","RTP loss MO/MT","Тишина MO/MT"},new String[]{
+            ended?timed(String.format(java.util.Locale.ROOT,"%.1f с",c.value[ModemCounters.CALL_MS]/1000.0),c.callAt):NA,
+            ended?of(c,ModemCounters.MO_LOSS,ModemCounters.MT_LOSS):NA,ended?of(c,ModemCounters.MO_SILENCE,ModemCounters.MT_SILENCE):NA},null,42);
     }
 }

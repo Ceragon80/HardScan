@@ -1,5 +1,9 @@
-# MTK Radio Lab 2.46 · Radio Lab 2
+# MTK Radio Lab 2.47 · Radio Lab 2
 Тестовый регистратор LTE/NR для Android 11+. Пакет `dev.hardscan.radio.lab2`.
+
+## 2.47 · Счётчики модема и итог вызова
+
+Внизу страницы LTE RACH Analysis — накопленные счётчики своей SIM: хэндоверы (успех / сбой), TAU, Attach, аутентификация, CSFB, потери сети. Внизу VxLTE Analysis — итог последнего вызова: длительность, потери RTP, тишина. На «Обзоре» эти счётчики больше не смешиваются между SIM. [Подробно](docs/lte-247-modem-counters.md).
 
 ## 2.46 · CP DL из словаря модема
 

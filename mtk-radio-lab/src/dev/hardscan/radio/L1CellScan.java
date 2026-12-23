@@ -56,6 +56,7 @@ final class L1CellScan {
     final RatTransitions rat = new RatTransitions(events);
     final SipScan sip = new SipScan(events);
     final EmVolteScan emVolte = new EmVolteScan(events);
+    final ModemCounters counters = new ModemCounters();
     private final Map<Long, Cell> cells = new HashMap<>();
 
     private final RxRsrq[] rxRsrq=new RxRsrq[2];

@@ -204,8 +204,31 @@ public final class VolteEventsTest {
         check("LTE".equals(new LteSignal("X","",true,0x2bf,-1,-1,null,new byte[0]).tag()),"RRC");
     }
 
+    /** Lines the way the modem prints them: the ps_id line before a block is of the other SIM. */
+    private static void counters() throws Exception {
+        String[] lines={" ps_id = 0, slot_id = 0","[PS 1] Receive m_errc_intrarat_handover_info"," lte handover_success = 54"," lte handover_failure = 13",
+            " ps_id = 0, slot_id = 0"," lte handover_success = 99",
+            "[SLOT 0] Receive m_emm_ota_event"," lte_attach_total_counter = 11"," lte_attach_success = 10"," lte_tau_total_counter = 50"," lte_tau_success = 49",
+            "[PS 0] Receive m_errc_state_change_info_reg"," lte_attach_success = 7","[PS 0] Receive m_xiaomi_user_protrait_network_info"," lte_oos_counter = 6",
+            "[SLOT 1] Receive m_ims_rtp_call_state_event_info"," mo_call_rtp_loss = 3"," mt_call_rtp_loss = 0"," call_duration = 10120",
+            "[PS 7] Receive m_emm_ota_event"," lte_attach_success = 1"};
+        java.io.ByteArrayOutputStream raw=new java.io.ByteArrayOutputStream();
+        for(String l:lines) { raw.write(("[CODE DMF]"+l).getBytes("US-ASCII"));raw.write(0); }
+        java.io.StringWriter out=new java.io.StringWriter();
+        DmfTrace t=new DmfTrace(out);t.dataPs=0;
+        t.live(new java.io.ByteArrayInputStream(raw.toByteArray()),()->99000L,(x,f,l,c,ca,av,cm,ul,q,cf,id,sec)->{});
+        ModemCounters.Sim a=t.cells.counters.sim(0),b=t.cells.counters.sim(1);
+        check(b.value[ModemCounters.HO_OK]==54&&b.value[ModemCounters.HO_FAIL]==13&&a.value[ModemCounters.HO_OK]==RadioState.NONE,"the head names the SIM");
+        check(a.value[ModemCounters.ATTACH_OK]==10&&a.value[ModemCounters.TAU]==50&&a.value[ModemCounters.LTE_LOST]==6,"fields of their own block only");
+        check(b.value[ModemCounters.CALL_MS]==10120&&b.value[ModemCounters.MO_LOSS]==3&&b.callAt==99000,"call result");
+        check(out.toString().contains("{\"source\":\"mtk.live.counter\",\"sim\":2,\"field\":\"handover_success\",\"value\":54,"),"journal");
+        RadioState.Snap s=new RadioState.Snap();s.nowMs=100000;s.fromModem=true;s.expertEvents=ExpertLteEvents.capture(t.cells,100000);
+        Base p=paint(s,1);check(p.labels.contains("50 / 49")&&p.labels.contains("11 / 10")&&p.labels.contains("6"),"counters of the first SIM");
+        check(ExpertLteTest.paint(s,1,1).labels.containsKey("54 / 13")&&ExpertLteTest.paint(s,1,13).labels.containsKey("10.1 с")
+            &&ExpertLteTest.paint(s,1,13).labels.containsKey("3 / 0"),"handovers and the call of the second SIM");
+    }
     public static void main(String[] args) throws Exception {
-        bearer();ims();events();serving();pages();
+        counters();bearer();ims();events();serving();pages();
         System.out.println("VoLTE and events OK");
     }
 }

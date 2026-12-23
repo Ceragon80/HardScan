@@ -92,5 +92,6 @@ ICD 0x7006, 0x7082, 0x700A, 0x700D, 0x7014, 0x7581, 0x7582 отсутствую�
 ## Проверено 23.12.2026 без словаря
 
 - Открытых пакетов RTCP (SR, RR) и текста с RTT, latency, SSRC, MOS, timing, CP в записи со звонками VoLTE нет.
-- Поля DMF, которые программа не использует (три записи): счётчики и длительности потери сети `gsm/lte/nr/wcdma_oos_*` (единица не доказана), исходы звонков `mo_call_counter`, `mo_call_normalclearing_counter`, `mo_call_abnormalclearing_counter`, `rlf_cause`, `num_of_barred_cells`; для 5G — `nr_enter_conntected_counter`, `nr_conntected_total_duration`. Ни одно не закрывает прочерки NSG.
+- Поля DMF, которые программа не использует: длительности потери сети `*_oos_total_duration` и `last_oos_duration` (единица не доказана), `mo_call_counter` и соседние (в блоке дважды под одним именем), `rlf_cause`, `num_of_barred_cells`, `packet_loss_rate`; для 5G — `nr_enter_conntected_counter`, `nr_conntected_total_duration`. Счётчики хэндоверов, TAU, Attach, CSFB и итог вызова показаны с 2.47 ([описание](lte-247-modem-counters.md)). Прочерков NSG они не закрывают.
+- Внутренние сообщения (ILM): имена в словаре скрыты, см. там же.
 - Дальше: словарь модема `MDDB_*.EDB` с телефона владельца (выгрузка с 2.44). Он частный, в репозиторий не класть.
