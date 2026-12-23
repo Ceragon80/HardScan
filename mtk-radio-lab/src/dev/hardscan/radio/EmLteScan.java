@@ -60,6 +60,12 @@ final class EmLteScan {
         final int[] mcs={RadioState.NONE,RadioState.NONE},mod={RadioState.NONE,RadioState.NONE},cwBler=new int[2];
         int dlRb=RadioState.NONE,bler=RadioState.NONE,blocks,dlBlocks;
         int ulMcs=RadioState.NONE,ulMod=RadioState.NONE,ulRb=RadioState.NONE,ulBlocks=RadioState.NONE,ulRetx=RadioState.NONE;
+        /**
+         * PUSCH frequency hopping, 0 off, 1 on. The name (hop_en) and place come from the published layout of the same
+         * message on MT6761, where the neighbours match ours after a shift of two bytes; it was 0 in 627 of 627
+         * blocks with traffic of eight captures, and NSG shows Off. "On" was never captured.
+         */
+        int ulHop=RadioState.NONE;
         final int[] rsrq={RadioState.NONE,RadioState.NONE};
         /** Transmit power, dBm, of the last report that had this channel; PUCCH and headroom exist on the PCell only. */
         final Power pusch=new Power(),pucch=new Power(),srs=new Power(),phr=new Power();
@@ -355,9 +361,10 @@ final class EmLteScan {
             c.ulAt=now;c.ulRb=ulRb;
             if(u16(1204+u)<=31)c.ulMcs=u16(1204+u);
             c.ulMod=code(frame[1216+u]&255);
+            if((frame[1236+u]&254)==0)c.ulHop=frame[1236+u];
             if(retx<=blocks&&Math.abs(100.0*retx/blocks-u16(1212+u))<=1) { c.ulBlocks=blocks;c.ulRetx=retx; }
         } else if(old!=null) {
-            c.ulAt=old.ulAt;c.ulRb=old.ulRb;c.ulMcs=old.ulMcs;c.ulMod=old.ulMod;c.ulBlocks=old.ulBlocks;c.ulRetx=old.ulRetx;
+            c.ulAt=old.ulAt;c.ulRb=old.ulRb;c.ulMcs=old.ulMcs;c.ulMod=old.ulMod;c.ulBlocks=old.ulBlocks;c.ulRetx=old.ulRetx;c.ulHop=old.ulHop;
         }
         return c;
     }
@@ -367,6 +374,7 @@ final class EmLteScan {
         if(c.pucch.at==c.at)field("pucchDbm",c.pucch.dbm);
         if(c.srs.at==c.at)field("srsDbm",c.srs.dbm);
         if(c.phr.at==c.at)field("phrDb",c.phr.dbm);
+        if(c.ul&&c.ulAt==c.at)field("ulHopping",c.ulHop);
     }
 
     private void journal(Cc c,int i) {

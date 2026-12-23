@@ -521,8 +521,10 @@ public final class RadioActivity extends Activity {
         boolean verbose=sp.getBoolean(ModemFilter.EMD_VERBOSE,false);
         new android.app.AlertDialog.Builder(this).setTitle("Фильтр модема")
             .setItems(new String[]{"Диагностика",(on?"Выключить":"Включить")+" ICD+ (TA, RACH, мощность) в замерах",
-                    (verbose?"Выключить":"Включить")+" подробный журнал emdlogger"},(d,w)->{
+                    (verbose?"Выключить":"Включить")+" подробный журнал emdlogger",
+                    "Сохранить раскладку кадров модема"},(d,w)->{
                 if(w==0){diagnose();return;}
+                if(w==3){saveLayout();return;}
                 if(w==2){
                     sp.edit().putBoolean(ModemFilter.EMD_VERBOSE,!verbose).apply();
                     state.setText("Перезапуск emdlogger…");
@@ -546,6 +548,15 @@ public final class RadioActivity extends Activity {
             String msg;
             try{msg=ModemFilter.diagnose();}catch(Exception e){msg="Диагностика: "+e.getMessage();}
             String m=msg;runOnUiThread(()->state.setText(m));
+        }).start();
+    }
+    /** The modem's own names of the EM fields; the partition is only read. */
+    private void saveLayout(){
+        state.setText("Чтение раздела модема…");
+        new Thread(()->{
+            String msg;
+            try{msg=ModemLayout.save(this);}catch(Exception e){msg="Раскладка кадров модема: "+e.getMessage();}
+            String m=msg;runOnUiThread(()->note(m));
         }).start();
     }
     private void filterAction(boolean full){

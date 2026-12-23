@@ -604,6 +604,10 @@ final class ExpertLte {
         if(metric==2) { String m=EmLteScan.modulation(e.ulMod);return m==null?NA:recent(m,e.ulAt); }
         return recent(metric==1?positive(e.ulRb):mcsText(e.ulMcs),e.ulAt);
     }
+    private String hopping(int i) {
+        EmLteScan.Cc e=em(i);
+        return e==null||!e.ul||e.ulHop==RadioState.NONE?NA:recent(e.ulHop==0?"Off":"On",e.ulAt);
+    }
     private void ulCarriers() {
         int[] cols=uplinkCarriers();
         tableHead("",DIM,names(cols.length));
@@ -617,7 +621,7 @@ final class ExpertLte {
         String ports=events().ulAntennas();
         carrierRow("Antennas",cols,null,i->ports!=null&&(i==0?s.earfcn>=0:em(i)!=null&&em(i).ul)?ports:NA);
         p.observation("ul_antennas",ports!=null&&s.earfcn>=0?ports:NA,y-6*d);
-        carrierRow("Hopping",cols,null,i->NA);
+        carrierRow("Hopping",cols,"ul_hopping",i->hopping(i));
         carrierRow("Modulation",cols,null,i->ulField(i,2));
         carrierRow("MCS",cols,null,i->ulField(i,3));
         carrierRow("CQI",cols,null,i->NA);

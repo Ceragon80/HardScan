@@ -215,6 +215,47 @@ public final class EmLteScanTest {
         send(c,power(phy(525,55,6,3,0,true).putInt(8,774),0,-50,5,23,-50,-3),1100);
         check(c.em.prach(0,0)==null,"another cell");
     }
+    private static void hopping() throws IOException {
+        L1CellScan c=new L1CellScan();
+        cc(c,1,3048,432,1000);
+        send(c,aggregated(true),1010);
+        ExpertLteTest.Painter p=ExpertLteTest.paint(RadioState.update(c,null,1,1020),1,4);
+        check("Off".equals(p.samples.get("cc0_ul_hopping"))&&"Off".equals(p.samples.get("cc1_ul_hopping")),"hopping off "+p.samples);
+        send(c,aggregated(true).put(1236,(byte)1).put(1480,(byte)23),1100);
+        p=ExpertLteTest.paint(RadioState.update(c,null,1,1110),1,4);
+        check("On".equals(p.samples.get("cc0_ul_hopping"))&&"n/a".equals(p.samples.get("cc1_ul_hopping")),"on, and a value that is not a flag");
+        StringWriter out=new StringWriter();c.em.flush(out,"t");
+        check(out.toString().contains("\"ulHopping\":1"),"journal "+out);
+        for(int k=0;k<2;k++)for(String v:new String[]{"Off","On","Off ↺12с","n/a"})check(UiScreenTrace.accepts("cc"+k+"_ul_hopping",v),"journal "+v);
+        // Without uplink blocks the byte says nothing.
+        c=new L1CellScan();
+        cc(c,0,525,54,1000);
+        send(c,phy(525,54,6,0,0,false).putInt(8,774).put(65,(byte)2),1010);
+        check(RadioState.update(c,null,0,1020).sims[0].emPhy.cc[0].ulHop==RadioState.NONE,"no transmission");
+    }
+    private static void image(java.io.ByteArrayOutputStream to,String name,byte[] data,boolean extended) throws IOException {
+        ByteBuffer h=ByteBuffer.allocate(512).order(ByteOrder.LITTLE_ENDIAN).putInt(0,0x58881688).putInt(4,data.length);
+        for(int i=0;i<name.length();i++)h.put(8+i,(byte)name.charAt(i));
+        if(extended)h.putInt(48,0x58891689).putInt(52,512).putInt(68,64);
+        to.write(h.array());to.write(data);
+        int align=extended?64:16;
+        to.write(new byte[(align-data.length%align)%align]);
+    }
+    /** The table of EM fields is taken from the modem partition by the name of its image. */
+    private static void layout() throws IOException {
+        java.io.ByteArrayOutputStream part=new java.io.ByteArrayOutputStream(),out=new java.io.ByteArrayOutputStream();
+        image(part,"md1rom",new byte[1001],true);image(part,"cert1",new byte[33],false);
+        byte[] text=new byte[70000];
+        for(int i=0;i<text.length;i++)text[i]=(byte)(i*7);
+        image(part,ModemLayout.NAME,text,true);
+        check(ModemLayout.extract(new java.io.ByteArrayInputStream(part.toByteArray()),ModemLayout.NAME,out)&&java.util.Arrays.equals(text,out.toByteArray()),"image by name");
+        out.reset();
+        check(!ModemLayout.extract(new java.io.ByteArrayInputStream(part.toByteArray()),"md1_other",out)&&out.size()==0,"no such image");
+        check(!ModemLayout.extract(new java.io.ByteArrayInputStream(new byte[0]),ModemLayout.NAME,out),"no root: empty stream");
+        boolean cut=false;
+        try { ModemLayout.extract(new java.io.ByteArrayInputStream(part.toByteArray(),0,part.size()-9000),ModemLayout.NAME,out); } catch(IOException e) { cut=true; }
+        check(cut,"a cut image is an error, not a file");
+    }
     /** Stages as in a field frame of 23.12.2026: first Msg1 17, last 57, RAR 61, Msg4 79, delay 82; the RNTI is made up. */
     private static ByteBuffer access(int earfcn,int pci,int module,int start,int kind,int result,int reason,int delay,int first,int last,int rar,int msg4) {
         return report(earfcn,pci,9,1).putInt(8,module).put(3328,(byte)kind).put(3329,(byte)result).putInt(3356,start).putInt(3364,delay)
@@ -432,7 +473,7 @@ public final class EmLteScanTest {
 
     public static void main(String[] args) throws Exception {
         phyAndRx();
-        aggregation();powers();delays();
+        aggregation();powers();hopping();layout();delays();
         partialAggregation();phyDetails();
         namedSim();
         secondaryCarrierRefresh();

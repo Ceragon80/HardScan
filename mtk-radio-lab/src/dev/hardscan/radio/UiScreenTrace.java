@@ -46,6 +46,8 @@ final class UiScreenTrace {
             case "rach_r11_1": case "rach_r11_2":
                 return shown!=null&&(ExpertLte.NA.equals(shown)||shown.matches(REPORT+" · (?:да|нет) · [0-9]{1,6} с"));
             case "cc0_bandwidth_source": return oneOf(shown,"n/a","Android","модем");
+            case "cc0_ul_hopping": case "cc1_ul_hopping": case "cc2_ul_hopping": case "cc3_ul_hopping": case "cc4_ul_hopping":
+                return shown!=null&&shown.matches("n/a|(?:Off|On)( ↺[0-9]{1,5}(?:с|м))?");
             case "rach_result": return oneOf(shown,"n/a","Success","Failure","Failure at MSG2","CR timer expired","CR failure","Aborted");
             case "rach_ra_rnti": return shown!=null&&shown.matches("n/a|(?:10|[1-9])(?: / (?:10|[1-9])){0,2}( ↺)?");
             case "rach_prach_config": return shown!=null&&shown.matches("n/a|[0-9]{1,2}( ↺)?");
