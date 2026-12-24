@@ -297,7 +297,23 @@ final class ExpertLte {
         double[] b=RadioState.lteBand(channel);
         return b==null&&NA.equals(width)?NA:(b==null?"-":Integer.toString((int)b[0]))+gap+width;
     }
+    /** Native ICD values of carrier i when they are of the same cell; every use checks the age of its own field. */
+    private IcdNative.Cc icd(int i) {
+        IcdNative.Cc c=s.icd==null||i>=s.icd.length?null:s.icd[i];
+        EmLteScan.Cc e=c==null||i==0?null:em(i);
+        int pci=i==0?s.pci:e!=null?e.pci:ca[i]==null?RadioState.NONE:ca[i].pci;
+        return c==null||pci<0||c.pci!=pci?null:c;
+    }
+    /** EM and DSP values come first; the native ICD record fills what they leave open. */
+    private String or(String v,String icd,long at) { return !NA.equals(v)||icd==null||at<s.displaySince?v:recent(icd,at); }
+    private static final String[] MODULATION={"QPSK","16QAM","64QAM","256QAM"};
+    private static String modulation(int code) { return code<0||code>3?NA:MODULATION[code]; }
     private String carrierField(int i,int field,String unit) {
+        String v=carrierValue(i,field,unit);
+        IcdNative.Cc c=NA.equals(v)&&(field!=4||NA.equals(carrierValue(i,3,unit)))?icd(i):null;
+        return c==null||field<3||field>6?v:or(v,metric(field==3?c.cqi0:field==4?c.cqi1:field==5?c.ri:c.tm,unit),field==6?c.dlAt:c.cqiAt);
+    }
+    private String carrierValue(int i,int field,String unit) {
         String v=cField(i==0?pc:ca[i],field,unit);
         EmLteScan.Cc e=em(i);
         if(!NA.equals(v)||e==null)return v;
@@ -312,17 +328,23 @@ final class ExpertLte {
     /** Layers actually used, proven by the codewords of the report; the phone's RI is a different thing. */
     private String emRank(int i) {
         EmLteScan.Cc e=em(i);
-        return e==null||e.rank()==RadioState.NONE?NA:recent("Rank "+e.rank(),e.dlAt);
+        String v=e==null||e.rank()==RadioState.NONE?NA:recent("Rank "+e.rank(),e.dlAt);
+        IcdNative.Cc c=icd(i);
+        return c==null||c.dlLayers<1||c.dlLayers>4?v:or(v,"Rank "+c.dlLayers,c.dlAt);
     }
     private String carrierRb(int i) {
         EmLteScan.Cc e=em(i);
-        return i==0?phy(0):e==null?NA:recent(positive(e.dlRb),e.dlAt);
+        String v=i==0?phy(0):e==null?NA:recent(positive(e.dlRb),e.dlAt);
+        IcdNative.Cc c=icd(i);
+        return c==null?v:or(v,positive(c.dlRb),c.dlAt);
     }
     private String carrierMod(int i,int cw) {
         EmLteScan.Cc e=em(i);
-        if(i==0)return emMod(cw);
-        String m=e==null?null:EmLteScan.modulation(e.mod[cw]);
-        return m==null?NA:recent(m,e.dlAt);
+        String m=i==0||e==null?null:EmLteScan.modulation(e.mod[cw]);
+        String v=i==0?emMod(cw):m==null?NA:recent(m,e.dlAt);
+        // Both codewords come from one source: a dash next to a value of EM means a single codeword.
+        IcdNative.Cc c=NA.equals(i==0?emMod(1-cw):e==null||EmLteScan.modulation(e.mod[1-cw])==null?NA:"")?icd(i):null;
+        return c==null?v:or(v,modulation(c.mod[cw]),c.dlAt);
     }
     private String carrierBler(int i) {
         EmLteScan.Cc e=em(i);
@@ -360,7 +382,8 @@ final class ExpertLte {
         return at<s.displaySince?NA:timed(metric(pucch?t.pucch:t.pusch," dBm"),at);
     }
     /** 0 PUSCH, 1 PUCCH, 2 SRS, 3 power headroom of one uplink carrier; on the PCell the newer of DSP and EM. */
-    private String txPower(int i,int kind) {
+    private String txPower(int i,int kind) { String v=knownPower(i,kind);return NA.equals(v)?icdPower(i,kind):v; }
+    private String knownPower(int i,int kind) {
         EmLteScan.Cc e=em(i);
         EmLteScan.Power q=e==null||!e.ul?null:kind==0?e.pusch:kind==1?e.pucch:kind==2?e.srs:e.phr;
         String v=q==null?NA:recent(metric(q.dbm,kind==3?" dB":" dBm"),q.at);
@@ -368,6 +391,10 @@ final class ExpertLte {
         LteL1Stream.Tx t=s.tx;
         String dsp=tx(kind==1);
         return NA.equals(dsp)||!NA.equals(v)&&t!=null&&q.at>(kind==1?t.pucchAt:t.puschAt)?v:dsp;
+    }
+    private String icdPower(int i,int kind) {
+        IcdNative.Cc c=icd(i);
+        return c==null||kind>1?NA:or(NA,metric(kind==0?c.pusch:c.pucch," dBm"),kind==0?c.ulAt:c.pucchAt);
     }
     private static String[] splitRx(String r) {
         String[] a={NA,NA,NA,NA};
@@ -476,7 +503,8 @@ final class ExpertLte {
         boolean known=validCarrier(pc)||em(0)!=null||s.earfcn>=0&&s.pci>=0;
         tableHead(ul?"UL_CA: "+(em(0)==null?NA:Integer.toString(uplinks())):known?count+" carrier(s)":"",ul?VIOLET:GREEN,"Downlink","Uplink");
         table("Throughput",false,heldRate("DL",s.dlMbps),heldRate("UL",s.ulMbps));
-        String dlRb=meanRb(),ulRb=phy(1);
+        String dlRb=meanRb(),ulRb=ulField(0,1);
+        if(NA.equals(dlRb))dlRb=carrierRb(0);
         table("RB",false,dlRb,ulRb);
         p.observation("rb_dl",dlRb,y-6*d);p.observation("rb_ul",ulRb,y-6*d);
         String mcs=dlMcs(mcsText(s.mcsDl)),mod=dlMcs(val(s.modDl));
@@ -485,7 +513,9 @@ final class ExpertLte {
         if(first!=null&&(NA.equals(mcs)||NA.equals(mod)&&first.dlAt>0&&now-first.dlAt<=3000&&!NA.equals(emMod(0)))) {
             mcs=timed(mcsText(first.mcs[0]),first.dlAt);mod=emMod(0);
         }
-        String ulMcs=emUl(0),ulMod=emUl(1);
+        IcdNative.Cc own=icd(0);
+        if(own!=null&&NA.equals(mcs)&&NA.equals(mod)&&own.mcs[0]>=0) { mcs=or(NA,mcsText(own.mcs[0]),own.dlAt);mod=or(NA,modulation(own.mod[0]),own.dlAt); }
+        String ulMcs=ulField(0,3),ulMod=ulField(0,2);
         table("MCS",false,mcs,ulMcs);
         p.observation("mcs_dl",mcs,y-6*d);p.observation("mcs_ul",ulMcs,y-6*d);
         table("Modulation",false,mod,ulMod);
@@ -505,6 +535,8 @@ final class ExpertLte {
             p.observation("pucch",txPower(0,1),y-6*d);
             carrierRow("SRS TxPower",up,"ul_srs",i->txPower(i,2));
             carrierRow("PHR",up,"ul_phr",i->txPower(i,3));
+            // Only the native ICD record has it: no row where the modem does not send one.
+            if(!NA.equals(pcmax(0)))carrierRow("Pcmax",up,"ul_pcmax",i->pcmax(i));
             y+=6*d;
             String rlc=timed(val(s.rlcRetx),s.rlcRetxAt);
             row("Повторы PDU · RLC UL · SIM",rlc);
@@ -610,7 +642,9 @@ final class ExpertLte {
     }
     private String pathLoss(int i) {
         EmLteScan.Cc e=em(i);
-        return e==null||e.pathLoss==RadioState.NONE?NA:recent(e.pathLoss+" dB",e.pathLossAt);
+        String v=e==null||e.pathLoss==RadioState.NONE?NA:recent(e.pathLoss+" dB",e.pathLossAt);
+        IcdNative.Cc c=icd(i);
+        return c==null?v:or(v,metric(c.pathLoss," dB"),c.ulAt);
     }
 
     private void cqiRow(int[] cols) {
@@ -644,6 +678,13 @@ final class ExpertLte {
     }
     /** 0 retransmissions, 1 RB, 2 modulation, 3 MCS, 4 rate. */
     private String ulField(int i,int metric) {
+        String v=ulValue(i,metric);
+        IcdNative.Cc c=metric==4?null:icd(i);
+        if(c==null)return v;
+        return or(v,metric==0?c.ulBlocks<=0?NA:String.format(Locale.ROOT,"%.1f %%",100.0*c.ulRetx/c.ulBlocks):metric==1?positive(c.ulRb):metric==2?modulation(c.ulMod):mcsText(c.ulMcs),
+            metric==3?c.mcsAt:c.ulAt);
+    }
+    private String ulValue(int i,int metric) {
         EmLteScan.Cc e=em(i);
         if(metric==4)return e==null||!e.ul?NA:timed(rate(e.ulBps/1e6),e.at);
         if(i==0)return metric==0?emUl(2):metric==1?phy(1):metric==2?emUl(1):emUl(0);
@@ -654,7 +695,19 @@ final class ExpertLte {
     }
     private String hopping(int i) {
         EmLteScan.Cc e=em(i);
-        return e==null||!e.ul||e.ulHop==RadioState.NONE?NA:recent(e.ulHop==0?"Off":"On",e.ulAt);
+        String v=e==null||!e.ul||e.ulHop==RadioState.NONE?NA:recent(e.ulHop==0?"Off":"On",e.ulAt);
+        IcdNative.Cc c=icd(i);
+        return c==null||c.hop==RadioState.NONE?v:or(v,c.hop==0?"Off":"On",c.ulAt);
+    }
+    private String ulPorts(int i) {
+        String ports=events().ulAntennas();
+        String v=ports!=null&&(i==0?s.earfcn>=0:em(i)!=null&&em(i).ul)?ports:NA;
+        IcdNative.Cc c=icd(i);
+        return c==null?v:or(v,positive(c.layers),c.ulAt);
+    }
+    private String pcmax(int i) {
+        IcdNative.Cc c=icd(i);
+        return c==null?NA:or(NA,metric(c.pcmax," dBm"),c.pcmaxAt);
     }
     private void ulCarriers() {
         int[] cols=uplinkCarriers();
@@ -666,9 +719,7 @@ final class ExpertLte {
         carrierRow("ReTx Rate",cols,null,i->ulField(i,0));
         p.observation("ul_retx",ulField(0,0),y-6*d);
         carrierRow("RB",cols,null,i->ulField(i,1));
-        String ports=events().ulAntennas();
-        carrierRow("Antennas",cols,null,i->ports!=null&&(i==0?s.earfcn>=0:em(i)!=null&&em(i).ul)?ports:NA);
-        p.observation("ul_antennas",ports!=null&&s.earfcn>=0?ports:NA,y-6*d);
+        carrierRow("Antennas",cols,"ul_antennas",i->ulPorts(i));
         carrierRow("Hopping",cols,"ul_hopping",i->hopping(i));
         carrierRow("Modulation",cols,null,i->ulField(i,2));
         carrierRow("MCS",cols,null,i->ulField(i,3));
@@ -877,6 +928,13 @@ final class ExpertLte {
             String channel=ulChannel(i);
             dataRow("U",0xff2cc3e6,channel,NA.equals(channel)?NA:bandWidth(frequency(i),ulWidth(i),"/"),speed,loss);
         }
+        IcdNative.Bearer b=s.icdBearer;
+        if(b!=null&&b.at>=s.displaySince&&now>=b.at&&now-b.at<=RadioState.STREAM_TIMEOUT) {
+            y+=6*d;
+            String rlc=timed(b.pdu+" / "+b.retx+" / "+b.nack,b.at),lost=b.pdcp==RadioState.NONE?NA:timed(b.pdcp+" / "+b.pdcpLost,b.at);
+            row("RLC DL: PDU / повторы / NACK",rlc);p.observation("rlc_dl",rlc,y-8*d);
+            row("PDCP DL: PDU / потеряно",lost);p.observation("pdcp_dl",lost,y-8*d);
+        }
         y+=6*d;
         double max=.1;
         if(snap!=null)for(RadioState.Point q:snap.history[slot])if(q.lte&&q.ms>now-SPANS[3]*1000L)max=Math.max(max,Math.max(q.dl,q.ul));
@@ -918,11 +976,12 @@ final class ExpertLte {
         for(int i=0;i<2;i++) p.observation("unbound_cc0_cw"+i+"_bler",bler[i],y-8*d);
     }
     private void dedicated() {
-        grid(new String[]{"Norm DL CP","Ext DL CP","UL CP · SIB2"},new String[]{s.dlPrefix==0?"Yes":s.dlPrefix==1?"No":NA,s.dlPrefix==1?"Yes":s.dlPrefix==0?"No":NA,at(events().rach(slot),14)},null,42);
+        // As NSG: the share of each prefix; a cell has one of them, so it is all or nothing.
+        grid(new String[]{"Norm DL CP","Ext DL CP","Current UL CP"},new String[]{s.dlPrefix==0?"100 %":s.dlPrefix==1?"0 %":NA,s.dlPrefix==1?"100 %":s.dlPrefix==0?"0 %":NA,at(events().rach(slot),14)},null,42);
         grid(new String[]{"RS SINR","PUSCH TxPower","PUCCH TxPower"},new String[]{held("SINR",s.sinr," dB"),txPower(0,0),txPower(0,1)},null,42);
         modGrid(false);
         modGrid(true);
-        String dl=phy(0),ul=phy(1);
+        String dl=carrierRb(0),ul=ulField(0,1);
         heads("Downlink","Uplink");
         row("RB PCell · EM",dl,ul);
         p.observation("rb_dl",dl,y-8*d);p.observation("rb_ul",ul,y-8*d);
@@ -932,6 +991,15 @@ final class ExpertLte {
     }
     /** Share of the new blocks with this modulation; carrier -1 is all carriers of the SIM. */
     private String modShare(int carrier,boolean ul,int code) {
+        String v=dspShare(carrier,ul,code);
+        // One SIM-wide share needs every carrier; the native records give it only where the PCell is alone.
+        IcdNative.Cc c=NA.equals(v)&&(carrier>=0||(ul?uplinkCarriers():columns()).length==1)?icd(Math.max(0,carrier)):null;
+        if(c==null)return v;
+        int[] use=ul?c.ulShare:c.dlShare;
+        int sum=use[0]+use[1]+use[2]+use[3];
+        return sum==0?v:or(v,share(100.0*use[code-LteTbs.QPSK]/sum),ul?c.ulAt:c.dlAt);
+    }
+    private String dspShare(int carrier,boolean ul,int code) {
         LteModulation.Shares m=s.modulation;
         if(m==null)return NA;
         double v=m.recent(carrier,ul,code,now);

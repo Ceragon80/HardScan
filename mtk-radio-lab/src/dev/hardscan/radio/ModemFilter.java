@@ -113,7 +113,9 @@ final class ModemFilter {
      * Collects what other diagnostic apps (NSG) change in the modem logging set-up: filter files, emdlogger and debuglogger
      * properties, logger processes and the device nodes they hold open. Run it while NSG is logging. Saved to Download.
      */
-    static final String PREFS = "radiolab", ICD_PLUS = "icdPlus";
+    static final String PREFS = "radiolab";
+    /** On unless switched off since 2.49; the older key "icdPlus" was off by default and may hold that. */
+    static final String ICD_PLUS = "icdNative";
 
     static final String NSG_ASSET = "icd_plus_nsg.bin";
 

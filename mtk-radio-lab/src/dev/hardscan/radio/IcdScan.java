@@ -137,6 +137,19 @@ final class IcdScan {
         }
     }
 
+    /** Records of IcdNative with a reader here. The others also come as 0xd673 and must not be counted twice; the cell is
+     *  taken only until 0xd673 has named it, so that TAC and ECellID need not wait for the next change. */
+    void nativeRecord(int code, int slot, byte[] r, int body, int n, long nowMs) {
+        if (code == 0x7100) {
+            if (n >= 34 && !cellIds[slot].containsKey(r[body + 1] & 255) && u32(r, body + 4) <= 70000) cell(r, body, slot, nowMs);
+            return;
+        }
+        taReportAt[slot] = nowMs;
+        if (code == 0x7588 && n >= 5) taEvent(r, body, slot, nowMs);
+        else if (code == 0x7006 && n >= 32) rachInfo(r, body, n, slot, nowMs);
+        else if (code == 0x7581 && n == 32 && (r[body] & 255) == 1) rachAttempt(r, body, slot, nowMs);
+    }
+
     /** ICD records from the MDDB ICD document (stream code = (0x10000 + document code) << 2 | 1, SIM2 = +1):
      *  0x5c01d / 0x5c021 = EL1_MIMO_PDSCH_Throughput0 / 1 (0x7007 / 0x7008), 0x5c00d = EL1_UL_Throughput (0x7003).
      *  Once per second per serving cell index: bits/s, BLER and iBLER %, TB count (DL). Bit fields LSB first after

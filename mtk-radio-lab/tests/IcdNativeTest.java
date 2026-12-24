@@ -1,0 +1,131 @@
+package dev.hardscan.radio;
+
+import java.io.IOException;
+import java.io.StringWriter;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.util.ArrayList;
+import java.util.List;
+
+/** Native ICD records 0x11 / 0x20 made up here; the cells are invented. */
+public final class IcdNativeTest {
+    private static final long MS=1_700_000_000_000L;
+
+    private static void check(boolean ok,String message) { if(!ok)throw new AssertionError(message); }
+    private static void bits(byte[] b,int from,int off,int n,int v) {
+        for(int i=0;i<n;i++)if((v>>i&1)!=0)b[from+(off+i>>3)]|=1<<(off+i&7);
+    }
+    private static byte[] record(int code,int sim,long ms,byte[] body) {
+        boolean event=code>=0x7500&&code<0x7800;
+        int head=event?16:20,n=head+body.length,w0=(n<<8)|(event?0x20:0x11),w1=code<<16|0x2a00|sim<<4|8;
+        ByteBuffer b=ByteBuffer.allocate(n).order(ByteOrder.LITTLE_ENDIAN).putInt(w0).putInt(w1);
+        if(!event)b.putInt(w0+w1);
+        b.putInt((int)ms).putShort((short)(ms>>32)).putShort((short)0).put(body);
+        return b.array();
+    }
+    private static byte[] head(int version,int pci,int cc,int count,int size) {
+        byte[] b=new byte[4+size];b[0]=(byte)version;bits(b,1,0,9,pci);bits(b,1,9,3,cc);bits(b,1,19,5,count);return b;
+    }
+    private static byte[] pusch(int pci,int cc,int mod,int retx,int power) {
+        byte[] b=head(2,pci,cc,2,40);
+        for(int r=4;r<44;r+=20) { bits(b,r,14,2,mod);b[r+4]=97;bits(b,r,74,7,6);bits(b,r,96,5,r==4?0:retx);bits(b,r,101,1,1);b[r+16]=(byte)power; }
+        return b;
+    }
+    /** One grant with two streams, then one with a single stream: the records differ in length. */
+    private static byte[] pdsch(int pci,int id,int tm) {
+        byte[] b=new byte[8+8+24+8+12];b[0]=4;bits(b,1,3,9,pci);bits(b,1,17,4,tm);bits(b,1,24,5,2);
+        int r=8;
+        for(int g=0;g<2;g++) {
+            int streams=2-g;
+            bits(b,r,21,7,20);bits(b,r,35,16,id);bits(b,r,51,3,streams);bits(b,r,62,2,streams);r+=8;
+            for(int k=0;k<streams;k++,r+=12) { bits(b,r,0,1,g==0&&k==1?0:1);bits(b,r,20,5,10+k);bits(b,r,49,1,k);bits(b,r,68,2,2-k); }
+        }
+        return b;
+    }
+    private static IcdNative reader(List<String> known) { return new IcdNative((code,slot,r,body,n,now)->known.add(Integer.toHexString(code)+"/"+slot+"/"+(r[body]&255)+"/"+n)); }
+    private static void feed(IcdNative x,byte[] b,long now) { for(byte c:b)x.accept(c&255,now); }
+
+    private static void framing() {
+        List<String> known=new ArrayList<>();
+        IcdNative x=reader(known);
+        byte[] good=record(0x7588,2,MS,new byte[]{1,7,0,0,0,0,0,0});
+        // Noise with the first bytes of a header, directly before a record.
+        feed(x,new byte[]{0x11,0x20,0x20,0x18,0,0,0x20,0x11},1000);feed(x,good,1000);
+        feed(x,new byte[]{1,2,3},1000);feed(x,good,1000);
+        check(known.size()==2&&known.get(0).equals("7588/1/1/8"),"records after noise "+known);
+        byte[] torn=record(0x7006,1,MS,new byte[36]);torn[9]^=1;
+        feed(x,torn,1000);
+        check(known.size()==2,"a wrong sum is no record");
+        byte[] old=record(0x7588,1,1000,new byte[8]);
+        feed(x,old,1000);
+        check(known.size()==2,"an impossible clock is no record");
+        byte[] third=record(0x7588,3,MS,new byte[8]);
+        feed(x,third,1000);feed(x,record(0x7588,0,MS,new byte[8]),1000);
+        check(known.size()==2,"only the two SIMs are read");
+        feed(x,record(0x7006,1,MS,new byte[36]),1000);
+        check(known.size()==3&&known.get(2).startsWith("7006/0/"),"SIM1 record "+known);
+    }
+
+    private static void uplink() throws IOException {
+        IcdNative x=reader(new ArrayList<>());
+        feed(x,record(0x7014,1,MS,pusch(301,0,2,0,-7)),1000);
+        check(x.view(0)[0].pusch==-7&&x.view(0)[0].ulRb==IcdNative.NONE,"power at once, shares after a second");
+        feed(x,record(0x7014,1,MS+1100,pusch(301,0,1,3,9)),2100);
+        IcdNative.Cc c=x.view(0)[0];
+        check(c.pusch==9&&c.pathLoss==97&&c.ulRb==6&&c.ulBlocks==4&&c.ulRetx==1&&c.hop==0&&c.layers==1,"second of PUSCH");
+        check(c.ulShare[2]==2&&c.ulShare[1]==1,"a repeated block does not count in the shares");
+        check(x.view(1)[0]==null,"the other SIM stays empty");
+        byte[] pucch=head(1,301,0,2,12+8+12);pucch[4+8]=-12;pucch[4+9]=2;pucch[4+20+8]=-3;
+        feed(x,record(0x7012,1,MS,pucch),2200);
+        check(x.view(0)[0].pucch==-3,"PUCCH after a record of variable length");
+        byte[] power=head(4,301,0,1,20);power[4+16]=21;
+        feed(x,record(0x7015,1,MS,power),2200);
+        check(x.view(0)[0].pcmax==21,"Pcmax");
+        byte[] dci=new byte[4+28];dci[0]=1;bits(dci,1,0,5,1);bits(dci,4,32,1,1);bits(dci,4,33,5,17);
+        feed(x,record(0x700a,1,MS,dci),2200);
+        check(x.view(0)[0].ulMcs==17,"UL MCS");
+        StringWriter w=new StringWriter();x.flush(w,"t");
+        check(w.toString().contains("\"source\":\"t.lte_icd_pusch\",\"sim\":1")&&!w.toString().contains("rnti"),"journal line");
+        byte[] cut=pusch(301,0,2,0,1);bits(cut,1,19,5,31);
+        feed(x,record(0x7014,1,MS+1200,cut),2300);
+        check(x.view(0)[0].pusch==9,"a count beyond the record is refused");
+        feed(x,record(0x7014,1,MS+2500,pusch(302,0,2,0,5)),3500);
+        check(x.view(0)[0].pucch==IcdNative.NONE,"another cell starts anew");
+    }
+
+    private static void downlink() {
+        IcdNative x=reader(new ArrayList<>());
+        feed(x,record(0x700d,2,MS,pdsch(120,4660,4)),1000);
+        IcdNative.Cc c=x.view(1)[0];
+        check(c.dlRb==20&&c.dlLayers==2&&c.tm==4&&c.mcs[0]==10&&c.mcs[1]==11&&c.mod[1]==1,"first grant");
+        feed(x,record(0x700d,2,MS+1500,pdsch(77,4660,9)),2500);
+        c=x.view(1)[0];
+        check(c.pci==120&&c.tm==4,"same connection: a stray PCI does not replace the cell");
+        check(c.mcs[1]==11||c.mcs[1]==IcdNative.NONE,"codeword 1 only with two streams");
+        feed(x,record(0x700d,2,MS+3000,pdsch(77,291,9)),4000);
+        check(x.view(1)[0].pci==77,"a new connection on another cell");
+        byte[] csf=new byte[4+32];csf[0]=1;bits(csf,1,0,5,1);bits(csf,4,14,3,4);bits(csf,4,17,2,1);bits(csf,4,19,4,12);bits(csf,4,23,4,9);
+        feed(x,record(0x7016,2,MS,csf),4000);
+        c=x.view(1)[0];
+        check(c.ri==2&&c.cqi0==12&&c.cqi1==9,"CQI and RI");
+        byte[] sss=new byte[20];sss[0]=2;bits(sss,1,14,9,77);bits(sss,1,56,18,1300);bits(sss,1,74,1,1);
+        feed(x,record(0x7005,2,MS,sss),4000);
+        check(x.prefix(1,1300,77)==1&&x.prefix(1,1300,78)==IcdNative.NONE&&x.prefix(0,1300,77)==IcdNative.NONE,"cyclic prefix of its own cell only");
+    }
+
+    private static void bearers() {
+        IcdNative x=reader(new ArrayList<>());
+        ByteBuffer rlc=ByteBuffer.allocate(8+440).order(ByteOrder.LITTLE_ENDIAN);
+        rlc.put(0,(byte)2).put(1,(byte)2);
+        for(int i=0;i<2;i++)rlc.putInt(8+220*i+16,100+i).putInt(8+220*i+48,3).putInt(8+220*i+76,1);
+        ByteBuffer pdcp=ByteBuffer.allocate(8+136).order(ByteOrder.LITTLE_ENDIAN).put(0,(byte)1).putInt(4,1).putInt(8+40,90).putInt(8+20,2);
+        feed(x,record(0x7088,1,MS,rlc.array()),1000);feed(x,record(0x708d,1,MS,pdcp.array()),1010);
+        IcdNative.Bearer b=x.bearers(0);
+        check(b.pdu==201&&b.retx==6&&b.nack==2&&b.pdcp==90&&b.pdcpLost==2,"RLC and PDCP of a second");
+    }
+
+    public static void main(String[] args) throws Exception {
+        framing();uplink();downlink();bearers();
+        System.out.println("IcdNativeTest OK");
+    }
+}

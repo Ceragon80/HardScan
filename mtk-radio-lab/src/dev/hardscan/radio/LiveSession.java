@@ -137,7 +137,7 @@ final class LiveSession {
                 if(!executable.matches("[a-zA-Z0-9_./~=+:-]+"))throw new IOException("Путь APK не распознан");
                 startEpochMs=System.currentTimeMillis()-2000;
                 String icdArg="";
-                if(context.getSharedPreferences(ModemFilter.PREFS,0).getBoolean(ModemFilter.ICD_PLUS,false)){
+                if(context.getSharedPreferences(ModemFilter.PREFS,0).getBoolean(ModemFilter.ICD_PLUS,true)){
                     File f=ModemFilter.icdPlusFile(context);
                     if(f!=null&&f.getPath().matches("[a-zA-Z0-9_./-]+"))icdArg=" '"+f.getPath()+"'";
                     log.write(new JSONObject().put("source","mtk.live.icd_plus").put("file",f==null?"нет блоков ICD":f.getName()).put("bytes",f==null?0:f.length()).toString()+"\n");

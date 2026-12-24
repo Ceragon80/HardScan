@@ -38,6 +38,8 @@ SFN/подкадр), EL1_RACH_Information 0x7006, EL2_MAC_RACH_Attempt_Event 0x7
 (размер DL TB / UL grant в байтах, без прямых полей MCS и PRB), EL1_TX_PDpower_Report 0x7019, EL1_Physical_Configuration 0x7018. Полный фильтр (PLS_PS_ONLY) набор ICD
 не меняет. Включаются битовой картой ICD в фильтре (см. `tools/mddb_tool.py filters`): бит n группы g → код (g << 8) | n.
 
+> Поправка 2.49: с командами ICD+ эти коды приходят, но родными записями `0x11`/`0x20`, а не в `0xd673` ([подробно](lte-249-native-icd.md)).
+
 ## Как включить (1.22, ICD+)
 
 NSG пишет команды ICD в PTY emdlogger во время записи (`DialogMediatek::setFilterRange`). Полезная нагрузка:

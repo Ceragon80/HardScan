@@ -19,10 +19,10 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * LTE timing advance of the serving cell from Android (CellSignalStrengthLte.getTimingAdvance), per SIM: the modem
- * does not emit ICD TA/RACH on this firmware whatever the filter (1.35), while NSG and non-root apps show TA from the
- * RIL. The SIM's own serving cell (EARFCN/PCI) comes from its PS registration, because getAllCellInfo of one SIM can
- * list the registered cells of both. One TA unit is 16 Ts, about 78 m one way.
+ * LTE timing advance of the serving cell from Android (CellSignalStrengthLte.getTimingAdvance), per SIM: a source that
+ * needs no ICD+ commands (the modem's own TA comes as a native ICD record, see IcdNative). The SIM's own serving cell
+ * (EARFCN/PCI) comes from its PS registration, because getAllCellInfo of one SIM can list the registered cells of both.
+ * One TA unit is 16 Ts, about 78 m one way.
  */
 final class AndroidLteTa {
     private static final long REFRESH_MS = 2000;

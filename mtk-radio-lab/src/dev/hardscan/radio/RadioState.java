@@ -143,6 +143,9 @@ final class RadioState {
         /** Downlink cyclic prefix: 0 normal, 1 extended. */
         int dlPrefix = NONE;
         IcdScan.UlGrant ulGrant;
+        /** Per-second PHY values of the native ICD records by carrier index, and the RLC/PDCP downlink; null without them. */
+        IcdNative.Cc[] icd;
+        IcdNative.Bearer icdBearer;
         final List<Carrier> carriers = new ArrayList<>();
         final List<Neighbour> neighbours = new ArrayList<>();
         int handovers, releases;
@@ -387,7 +390,12 @@ final class RadioState {
             if (cells.modulationCell[slot] != cell) { cells.modulationCell[slot] = cell; cells.dsp.modulation[slot].clear(); }
             else m.modulation = cells.dsp.modulation[slot].shares(cells.icd.screenSince, nowMs);
         }
-        if (m.lte()) m.dlPrefix = cells.dsp.prefix(dlMHz("LTE", m.earfcn));
+        if (m.lte()) {
+            m.dlPrefix = cells.dsp.prefix(dlMHz("LTE", m.earfcn));
+            if (m.dlPrefix == NONE) m.dlPrefix = cells.icdNative.prefix(slot, m.earfcn, m.pci);
+            m.icd = cells.icdNative.view(slot);
+            m.icdBearer = cells.icdNative.bearers(slot);
+        }
         IcdScan.Bsr bsr = cells.icd.bsr(slot);
         if (bsr != null && bsr.at >= m.displaySince) m.bsr = bsr;
         IcdScan.UlGrant grant = cells.icd.ulGrant(slot);

@@ -1,0 +1,340 @@
+package dev.hardscan.radio;
+
+import java.io.IOException;
+import java.io.Writer;
+import java.util.Arrays;
+
+/**
+ * ICD records that the modem writes into stream 0x00 on their own, next to the 0x15 records, once the ICD+ commands
+ * (the ones NSG sends) are applied. They are not the 0xd673 messages IcdScan reads: 1.35 looked only there and wrongly
+ * concluded that the modem ignores the commands.
+ *   record 0x11: u32 type | length << 8, u32 flags | code << 16, u32 sum of both, u48 epoch ms, u16, body;
+ *   event  0x20: the same without the sum.
+ * Flags: low nibble 8, next nibble 1 = SIM1, 2 = SIM2, 0 = common. The body starts with the u8 version of the ICD document;
+ * bit fields are counted after it, the lowest bit first. See docs/lte-249-native-icd.md.
+ */
+final class IcdNative {
+    /** Records of the two access events and the serving cell go to the reader that already knows them. */
+    interface Known { void icd(int code, int slot, byte[] r, int body, int n, long nowMs); }
+
+    static final int CARRIERS = 8;
+    static final int NONE = RadioState.NONE;
+    /** Longest record seen is 17 KB (a filter status); measurement records stay below 4 KB. */
+    private static final int MAX = 1 << 15;
+
+    /** One second of one carrier, as published for the screen. */
+    static final class Cc {
+        int pci = NONE;
+        /** PUSCH: last power dBm, last Pcmax, last path loss, mean RB, last MCS, layers, hopping (0 off, 1 on). */
+        int pusch = NONE, pcmax = NONE, pathLoss = NONE, ulRb = NONE, ulMcs = NONE, ulMod = NONE, layers = NONE, hop = NONE, ulBlocks, ulRetx;
+        int pucch = NONE;
+        final int[] ulShare = new int[4];
+        long ulAt, pucchAt, mcsAt, pcmaxAt;
+        /** PDSCH: mean RB, layers of the last block, mode, blocks and failures, per codeword last MCS and modulation. */
+        int dlRb = NONE, dlLayers = NONE, tm = NONE, dlBlocks, dlFailed;
+        final int[] mcs = {NONE, NONE}, mod = {NONE, NONE}, dlShare = new int[4];
+        long dlAt;
+        int cqi0 = NONE, cqi1 = NONE, ri = NONE;
+        long cqiAt;
+    }
+
+    /** RLC and PDCP downlink of one second, all radio bearers together. */
+    static final class Bearer {
+        long at;
+        int pdu, retx, dup, dropped, nack, umLost;
+        int pdcp = NONE, pdcpLost, rohcFail, pdcpDup;
+    }
+
+    private static final class Sum {
+        long from = -1;
+        int pci = NONE, ulBlocks, ulRetx, ulRb, dlBlocks, dlFailed, dlRb, dlGrants, hop, layers = NONE;
+        final int[] ul = new int[4], dl = new int[4], mcs = {NONE, NONE}, mod = {NONE, NONE};
+        int ulMod = NONE, dlLayers = NONE, tm = NONE;
+        void clear(long at) {
+            from = at; ulBlocks = ulRetx = ulRb = dlBlocks = dlFailed = dlRb = dlGrants = hop = 0;
+            Arrays.fill(ul, 0); Arrays.fill(dl, 0); Arrays.fill(mcs, NONE); Arrays.fill(mod, NONE);
+            ulMod = dlLayers = tm = layers = NONE;
+        }
+    }
+
+    private final Cc[][] cc = new Cc[2][CARRIERS];
+    private final Sum[][] ulSum = new Sum[2][CARRIERS], dlSum = new Sum[2][CARRIERS];
+    private final Bearer[] bearer = new Bearer[2];
+    private final int[] prefixCell = {-1, -1}, prefix = {NONE, NONE};
+    private final StringBuilder pending = new StringBuilder();
+    private final Known known;
+    long records;
+
+    IcdNative(Known known) { this.known = known; }
+
+    // ---- framing ----
+    private final byte[] rec = new byte[MAX];
+    private int fill, need;
+
+    void accept(int c, long nowMs) {
+        if (fill == 0 && c != 0x11 && c != 0x20) return;
+        rec[fill++] = (byte) c;
+        if (fill <= 18 && !check()) resync(nowMs);
+        else if (fill >= 17 && fill == need) { fill = 0; done(nowMs); }
+    }
+
+    /** Header test at the byte that completes each part of it. */
+    private boolean check() {
+        boolean sum = rec[0] == 0x11;
+        int stamp = sum ? 12 : 8;
+        if (fill == 4) { need = u16(1); return rec[3] == 0 && need > stamp + 8 && need < MAX; }
+        if (fill == 5) return (rec[4] & 15) == 8 && (rec[4] & 255) >> 4 <= 2;
+        if (fill == 8) { int f = code() >> 8; return sum ? f == 0x20 || f == 0x23 || f >= 0x70 && f <= 0x72 || f >= 0x90 && f <= 0x91 || f >= 0xf0 && f <= 0xf2
+            : f == 0x22 || f >= 0x75 && f <= 0x77 || f >= 0x95 && f <= 0x96 || f >= 0xf5 && f <= 0xf7; }
+        if (sum && fill == 12) return (int) u32(8) == (int) u32(0) + (int) u32(4);
+        // Epoch ms of 2001 … 2033: the two highest bytes of the 48-bit clock are 0x00db … 0x01cf.
+        if (fill == stamp + 6 && !(u16(stamp + 4) >= 0xdb && u16(stamp + 4) <= 0x1cf)) return false;
+        return true;
+    }
+
+    /** The bytes after a false start may hold a true one; every replay is shorter than the one before. */
+    private void resync(long nowMs) {
+        byte[] rest = Arrays.copyOfRange(rec, 1, fill);
+        fill = 0;
+        for (byte b : rest) accept(b & 255, nowMs);
+    }
+
+    private int code() { return u16(6); }
+    private int u16(int o) { return (rec[o] & 255) | (rec[o + 1] & 255) << 8; }
+    private long u32(int o) { return (u16(o) | (long) u16(o + 2) << 16) & 0xffffffffL; }
+    private int bits(int b, int off, int n) {
+        int v = 0;
+        for (int i = 0; i < n; i++) v |= (rec[b + (off + i >> 3)] >> (off + i & 7) & 1) << i;
+        return v;
+    }
+
+    // ---- contents ----
+    private void done(long nowMs) {
+        int slot = ((rec[4] & 255) >> 4) - 1, stamp = rec[0] == 0x11 ? 12 : 8, body = stamp + 8, n = need - body, code = code();
+        records++;
+        if (slot < 0 || n < 4) return;
+        long ms = u32(stamp) | (long) u16(stamp + 4) << 32;
+        int v = rec[body] & 255, b = body + 1, end = body + n;
+        switch (code) {
+            case 0x7588: case 0x7006: case 0x7581: case 0x7100: known.icd(code, slot, rec, body, n, nowMs); break;
+            case 0x7005: if (v == 2 && n >= 16) { prefixCell[slot] = bits(b, 56, 18) << 10 | bits(b, 14, 9); prefix[slot] = bits(b, 74, 1); } break;
+            case 0x7014: if (v == 2) pusch(slot, b, end, ms, nowMs); break;
+            case 0x7015: if (v == 4) pcmax(slot, b, end, nowMs); break;
+            case 0x7012: if (v == 1) pucch(slot, b, end, nowMs); break;
+            case 0x700a: if (v == 1) dci(slot, b, end, nowMs); break;
+            case 0x700d: if (v == 4) pdsch(slot, b, end, ms, nowMs); break;
+            case 0x7016: if (v == 1) csf(slot, b, end, nowMs); break;
+            case 0x7088: if (v == 2) rlc(slot, b, end, nowMs); break;
+            case 0x708d: if (v == 1) pdcp(slot, body, end, nowMs); break;
+            default:
+        }
+    }
+
+    /** Last C-RNTI of the PDSCH records by carrier, in memory only: a fifth of the PCell records names a wrong PCI
+     *  and mode while the connection is the same. */
+    private final int[][] lastId = new int[2][CARRIERS];
+
+    /** The carrier with this cell on it; another cell on the same index starts anew. */
+    private Cc carrier(int slot, int index, int pci) {
+        Cc c = cc[slot][index];
+        if (c == null || c.pci != pci) { c = cc[slot][index] = new Cc(); c.pci = pci; }
+        return c;
+    }
+    private static Sum sum(Sum[] all, int index, int pci) {
+        Sum s = all[index];
+        if (s == null || s.pci != pci) { s = all[index] = new Sum(); s.pci = pci; }
+        return s;
+    }
+
+    /** 0x7014 v2: PCI 9 | carrier 3 | 7 | reports 5, then reports of 20 bytes. */
+    private void pusch(int slot, int b, int end, long ms, long nowMs) {
+        int pci = bits(b, 0, 9), index = bits(b, 9, 3), count = bits(b, 19, 5);
+        if (pci > 503 || b + 3 + 20 * count > end) return;
+        Cc c = carrier(slot, index, pci);
+        Sum s = sum(ulSum[slot], index, pci);
+        if (s.from < 0 || ms < s.from) s.clear(ms);
+        for (int i = 0; i < count; i++) {
+            int r = b + 3 + 20 * i, rb = bits(r, 74, 7), power = rec[r + 16], mod = bits(r, 14, 2), hop = bits(r, 46, 2);
+            if (rb < 1 || rb > 100 || power < -60 || power > 33) continue;
+            c.pusch = power;
+            c.pathLoss = bits(r, 32, 8);
+            s.ulRb += rb;
+            s.ulBlocks++;
+            // Shares count new blocks, as the shares from the DSP stream do.
+            if (bits(r, 96, 5) > 0) s.ulRetx++; else s.ul[mod]++;
+            s.ulMod = mod;
+            s.layers = bits(r, 101, 1);
+            if (hop == 1 || hop == 2) s.hop = 1;
+            c.ulAt = nowMs;
+        }
+        if (ms - s.from < 1000 || s.ulBlocks == 0) return;
+        c.ulRb = Math.round((float) s.ulRb / s.ulBlocks);
+        c.ulBlocks = s.ulBlocks;
+        c.ulRetx = s.ulRetx;
+        c.ulMod = s.ulMod;
+        // 1 is what a single-antenna uplink writes (4260 of 4260 reports); 0 is not proven to be anything.
+        c.layers = s.layers == 1 ? 1 : NONE;
+        c.hop = s.hop;
+        System.arraycopy(s.ul, 0, c.ulShare, 0, 4);
+        pending.append("{\"source\":\"%SRC%.lte_icd_pusch\",\"sim\":").append(slot + 1).append(",\"cc\":").append(index).append(",\"pci\":").append(pci)
+            .append(",\"dbm\":").append(c.pusch).append(",\"pathLoss\":").append(c.pathLoss).append(",\"rb\":").append(c.ulRb)
+            .append(",\"blocks\":").append(c.ulBlocks).append(",\"retx\":").append(c.ulRetx).append(",\"hopping\":").append(c.hop)
+            .append(",\"mod\":").append(Arrays.toString(c.ulShare)).append(",\"elapsedMs\":").append(nowMs).append("}\n");
+        s.clear(ms);
+    }
+
+    /** 0x7015 v4: the same head, records of 20 bytes; s16 Pcmax at bit 128. */
+    private void pcmax(int slot, int b, int end, long nowMs) {
+        int pci = bits(b, 0, 9), count = bits(b, 19, 5);
+        if (pci > 503 || count == 0 || b + 3 + 20 * count > end) return;
+        int v = (short) bits(b + 3 + 20 * (count - 1), 128, 16);
+        if (v < -10 || v > 33) return;
+        Cc c = carrier(slot, bits(b, 9, 3), pci);
+        c.pcmax = v;
+        c.pcmaxAt = nowMs;
+    }
+
+    /** 0x7012 v1: the same head, records of 12 bytes and 4 more for each of the M associated subframes. */
+    private void pucch(int slot, int b, int end, long nowMs) {
+        int pci = bits(b, 0, 9), count = bits(b, 19, 5), r = b + 3;
+        if (pci > 503) return;
+        for (int i = 0; i < count && r + 12 <= end; i++) {
+            int power = rec[r + 8], m = rec[r + 9];
+            if (m < 0 || m > 9 || power < -60 || power > 33) return;
+            Cc c = carrier(slot, bits(b, 9, 3), pci);
+            c.pucch = power;
+            c.pucchAt = nowMs;
+            r += 12 + 4 * m;
+        }
+    }
+
+    /** 0x700a v1: records 5 | 19, then records of 28 bytes; the first uplink grant at bit 32. The carrier has no PCI here. */
+    private void dci(int slot, int b, int end, long nowMs) {
+        int count = bits(b, 0, 5);
+        if (b + 3 + 28 * count > end) return;
+        for (int i = 0; i < count; i++) {
+            int r = b + 3 + 28 * i;
+            Cc c = cc[slot][bits(r, 17, 3)];
+            if (c == null || bits(r, 32, 1) == 0) continue;
+            c.ulMcs = bits(r, 33, 5);
+            c.mcsAt = nowMs;
+        }
+    }
+
+    /** 0x700d v4: 3 | PCI 9 | category 5 | TM 4 | 3 | records 5 | 27, then records of 8 bytes and 12 for each stream. */
+    private void pdsch(int slot, int b, int end, long ms, long nowMs) {
+        int pci = bits(b, 3, 9), tm = bits(b, 17, 4), count = bits(b, 24, 5), r = b + 7;
+        if (pci > 503) return;
+        for (int i = 0; i < count && r + 8 <= end; i++) {
+            int index = bits(r, 14, 3), rb = bits(r, 21, 7), rnti = bits(r, 32, 3), layers = bits(r, 51, 3), streams = bits(r, 62, 2);
+            int r0 = r, t = r + 8;
+            r = t + 12 * streams;
+            if (r > end) return;
+            if (rnti > 1 || streams == 0 || streams > 2) continue;
+            int id = bits(r0, 35, 16);
+            Cc had = cc[slot][index];
+            boolean same = had != null && had.pci != pci && id != 0 && id == lastId[slot][index];
+            lastId[slot][index] = id;
+            int cell = same ? had.pci : pci;
+            Cc c = carrier(slot, index, cell);
+            Sum s = sum(dlSum[slot], index, cell);
+            if (s.from < 0 || ms < s.from) s.clear(ms);
+            s.dlRb += rb;
+            s.dlGrants++;
+            s.dlLayers = layers;
+            if (!same) s.tm = tm;
+            Arrays.fill(s.mcs, NONE);
+            Arrays.fill(s.mod, NONE);
+            for (int k = 0; k < streams; k++, t += 12) {
+                int cw = bits(t, 49, 1), mod = bits(t, 68, 2);
+                s.dlBlocks++;
+                if (bits(t, 0, 1) == 0) s.dlFailed++;
+                if (bits(t, 65, 3) == 0) s.dl[mod]++;
+                s.mcs[cw] = bits(t, 20, 5);
+                s.mod[cw] = mod;
+            }
+            if (ms - s.from < 1000 && c.dlAt != 0 && nowMs - c.dlAt < 1000) continue;
+            c.dlRb = Math.round((float) s.dlRb / s.dlGrants);
+            c.dlLayers = s.dlLayers;
+            if (s.tm != NONE) c.tm = s.tm;
+            c.dlBlocks = s.dlBlocks;
+            c.dlFailed = s.dlFailed;
+            c.dlAt = nowMs;
+            System.arraycopy(s.mcs, 0, c.mcs, 0, 2);
+            System.arraycopy(s.mod, 0, c.mod, 0, 2);
+            System.arraycopy(s.dl, 0, c.dlShare, 0, 4);
+            pending.append("{\"source\":\"%SRC%.lte_icd_pdsch\",\"sim\":").append(slot + 1).append(",\"cc\":").append(index).append(",\"pci\":").append(cell)
+                .append(",\"tm\":").append(c.tm).append(",\"layers\":").append(c.dlLayers).append(",\"rb\":").append(c.dlRb)
+                .append(",\"blocks\":").append(c.dlBlocks).append(",\"failed\":").append(c.dlFailed)
+                .append(",\"mod\":").append(Arrays.toString(c.dlShare)).append(",\"elapsedMs\":").append(nowMs).append("}\n");
+            s.clear(ms);
+        }
+    }
+
+    /** 0x7016 v1: records 5 | 19, then records of 32 bytes: CQI report on PUSCH. The carrier has no PCI here. */
+    private void csf(int slot, int b, int end, long nowMs) {
+        int count = bits(b, 0, 5);
+        if (b + 3 + 32 * count > end) return;
+        for (int i = 0; i < count; i++) {
+            int r = b + 3 + 32 * i, mode = bits(r, 14, 3);
+            Cc c = cc[slot][bits(r, 52, 3)];
+            if (c == null || mode > 5) continue;
+            c.ri = bits(r, 17, 2) + 1;
+            c.cqi0 = bits(r, 19, 4);
+            // The second codeword is reported in modes 1-2, 2-2 and 3-1, and exists from rank 2 on.
+            c.cqi1 = (mode == 0 || mode == 2 || mode == 4) && c.ri > 1 ? bits(r, 23, 4) : NONE;
+            c.cqiAt = nowMs;
+        }
+    }
+
+    private Bearer second(int slot, long nowMs) {
+        Bearer old = bearer[slot];
+        if (old != null && nowMs - old.at < 300) return old;
+        return bearer[slot] = new Bearer();
+    }
+    private int count(int o) { return (int) Math.min(1 << 24, u32(o)); }
+
+    /** 0x7088 v2: u24 bearers | u32 ms, then 220 bytes per bearer; counters of this second come first. */
+    private void rlc(int slot, int b, int end, long nowMs) {
+        int count = bits(b, 0, 24);
+        if (count > 20 || b + 7 + 220 * count > end) return;
+        Bearer s = second(slot, nowMs);
+        s.at = nowMs;
+        s.pdu = s.retx = s.dup = s.dropped = s.nack = s.umLost = 0;
+        for (int i = 0; i < count; i++) {
+            int r = b + 7 + 220 * i;
+            s.pdu += count(r + 16); s.retx += count(r + 48); s.dup += count(r + 56); s.dropped += count(r + 64);
+            s.nack += count(r + 76) + count(r + 80); s.umLost += count(r + 84);
+        }
+        if (s.pdu > 0) pending.append("{\"source\":\"%SRC%.lte_icd_rlc_dl\",\"sim\":").append(slot + 1).append(",\"pdu\":").append(s.pdu).append(",\"retx\":").append(s.retx)
+            .append(",\"dup\":").append(s.dup).append(",\"dropped\":").append(s.dropped).append(",\"nack\":").append(s.nack)
+            .append(",\"umLost\":").append(s.umLost).append(",\"elapsedMs\":").append(nowMs).append("}\n");
+    }
+
+    /** 0x708d v1: u32 version | u32 bearers, then 136 bytes per bearer. */
+    private void pdcp(int slot, int body, int end, long nowMs) {
+        long count = u32(body + 4);
+        if (count > 20 || body + 8 + 136 * count > end) return;
+        Bearer s = second(slot, nowMs);
+        s.at = nowMs;
+        s.pdcp = s.pdcpLost = s.rohcFail = s.pdcpDup = 0;
+        for (int i = 0; i < count; i++) {
+            int r = body + 8 + 136 * i;
+            s.pdcp += count(r + 40); s.pdcpLost += count(r + 20); s.rohcFail += count(r + 12); s.pdcpDup += count(r + 52);
+        }
+        if (s.pdcp > 0) pending.append("{\"source\":\"%SRC%.lte_icd_pdcp_dl\",\"sim\":").append(slot + 1).append(",\"pdu\":").append(s.pdcp).append(",\"lost\":").append(s.pdcpLost)
+            .append(",\"rohcFail\":").append(s.rohcFail).append(",\"dup\":").append(s.pdcpDup).append(",\"elapsedMs\":").append(nowMs).append("}\n");
+    }
+
+    /** The carriers of a SIM as they are now; the caller checks cell and age. */
+    Cc[] view(int slot) { return cc[slot].clone(); }
+    Bearer bearers(int slot) { return bearer[slot]; }
+    /** Downlink cyclic prefix of the cell from its synchronisation signal: 0 normal, 1 extended. */
+    int prefix(int slot, int earfcn, int pci) { return earfcn >= 0 && pci >= 0 && prefixCell[slot] == (earfcn << 10 | pci) ? prefix[slot] : NONE; }
+
+    void flush(Writer out, String prefix) throws IOException {
+        if (pending.length() == 0) return;
+        out.write(pending.toString().replace("%SRC%", prefix));
+        pending.setLength(0);
+    }
+}

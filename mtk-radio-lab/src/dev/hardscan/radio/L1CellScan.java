@@ -48,6 +48,8 @@ final class L1CellScan {
     final MipcScan mipc = new MipcScan(events);
     final NeighborScan meas = new NeighborScan(mipc);
     final IcdScan icd = new IcdScan(events);
+    /** ICD records of their own type, present once the ICD+ commands are applied. */
+    final IcdNative icdNative = new IcdNative(icd::nativeRecord);
     final GsmRrScan gsm = new GsmRrScan(events);
     final HostReply host = new HostReply();
     final GsmIdleScan gsmIdle = new GsmIdleScan(events);
@@ -116,6 +118,7 @@ final class L1CellScan {
             blockLeft--;
             if (stream == 0) {
                 host.accept(c, nowMs);
+                icdNative.accept(c, nowMs);
                 if (emBlock) { em.accept(c, nowMs, icd); emGsm.accept(c, nowMs); emVolte.accept(c, nowMs, sip.slot); }
                 record(c, nowMs, sink);
                 sip.slot = mipc.volteCall(1) ? 1 : mipc.volteCall(0) ? 0 : mipc.callActive(1) != mipc.callActive(0) ? (mipc.callActive(1) ? 1 : 0) : sip.slot;
