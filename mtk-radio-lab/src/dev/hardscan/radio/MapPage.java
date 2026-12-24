@@ -267,6 +267,8 @@ final class MapPage extends FrameLayout {
                     return true;
                 }
             });
+            // A held finger is there to move the map, not to press long.
+            touch.setIsLongpressEnabled(false);
             setContentDescription("Карта заезда и площадок");
         }
         @Override public boolean onTouchEvent(MotionEvent e) { pinch.onTouchEvent(e);touch.onTouchEvent(e);return true; }

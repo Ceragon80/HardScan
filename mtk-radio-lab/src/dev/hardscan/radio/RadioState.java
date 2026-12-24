@@ -149,6 +149,7 @@ final class RadioState {
         /** T300, T301, T310, N310, T311, N311 of the serving cell; null until the modem names them. */
         int[] timers;
         IcdNative.Radio icdRadio;
+        java.util.TreeMap<Integer, int[]> rohc;
         java.util.TreeMap<Integer, String> features;
         java.util.TreeMap<Integer, int[]> mobility;
         /** Power headroom of the SIM's last report, dB. */
@@ -407,6 +408,7 @@ final class RadioState {
             m.icdBearer = cells.icdNative.bearers(slot);
             m.timers = cells.icdNative.timers(slot, m.earfcn, m.pci);
             m.icdRadio = cells.icdNative.radio(slot);
+            m.rohc = cells.icdNative.rohc(slot);
             m.features = cells.icdNative.features(slot, m.earfcn, m.pci, nowMs);
             m.mobility = cells.icdNative.mobility(slot);
         }

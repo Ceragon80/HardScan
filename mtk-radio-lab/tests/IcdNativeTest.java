@@ -191,7 +191,47 @@ public final class IcdNativeTest {
         check(log.toString().contains("t.ims_rtp")&&!log.toString().contains("1234abcd")&&!log.toString().contains("ssrc"),"journal without SSRC");
     }
 
-    public static void main(String[] args) throws Exception {
+    /** Settings of the access, handover, security and antenna; the numbers are invented, the layout is that of the modem. */
+    private static void settings() {
+        IcdNative x=reader(new ArrayList<>());
+        byte[] a=new byte[12];a[0]=2;a[1]=23;a[2]=6;a[3]=8;a[4]=-104;a[5]=2;bits(a,1,40,7,48);bits(a,1,47,5,5);bits(a,1,52,4,3);bits(a,1,56,6,40);bits(a,1,62,6,8);bits(a,1,74,4,7);
+        feed(x,record(0x7585,1,MS,a),1000);
+        check(x.access(0,1300,301)==null,"settings without a cell");
+        byte[] p=new byte[60];p[0]=5;bits(p,1,5,9,301);bits(p,1,24,17,1300);
+        ByteBuffer.wrap(p).order(ByteOrder.LITTLE_ENDIAN).putInt(1+31,150000000).putInt(1+15,75000000);
+        bits(p,1,280,1,1);bits(p,1,281,3,2);p[1+51]=1;p[1+52]=1;p[1+53]=12;
+        feed(x,record(0x7018,1,MS,p),1000);feed(x,record(0x7585,1,MS,a),1000);
+        IcdNative.Access q=x.access(0,1300,301);
+        check(q!=null&&q.step==6&&q.preambles==8&&q.target==-104&&q.contention==48&&q.msg3==3&&q.groupA==40&&q.groupB==8&&q.window==7,"settings of the access");
+        check(x.access(0,1300,302)==null&&x.access(1,1300,301)==null,"another cell or SIM");
+        feed(x,record(0x7585,1,MS,new byte[]{2,0,0,0,0,0,0,0,0,0,0,0}),1000);check(x.access(0,1300,301)==q,"a reset is no setting");
+        IcdNative.Radio r=x.radio(0);
+        check(r.maxDl==150000000&&r.maxUl==75000000&&r.gap==80&&r.gapOffset==12&&r.srsPeriod==10,"physical settings");
+        byte[] s=p.clone();bits(s,1,44,3,1);bits(s,1,24,17,1);feed(x,record(0x7018,1,MS,s),1000);check(r.cell==(1300<<10|301),"an added carrier is not the PCell");
+
+        byte[] h=new byte[24];h[0]=1;h[1]=2;
+        byte[] e=h.clone();e[2]=1;feed(x,record(0x7607,1,MS,e),1000);check(r.handover==0,"an end without a beginning");
+        feed(x,record(0x7607,1,MS,h),1000);feed(x,record(0x7607,1,MS+47,e),1100);check(r.handover==1&&r.handoverMs==47,"handover");
+        e[2]=2;e[3]=4;feed(x,record(0x7607,1,MS+5000,h),6000);feed(x,record(0x7607,1,MS+6000,e),7000);
+        check(r.handover==2&&r.handoverMs==1000&&r.handoverCause==4,"failed handover");
+
+        byte[] t=new byte[16];t[0]=2;t[1]=1;bits(t,4,3,4,2);bits(t,4,13,3,4);
+        ByteBuffer.wrap(t).order(ByteOrder.LITTLE_ENDIAN).putShort(6,(short)-90).putShort(8,(short)-255).putShort(10,(short)-95).putShort(12,(short)-255);
+        feed(x,record(0x7017,1,MS,t),7000);
+        check(r.txAntenna==2&&Arrays.equals(r.txLevels,new int[]{-90,IcdNative.NONE,-95,IcdNative.NONE}),"antenna");
+        bits(t,4,3,4,0);t[4]&=~0x78;feed(x,record(0x7017,1,MS,t),8000);check(r.txAt==7000,"antenna 0 is none");
+
+        byte[] c=new byte[8+64];c[0]=2;c[4]=2;c[8]=33;c[12]=2;c[13]=2;c[40]=2;c[44]=2;c[48]=2;c[50]=1;c[52]=6;c[70]=5;
+        feed(x,record(0x758c,1,MS,c),8000);
+        check(r.cipher==2&&r.integrity==2&&x.rohc(0).size()==1&&x.rohc(0).get(5)[0]==2&&x.rohc(0).get(5)[1]==6,"security and RoHC");
+        byte[] n=new byte[40];n[0]=2;n[4]=1;n[8]=33;feed(x,record(0x758c,1,MS,n),8000);check(r.cipher==0&&x.rohc(0).isEmpty(),"new connection");
+        n[4]=9;n[12]=1;feed(x,record(0x758c,1,MS,n),8000);check(r.cipher==0,"a count beyond the record");
+
+        byte[] d=new byte[12];d[0]=1;d[4]=5;d[8]=30;feed(x,record(0x7082,1,MS,d),9000);
+        feed(x,record(0x7082,1,MS,new byte[]{1,0,0,0,0,0,0,0,0,0,0,0}),10000);check(r.answerMs==5&&r.accessMs==30&&r.accessAt==9000,"delays");
+    }
+
+    public static void main(String[] args) throws Exception {settings();
         framing();uplink();downlink();bearers();network();voice();
         System.out.println("IcdNativeTest OK");
     }

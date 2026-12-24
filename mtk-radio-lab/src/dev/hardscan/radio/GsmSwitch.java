@@ -25,9 +25,11 @@ final class GsmSwitch {
     }
     /** The page to show for the wanted one; the wish itself is kept for the return of the modem. */
     static int fit(int set,int page,boolean androidOnly) { return open(set,page,androidOnly)?page:set==LTE&&page<0?-2:0; }
+    /** Before the numbered LTE pages stand the overview (−2) and the carriers (−1). */
+    static int first(int set) { return set==LTE?-2:0; }
     /** The next page to the side that has something, or this one at the edge. */
     static int step(int set,int page,int way,boolean androidOnly) {
-        for(int i=page+way;i>=0&&i<titles(set).length;i+=way)if(open(set,i,androidOnly))return i;
+        for(int i=page+way;i>=first(set)&&i<titles(set).length;i+=way)if(open(set,i,androidOnly))return i;
         return page;
     }
 

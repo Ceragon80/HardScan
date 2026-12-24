@@ -57,8 +57,33 @@ final class IcdNative {
         /** DRX: share of time awake over the last full window, percent. */
         int awake = NONE;
         long awakeAt;
+        /** MAC settings of the access in the cell rachCell, 0x7585; null before the first one. */
+        Access access;
+        int cell = -1, accessCell = -1;
+        /** 0x7018 of the PCell: greatest rate of the present settings, bit/s; period and offset of the measurement gap, 0 = off. */
+        long maxDl, maxUl;
+        int gap = NONE, gapOffset = NONE, srsPeriod = NONE;
+        /** Mean delays of the last second with an access, ms: first preamble to its answer; trigger to success. */
+        int answerMs = NONE, accessMs = NONE;
+        long accessAt;
+        /** Last handover inside LTE: how it ended (1 done, 2 failed), its time and the cause of the failure. */
+        int handover, handoverMs = NONE, handoverCause;
+        long handoverAt;
+        private long handoverFrom;
+        /** Antenna the phone transmits with, from 1, and the levels it compares, dBm. */
+        int txAntenna = NONE;
+        int[] txLevels;
+        long txAt;
+        /** Algorithms of SRB1; header compression by EPS bearer: 0 off, 1 both ways, 2 uplink only, and its first profile. */
+        int cipher = NONE, integrity = NONE;
+        final java.util.TreeMap<Integer, int[]> rohc = new java.util.TreeMap<>();
         private long drxFrom, drxLast, awakeMs;
         private int drxState = NONE;
+    }
+
+    /** 0x7585: what SIB2 or the handover command set for the random access. */
+    static final class Access {
+        int step, preambles, target, contention, msg3, groupA, groupB, window;
     }
 
     /** RLC and PDCP downlink of one second, all radio bearers together. */
@@ -162,6 +187,12 @@ final class IcdNative {
             case 0x708d: if (v == 1) pdcp(slot, body, end, nowMs); break;
             case 0x708e: if (v == 4) pdcpUl(slot, body, end, nowMs); break;
             case 0x7621: if (v == 1 && n >= 16) timers(slot, body, nowMs); break;
+            case 0x7585: if (v == 2 && n >= 12) access(slot, b, nowMs); break;
+            case 0x7018: if (v == 5 && n >= 60) physical(slot, b); break;
+            case 0x7082: if (v == 1 && n >= 12) delays(slot, body, nowMs); break;
+            case 0x7607: if (v == 1 && n >= 24) handover(slot, b, ms, nowMs); break;
+            case 0x7017: if (v == 2 && n >= 16) antenna(slot, b, body, nowMs); break;
+            case 0x758c: if (v == 2 && n >= 8) security(slot, body, end, nowMs); break;
             case 0x2200: case 0x2220: case 0x2222: case 0x2223: case 0x2224: case 0x2225: case 0x2226:
                 voice.record(code, slot, rec, body, n, ms, nowMs, pending); break;
             default:
@@ -495,6 +526,112 @@ final class IcdNative {
         Radio x = radio[slot];
         synchronized (x) { return earfcn >= 0 && pci >= 0 && x.timersCell == (earfcn << 10 | pci) ? x.timers : null; }
     }
+
+    /** 0x7018 v5 of the PCell. It comes just before 0x7585 of a new cell, so it also names the cell of that one. */
+    private void physical(int slot, int b) {
+        int pci = bits(b, 5, 9), earfcn = bits(b, 24, 17);
+        if (bits(b, 44, 3) != 0 || pci > 503) return;
+        Radio x = radio[slot];
+        x.cell = earfcn << 10 | pci;
+        x.maxDl = u32(b + 31);
+        x.maxUl = u32(b + 15);
+        x.gap = rec[b + 51] == 1 ? rec[b + 52] == 0 ? 40 : rec[b + 52] == 1 ? 80 : NONE : 0;
+        x.gapOffset = rec[b + 53] & 255;
+        x.srsPeriod = bits(b, 280, 1) == 0 ? 0 : new int[]{2, 5, 10, 20, 40, 80, 160, 320}[bits(b, 281, 3)];
+    }
+
+    /** 0x7585 v2; all zero is a reset of the MAC, not a setting. Agreed with SIB2 of three cells and two operators. */
+    private void access(int slot, int b, long nowMs) {
+        Access a = new Access();
+        a.step = rec[b + 1] & 255;
+        a.preambles = rec[b + 2] & 255;
+        a.target = rec[b + 3];
+        a.contention = bits(b, 40, 7);
+        a.msg3 = bits(b, 52, 4);
+        a.groupA = bits(b, 56, 6);
+        a.groupB = bits(b, 62, 6);
+        a.window = bits(b, 74, 4);
+        Radio x = radio[slot];
+        if (a.preambles == 0 || a.target > -90 || a.target < -120 || x.cell < 0) return;
+        Access o = x.access;
+        boolean same = o != null && x.accessCell == x.cell && o.step == a.step && o.preambles == a.preambles && o.target == a.target
+            && o.contention == a.contention && o.msg3 == a.msg3 && o.groupA == a.groupA && o.groupB == a.groupB && o.window == a.window;
+        x.access = a;
+        x.accessCell = x.cell;
+        if (same) return;
+        pending.append("{\"source\":\"%SRC%.lte_icd_rach_config\",\"sim\":").append(slot + 1).append(",\"earfcn\":").append(x.cell >> 10).append(",\"pci\":").append(x.cell & 1023)
+            .append(",\"stepDb\":").append(a.step).append(",\"maxPreambles\":").append(a.preambles).append(",\"targetDbm\":").append(a.target)
+            .append(",\"contentionSf\":").append(a.contention).append(",\"msg3Harq\":").append(a.msg3).append(",\"groupA\":").append(a.groupA)
+            .append(",\"groupB\":").append(a.groupB).append(",\"windowSf\":").append(a.window).append(",\"elapsedMs\":").append(nowMs).append("}\n");
+    }
+    /** Settings of the access in this cell, or null. */
+    Access access(int slot, int earfcn, int pci) {
+        Radio x = radio[slot];
+        return earfcn >= 0 && pci >= 0 && x.accessCell == (earfcn << 10 | pci) ? x.access : null;
+    }
+
+    /** 0x7082 v1 comes every second; zeros without an access. */
+    private void delays(int slot, int body, long nowMs) {
+        long answer = u32(body + 4), whole = u32(body + 8);
+        if (whole == 0 || whole > 60000 || answer > whole) return;
+        Radio x = radio[slot];
+        x.answerMs = (int) answer;
+        x.accessMs = (int) whole;
+        x.accessAt = nowMs;
+    }
+
+    /** 0x7607 v1: beginning and end are two events; the time between them is the handover. */
+    private void handover(int slot, int b, long ms, long nowMs) {
+        Radio x = radio[slot];
+        int state = rec[b + 1] & 255;
+        if (state == 0) { x.handoverFrom = ms; return; }
+        if (state > 2 || x.handoverFrom == 0 || ms < x.handoverFrom || ms - x.handoverFrom > 10000) return;
+        x.handover = state;
+        x.handoverMs = (int) (ms - x.handoverFrom);
+        x.handoverCause = rec[b + 2] & 255;
+        x.handoverAt = nowMs;
+        x.handoverFrom = 0;
+        pending.append("{\"source\":\"%SRC%.lte_icd_handover\",\"sim\":").append(slot + 1).append(",\"success\":").append(state == 1).append(",\"cause\":").append(x.handoverCause)
+            .append(",\"durationMs\":").append(x.handoverMs).append(",\"elapsedMs\":").append(nowMs).append("}\n");
+    }
+
+    /** 0x7017 v2, PCell only; 0 is not an antenna, −255 is a level that was not measured. */
+    private void antenna(int slot, int b, int body, long nowMs) {
+        int e = body + 4, at = bits(e, 3, 4), n = Math.min(5, bits(e, 13, 3));
+        if (bits(b, 0, 1) == 0 || bits(e, 0, 3) != 0 || at < 1 || at > 12) return;
+        int[] level = new int[n];
+        boolean any = false;
+        for (int i = 0; i < n; i++) {
+            int v = (short) u16(e + 2 + 2 * i);
+            level[i] = v >= -140 && v <= -40 ? v : NONE;
+            any |= level[i] != NONE;
+        }
+        Radio x = radio[slot];
+        x.txAntenna = at;
+        x.txAt = nowMs;
+        x.txLevels = any ? level : null;
+    }
+
+    /** 0x758c v2: u32 count at body+4, then 32 bytes for each radio bearer; 33 is SRB1, below 32 are the DRBs. */
+    private void security(int slot, int body, int end, long nowMs) {
+        long count = u32(body + 4);
+        if (count < 1 || count > 37 || body + 8 + 32 * count > end) return;
+        Radio x = radio[slot];
+        synchronized (x) {
+            for (int i = 0; i < count; i++) {
+                int r = body + 8 + 32 * i, rb = rec[r] & 255, cipher = rec[r + 4] & 255, integrity = rec[r + 5] & 255, eps = rec[r + 30] & 255, rohc = rec[r + 8] & 255;
+                if (rb == 33 && cipher <= 3 && integrity <= 3) {
+                    if (cipher != x.cipher || integrity != x.integrity) pending.append("{\"source\":\"%SRC%.lte_icd_security\",\"sim\":").append(slot + 1)
+                        .append(",\"eea\":").append(cipher).append(",\"eia\":").append(integrity).append(",\"elapsedMs\":").append(nowMs).append("}\n");
+                    // A new connection starts on SRB1 without security.
+                    if (cipher == 0 && integrity == 0) x.rohc.clear();
+                    x.cipher = cipher;
+                    x.integrity = integrity;
+                } else if (rb < 32 && eps >= 5 && eps <= 15 && rohc <= 2) x.rohc.put(eps, new int[]{rohc, rec[r + 10] > 0 ? u16(r + 12) : NONE});
+            }
+        }
+    }
+    java.util.TreeMap<Integer, int[]> rohc(int slot) { Radio x = radio[slot]; synchronized (x) { return new java.util.TreeMap<>(x.rohc); } }
 
     /** The carriers of a SIM as they are now; the caller checks cell and age. */
     Cc[] view(int slot) { return cc[slot].clone(); }

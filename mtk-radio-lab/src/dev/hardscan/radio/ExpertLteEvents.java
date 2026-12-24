@@ -74,6 +74,7 @@ final class ExpertLteEvents {
                 // Of several preambles the frame keeps the last one, each louder than the one before.
                 if (rach[slot][4]==null && cells.icd.singlePreamble(slot,sent.at)) rach[slot][4]=v;
             }
+            if(cells!=null)nativeAccess(slot,cells);
             for (int i=0;i<rach[slot].length;i++) if(rach[slot][i]==null) rach[slot][i]=NA;
             for (String[] session:sessions[slot]) java.util.Arrays.fill(session,NA);
             rank[slot] = cells==null ? new DmfRank.Usage() : cells.icd.rankUsage(slot,now);
@@ -195,6 +196,21 @@ final class ExpertLteEvents {
         if(!delay&&!depth&&!packets&&!reason)return null;
         return new String[]{depth?c.depth+" / "+c.target+" мс":delay?c.bufferMean+" мс":NA,packets?c.late+" / "+c.dropped+" из "+c.packets:NA,
             reason&&c.reason!=null?c.reason:reason?"Нет":NA,depth?c.underrun+" / "+c.discarded:NA};
+    }
+    private final IcdNative.Access[] access=new IcdNative.Access[2];
+    /** Settings of the access as the MAC of the phone holds them; null when they are not of this cell. */
+    IcdNative.Access access(int slot) { return access[slot]; }
+    /** SIB2 of this recording goes first; a stored one gives way to what the MAC has now. */
+    private void nativeAccess(int slot,L1CellScan cells) {
+        IcdScan.Cc pc=cells.icd.pcell(slot);
+        IcdNative.Access a=pc==null?null:cells.icdNative.access(slot,pc.earfcn,pc.pci);
+        if(a==null)return;
+        access[slot]=a;
+        String[] r=rach[slot];
+        String[] v={Integer.toString(a.preambles),a.step+" дБ",a.contention+" мс",a.window+" мс"};int[] at={6,7,12,13};
+        boolean used=false;
+        for(int i=0;i<4;i++)if(r[at[i]]==null||r[at[i]].contains("↺")) { r[at[i]]=v[i];used=true; }
+        if(used)r[17]="MAC модема"+(r[17]!=null&&r[17].startsWith("сохран")?" · индекс "+r[17]:"");
     }
     private static String aged(String v,long at,long now) { return now-at<=3000?v:v+" ↺"+(now-at)/1000+"с"; }
     private static String answer(String code) {

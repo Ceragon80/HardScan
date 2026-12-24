@@ -156,44 +156,30 @@ public final class RadioActivity extends Activity {
     private long recordStartedMs, liveStartedMs;
     private boolean devMode, resumed;
     private AndroidRadio androidRadio;
-    private final Runnable graphTick=new Runnable(){public void run(){refreshGraph();ui.postDelayed(this,1000);}};
+    private final Runnable graphTick=new Runnable(){public void run(){boolean wait=swipe.busy();refreshGraph();ui.postDelayed(this,wait?120:1000);}};
 
     private void buildNormalPage(){
         float dp=getResources().getDisplayMetrics().density;
         normalPage=new LinearLayout(this);normalPage.setOrientation(1);normalPage.setBackgroundColor(RadioGraph.BG);
         radioPage.addView(normalPage,new LinearLayout.LayoutParams(-1,-1));
-        ScrollView sc=new ScrollView(this) {
-            private float downX,downY;
-            private boolean swiping;
-            @Override public boolean dispatchTouchEvent(android.view.MotionEvent e) {
-                int a=e.getActionMasked();
-                if(a==android.view.MotionEvent.ACTION_DOWN) {
-                    downX=e.getX();downY=e.getY();swiping=false;
-                } else if(a==android.view.MotionEvent.ACTION_MOVE && (network.set!=GsmSwitch.LTE||radioPanel>=0)) {
-                    float x=e.getX()-downX,y=e.getY()-downY;
-                    if(!swiping&&Math.abs(x)>22*dp&&Math.abs(x)>1.65f*Math.abs(y)) {
-                        swiping=true;
-                        android.view.MotionEvent cancel=android.view.MotionEvent.obtain(e);
-                        cancel.setAction(android.view.MotionEvent.ACTION_CANCEL);
-                        super.dispatchTouchEvent(cancel);cancel.recycle();
-                    }
-                    if(swiping)return true;
-                } else if(a==android.view.MotionEvent.ACTION_UP && swiping) {
-                    float x=e.getX()-downX;
-                    if(Math.abs(x)>50*dp)turnPage(x<0?1:-1);
-                    swiping=false;
-                    return true;
-                }
-                return super.dispatchTouchEvent(e) || a==android.view.MotionEvent.ACTION_DOWN;
-            }
-        };
+        ScrollView sc=new ScrollView(this);
         sc.setFillViewport(true);
         graphScroll=sc;
         graph=new RadioGraphView(this);
         graph.opened=item->{ if(item instanceof LteSignal)showSignal((LteSignal)item); };
         graph.screenAudit=()->liveSession==null?null:liveSession.screenAudit;
         sc.addView(graph,new FrameLayout.LayoutParams(-1,-2));
-        FrameLayout middle=new FrameLayout(this);
+        // The neighbour that slides in; the page itself stays in one view.
+        sideScroll=new ScrollView(this);sideScroll.setFillViewport(true);sideScroll.setVisibility(View.INVISIBLE);
+        side=new RadioGraphView(this);side.share(graph);sideScroll.addView(side,new FrameLayout.LayoutParams(-1,-2));
+        swipe=new PageSwipe(this,new PageSwipe.Pages() {
+            @Override public View current() { return mapShown?map:graphScroll; }
+            @Override public boolean map() { return mapShown; }
+            @Override public View beside(int way) { return besidePage(way); }
+            @Override public void settled(int way,boolean turned) { settledPage(turned); }
+        });
+        PageSwipe middle=swipe;
+        middle.addView(sideScroll,new FrameLayout.LayoutParams(-1,-1));
         middle.addView(sc,new FrameLayout.LayoutParams(-1,-1));
         map=new MapPage(this,files,version());map.setVisibility(View.GONE);
         middle.addView(map,new FrameLayout.LayoutParams(-1,-1));
@@ -205,13 +191,12 @@ public final class RadioActivity extends Activity {
         foot.addView(menuButton,new LinearLayout.LayoutParams((int)(64*dp),high));
         expertDots=footer("",12);
         expertDots.setOnClickListener(v->chooseRadioPanel());
-        // The map takes the sideways moves for itself: from it the pages are turned on the dots.
         expertDots.setOnTouchListener(new View.OnTouchListener() {
             private float from;
             @Override public boolean onTouch(View v,android.view.MotionEvent e) {
                 if(e.getActionMasked()==android.view.MotionEvent.ACTION_DOWN)from=e.getX();
                 if(e.getActionMasked()!=android.view.MotionEvent.ACTION_UP||Math.abs(e.getX()-from)<40*dp)return false;
-                v.setPressed(false);turnPage(e.getX()<from?1:-1);
+                v.setPressed(false);swipe.turn(e.getX()<from?1:-1);
                 return true;
             }
         });
@@ -244,11 +229,38 @@ public final class RadioActivity extends Activity {
         if(on&&resumed)refreshGraph(); // Not while the screen is still being built.
         dots(network.set,shownPage());
     }
-    private void turnPage(int way) {
-        if(mapShown) { if(way<0)showMap(false);return; }
-        int page=shownPage(),next=GsmSwitch.step(network.set,page,way,bare);
-        if(next!=page)setPanel(network.set,next);
-        else if(way>0)showMap(true);
+    private PageSwipe swipe;
+    private ScrollView sideScroll;
+    private RadioGraphView side;
+    private RadioState.Snap shownSnap;
+    private String shownHint="",shownSource="android_only";
+    private static final int MAP=Integer.MAX_VALUE;
+    private int besideTo;
+    /** The pages go round: after the map comes the first one again. */
+    private View besidePage(int way) {
+        int set=network.set,page=shownPage(),last=GsmSwitch.titles(set).length;
+        if(mapShown)besideTo=way>0?GsmSwitch.step(set,GsmSwitch.first(set)-1,1,bare):GsmSwitch.step(set,last,-1,bare);
+        else { besideTo=GsmSwitch.step(set,page,way,bare);if(besideTo==page)besideTo=MAP; }
+        if(besideTo==MAP) { map.setVisibility(View.VISIBLE);return map; }
+        side.selectSlot(shownSim);
+        side.showCarriers(set==GsmSwitch.LTE&&besideTo==-1);
+        side.showExpert(besideTo,set);
+        if(shownSnap!=null)side.show(shownSnap,shownHint,shownSource);
+        sideScroll.scrollTo(0,0);sideScroll.setVisibility(View.VISIBLE);
+        return sideScroll;
+    }
+    private void settledPage(boolean turned) {
+        if(turned) {
+            int to=besideTo;
+            if(to==MAP)showMap(true);
+            else {
+                if(mapShown)showMap(false);
+                setPanel(network.set,to);
+                if(shownSnap!=null)graph.show(shownSnap,shownHint,shownSource);
+            }
+        }
+        sideScroll.setVisibility(View.INVISIBLE);
+        if(!mapShown)map.setVisibility(View.GONE);
     }
 
     private TextView footer(String text,int size) {
@@ -701,6 +713,8 @@ public final class RadioActivity extends Activity {
 
     private void refreshGraph(){
         if(devMode||isDestroyed())return;
+        // A page on its way is only moved: the poll of the phone would make it stumble.
+        if(swipe.busy())return;
         boolean running=liveSession!=null;
         startButton.setText(running?"Отключиться":"Подключиться к модему");
         outline(startButton,running?RadioGraph.RED:RadioGraph.GREEN,liveButton.isEnabled()||running);
@@ -740,6 +754,7 @@ public final class RadioActivity extends Activity {
             if(network.set!=before)showPages();
         }
         map.update(snap,shownSim,androidRadio.place());
+        shownSnap=snap;shownHint=hint;shownSource=displaySource;
         if(!mapShown)graph.show(snap,hint,displaySource);
     }
     /** Shows which emdlogger filter is installed and offers the full one or the stock one back. */

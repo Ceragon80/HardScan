@@ -944,8 +944,33 @@ final class ExpertLte {
             grid(new String[]{"T300 / T301","T310 / N310","T311 / N311"},new String[]{s.timers[0]+" / "+s.timers[1]+" мс",
                 s.timers[2]+" мс / "+s.timers[3],s.timers[4]+" мс / "+s.timers[5]},null,43);
         }
+        radioSettings();
         features();
     }
+    /** Settings from the native ICD records; a row exists only with its record. */
+    private void radioSettings() {
+        IcdNative.Radio r=s.icdRadio;
+        if(r==null||r.cell<0)return;
+        if(s.earfcn>=0&&s.pci>=0&&r.cell==(s.earfcn<<10|s.pci)) {
+            if(r.maxDl>0&&r.maxUl>0)row("Предел PCell по настройкам DL / UL",String.format(Locale.ROOT,"%.1f / %.1f Мбит/с",r.maxDl/1e6,r.maxUl/1e6));
+            if(r.gap!=RadioState.NONE)row("Измерительные паузы",r.gap==0?"нет":"каждые "+r.gap+" мс, сдвиг "+r.gapOffset);
+            if(r.srsPeriod!=RadioState.NONE)row("Период SRS",r.srsPeriod==0?"SRS не настроен":r.srsPeriod+" мс");
+        }
+        if(r.integrity>0)row("Шифрование / целостность",algorithm("EEA",r.cipher)+" / "+algorithm("EIA",r.integrity));
+        if(s.rohc!=null&&r.integrity>0)for(java.util.Map.Entry<Integer,int[]> e:s.rohc.entrySet()) {
+            int[] c=e.getValue();
+            row("Сжатие RoHC · EPS "+e.getKey(),c[0]==0?"выключено":(c[0]==1?"UL и DL":"только UL")+(c[1]==RadioState.NONE?"":String.format(Locale.ROOT,", профиль 0x%04x",c[1])));
+        }
+        if(r.txAntenna!=RadioState.NONE&&now-r.txAt<=30000) {
+            row("Антенна передачи",recent("№ "+r.txAntenna,r.txAt));
+            if(r.txLevels!=null) {
+                StringBuilder b=new StringBuilder();
+                for(int v:r.txLevels)b.append(b.length()>0?" / ":"").append(v==RadioState.NONE?"—":Integer.toString(v));
+                row("RSRP антенн для выбора, dBm",recent(b.toString(),r.txAt));
+            }
+        }
+    }
+    private static String algorithm(String kind,int n) { return kind+n+(n==0?" (без шифра)":n==1?" (SNOW 3G)":n==2?" (AES)":" (ZUC)"); }
     private void data() {
         grid(new String[]{"Thput DL","Thput UL"},new String[]{heldRate("DL",s.dlMbps),heldRate("UL",s.ulMbps)},null,40);
         if(bare) {
@@ -1185,6 +1210,9 @@ final class ExpertLte {
         p.observation("rach_last_rlf",at(a,18),y-13*d);
         EmLteScan.Mac m=events().mac(slot);
         String handover=m!=null&&m.handover>=0&&events().shown(m.handoverAt)?timed(m.handover+" мс",m.handoverAt):NA;
+        IcdNative.Radio r=s.icdRadio;
+        if(r!=null&&events().shown(r.handoverAt)&&(NA.equals(handover)||r.handover==2&&r.handoverAt>m.handoverAt))
+            handover=timed((r.handover==1?"":"не выполнен: "+handoverFailure(r.handoverCause)+" · ")+r.handoverMs+" мс",r.handoverAt);
         grid(new String[]{"Длительность хэндовера · MAC"},new String[]{handover},null,44);
         p.observation("handover_ms",handover,y-13*d);
         pair("C-RNTI",at(a,2),"RA-RNTI",at(a,3));
@@ -1206,6 +1234,12 @@ final class ExpertLte {
         p.observation("rach_mac_status",at(a,16),y-13*d);
         pair("Contention Resolution Timer",at(a,12),"RAR Window",at(a,13));
         p.observation("rach_cr_timer",at(a,12),y-11*d); p.observation("rach_rar_window",at(a,13),y-11*d);
+        IcdNative.Access set=events().access(slot);
+        if(set!=null) {
+            pair("Preamble Target",set.target+" dBm","Msg3 HARQ",Integer.toString(set.msg3));
+            pair("Преамбулы группы A / B",set.groupA+" / "+set.groupB,"Msg2 / весь доступ",
+                r!=null&&events().shown(r.accessAt)?timed(r.answerMs+" / "+r.accessMs+" мс",r.accessAt):NA);
+        }
         grid(new String[]{"Источник настроек RACH · эта PCell"},new String[]{at(a,17)},null,44);
         p.observation("rach_sib2_source",at(a,17),y-13*d);
         grid(new String[]{"Предыдущий успешный доступ · отчёт UE / этой SIM"},new String[]{at(a,15)},null,47);
@@ -1228,6 +1262,9 @@ final class ExpertLte {
             int[] n=e.getValue();
             row(mobility(e.getKey()),n[1]+" / "+n[0]+(n[0]>0?" · "+Math.round(100.0*n[1]/n[0])+" %":""));
         }
+    }
+    private static String handoverFailure(int cause) {
+        return cause==2?"неверная конфигурация":cause==3?"сбой физического канала":cause==4||cause==5?"сбой RACH":"другая причина";
     }
     /** Procedures of the ICD record 0x7626; the rest are the same between radio technologies. */
     private static String mobility(int id) {

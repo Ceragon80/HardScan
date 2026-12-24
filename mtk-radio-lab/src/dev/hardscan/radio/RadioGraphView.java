@@ -27,7 +27,9 @@ final class RadioGraphView extends View implements GraphPainter {
     /** Which set of pages: GsmSwitch.LTE, GSM or NR. */
     private int set;
     private boolean resetScroll;
-    private final OverviewHistory overview = new OverviewHistory();
+    private OverviewHistory overview = new OverviewHistory();
+    /** The page that slides in shows the same history as the one it comes beside. */
+    void share(RadioGraphView other) { overview=other.overview; }
     java.util.function.Supplier<ScreenAudit> screenAudit;
     private JSONObject displayed;
     private final Rect visible = new Rect();
