@@ -99,6 +99,9 @@ final class IcdNative {
         final double[] padding = {-1, -1};
         final long[] paddingAt = new long[2];
         private final long[] rateMs = new long[2];
+        /** Paging of this SIM, 0x7501: cell as earfcn<<10|pci, cycle in frames, nB code, frame within the cycle, subframe. The frame
+         *  comes from the subscriber's number, so it is for the screen only. */
+        int[] paging;
         /** 0 DSDS, 1 DR-DSDS, 2 DSDA, 3 DR-DSDA. */
         int twoSims = NONE;
         long twoSimsAt;
@@ -237,6 +240,7 @@ final class IcdNative {
             case 0x7106: if (v == 1 && n >= 4) near3g(slot, body, end, nowMs); break;
             case 0x7107: if (v == 1 && n >= 4) near2g(slot, body, end, nowMs); break;
             case 0x7708: if (v == 1 && n >= 2 && (rec[b] & 255) < 4) { radio[slot].twoSims = rec[b]; radio[slot].twoSimsAt = nowMs; } break;
+            case 0x7501: if (v == 2 && n >= 12) paging(slot, b); break;
             case 0x7592: if (v == 1 && n >= 8) drx(slot, b, ms, nowMs); break;
             case 0x7625: if (v == 1) feature(slot, body, end, nowMs); break;
             case 0x7626: if (v == 1 && n >= 16) mobility(slot, b, nowMs); break;
@@ -400,13 +404,26 @@ final class IcdNative {
         }
     }
 
+    private void paging(int slot, int b) {
+        int cycle = bits(b, 41, 4), nB = bits(b, 45, 8), pf = bits(b, 66, 10), sub = bits(b, 76, 4);
+        if (cycle > 3 || nB > 7 || pf >= 32 << cycle || sub > 9) return;
+        radio[slot].paging = new int[]{bits(b, 24, 17) << 10 | bits(b, 14, 9), 32 << cycle, nB, pf, sub};
+    }
+
     /** 0x7626 v1: u8 procedure, status 0 begin, 1 success, 2 failure; u32 attempts at bit 56, successes at 88. */
     private void mobility(int slot, int b, long nowMs) {
-        int id = bits(b, 0, 8), status = bits(b, 8, 8), tries = bits(b, 56, 32), good = bits(b, 88, 32);
+        mobility(slot, bits(b, 0, 8), bits(b, 8, 8), bits(b, 56, 32), bits(b, 88, 32), nowMs);
+    }
+    /** Also from the EM frame 16672, which has the same numbers; a result named by both is written once. */
+    void mobility(int slot, int id, int status, int tries, int good, long nowMs) {
         if (id > 58 || status > 2 || good < 0 || good > tries || tries > 10_000_000) return;
         Radio x = radio[slot];
-        synchronized (x) { x.mobility.put(id, new int[]{tries, good}); }
-        if (status > 0) pending.append("{\"source\":\"%SRC%.lte_mobility\",\"sim\":").append(slot + 1).append(",\"procedure\":").append(id)
+        int[] was;
+        synchronized (x) {
+            was = x.mobility.get(id);
+            x.mobility.put(id, new int[]{tries, good, status > 0 ? tries : was == null ? -1 : was[2]});
+        }
+        if (status > 0 && (was == null || was[2] != tries)) pending.append("{\"source\":\"%SRC%.lte_mobility\",\"sim\":").append(slot + 1).append(",\"procedure\":").append(id)
             .append(",\"success\":").append(status == 1).append(",\"attempts\":").append(tries).append(",\"successes\":").append(good)
             .append(",\"elapsedMs\":").append(nowMs).append("}\n");
     }

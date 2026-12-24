@@ -154,6 +154,7 @@ final class RadioState {
         java.util.TreeMap<Integer, int[]> rohc;
         java.util.TreeMap<Integer, String> features;
         java.util.TreeMap<Integer, int[]> mobility;
+        EmNetScan.Net net;
         /** Power headroom of the SIM's last report, dB. */
         int phr = NONE;
         final List<Carrier> carriers = new ArrayList<>();
@@ -460,6 +461,7 @@ final class RadioState {
             m.rohc = cells.icdNative.rohc(slot);
             m.features = cells.icdNative.features(slot, m.earfcn, m.pci, nowMs);
             m.mobility = cells.icdNative.mobility(slot);
+            m.net = cells.emNet.net(slot);
         }
         IcdScan.Bsr bsr = cells.icd.bsr(slot);
         if (bsr != null && bsr.at >= m.displaySince) m.bsr = bsr;

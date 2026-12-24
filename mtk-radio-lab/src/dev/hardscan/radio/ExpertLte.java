@@ -950,9 +950,30 @@ final class ExpertLte {
             grid(new String[]{"T300 / T301","T310 / N310","T311 / N311"},new String[]{s.timers[0]+" / "+s.timers[1]+" мс",
                 s.timers[2]+" мс / "+s.timers[3],s.timers[4]+" мс / "+s.timers[5]},null,43);
         }
+        networks();
         rrcTimers();
         radioSettings();
         features();
+    }
+    private static final String[] NB={"4T","2T","T","T/2","T/4","T/8","T/16","T/32"};
+    /** What the modem keeps of the networks; a row exists only with its frame. */
+    private void networks() {
+        EmNetScan.Net n=s.net;
+        if(n!=null) {
+            if(n.voice!=null)row("VoLTE в сети",n.voice?"поддерживается":"нет");
+            if(n.emergency!=null)row("Экстренный вызов по LTE",n.emergency?"поддерживается":"нет");
+            if(n.home!=null) {
+                if(!n.home.isEmpty())row("Домашняя сеть",n.home);
+                row("Эквивалентные сети",n.equivalent.isEmpty()?"нет":n.equivalent);
+                row("Запрещённые сети",n.forbidden.isEmpty()?"нет":n.forbidden);
+            }
+        }
+        IcdNative.Radio r=s.icdRadio;
+        int[] g=r==null?null:r.paging;
+        if(g!=null&&s.earfcn>=0&&s.pci>=0&&g[0]==(s.earfcn<<10|s.pci)) {
+            row("Цикл пейджинга",g[1]*10+" мс · nB "+NB[g[2]]);
+            row("Момент пейджинга","кадр "+g[3]+" из "+g[1]+", подкадр "+g[4]);
+        }
     }
     /** How long the RRC timers really ran: the answer of the network, the handover, the search for a cell. */
     private void rrcTimers() {
