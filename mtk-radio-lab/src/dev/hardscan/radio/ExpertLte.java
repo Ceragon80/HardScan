@@ -969,6 +969,7 @@ final class ExpertLte {
             }
         }
         IcdNative.Radio r=s.icdRadio;
+        if(r!=null&&r.tauPeriod>0)row("Период TAU (T3412)",r.tauPeriod%60==0?r.tauPeriod/60+" мин":r.tauPeriod+" с");
         int[] g=r==null?null:r.paging;
         if(g!=null&&s.earfcn>=0&&s.pci>=0&&g[0]==(s.earfcn<<10|s.pci)) {
             row("Цикл пейджинга",g[1]*10+" мс · nB "+NB[g[2]]);
@@ -986,6 +987,7 @@ final class ExpertLte {
             if(t==null||t[1]==RadioState.NONE&&t[2]==0)continue;
             row(IcdNative.RRC_TIMER[show[i]]+" · "+what[i],(t[1]==RadioState.NONE?"":t[1]+" из "+t[0]+" мс")+(t[2]==0?"":(t[1]==RadioState.NONE?"":" · ")+"истёк: "+t[2]));
         }
+        if(r.taken>0)row("Радио занимала другая SIM",r.taken+" раз · всего "+seconds((int)Math.min(Integer.MAX_VALUE,r.takenMs))+" · последний: "+r.takenBy+", "+r.takenLast+" мс");
         if(r.twoSims!=RadioState.NONE)row("Две SIM",r.twoSims==0?"DSDS · один приёмник на двоих":r.twoSims==1?"DR-DSDS · два приёмника":r.twoSims==2?"DSDA":"DR-DSDA");
     }
     /** Cells of the other networks the phone measured on the order of LTE. */

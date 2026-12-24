@@ -237,6 +237,34 @@ public final class IcdNativeTest {
         return b.array();
     }
     /** MAC rates, RRC timers, cells of 2G and 3G, the mode of two SIMs; invented numbers. */
+    private static byte[] shared(int code,long ms,byte[] body) {
+        byte[] f=record(code,1,ms,body);f[4]=(byte)(f[4]&15);
+        return f;
+    }
+    private static byte[] preempt(int status,int what) {
+        byte[] b=new byte[16];b[0]=1;b[1]=(byte)status;b[4]=1;
+        ByteBuffer.wrap(b).order(ByteOrder.LITTLE_ENDIAN).putInt(8,what);
+        return b;
+    }
+    private static void sims() throws Exception {
+        IcdNative x=reader(new ArrayList<>());x.events=new LteEvents();
+        byte[] setup={1,3,12};
+        feed(x,shared(0x7704,MS,preempt(0,256)),1000);feed(x,shared(0x7704,MS+100,preempt(1,256)),1100);
+        check(x.radio(0).taken==0&&x.radio(1).taken==0,"nobody is named without a connection beside it");
+        feed(x,record(0x7602,2,MS+1000,setup),2000);
+        feed(x,shared(0x7704,MS+1002,preempt(0,256|1)),2000);
+        check(x.events.of(0).size()==1&&x.events.of(0).get(0).detail.equals("радио занимает SIM2: пейджинг"),"begin "+x.events.of(0).size());
+        feed(x,shared(0x7704,MS+3202,preempt(1,256)),4200);
+        IcdNative.Radio r=x.radio(0);
+        check(r.taken==1&&r.takenLast==2200&&r.takenMs==2200&&x.radio(1).taken==0,"SIM1 waited for SIM2");
+        feed(x,shared(0x7704,MS+3300,preempt(1,256)),4300);check(r.taken==1,"an end without a beginning");
+        byte[] e=new byte[20];e[0]=1;e[2]=77;ByteBuffer.wrap(e).order(ByteOrder.LITTLE_ENDIAN).putInt(4,3333);e[19]=11;
+        feed(x,record(0x7628,1,MS,e),5000);
+        check(x.events.of(0).get(0).detail.equals("3333, 77 · неудачный перевыбор"),"excluded cell "+x.events.of(0).get(0).detail);
+        byte[] tau={2,6,0,0,0,0,0,0};ByteBuffer.wrap(tau).order(ByteOrder.LITTLE_ENDIAN).putInt(4,3240);
+        feed(x,record(0x7687,1,MS,tau),5000);check(r.tauPeriod==3240,"T3412");
+        tau[1]=8;tau[4]=5;tau[5]=0;feed(x,record(0x7687,1,MS,tau),5000);check(r.tauPeriod==3240,"another timer");
+    }
     private static void rates() {
         List<String> known=new ArrayList<>();
         IcdNative x=reader(known);IcdNative.Radio r=x.radio(0);
@@ -306,7 +334,7 @@ public final class IcdNativeTest {
         check(w.rlcPdu==106&&w.rlcRetx==6&&w.rlcNack==6&&w.rlcExpired==2,"uplink RLC");
     }
 
-    public static void main(String[] args) throws Exception {connection();settings();rates();
+    public static void main(String[] args) throws Exception {connection();settings();rates();sims();
         framing();uplink();downlink();bearers();network();voice();
         System.out.println("IcdNativeTest OK");
     }

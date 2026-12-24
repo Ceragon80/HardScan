@@ -102,6 +102,12 @@ final class IcdNative {
         /** Paging of this SIM, 0x7501: cell as earfcn<<10|pci, cycle in frames, nB code, frame within the cycle, subframe. The frame
          *  comes from the subscriber's number, so it is for the screen only. */
         int[] paging;
+        /** Length of T3412, s; 0 = not told. */
+        int tauPeriod;
+        /** The other SIM took the radio from this one: how often, for how long in all and the last time, ms, and what for. */
+        int taken, takenLast;
+        long takenMs;
+        String takenBy;
         /** 0 DSDS, 1 DR-DSDS, 2 DSDA, 3 DR-DSDA. */
         int twoSims = NONE;
         long twoSimsAt;
@@ -223,7 +229,8 @@ final class IcdNative {
     private void done(long nowMs) {
         int slot = ((rec[4] & 255) >> 4) - 1, stamp = rec[0] == 0x11 ? 12 : 8, body = stamp + 8, n = need - body, code = code();
         records++;
-        if (slot < 0 || n < (code == 0x7708 ? 3 : 4)) return;
+        if (code == 0x7704 && (rec[body] & 255) == 1 && n >= 13) { preemption(body + 1, u32(stamp) | (long) u16(stamp + 4) << 32, nowMs); return; }
+        if (slot < 0 || n < (code == 0x7708 || code == 0x7602 ? 3 : 4)) return;
         long ms = u32(stamp) | (long) u16(stamp + 4) << 32;
         int v = rec[body] & 255, b = body + 1, end = body + n;
         switch (code) {
@@ -240,6 +247,9 @@ final class IcdNative {
             case 0x7106: if (v == 1 && n >= 4) near3g(slot, body, end, nowMs); break;
             case 0x7107: if (v == 1 && n >= 4) near2g(slot, body, end, nowMs); break;
             case 0x7708: if (v == 1 && n >= 2 && (rec[b] & 255) < 4) { radio[slot].twoSims = rec[b]; radio[slot].twoSimsAt = nowMs; } break;
+            case 0x7602: if (v == 1 && (rec[b] & 255) == 3) { connecting = slot; connectingMs = ms; } break;
+            case 0x7628: if (v == 1 && n >= 20) excluded(slot, b, nowMs); break;
+            case 0x7687: if (v == 2 && n >= 8 && (rec[b] & 255) == 6 && u32(b + 3) > 0 && u32(b + 3) <= 3600L * 320 * 31) radio[slot].tauPeriod = (int) u32(b + 3); break;
             case 0x7501: if (v == 2 && n >= 12) paging(slot, b); break;
             case 0x7592: if (v == 1 && n >= 8) drx(slot, b, ms, nowMs); break;
             case 0x7625: if (v == 1) feature(slot, body, end, nowMs); break;
@@ -402,6 +412,72 @@ final class IcdNative {
                 .append(",\"feature\":").append(id).append(",\"elapsedMs\":").append(nowMs).append("}\n");
             x.featureAt.put(id, nowMs);
         }
+    }
+
+    /** For the list of events; null in tests of the records alone. */
+    LteEvents events;
+    /** SIM that asked for a connection last, by the modem's clock. */
+    private int connecting = -1, victim = -1;
+    private long connectingMs, takenFrom;
+    private String takenFor;
+    /** Bits of 0x7704, "others" left out. */
+    private static final String[] PROCEDURE = {null, "SMS", "MMS", "звонок", "AFR", "регистрация IMS", "подписка IMS", "регистрация C2K", "пейджинг",
+        "Attach 2G/3G", "Attach 4G", "Attach 5G", "Detach 2G/3G", "Detach 4G", "Detach 5G", "RAU", "LAU", "TAU", "регистрация 5G"};
+
+    /**
+     * 0x7704 v1: u8 0 begin, 1 end; u8 C2K; two u32 of procedures, of the data SIM and of the one that interrupts it. The record
+     * names no SIM: in all seven cases met, the other SIM had begun a connection (0x7602, state 3) up to 5 ms before.
+     */
+    private void preemption(int b, long ms, long nowMs) {
+        if ((rec[b] & 255) == 0) {
+            victim = -1;
+            if (connecting < 0 || ms < connectingMs || ms - connectingMs > 50) return;
+            victim = 1 - connecting;
+            takenFrom = ms;
+            long what = u32(b + 7);
+            StringBuilder t = new StringBuilder();
+            for (int i = 1; i < PROCEDURE.length; i++) if ((what >> i & 1) != 0) t.append(t.length() == 0 ? "" : " + ").append(PROCEDURE[i]);
+            takenFor = t.length() == 0 ? "другое" : t.toString();
+            if (events != null) events.add(nowMs, victim, "SIM_Preemption", "радио занимает SIM" + (connecting + 1) + ": " + takenFor);
+        } else if (victim >= 0) {
+            int slot = victim;
+            long lasted = ms - takenFrom;
+            victim = -1;
+            if (lasted < 0 || lasted > 600000) return;
+            Radio x = radio[slot];
+            x.takenBy = takenFor; x.taken++; x.takenLast = (int) lasted; x.takenMs += lasted;
+            if (events != null) events.add(nowMs, slot, "SIM_Preemption_End", "радио вернулось через " + lasted + " мс · " + x.takenBy);
+            pending.append("{\"source\":\"%SRC%.sim_preemption\",\"sim\":").append(slot + 1).append(",\"by\":\"").append(x.takenBy)
+                .append("\",\"ms\":").append(lasted).append(",\"elapsedMs\":").append(nowMs).append("}\n");
+        }
+    }
+
+    /** Causes of 0x7628 that say something of the cell; the others are internal or of an operator. */
+    private static String excludeCause(int c) {
+        switch (c) {
+            case 1: return "запрещена в SIB1";
+            case 4: return "ошибка чтения SIB";
+            case 5: return "сбой аутентификации";
+            case 6: return "SIB не принят";
+            case 7: return "TAC в списке запрещённых";
+            case 8: return "чужая сеть";
+            case 9: return "неверный диапазон в SIB1";
+            case 10: return "закрытая группа CSG";
+            case 11: return "неудачный перевыбор";
+            case 12: return "сбой RACH";
+            case 13: return "повторные сбои переустановления";
+            case 14: return "повторные сбои хэндовера";
+            case 15: return "пинг-понг перенаправлений";
+            case 17: return "запрещена NAS";
+            default: return "причина " + c;
+        }
+    }
+    private void excluded(int slot, int b, long nowMs) {
+        int pci = bits(b, 8, 16), earfcn = bits(b, 24, 32), cause = bits(b, 144, 8);
+        if (bits(b, 0, 8) != 0 || pci > 503 || earfcn < 0 || earfcn > 262143) return;
+        if (events != null) events.add(nowMs, slot, "LTE_Cell_Excluded", earfcn + ", " + pci + " · " + excludeCause(cause));
+        pending.append("{\"source\":\"%SRC%.lte_cell_excluded\",\"sim\":").append(slot + 1).append(",\"earfcn\":").append(earfcn)
+            .append(",\"pci\":").append(pci).append(",\"cause\":").append(cause).append(",\"elapsedMs\":").append(nowMs).append("}\n");
     }
 
     private void paging(int slot, int b) {
