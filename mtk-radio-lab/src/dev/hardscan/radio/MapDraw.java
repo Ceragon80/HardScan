@@ -12,6 +12,8 @@ final class MapDraw {
     float w,h,d;
     int metric,slot;
     boolean showSites=true;
+    /** Parts of the sites that may be left out; the dots stay, and so does the serving sector with its line. */
+    boolean showNames=true,showSectors=true;
     /** Free height at the bottom under the buttons. */
     float bottom;
     double lat=Double.NaN,lon=Double.NaN;float acc=-1,heading=Float.NaN;
@@ -77,7 +79,7 @@ final class MapDraw {
         points(p);
         if(showSites)sectors(p);
         lines(p);
-        if(showSites)names(p);
+        if(showSites&&showNames)names(p);
         me(p);
         header(p);
         legend(p);
@@ -112,7 +114,7 @@ final class MapDraw {
         Set<Long> dots=new HashSet<>();
         for(SiteBase.Sector s:list) {
             float x=px(s.lon),y=py(s.lat);
-            if(wedges&&!Double.isNaN(s.azimuth))wedge(p,s,x,y,radius()*scale(s),tint(s.tech),0x50);
+            if(wedges&&showSectors&&!Double.isNaN(s.azimuth))wedge(p,s,x,y,radius()*scale(s),tint(s.tech),0x50);
             // One mark for all the sites under it.
             if(!dots.add(((long)(x/(3*d))<<32)^(long)(y/(3*d))&0xffffffffL))continue;
             float r=(wedges?3:2.5f)*d;

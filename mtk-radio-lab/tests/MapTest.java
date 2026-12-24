@@ -173,6 +173,20 @@ public final class MapTest {
         d.centre(d.lat,d.lon);d.zoom=14;
         return d;
     }
+    /** Names of sites, sectors and dots of the sites on the map. */
+    private static int[] marks(MapDraw d) {
+        int[] n=new int[3];
+        d.draw(new GraphPainter() {
+            public void rect(float l,float t,float r,float b,float radius,int color) { if(color==0xff4aa8ff&&r-l<=6*d.d+.01f)n[2]++; }
+            public void line(float x,float y,float x1,float y1,float width,int color) {}
+            public void polyline(float[] xy,int k,float w,int c) {}
+            public void polygon(float[] xy,int k,int c) { if(c>>>24==0x50)n[1]++; }
+            public float measure(String s,float size,boolean bold) { return s.length()*size*.53f; }
+            public float text(String s,float x,float y,float size,boolean bold,int color,int align) { if(s.startsWith("Пример"))n[0]++;return measure(s,size,bold); }
+            public void observation(String key,String value,float y) {}
+        });
+        return n;
+    }
     private static void carriers() throws Exception {
         MapDraw d=map();d.locate(lte());
         check(d.serving!=null&&d.serving.sector.pci==102,"serving");check(d.others.size()==1&&d.others.get(0).sector.pci==103,"added carrier");
@@ -180,6 +194,13 @@ public final class MapTest {
         check(s.contains("Пример-1 · 2 · азимут 120°")&&s.contains("от оси")&&s.contains("· GPS ")&&s.contains(" · TA 1.09 км"),s);
         check(!s.contains("—")&&!s.contains("-2147"),"no empty fields: "+s);
         double x=d.cx+(100-360)/d.world();d.zoom(1.5,100,200);near(d.cx+(100-360)/d.world(),x,1e-12,"place under the fingers");
+        // Names and sectors are switched off apart from each other; the dots of the sites stay.
+        d=map();
+        int[] all=marks(d);check(all[0]>0&&all[1]>0&&all[2]>0,"names, sectors, dots");
+        d.showNames=false;int[] a=marks(d);check(a[0]==0&&a[1]==all[1]&&a[2]==all[2],"without the names");
+        d.showSectors=false;a=marks(d);check(a[0]==0&&a[1]==0&&a[2]==all[2],"dots only");
+        d.showNames=true;a=marks(d);check(a[0]==all[0]&&a[1]==0&&a[2]==all[2],"names and dots");
+        d.showSites=false;a=marks(d);check(a[0]+a[1]+a[2]==0,"no sites");
         d=new MapDraw();d.w=720;d.h=1280;d.d=2;
         check(String.join("\n",d.lines()).equals("SIM 1 · нет сети\nЖдём координаты GPS"),"empty map");d.locate(null);
     }

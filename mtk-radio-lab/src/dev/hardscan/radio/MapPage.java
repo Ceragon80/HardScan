@@ -18,7 +18,7 @@ import java.util.concurrent.ExecutorService;
 final class MapPage extends FrameLayout {
     /** Request codes of the file pickers. */
     static final int IMPORT=20,ADD=21,EARTH=22,MY_MAPS=23,CSV=24,SAMPLE=25;
-    private static final String SOURCE="map_source",KEY="map_key_",METRIC="map_metric",SITES="map_sites",FOLLOW="map_follow",AT="map_at";
+    private static final String SOURCE="map_source",KEY="map_key_",METRIC="map_metric",SITES="map_sites",NAMES="map_names",SECTORS="map_sectors",FOLLOW="map_follow",AT="map_at";
     private final Activity host;
     private final ExecutorService files;
     private final SharedPreferences prefs;
@@ -41,7 +41,7 @@ final class MapPage extends FrameLayout {
         tiles=new MapTiles(host,version,()->sheetChanged());
         draw.d=d;draw.bottom=46*d;
         draw.metric=Math.max(0,Math.min(DriveLog.TITLES.length-1,prefs.getInt(METRIC,0)));
-        draw.showSites=prefs.getBoolean(SITES,true);
+        draw.showSites=prefs.getBoolean(SITES,true);draw.showNames=prefs.getBoolean(NAMES,true);draw.showSectors=prefs.getBoolean(SECTORS,true);
         follow=prefs.getBoolean(FOLLOW,true);
         String[] at=prefs.getString(AT,"").split(" ");
         if(at.length==3)try { draw.cx=Double.parseDouble(at[0]);draw.cy=Double.parseDouble(at[1]);draw.zoom=Double.parseDouble(at[2]);placed=draw.zoom>6; } catch(NumberFormatException e) { /* The whole country is shown. */ }
@@ -181,7 +181,11 @@ final class MapPage extends FrameLayout {
         names.add("Импорт сот 2G, 3G, 4G (CSV, XLSX, KML)");acts.add(this::importSites);
         names.add("Сохранить образец таблицы площадок");acts.add(()->create(SAMPLE,"text/csv","sites-sample.csv"));
         if(n>0) {
-            names.add(draw.showSites?"Скрыть площадки":"Показать площадки");acts.add(()->{ draw.showSites=!draw.showSites;prefs.edit().putBoolean(SITES,draw.showSites).apply();sheet.invalidate(); });
+            names.add(draw.showSites?"Скрыть площадки полностью":"Показать площадки");acts.add(()->{ draw.showSites=!draw.showSites;prefs.edit().putBoolean(SITES,draw.showSites).apply();sheet.invalidate(); });
+            if(draw.showSites) {
+                names.add(draw.showNames?"Скрыть номера площадок":"Показать номера площадок");acts.add(()->{ draw.showNames=!draw.showNames;prefs.edit().putBoolean(NAMES,draw.showNames).apply();sheet.invalidate(); });
+                names.add(draw.showSectors?"Скрыть секторы (точки останутся)":"Показать секторы");acts.add(()->{ draw.showSectors=!draw.showSectors;prefs.edit().putBoolean(SECTORS,draw.showSectors).apply();sheet.invalidate(); });
+            }
             names.add("Удалить базу площадок");acts.add(()->sure("Удалить базу: секторов "+draw.sites.size()+"?","Удалить",()->{ draw.sites=new SiteBase();draw.serving=draw.station=null;draw.others.clear();files.execute(()->siteFile().delete());sheet.invalidate(); }));
         }
         if(!log.points().isEmpty()) {
