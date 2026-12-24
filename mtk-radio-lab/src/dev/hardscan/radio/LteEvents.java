@@ -96,6 +96,7 @@ final class LteEvents {
             case "TAU Complete": e="TAU_Complete";break;
             case "TAU Reject": e="TAU_Reject";break;
             case "Service Reject": e="Service_Reject";break;
+            case "PDN Connectivity Reject": e="PDN_Connectivity_Reject";break;
             case "Detach Request": e="Detach_Request";break;
             case "Activate Default EPS Bearer Request": e="Default_Bearer_Activation";break;
             case "Activate Dedicated EPS Bearer Request": e="Dedicated_Bearer_Activation";break;

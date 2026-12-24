@@ -130,6 +130,9 @@ final class LiveSession {
             if(RrcTree.umts==null)
                 try { RrcTree.umts=new RrcTree(context.getAssets().open("umts_rrc.bin")); }
                 catch(IOException|RuntimeException e) { log.write(new JSONObject().put("source","mtk.live.rrc_schema").put("umts",true).put("error",e.toString()).toString()+"\n"); }
+            if(NasTree.shared==null)
+                try { NasTree.shared=new NasTree(context.getAssets().open("nas.txt")); }
+                catch(IOException|RuntimeException e) { log.write(new JSONObject().put("source","mtk.live.rrc_schema").put("nas",true).put("error",e.toString()).toString()+"\n"); }
             if(RrcTree.shared==null)
                 try { RrcTree.shared=new RrcTree(context.getAssets().open("lte_rrc.bin")); }
                 catch(IOException|RuntimeException e) { log.write(new JSONObject().put("source","mtk.live.rrc_schema").put("error",e.toString()).toString()+"\n"); }

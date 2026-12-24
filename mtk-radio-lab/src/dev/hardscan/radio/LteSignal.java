@@ -21,7 +21,7 @@ final class LteSignal {
 
     LteSignal(String name,String clock,boolean uplink,int type,int earfcn,int pci,String detail,byte[] data) {
         this.name=name;this.clock=clock;this.uplink=uplink;this.type=type;this.earfcn=earfcn;this.pci=pci;
-        this.detail=detail;this.data=type==NAS||NrScan.nas(type)?new byte[0]:data;
+        this.detail=detail;this.data=NrScan.nas(type)?new byte[0]:data;
         length=data.length;
     }
     final int length;
@@ -63,6 +63,8 @@ final class LteSignal {
             t.append("Message Identifier: OTA_GSM_").append(layer()).append('\n');
             if(detail!=null&&!detail.isEmpty())t.append(detail).append('\n');
             if(data.length>0)t.append("length: ").append(length).append("\n\n");
+            String fields=NasTree.shared==null||type<0x191||type>0x1a2?null:NasTree.shared.text(uplink,data);
+            if(fields!=null)return t.append(fields).toString();
             for(int i=0;i<data.length;i++)t.append(String.format("%02X",data[i]&255)).append(i%8==7?'\n':' ');
             return t.toString();
         }
@@ -77,6 +79,8 @@ final class LteSignal {
         String channel=channel();
         t.append(String.format(Locale.ROOT,"Message Identifier: OTA_LTE_%s\nlength: %d\n\n",type==NAS?"NAS":channel.isEmpty()?"RRC":"RRC_"+channel,length));
         if(type==NAS) {
+            String fields=NasTree.shared==null?null:NasTree.shared.text(uplink,data);
+            if(fields!=null&&!fields.isEmpty())return t.append(fields).toString();
             boolean none=detail==null||detail.isEmpty();
             if(own!=null)t.append(own);
             return t.append(none?own==null?"Поля этого сообщения NAS не разбираются\n":"":detail+"\n").toString();

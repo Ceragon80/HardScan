@@ -28,6 +28,10 @@ final class OtaScan {
     int gsmSlot = -1;
     GsmIdleScan gsmIdle;
     final UmtsRrc umts = new UmtsRrc();
+    final SignalFlow flow = new SignalFlow();
+    /** Clock of the modem before the message, −1 without it. */
+    long tick = -1;
+    private void flow(int slot, String net, String name, String cause, long nowMs) { flow.message(slot, net, name, tick >= 0 ? tick / IcdScan.TICKS_PER_MS : nowMs, cause, nowMs); }
     @SuppressWarnings("unchecked")
     private final ArrayDeque<LteSignal>[] expertGsmSignal = new ArrayDeque[]{new ArrayDeque<>(), new ArrayDeque<>()};
     @SuppressWarnings("unchecked")
@@ -220,6 +224,8 @@ final class OtaScan {
         if (NrScan.accepts(type)) {
             if (firstMs < 0) firstMs = nowMs;
             pending.append("{\"source\":\"%SRC%.ota\",").append(nr.message(type, java.util.Arrays.copyOfRange(r, d, d + n), slot, module, nowMs)).append("}\n");
+            String[] last = nr.last(slot);
+            if (last != null) flow(slot, NrScan.nas(type) ? "5GS" : "5G", last[0], last[1], nowMs);
             return;
         }
         if (UmtsRrc.accepts(type)) {
@@ -325,6 +331,7 @@ final class OtaScan {
                 if (events != null && expertRrcModule(module)) events.lte.reconfiguration(nowMs, slot, earfcn, pci, target,
                     target >= 0 && target < 65535 ? rc.targetPci : -1, LteEvents.added(rc.json.toString()), rc.gap);
                 if (rc.targetPci >= 0 && target >= 0 && target < 65535 && expertRrcModule(module)) {
+                    flow(slot, "4G", "Handover", null, nowMs);
                     extra += ",\"targetEarfcn\":" + target + ",\"targetPci\":" + rc.targetPci;
                     if (rc.targetRach != null) {
                         expertRachConfig[slot] = rc.targetRach; expertRachHandover[slot] = true;
@@ -502,6 +509,13 @@ final class OtaScan {
         if (cause != null) { extra += ",\"cause\":\"" + cause + "\""; eventText = name + ": " + cause; }
         if (eventText != null && events != null) events.add(nowMs, slot, eventText);
         if (events != null && (lte && expertRrcModule(module) || type == 0x321 && expertNasModule(module))) events.lte.message(nowMs, slot, name, cause);
+        if (lte && expertRrcModule(module)) {
+            flow(slot, "4G", name, cause != null ? cause : eventText, nowMs);
+            // The network answers a Service Request with bearers, not with a message of its own.
+            if (name.equals("RRC Connection Reconfiguration Complete")) flow(slot, "EPS", "Radio Bearers", null, nowMs);
+        } else if (type == 0x321 && expertNasModule(module)) flow(slot, "EPS", name, cause, nowMs);
+        else if (type >= 0x191 && type <= 0x194 || type == 0x1a2) flow(slot, "MM", name, cause, nowMs);
+        else if (type == 0x1f4 || type == 0x1f7) flow(type == 0x1f4 && gsmSlot >= 0 ? gsmSlot : slot, "2G", name, cause != null ? cause : detail, nowMs);
         if (type == 0x1a2) umts.session(slot, java.util.Arrays.copyOfRange(r, d, d + n));
         if (events != null && slot >= 0 && slot < 2 && (type == 0x1f4 || type == 0x1a2 || type >= 0x191 && type <= 0x194))
             if (type != 0x1f4 && in3g[slot]) events.lte.umts(nowMs, slot, name, cause != null ? cause : detail);
@@ -766,6 +780,7 @@ final class OtaScan {
     private void umts(int type, byte[] b, int slot, int module, long nowMs) {
         String name = UmtsRrc.name(type, b), tree = RrcTree.umts == null ? null : RrcTree.umts.text(type, b), detail = umts.message(slot, type, name, tree);
         boolean ul = UmtsRrc.uplink(type);
+        flow(slot, "3G", name, detail, nowMs);
         in3g[slot] = true;
         pending.append("{\"source\":\"%SRC%.ota\",\"sim\":").append(slot + 1).append(",\"rat\":\"3G\",\"ch\":\"").append(UmtsRrc.channel(type)).append("\",\"dir\":\"")
             .append(ul ? "ul" : "dl").append("\",\"msg\":\"").append(name).append("\",\"type\":\"0x").append(Integer.toHexString(type))
@@ -814,6 +829,7 @@ final class OtaScan {
     }
 
     void flush(Writer out, String prefix) throws IOException {
+        pending.append(flow.journal());
         if (pending.length() == 0) return;
         out.write(pending.toString().replace("%SRC%", prefix));
         pending.setLength(0);
@@ -978,6 +994,7 @@ final class OtaScan {
         if (pd == 7 && h >= 1 && h <= 4) { o = d + 6; if (n < 8) return new String[]{"NAS (защищённое)", null}; pd = r[o] & 15; }
         if (pd == 7) {
             int t = r[o + 1] & 255;
+            if (t == 0x45 && d + n - o > 6) return new String[]{"Detach Request", "ul"};   // only the one of the phone carries an identity
             return new String[]{EMM.getOrDefault(t, String.format(Locale.ROOT, "EMM 0x%02x", t)), EMM_UL.indexOf("," + t + ",") >= 0 ? "ul" : null};
         }
         if (pd == 2 && o + 2 < d + n) {
@@ -991,12 +1008,18 @@ final class OtaScan {
     private static String nasCause(int type, byte[] r, int d, int n, String name) {
         if (!name.contains("Reject") || name.startsWith("RRC")) return null;
         int o;
+        if (type == 0x1a2 || type == 0x321 && (r[d] & 15) == 2) {   // the session has causes of its own; ESM: after the transaction and the type
+            o = d + (type == 0x1a2 ? 2 : 3);
+            return o < d + n ? NasTree.sessionCause(r[o] & 255) : null;
+        }
         if (type == 0x321) {
             int h = (r[d] & 255) >> 4;
             o = d + (h >= 1 && h <= 4 ? 6 : 0) + 2;
         } else o = d + 2;
         if (o >= d + n) return null;
-        int c = r[o] & 255;
+        return mobilityCause(r[o] & 255);
+    }
+    static String mobilityCause(int c) {
         String t = NAS_CAUSE.get(c);
         return "#" + c + (t != null ? " " + t : "");
     }
@@ -1006,7 +1029,7 @@ final class OtaScan {
         Object[] c = {2, "IMSI неизвестен в HLR", 3, "недопустимый абонент", 6, "недопустимое устройство", 7, "услуги EPS/GPRS не разрешены",
             8, "EPS и не-EPS не разрешены", 9, "идентификатор не выводится сетью", 10, "неявно отключён", 11, "сеть не разрешена",
             12, "зона не разрешена", 13, "роуминг в зоне не разрешён", 14, "EPS/GPRS не разрешены в этой сети", 15, "нет подходящих сот в зоне",
-            16, "MSC недоступен", 17, "сбой сети", 18, "CS-домен недоступен", 19, "сбой ESM", 22, "перегрузка", 25, "не авторизован для CSG",
+            16, "MSC недоступен", 17, "сбой сети", 20, "MAC не совпал", 21, "SQN не совпал", 23, "возможности защиты не совпали", 24, "защита отвергнута", 18, "CS-домен недоступен", 19, "сбой ESM", 22, "перегрузка", 25, "не авторизован для CSG",
             35, "запрошенная услуга не разрешена", 39, "CS временно недоступен", 40, "нет активного EPS-канала", 95, "семантическая ошибка",
             96, "неверный обязательный элемент", 97, "тип сообщения не существует", 98, "сообщение несовместимо с состоянием", 111, "ошибка протокола"};
         for (int i = 0; i < c.length; i += 2) NAS_CAUSE.put((Integer) c[i], (String) c[i + 1]);
@@ -1049,12 +1072,13 @@ final class OtaScan {
         0xcd, "Deactivate EPS Bearer Request", 0xce, "Deactivate EPS Bearer Accept", 0xd0, "PDN Connectivity Request",
         0xd1, "PDN Connectivity Reject", 0xd2, "PDN Disconnect Request", 0xd9, "ESM Information Request", 0xda, "ESM Information Response",
         0xdb, "ESM Notification", 0xe8, "ESM Status");
+    static String session(int type) { return ESM.getOrDefault(type, String.format(Locale.ROOT, "ESM 0x%02x", type)); }
     private static final String ESM_UL = ",194,195,198,199,202,203,206,208,210,212,214,218,";
     private static final java.util.Map<Integer, String> MM = map(0x01, "IMSI Detach Indication", 0x02, "Location Updating Accept",
         0x04, "Location Updating Reject", 0x08, "Location Updating Request", 0x11, "Authentication Reject", 0x12, "Authentication Request",
         0x14, "Authentication Response", 0x1c, "Authentication Failure", 0x18, "Identity Request", 0x19, "Identity Response",
         0x1a, "TMSI Reallocation Command", 0x1b, "TMSI Reallocation Complete", 0x21, "CM Service Accept", 0x22, "CM Service Reject",
-        0x23, "CM Service Abort", 0x24, "CM Service Request", 0x29, "Abort", 0x32, "MM Status", 0x33, "MM Information");
+        0x23, "CM Service Abort", 0x24, "CM Service Request", 0x29, "Abort", 0x31, "MM Status", 0x32, "MM Information");
     private static final String MM_UL = ",1,8,20,28,25,27,35,36,";
     private static final java.util.Map<Integer, String> GMM = map(0x01, "GPRS Attach Request", 0x02, "GPRS Attach Accept", 0x03, "GPRS Attach Complete",
         0x04, "GPRS Attach Reject", 0x05, "GPRS Detach Request", 0x06, "GPRS Detach Accept", 0x08, "Routing Area Update Request",
@@ -1065,8 +1089,10 @@ final class OtaScan {
     private static final String GMM_UL = ",1,3,8,10,12,17,19,28,22,";
     private static final java.util.Map<Integer, String> SM = map(0x41, "Activate PDP Context Request", 0x42, "Activate PDP Context Accept",
         0x43, "Activate PDP Context Reject", 0x44, "Request PDP Context Activation", 0x46, "Deactivate PDP Context Request",
-        0x47, "Deactivate PDP Context Accept", 0x4a, "Modify PDP Context Request", 0x4b, "Modify PDP Context Accept", 0x55, "SM Status");
-    private static final String SM_UL = ",65,75,";
+        0x47, "Deactivate PDP Context Accept", 0x48, "Modify PDP Context Request", 0x49, "Modify PDP Context Accept",
+        0x4a, "Modify PDP Context Request", 0x4b, "Modify PDP Context Accept", 0x4c, "Modify PDP Context Reject", 0x4d, "Activate Secondary PDP Context Request",
+        0x4e, "Activate Secondary PDP Context Accept", 0x4f, "Activate Secondary PDP Context Reject", 0x55, "SM Status");
+    private static final String SM_UL = ",65,73,74,77,";
     private static final java.util.Map<Integer, String> CC = map(0x01, "Alerting", 0x02, "Call Proceeding", 0x03, "Progress", 0x05, "Setup",
         0x07, "Connect", 0x08, "Call Confirmed", 0x0f, "Connect Acknowledge", 0x25, "Disconnect", 0x2d, "Release", 0x2a, "Release Complete",
         0x3d, "Status", 0x34, "Status Enquiry");
@@ -1076,7 +1102,7 @@ final class OtaScan {
         0x07, "System Information Type 2quater", 0x1b, "System Information Type 3", 0x1c, "System Information Type 4",
         0x1d, "System Information Type 5", 0x05, "System Information Type 5bis", 0x06, "System Information Type 5ter",
         0x1e, "System Information Type 6", 0x00, "System Information Type 13", 0x15, "Measurement Report", 0x16, "Classmark Change",
-        0x2e, "Assignment Command", 0x29, "Assignment Complete", 0x2b, "Handover Command", 0x2c, "Handover Complete", 0x0d, "Channel Release",
+        0x2e, "Assignment Command", 0x29, "Assignment Complete", 0x2b, "Handover Command", 0x2c, "Handover Complete", 0x28, "Handover Failure", 0x2f, "Assignment Failure", 0x0d, "Channel Release",
         0x35, "Ciphering Mode Command", 0x34, "GPRS Suspension Request", 0x32, "Ciphering Mode Complete", 0x10, "Channel Mode Modify", 0x17, "Channel Mode Modify Acknowledge",
         0x12, "RR Status", 0x27, "Paging Response", 0x13, "Classmark Enquiry", 0x2d, "Physical Information");
 

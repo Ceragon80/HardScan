@@ -175,9 +175,11 @@ final class UmtsRrc {
         }
         return -1;
     }
-    private static String apn(byte[] b,int at) {
+    private static String apn(byte[] b,int at) { return label(b,at+1,b[at]&255); }
+    /** Name of labels: 4 test 3 lab. */
+    static String label(byte[] b,int from,int length) {
         StringBuilder t=new StringBuilder();
-        for(int o=at+1,end=at+1+(b[at]&255);o<end;) {
+        for(int o=from,end=from+length;o<end;) {
             int n=b[o++]&255;
             if(n==0||o+n>end)return null;
             if(t.length()>0)t.append('.');
@@ -186,7 +188,7 @@ final class UmtsRrc {
         return t.length()==0?null:t.toString();
     }
     /** TS 24.008 10.5.6.5; octet 3 of the element is the first byte here. */
-    private static void qos(Session s,byte[] b,int o,int n) {
+    static void qos(Session s,byte[] b,int o,int n) {
         if(n<11)return;
         s.mbr=speed(b,o,n,6,12)+" / "+speed(b,o,n,5,14);
         s.gbr=speed(b,o,n,10,13)+" / "+speed(b,o,n,9,15);

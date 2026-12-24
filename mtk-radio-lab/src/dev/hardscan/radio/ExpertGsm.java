@@ -6,8 +6,8 @@ import java.util.Locale;
 final class ExpertGsm {
     private static final String NA=ExpertLte.NA;
     static final String[] TITLES={"GSM Cell Graphing","GPRS PDP Context Info","GPRS Data Metrics","GSM RACH Analysis",
-        "GSM Cell Table","GSM Cell Configurations","GSM Dedicated Mode","GSM Signaling","Events"};
-    static final String[] KEYS={"graph","pdp","data","rach","cells","config","dedicated","signaling","events"};
+        "GSM Cell Table","GSM Cell Configurations","GSM Dedicated Mode","GSM Signaling","Events","Signaling Analysis"};
+    static final String[] KEYS={"graph","pdp","data","rach","cells","config","dedicated","signaling","events","flow"};
     /** The pages Android has something for. */
     static final int[] ANDROID={0,4};
     private static final int DIM=ExpertLte.DIM,TEXT=ExpertLte.TEXT,GRID=ExpertLte.GRID;
@@ -63,6 +63,7 @@ final class ExpertGsm {
             case 6: dedicated();break;
             case 7: signaling();break;
             case 8: y=ExpertLte.events(p,snap,slot,w,d,screen,y);break;
+            case 9: y=ExpertLte.flow(p,snap,slot,w,d,y);break;
             default: throw new IllegalArgumentException("page");
         }
         return y+14*d;

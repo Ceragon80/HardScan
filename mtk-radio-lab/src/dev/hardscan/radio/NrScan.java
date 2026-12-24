@@ -131,6 +131,9 @@ final class NrScan {
         return v;
     }
 
+    /** Name and detail of the newest message. */
+    synchronized String[] last(int slot) { LteSignal m=sims[slot].signals.peekFirst();return m==null?null:new String[]{m.name,m.detail}; }
+
     /** The LTE anchor is gone: so is the 5G leg it carried. */
     synchronized void lteRelease(int slot) { sims[slot].v.scg=null; }
 

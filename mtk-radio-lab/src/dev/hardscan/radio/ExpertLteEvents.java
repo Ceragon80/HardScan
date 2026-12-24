@@ -14,6 +14,7 @@ final class ExpertLteEvents {
     private final String[][][] r9=new String[2][R9_ROWS][3], r11=new String[2][R11_ROWS][5];
     private final String[][][] sessions = new String[2][3][7];
     private final List<List<LteSignal>> signaling;
+    private final SignalFlow.View[] flow = new SignalFlow.View[2];
     private final List<List<LteEvents.Event>> events;
     /** VoLTE page: see volte(). */
     private final String[][] volte=new String[2][17];
@@ -34,6 +35,7 @@ final class ExpertLteEvents {
         ulPorts=cells==null?0:cells.ota.expertUlPorts();
         since=cells==null?0:cells.icd.screenSince;
         for(int slot=0;slot<2&&cells!=null;slot++) { mac[slot]=cells.em.mac(slot);counters[slot]=cells.counters.sim(slot).copy(); }
+        if (cells != null) for (int i = 0; i < 2; i++) flow[i] = cells.ota.flow.view(i);
         signaling = cells==null ? java.util.Arrays.asList(Collections.emptyList(), Collections.emptyList())
             : java.util.Arrays.asList(Collections.unmodifiableList(cells.ota.expertSignal(0)),
             Collections.unmodifiableList(cells.ota.expertSignal(1)));
@@ -283,6 +285,7 @@ final class ExpertLteEvents {
     String ulAntennas() { return ulPorts==1?"1":null; }
     String bands(int slot) { return profile[slot][1]; }
 
+    SignalFlow.View flow(int slot) { return flow[slot]; }
     /** Newest first. */
     List<LteSignal> signaling(int slot) { return signaling.get(slot); }
 }

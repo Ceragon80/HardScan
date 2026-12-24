@@ -8,8 +8,8 @@ import java.util.Locale;
  */
 final class ExpertNr {
     private static final String NA=ExpertLte.NA;
-    static final String[] TITLES={"NR Cell Graphing","NR Cell Table","NR Cell Configurations","NR Sessions","NR Signaling","Events"};
-    static final String[] KEYS={"graph","cells","config","sessions","signaling","events"};
+    static final String[] TITLES={"NR Cell Graphing","NR Cell Table","NR Cell Configurations","NR Sessions","NR Signaling","Events","Signaling Analysis"};
+    static final String[] KEYS={"graph","cells","config","sessions","signaling","events","flow"};
     /** The pages Android has something for. */
     static final int[] ANDROID={0,1,2};
     private static final int DIM=ExpertLte.DIM,TEXT=ExpertLte.TEXT,GRID=ExpertLte.GRID,NONE=RadioState.NONE;
@@ -63,6 +63,7 @@ final class ExpertNr {
             case 3: sessions();break;
             case 4: signaling();break;
             case 5: y=ExpertLte.events(p,snap,slot,w,d,screen,y);break;
+            case 6: y=ExpertLte.flow(p,snap,slot,w,d,y);break;
             default: throw new IllegalArgumentException("page");
         }
         return y+14*d;

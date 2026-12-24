@@ -525,6 +525,9 @@ public final class RadioActivity extends Activity {
             if(tree==null)
                 try { RrcTree.shared=tree=new RrcTree(getAssets().open("lte_rrc.bin")); }
                 catch(java.io.IOException e) { /* The header is shown without the fields. */ }
+            if(NasTree.shared==null)
+                try { NasTree.shared=new NasTree(getAssets().open("nas.txt")); }
+                catch(java.io.IOException e) { /* The short form stays. */ }
             if(RrcTree.umts==null&&UmtsRrc.accepts(m.type))
                 try { RrcTree.umts=new RrcTree(getAssets().open("umts_rrc.bin")); }
                 catch(java.io.IOException e) { /* The same. */ }

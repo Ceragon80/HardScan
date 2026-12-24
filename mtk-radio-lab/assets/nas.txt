@@ -1,0 +1,183 @@
+EMM ul 41 EMMAttachRequest|h,0,0,NAS KSI|h,0,0,EPS Attach Type|l,0,0,EPS Mobile Identity|l,0,0,UE Network Capability|e,0,0,ESM Message Container|t,19,3,Old P-TMSI Signature|L,50,0,Additional GUTI|t,52,5,Old TAI|t,5c,2,DRX Parameter|L,31,0,MS Network Capability|t,13,5,Old LAI|H,9,0,TMSI Status|L,11,0,MS Classmark 2|L,20,0,MS Classmark 3|L,40,0,Supported Codecs|H,f,0,Additional Update Type|L,5d,0,Voice Domain Preference|H,d,0,Device Properties|H,e,0,Old GUTI Type|H,c,0,MS Network Feature Supported|L,10,0,TMSI Based NRI Container|L,6a,0,T3324|L,5e,0,T3412 Extended|L,6e,0,Extended DRX Parameter|L,6f,0,UE Additional Security Capability|L,6d,0,UE Status|t,17,1,Additional Information Request|L,32,0,N1 UE Network Capability|H,b,0,UE Radio Capability ID Available
+EMM ul 42 EMMAttachAccept|h,0,0,-|h,0,0,EPS Attach Result|v,0,1,T3412|l,0,0,TAI List|e,0,0,ESM Message Container|L,50,0,GUTI|t,13,5,LAI|L,23,0,Mobile Identity|t,53,1,EMM Cause|t,17,1,T3402|t,59,1,T3423|L,4a,0,Equivalent PLMN List|L,34,0,Emergency Number List|L,64,0,EPS Network Feature Support|H,f,0,Additional Update Result|L,5e,0,T3412 Extended|L,6a,0,T3324|L,6e,0,Extended DRX Parameter|H,e,0,SMS Service Status|H,d,0,Non3 GPPNW Prov Policy|L,6b,0,T3448|H,c,0,Network Policy|L,6c,0,T3447|E,7a,0,Extended Emergency Number List|E,7c,0,Cipher Key Data|L,66,0,UE Radio Capability ID|H,b,0,UE Radio Capability ID Deletion Indication
+EMM ul 43 EMMAttachComplete|e,0,0,ESM Message Container
+EMM ul 44 EMMAttachReject|v,0,1,EMM Cause|E,78,0,ESM Message Container|L,5f,0,T3346|L,16,0,T3402|H,a,0,Extended EMM Cause
+EMM ul 45 EMMDetachRequestMO|h,0,0,NAS KSI|h,0,0,EPS Detach Type|l,0,0,EPS Mobile Identity
+EMM ul 46 EMMDetachAccept|
+EMM ul 48 EMMTrackingAreaUpdateRequest|h,0,0,NAS KSI|h,0,0,EPS Update Type|l,0,0,Old GUTI|H,b,0,Native NAS KSI|H,8,0,GPRS CKSN|t,19,3,Old P-TMSI Signature|L,50,0,Additional GUTI|t,55,4,Nonce UE|L,58,0,UE Network Capability|t,52,5,Old TAI|t,5c,2,DRX Parameter|H,a,0,UERA Capability Update Need|L,57,0,EPS Bearer Context Status|L,31,0,MS Network Capability|t,13,5,Old LAI|H,9,0,TMSI Status|L,11,0,MS Classmark 2|L,20,0,MS Classmark 3|L,40,0,Supported Codecs|H,f,0,Additional Update Type|L,5d,0,Voice Domain Preference|H,e,0,Old GUTI Type|H,d,0,Device Properties|H,c,0,MS Network Feature Supported|L,10,0,TMSI Based NRI Container|L,6a,0,T3324|L,5e,0,T3412 Extended|L,6e,0,Extended DRX Parameter|L,6f,0,UE Additional Security Capability|L,6d,0,UE Status|t,17,1,Additional Information Request|L,32,0,N1 UE Network Capability
+EMM ul 49 EMMTrackingAreaUpdateAccept|h,0,0,-|h,0,0,EPS Update Result|t,5a,1,T3412|L,50,0,GUTI|L,54,0,TAI List|L,57,0,EPS Bearer Context Status|t,13,5,LAI|L,23,0,Mobile Identity|t,53,1,EMM Cause|t,17,1,T3402|t,59,1,T3423|L,4a,0,Equivalent PLMN List|L,34,0,Emergency Number List|L,64,0,EPS Network Feature Support|H,f,0,Additional Update Result|L,5e,0,T3412 Extended|L,6a,0,T3324|L,6e,0,Extended DRX Parameter|L,68,0,Header Compression Configuration Status|L,65,0,DCNID|H,e,0,SMS Service Status|H,d,0,Non3 GPPNW Prov Policy|L,6b,0,T3448|H,c,0,Network Policy|L,6c,0,T3447|E,7a,0,Extended Emergency Number List|E,7c,0,Cipher Key Data|L,66,0,UE Radio Capability ID|H,b,0,UE Radio Capability ID Deletion Indication
+EMM ul 4a EMMTrackingAreaUpdateComplete|
+EMM ul 4b EMMTrackingAreaUpdateReject|v,0,1,EMM Cause|L,5f,0,T3346|H,a,0,Extended EMM Cause
+EMM ul 4c EMMExtServiceRequest|h,0,0,NAS KSI|h,0,0,Service Type|l,0,0,MTMSI|H,b,0,CSFB Response|L,57,0,EPS Bearer Context Status|H,d,0,Device Properties
+EMM ul 4d EMMCPServiceRequest|h,0,0,NAS KSI|h,0,0,CP Service Type|E,78,0,ESM Message Container|L,67,0,NAS Message Container|L,57,0,EPS Bearer Context Status|H,d,0,Device Properties
+EMM ul 4e EMMServiceReject|v,0,1,EMM Cause|t,5b,1,T3442|L,5c,0,T3346|L,6b,0,T3448
+EMM ul 4f EMMServiceAccept|L,57,0,EPS Bearer Context Status|L,6b,0,T3448
+EMM ul 50 EMMGUTIReallocCommand|l,0,0,GUTI|L,54,0,TAI List|L,65,0,DCNID|L,66,0,UE Radio Capability ID|H,b,0,UE Radio Capability ID Deletion Indication
+EMM ul 51 EMMGUTIReallocComplete|
+EMM ul 52 EMMAuthenticationRequest|h,0,0,-|h,0,0,NAS KSI|v,0,16,RAND|l,0,0,AUTN
+EMM ul 53 EMMAuthenticationResponse|l,0,0,RES
+EMM ul 54 EMMAuthenticationReject|
+EMM ul 55 EMMIdentityRequest|h,0,0,-|h,0,0,Identity Type
+EMM ul 56 EMMIdentityResponse|l,0,0,Mobile Identity
+EMM ul 5c EMMAuthenticationFailure|v,0,1,EMM Cause|L,30,0,AUTS
+EMM ul 5d EMMSecurityModeCommand|v,0,1,NAS Security Algorithms|h,0,0,-|h,0,0,NAS KSI|l,0,0,UE Security Capability|H,c,0,IMEISV Request|t,55,4,Nonce UE|t,56,4,Nonce MME|L,4f,0,Hash MME|L,6f,0,UE Additional Security Capability|H,d,0,UE Radio Capability ID Request
+EMM ul 5e EMMSecurityModeComplete|L,23,0,IMEISV|E,79,0,NAS Message|L,66,0,UE Radio Capability ID
+EMM ul 5f EMMSecurityModeReject|v,0,1,EMM Cause
+EMM ul 60 EMMStatus|v,0,1,EMM Cause
+EMM ul 61 EMMInformation|L,43,0,Full Network Name|L,45,0,Short Network Name|t,46,1,Local Time Zone|t,47,7,Universal Time And Time Zone|L,49,0,DL Saving Time
+EMM ul 62 EMMDLNASTransport|l,0,0,NAS Message Container
+EMM ul 63 EMMULNASTransport|l,0,0,NAS Message Container
+EMM ul 64 EMMCSServiceNotification|v,0,1,Paging Identity|L,60,0,Calling Number|t,61,1,SS Code|t,62,1,LCS Indication|L,63,0,LCS Client Id
+EMM ul 68 EMMDLGenericNASTransport|v,0,1,Generic Container Type|e,0,0,Generic Container|L,65,0,Additional Information
+EMM ul 69 EMMULGenericNASTransport|v,0,1,Generic Container Type|e,0,0,Generic Container|L,65,0,Additional Information
+EMM dl 41 EMMAttachRequest|h,0,0,NAS KSI|h,0,0,EPS Attach Type|l,0,0,EPS Mobile Identity|l,0,0,UE Network Capability|e,0,0,ESM Message Container|t,19,3,Old P-TMSI Signature|L,50,0,Additional GUTI|t,52,5,Old TAI|t,5c,2,DRX Parameter|L,31,0,MS Network Capability|t,13,5,Old LAI|H,9,0,TMSI Status|L,11,0,MS Classmark 2|L,20,0,MS Classmark 3|L,40,0,Supported Codecs|H,f,0,Additional Update Type|L,5d,0,Voice Domain Preference|H,d,0,Device Properties|H,e,0,Old GUTI Type|H,c,0,MS Network Feature Supported|L,10,0,TMSI Based NRI Container|L,6a,0,T3324|L,5e,0,T3412 Extended|L,6e,0,Extended DRX Parameter|L,6f,0,UE Additional Security Capability|L,6d,0,UE Status|t,17,1,Additional Information Request|L,32,0,N1 UE Network Capability|H,b,0,UE Radio Capability ID Available
+EMM dl 42 EMMAttachAccept|h,0,0,-|h,0,0,EPS Attach Result|v,0,1,T3412|l,0,0,TAI List|e,0,0,ESM Message Container|L,50,0,GUTI|t,13,5,LAI|L,23,0,Mobile Identity|t,53,1,EMM Cause|t,17,1,T3402|t,59,1,T3423|L,4a,0,Equivalent PLMN List|L,34,0,Emergency Number List|L,64,0,EPS Network Feature Support|H,f,0,Additional Update Result|L,5e,0,T3412 Extended|L,6a,0,T3324|L,6e,0,Extended DRX Parameter|H,e,0,SMS Service Status|H,d,0,Non3 GPPNW Prov Policy|L,6b,0,T3448|H,c,0,Network Policy|L,6c,0,T3447|E,7a,0,Extended Emergency Number List|E,7c,0,Cipher Key Data|L,66,0,UE Radio Capability ID|H,b,0,UE Radio Capability ID Deletion Indication
+EMM dl 43 EMMAttachComplete|e,0,0,ESM Message Container
+EMM dl 44 EMMAttachReject|v,0,1,EMM Cause|E,78,0,ESM Message Container|L,5f,0,T3346|L,16,0,T3402|H,a,0,Extended EMM Cause
+EMM dl 45 EMMDetachRequestMT|h,0,0,-|h,0,0,EPS Detach Type|t,53,1,EMM Cause
+EMM dl 46 EMMDetachAccept|
+EMM dl 48 EMMTrackingAreaUpdateRequest|h,0,0,NAS KSI|h,0,0,EPS Update Type|l,0,0,Old GUTI|H,b,0,Native NAS KSI|H,8,0,GPRS CKSN|t,19,3,Old P-TMSI Signature|L,50,0,Additional GUTI|t,55,4,Nonce UE|L,58,0,UE Network Capability|t,52,5,Old TAI|t,5c,2,DRX Parameter|H,a,0,UERA Capability Update Need|L,57,0,EPS Bearer Context Status|L,31,0,MS Network Capability|t,13,5,Old LAI|H,9,0,TMSI Status|L,11,0,MS Classmark 2|L,20,0,MS Classmark 3|L,40,0,Supported Codecs|H,f,0,Additional Update Type|L,5d,0,Voice Domain Preference|H,e,0,Old GUTI Type|H,d,0,Device Properties|H,c,0,MS Network Feature Supported|L,10,0,TMSI Based NRI Container|L,6a,0,T3324|L,5e,0,T3412 Extended|L,6e,0,Extended DRX Parameter|L,6f,0,UE Additional Security Capability|L,6d,0,UE Status|t,17,1,Additional Information Request|L,32,0,N1 UE Network Capability
+EMM dl 49 EMMTrackingAreaUpdateAccept|h,0,0,-|h,0,0,EPS Update Result|t,5a,1,T3412|L,50,0,GUTI|L,54,0,TAI List|L,57,0,EPS Bearer Context Status|t,13,5,LAI|L,23,0,Mobile Identity|t,53,1,EMM Cause|t,17,1,T3402|t,59,1,T3423|L,4a,0,Equivalent PLMN List|L,34,0,Emergency Number List|L,64,0,EPS Network Feature Support|H,f,0,Additional Update Result|L,5e,0,T3412 Extended|L,6a,0,T3324|L,6e,0,Extended DRX Parameter|L,68,0,Header Compression Configuration Status|L,65,0,DCNID|H,e,0,SMS Service Status|H,d,0,Non3 GPPNW Prov Policy|L,6b,0,T3448|H,c,0,Network Policy|L,6c,0,T3447|E,7a,0,Extended Emergency Number List|E,7c,0,Cipher Key Data|L,66,0,UE Radio Capability ID|H,b,0,UE Radio Capability ID Deletion Indication
+EMM dl 4a EMMTrackingAreaUpdateComplete|
+EMM dl 4b EMMTrackingAreaUpdateReject|v,0,1,EMM Cause|L,5f,0,T3346|H,a,0,Extended EMM Cause
+EMM dl 4c EMMExtServiceRequest|h,0,0,NAS KSI|h,0,0,Service Type|l,0,0,MTMSI|H,b,0,CSFB Response|L,57,0,EPS Bearer Context Status|H,d,0,Device Properties
+EMM dl 4d EMMCPServiceRequest|h,0,0,NAS KSI|h,0,0,CP Service Type|E,78,0,ESM Message Container|L,67,0,NAS Message Container|L,57,0,EPS Bearer Context Status|H,d,0,Device Properties
+EMM dl 4e EMMServiceReject|v,0,1,EMM Cause|t,5b,1,T3442|L,5c,0,T3346|L,6b,0,T3448
+EMM dl 4f EMMServiceAccept|L,57,0,EPS Bearer Context Status|L,6b,0,T3448
+EMM dl 50 EMMGUTIReallocCommand|l,0,0,GUTI|L,54,0,TAI List|L,65,0,DCNID|L,66,0,UE Radio Capability ID|H,b,0,UE Radio Capability ID Deletion Indication
+EMM dl 51 EMMGUTIReallocComplete|
+EMM dl 52 EMMAuthenticationRequest|h,0,0,-|h,0,0,NAS KSI|v,0,16,RAND|l,0,0,AUTN
+EMM dl 53 EMMAuthenticationResponse|l,0,0,RES
+EMM dl 54 EMMAuthenticationReject|
+EMM dl 55 EMMIdentityRequest|h,0,0,-|h,0,0,Identity Type
+EMM dl 56 EMMIdentityResponse|l,0,0,Mobile Identity
+EMM dl 5c EMMAuthenticationFailure|v,0,1,EMM Cause|L,30,0,AUTS
+EMM dl 5d EMMSecurityModeCommand|v,0,1,NAS Security Algorithms|h,0,0,-|h,0,0,NAS KSI|l,0,0,UE Security Capability|H,c,0,IMEISV Request|t,55,4,Nonce UE|t,56,4,Nonce MME|L,4f,0,Hash MME|L,6f,0,UE Additional Security Capability|H,d,0,UE Radio Capability ID Request
+EMM dl 5e EMMSecurityModeComplete|L,23,0,IMEISV|E,79,0,NAS Message|L,66,0,UE Radio Capability ID
+EMM dl 5f EMMSecurityModeReject|v,0,1,EMM Cause
+EMM dl 60 EMMStatus|v,0,1,EMM Cause
+EMM dl 61 EMMInformation|L,43,0,Full Network Name|L,45,0,Short Network Name|t,46,1,Local Time Zone|t,47,7,Universal Time And Time Zone|L,49,0,DL Saving Time
+EMM dl 62 EMMDLNASTransport|l,0,0,NAS Message Container
+EMM dl 63 EMMULNASTransport|l,0,0,NAS Message Container
+EMM dl 64 EMMCSServiceNotification|v,0,1,Paging Identity|L,60,0,Calling Number|t,61,1,SS Code|t,62,1,LCS Indication|L,63,0,LCS Client Id
+EMM dl 68 EMMDLGenericNASTransport|v,0,1,Generic Container Type|e,0,0,Generic Container|L,65,0,Additional Information
+EMM dl 69 EMMULGenericNASTransport|v,0,1,Generic Container Type|e,0,0,Generic Container|L,65,0,Additional Information
+ESM * c1 ESMActDefaultEPSBearerCtxtRequest|l,0,0,EPS QoS|l,0,0,APN|l,0,0,PDN Address|L,5d,0,TI|L,30,0,QoS|t,32,1,LLC SAPI|H,8,0,Radio Priority|L,34,0,Packet Flow Id|L,5e,0,APN AMBR|t,58,1,ESM Cause|L,27,0,Protocol Configuration Options|H,b,0,Connection Type|H,c,0,WLAN Offload Indication|L,33,0,NBIFOM Container|L,66,0,Header Compression Configuration|H,9,0,CP Only Indication|E,7b,0,Extended Protocol Configuration Options|L,6e,0,Serving PLMN Rate Control|L,5f,0,Extended APN AMBR
+ESM * c2 ESMActDefaultEPSBearerCtxtAccept|L,27,0,Protocol Configuration Options|E,7b,0,Extended Protocol Configuration Options
+ESM * c3 ESMActDefaultEPSBearerCtxtReject|v,0,1,ESM Cause|L,27,0,Protocol Configuration Options|E,7b,0,Extended Protocol Configuration Options
+ESM * c5 ESMActDediEPSBearerCtxtRequest|h,0,0,-|h,0,0,Linked EPS Bearer Id|l,0,0,EPS QoS|l,0,0,Traffic Flow Template|L,5d,0,TI|L,30,0,QoS|t,32,1,LLC SAPI|H,8,0,Radio Priority|L,34,0,Packet Flow Id|L,27,0,Protocol Configuration Options|H,c,0,WLAN Offload Indication|L,33,0,NBIFOM Container|E,7b,0,Extended Protocol Configuration Options|L,5c,0,Extended EPS QoS
+ESM * c6 ESMActDediEPSBearerCtxtAccept|L,27,0,Protocol Configuration Options|L,33,0,NBIFOM Container|E,7b,0,Extended Protocol Configuration Options
+ESM * c7 ESMActDediEPSBearerCtxtReject|v,0,1,ESM Cause|L,27,0,Protocol Configuration Options|L,33,0,NBIFOM Container|E,7b,0,Extended Protocol Configuration Options
+ESM * c9 ESMModifyEPSBearerCtxtRequest|L,5b,0,EPS QoS|L,36,0,Traffic Flow Template|L,30,0,QoS|t,32,1,LLC SAPI|H,8,0,Radio Priority|L,34,0,Packet Flow Id|L,5e,0,APN AMBR|L,27,0,Protocol Configuration Options|H,c,0,WLAN Offload Indication|L,33,0,NBIFOM Container|L,66,0,Header Compression Configuration|E,7b,0,Extended Protocol Configuration Options|L,5f,0,Extended APN AMBR|L,5c,0,Extended EPS QoS
+ESM * ca ESMModifyEPSBearerCtxtAccept|L,27,0,Protocol Configuration Options|L,33,0,NBIFOM Container|E,7b,0,Extended Protocol Configuration Options
+ESM * cb ESMModifyEPSBearerCtxtReject|v,0,1,ESM Cause|L,27,0,Protocol Configuration Options|L,33,0,NBIFOM Container|E,7b,0,Extended Protocol Configuration Options
+ESM * cd ESMDeactEPSBearerCtxtRequest|v,0,1,ESM Cause|L,27,0,Protocol Configuration Options|L,37,0,Back Off Timer|H,c,0,WLAN Offload Indication|L,33,0,NBIFOM Container|E,7b,0,Extended Protocol Configuration Options
+ESM * ce ESMDeactEPSBearerCtxtAccept|L,27,0,Protocol Configuration Options|E,7b,0,Extended Protocol Configuration Options
+ESM * d0 ESMPDNConnectivityRequest|h,0,0,PDN Type|h,0,0,Request Type|H,d,0,ESM Information Transfer Flag|L,28,0,APN|L,27,0,Protocol Configuration Options|H,c,0,Device Properties|L,33,0,NBIFOM Container|L,66,0,Header Compression Configuration|E,7b,0,Extended Protocol Configuration Options
+ESM * d1 ESMPDNConnectivityReject|v,0,1,ESM Cause|L,27,0,Protocol Configuration Options|L,37,0,Back Off Timer|L,6b,0,Reattempt Indication|L,33,0,NBIFOM Container|E,7b,0,Extended Protocol Configuration Options
+ESM * d2 ESMPDNDisconnectRequest|h,0,0,-|h,0,0,Linked EPS Bearer Id|L,27,0,Protocol Configuration Options|E,7b,0,Extended Protocol Configuration Options
+ESM * d3 ESMPDNDisconnectReject|v,0,1,ESM Cause|L,27,0,Protocol Configuration Options|E,7b,0,Extended Protocol Configuration Options
+ESM * d4 ESMBearerResourceAllocRequest|h,0,0,-|h,0,0,Linked EPS Bearer Id|l,0,0,Traffic Flow Aggregate|l,0,0,EPS QoS|L,27,0,Protocol Configuration Options|H,c,0,Device Properties|L,33,0,NBIFOM Container|E,7b,0,Extended Protocol Configuration Options|L,5c,0,Extended EPS QoS
+ESM * d5 ESMBearerResourceAllocReject|v,0,1,ESM Cause|L,27,0,Protocol Configuration Options|L,37,0,Back Off Timer|L,6b,0,Reattempt Indication|L,33,0,NBIFOM Container|E,7b,0,Extended Protocol Configuration Options
+ESM * d6 ESMBearerResourceModifRequest|h,0,0,-|h,0,0,Linked EPS Bearer Id|l,0,0,Traffic Flow Aggregate|L,5b,0,EPS QoS|t,58,1,ESM Cause|L,27,0,Protocol Configuration Options|H,c,0,Device Properties|L,33,0,NBIFOM Container|L,66,0,Header Compression Configuration|E,7b,0,Extended Protocol Configuration Options|L,5c,0,Extended EPS QoS
+ESM * d7 ESMBearerResourceModifReject|v,0,1,ESM Cause|L,27,0,Protocol Configuration Options|L,37,0,Back Off Timer|L,6b,0,Reattempt Indication|L,33,0,NBIFOM Container|E,7b,0,Extended Protocol Configuration Options
+ESM * d9 ESMInformationRequest|
+ESM * da ESMInformationResponse|L,28,0,APN|L,27,0,Protocol Configuration Options|E,7b,0,Extended Protocol Configuration Options
+ESM * db ESMNotification|l,0,0,Notification Indication
+ESM * dc ESMDummyMessage|
+ESM * e8 ESMStatus|v,0,1,ESM Cause
+ESM * e9 ESMRemoteUEReport|E,79,0,Remote UE Connected|E,7a,0,Remote UE Disconnected|L,6f,0,PKMF Addr
+ESM * ea ESMRemoteUEResponse|
+ESM * eb ESMDataTransport|e,0,0,User Data|H,f,0,Release Assist Indication
+GMM ul 1 GMMAttachRequest|l,0,0,MS Network Capability|h,0,0,CKSN|h,0,0,Attach Type|v,0,2,DRX Parameter|l,0,0,Mobile Identity|v,0,6,Old RAI|l,0,0,MS Radio Access Capability|t,19,3,Old P-TMSI Signature|t,17,1,Request READY Timer|H,9,0,TMSI Status|L,33,0,PSLCS Capability|L,11,0,MS Classmark 2|L,20,0,MS Classmark 3|L,40,0,Supported Codecs|L,58,0,UE Network Capability|L,1a,0,Additional ID|L,1b,0,Additional RAI|L,5d,0,Voice Domain Preference|H,d,0,Device Properties|H,e,0,P-TMSI Type|H,c,0,MS Network Feature Supported|L,14,0,Old LAI|H,f,0,Additional Update Type|L,10,0,TMSI Based NRI Container|L,6a,0,T3324|L,39,0,T3312 Extended|L,6e,0,Extended DRX Parameter
+GMM ul 2 GMMAttachAccept|h,0,0,Force Standby|h,0,0,Attach Result|v,0,1,Periodic RA Update Timer|h,0,0,Radio Priority TOM8|h,0,0,Radio Priority SMS|v,0,6,RAI|t,19,3,P-TMSI Signature|t,17,1,Negotiated READY Timer|L,18,0,Allocated P-TMSI|L,23,0,MS Identity|t,25,1,GMM Cause|L,2a,0,T3302|f,8c,0,Cell Notification|L,4a,0,Equivalent PLMN List|H,a,0,Network Feature Supported|L,34,0,Emergency Number List|H,a,0,Request MS Information|L,37,0,T3319|L,38,0,T3323|L,39,0,T3312 Extended|L,66,0,Additional Network Feature Supported|L,6a,0,T3324|L,6e,0,Extended DRX Parameter|H,c,0,UP Integrity Indication|L,31,0,MS Network Capability|L,33,0,MS Radio Access Capability
+GMM ul 3 GMMAttachComplete|L,27,0,Inter RATHO Information|L,2b,0,EUTRAN Inter RATHO Information
+GMM ul 4 GMMAttachReject|v,0,1,GMM Cause|L,2a,0,T3302|L,3a,0,T3346
+GMM ul 5 GMMDetachRequestMO|h,0,0,-|h,0,0,Detach Type|L,18,0,Allocated P-TMSI|L,19,0,P-TMSI Signature
+GMM ul 6 GMMDetachAcceptMO|
+GMM ul 8 GMMRoutingAreaUpdateRequest|h,0,0,CKSN|h,0,0,Update Type|v,0,6,Old RAI|l,0,0,MS Radio Access Capability|t,19,3,Old P-TMSI Signature|t,17,1,Request READY Timer|t,27,2,DRX Parameter|H,9,0,TMSI Status|L,18,0,P-TMSI|L,31,0,MS Network Capability|L,32,0,PDP Context Status|L,33,0,PSLCS Capability|L,35,0,MBMS Context Status|L,58,0,UE Network Capability|L,1a,0,Additional ID|L,1b,0,Additional RAI|L,11,0,MS Classmark 2|L,20,0,MS Classmark 3|L,40,0,Supported Codecs|L,5d,0,Voice Domain Preference|H,e,0,P-TMSI Type|H,d,0,Device Properties|H,c,0,MS Network Feature Supported|L,14,0,Old LAI|H,f,0,Additional Update Type|L,10,0,TMSI Based NRI Container|L,6a,0,T3324|L,39,0,T3312 Extended|L,6e,0,Extended DRX Parameter
+GMM ul 9 GMMRoutingAreaUpdateAccept|h,0,0,Force Standby|h,0,0,Update Result|v,0,1,Periodic RA Update Timer|v,0,6,RAI|t,19,3,P-TMSI Signature|L,18,0,Allocated P-TMSI|L,23,0,MS Identity|L,26,0,Rcv NPDU Number List|t,17,1,Negotiated READY Timer|t,25,1,GMM Cause|L,2a,0,T3302|f,8c,0,Cell Notification|L,4a,0,Equivalent PLMN List|L,32,0,PDP Context Status|H,a,0,Network Feature Supported|L,34,0,Emergency Number List|L,35,0,MBMS Context Status|H,a,0,Request MS Information|L,37,0,T3319|L,38,0,T3323|L,39,0,T3312 Extended|L,66,0,Additional Network Feature Supported|L,6a,0,T3324|L,6e,0,Extended DRX Parameter|H,c,0,UP Integrity Indication|L,31,0,MS Network Capability|L,33,0,MS Radio Access Capability
+GMM ul a GMMRoutingAreaUpdateComplete|L,26,0,Rcv NPDU Number List|L,27,0,Inter RATHO Information|L,2b,0,EUTRAN Inter RATHO Information
+GMM ul b GMMRoutingAreaUpdateReject|v,0,1,GMM Cause|h,0,0,-|h,0,0,Force Standby|L,2a,0,T3302|L,3a,0,T3346
+GMM ul c GMMServiceRequest|h,0,0,Service Type|h,0,0,CKSN|l,0,0,P-TMSI|L,32,0,PDP Context Status|L,35,0,MBMS Context Status|L,36,0,UL Data Status|H,d,0,Device Properties
+GMM ul d GMMServiceAccept|L,32,0,PDP Context Status|L,35,0,MBMS Context Status
+GMM ul e GMMServiceReject|v,0,1,GMM Cause|L,3a,0,T3346
+GMM ul 10 GMMPTMSIReallocationCommand|l,0,0,Allocated P-TMSI|v,0,6,RAI|h,0,0,-|h,0,0,Force Standby|t,19,3,P-TMSI Signature
+GMM ul 11 GMMPTMSIReallocationComplete|
+GMM ul 12 GMMAuthenticationCipheringRequest|h,0,0,IMEISV Request|h,0,0,Ciphering Algorithm|h,0,0,AC Reference|h,0,0,Force Standby|t,21,16,RAND|H,8,0,CKSN|L,28,0,AUTN|L,31,0,MS Network Capability|H,9,0,Integrity Algorithm|L,43,0,MAC|L,33,0,MS Radio Access Capability
+GMM ul 13 GMMAuthenticationCipheringResponse|h,0,0,-|h,0,0,AC Reference|t,22,4,RES|L,23,0,IMEISV|L,29,0,RES Extended|L,43,0,MAC
+GMM ul 14 GMMAuthenticationCipheringReject|
+GMM ul 15 GMMIdentityRequest|h,0,0,Force Standby|h,0,0,Identity Type
+GMM ul 16 GMMIdentityResponse|l,0,0,Mobile Identity
+GMM ul 1c GMMAuthenticationCipheringFailure|v,0,1,GMM Cause|L,30,0,AUTS
+GMM ul 20 GMMStatus|v,0,1,GMM Cause
+GMM ul 21 GMMInformation|L,43,0,Full Network Name|L,45,0,Short Network Name|t,46,1,Local Time Zone|t,47,7,Universal Time And Time Zone|L,48,0,LSA Identity|L,49,0,DL Saving Time
+GMM dl 1 GMMAttachRequest|l,0,0,MS Network Capability|h,0,0,CKSN|h,0,0,Attach Type|v,0,2,DRX Parameter|l,0,0,Mobile Identity|v,0,6,Old RAI|l,0,0,MS Radio Access Capability|t,19,3,Old P-TMSI Signature|t,17,1,Request READY Timer|H,9,0,TMSI Status|L,33,0,PSLCS Capability|L,11,0,MS Classmark 2|L,20,0,MS Classmark 3|L,40,0,Supported Codecs|L,58,0,UE Network Capability|L,1a,0,Additional ID|L,1b,0,Additional RAI|L,5d,0,Voice Domain Preference|H,d,0,Device Properties|H,e,0,P-TMSI Type|H,c,0,MS Network Feature Supported|L,14,0,Old LAI|H,f,0,Additional Update Type|L,10,0,TMSI Based NRI Container|L,6a,0,T3324|L,39,0,T3312 Extended|L,6e,0,Extended DRX Parameter
+GMM dl 2 GMMAttachAccept|h,0,0,Force Standby|h,0,0,Attach Result|v,0,1,Periodic RA Update Timer|h,0,0,Radio Priority TOM8|h,0,0,Radio Priority SMS|v,0,6,RAI|t,19,3,P-TMSI Signature|t,17,1,Negotiated READY Timer|L,18,0,Allocated P-TMSI|L,23,0,MS Identity|t,25,1,GMM Cause|L,2a,0,T3302|f,8c,0,Cell Notification|L,4a,0,Equivalent PLMN List|H,a,0,Network Feature Supported|L,34,0,Emergency Number List|H,a,0,Request MS Information|L,37,0,T3319|L,38,0,T3323|L,39,0,T3312 Extended|L,66,0,Additional Network Feature Supported|L,6a,0,T3324|L,6e,0,Extended DRX Parameter|H,c,0,UP Integrity Indication|L,31,0,MS Network Capability|L,33,0,MS Radio Access Capability
+GMM dl 3 GMMAttachComplete|L,27,0,Inter RATHO Information|L,2b,0,EUTRAN Inter RATHO Information
+GMM dl 4 GMMAttachReject|v,0,1,GMM Cause|L,2a,0,T3302|L,3a,0,T3346
+GMM dl 5 GMMDetachRequestMT|h,0,0,Force Standby|h,0,0,Detach Type|t,25,1,GMM Cause
+GMM dl 6 GMMDetachAcceptMT|h,0,0,-|h,0,0,Force Standby
+GMM dl 8 GMMRoutingAreaUpdateRequest|h,0,0,CKSN|h,0,0,Update Type|v,0,6,Old RAI|l,0,0,MS Radio Access Capability|t,19,3,Old P-TMSI Signature|t,17,1,Request READY Timer|t,27,2,DRX Parameter|H,9,0,TMSI Status|L,18,0,P-TMSI|L,31,0,MS Network Capability|L,32,0,PDP Context Status|L,33,0,PSLCS Capability|L,35,0,MBMS Context Status|L,58,0,UE Network Capability|L,1a,0,Additional ID|L,1b,0,Additional RAI|L,11,0,MS Classmark 2|L,20,0,MS Classmark 3|L,40,0,Supported Codecs|L,5d,0,Voice Domain Preference|H,e,0,P-TMSI Type|H,d,0,Device Properties|H,c,0,MS Network Feature Supported|L,14,0,Old LAI|H,f,0,Additional Update Type|L,10,0,TMSI Based NRI Container|L,6a,0,T3324|L,39,0,T3312 Extended|L,6e,0,Extended DRX Parameter
+GMM dl 9 GMMRoutingAreaUpdateAccept|h,0,0,Force Standby|h,0,0,Update Result|v,0,1,Periodic RA Update Timer|v,0,6,RAI|t,19,3,P-TMSI Signature|L,18,0,Allocated P-TMSI|L,23,0,MS Identity|L,26,0,Rcv NPDU Number List|t,17,1,Negotiated READY Timer|t,25,1,GMM Cause|L,2a,0,T3302|f,8c,0,Cell Notification|L,4a,0,Equivalent PLMN List|L,32,0,PDP Context Status|H,a,0,Network Feature Supported|L,34,0,Emergency Number List|L,35,0,MBMS Context Status|H,a,0,Request MS Information|L,37,0,T3319|L,38,0,T3323|L,39,0,T3312 Extended|L,66,0,Additional Network Feature Supported|L,6a,0,T3324|L,6e,0,Extended DRX Parameter|H,c,0,UP Integrity Indication|L,31,0,MS Network Capability|L,33,0,MS Radio Access Capability
+GMM dl a GMMRoutingAreaUpdateComplete|L,26,0,Rcv NPDU Number List|L,27,0,Inter RATHO Information|L,2b,0,EUTRAN Inter RATHO Information
+GMM dl b GMMRoutingAreaUpdateReject|v,0,1,GMM Cause|h,0,0,-|h,0,0,Force Standby|L,2a,0,T3302|L,3a,0,T3346
+GMM dl c GMMServiceRequest|h,0,0,Service Type|h,0,0,CKSN|l,0,0,P-TMSI|L,32,0,PDP Context Status|L,35,0,MBMS Context Status|L,36,0,UL Data Status|H,d,0,Device Properties
+GMM dl d GMMServiceAccept|L,32,0,PDP Context Status|L,35,0,MBMS Context Status
+GMM dl e GMMServiceReject|v,0,1,GMM Cause|L,3a,0,T3346
+GMM dl 10 GMMPTMSIReallocationCommand|l,0,0,Allocated P-TMSI|v,0,6,RAI|h,0,0,-|h,0,0,Force Standby|t,19,3,P-TMSI Signature
+GMM dl 11 GMMPTMSIReallocationComplete|
+GMM dl 12 GMMAuthenticationCipheringRequest|h,0,0,IMEISV Request|h,0,0,Ciphering Algorithm|h,0,0,AC Reference|h,0,0,Force Standby|t,21,16,RAND|H,8,0,CKSN|L,28,0,AUTN|L,31,0,MS Network Capability|H,9,0,Integrity Algorithm|L,43,0,MAC|L,33,0,MS Radio Access Capability
+GMM dl 13 GMMAuthenticationCipheringResponse|h,0,0,-|h,0,0,AC Reference|t,22,4,RES|L,23,0,IMEISV|L,29,0,RES Extended|L,43,0,MAC
+GMM dl 14 GMMAuthenticationCipheringReject|
+GMM dl 15 GMMIdentityRequest|h,0,0,Force Standby|h,0,0,Identity Type
+GMM dl 16 GMMIdentityResponse|l,0,0,Mobile Identity
+GMM dl 1c GMMAuthenticationCipheringFailure|v,0,1,GMM Cause|L,30,0,AUTS
+GMM dl 20 GMMStatus|v,0,1,GMM Cause
+GMM dl 21 GMMInformation|L,43,0,Full Network Name|L,45,0,Short Network Name|t,46,1,Local Time Zone|t,47,7,Universal Time And Time Zone|L,48,0,LSA Identity|L,49,0,DL Saving Time
+MM * 1 MMIMSIDetachIndication|v,0,1,MS Classmark 1|l,0,0,Mobile Identity
+MM * 2 MMLocationUpdatingAccept|v,0,5,LAI|L,17,0,Mobile Identity|f,a1,0,Follow On Proceed|f,a2,0,CTS Perm|L,4a,0,Equivalent PLMN List|L,34,0,Emergency Number List|L,35,0,MST3212
+MM * 4 MMLocationUpdatingReject|v,0,1,Reject Cause|L,36,0,T3246
+MM * 8 MMLocationUpdatingRequest|h,0,0,CKSN|h,0,0,Location Update Type|v,0,5,LAI|v,0,1,MS Classmark 1|l,0,0,Mobile Identity|L,33,0,MS Classmark 2|H,c,0,Additional Update Parameters|H,d,0,Device Properties|H,e,0,MS Network Feature Supported
+MM * 11 MMAuthenticationReject|
+MM * 12 MMAuthenticationRequest|h,0,0,-|h,0,0,CKSN|v,0,16,RAND|L,20,0,AUTN
+MM * 14 MMAuthenticationResponse|v,0,4,RES|L,21,0,RES Extended
+MM * 18 MMIdentityRequest|h,0,0,-|h,0,0,Identity Type
+MM * 19 MMIdentityResponse|l,0,0,Mobile Identity|H,e,0,P-TMSI Type|L,1b,0,RAI|L,19,0,P-TMSI Signature
+MM * 1a MMTMSIReallocationCommand|v,0,5,LAI|l,0,0,Mobile Identity
+MM * 1b MMTMSIReallocationComplete|
+MM * 1c MMAuthenticationFailure|v,0,1,Reject Cause|L,22,0,AUTS
+MM * 21 MMCMServiceAccept|
+MM * 22 MMCMServiceReject|v,0,1,Reject Cause|L,36,0,T3246
+MM * 23 MMCMServiceAbort|
+MM * 24 MMCMServiceRequest|h,0,0,CKSN|h,0,0,Service|l,0,0,MS Classmark 2|l,0,0,Mobile Identity|H,8,0,Priority|H,c,0,Additional Update Parameters|H,d,0,Device Properties
+MM * 25 MMCMServicePrompt|v,0,1,PD SAPI
+MM * 28 MMCMReestablishmentRequest|h,0,0,-|h,0,0,CKSN|l,0,0,MS Classmark 2|l,0,0,Mobile Identity|t,13,5,LAI|H,d,0,Device Properties
+MM * 29 MMAbort|v,0,1,Reject Cause
+MM * 30 MMNull|
+MM * 31 MMStatus|v,0,1,Reject Cause
+MM * 32 MMInformation|L,43,0,Full Network Name|L,45,0,Short Network Name|t,46,1,Local Time Zone|t,47,7,Universal Time And Time Zone|L,48,0,LSA Identity|L,49,0,DL Saving Time
+SM * 41 SMActivatePDPContextRequest|v,0,1,NSAPI|v,0,1,LLC SAPI|l,0,0,QoS|l,0,0,PDP Address|L,28,0,APN|L,27,0,Protocol Configuration Options|H,a,0,Request Type|H,c,0,Device Properties|L,33,0,NBIFOM Container
+SM * 42 SMActivatePDPContextAccept|v,0,1,LLC SAPI|l,0,0,QoS|h,0,0,-|h,0,0,Radio Priority|L,2b,0,PDP Address|L,27,0,Protocol Configuration Options|L,34,0,Packet Flow Id|L,39,0,SM Cause|H,b,0,Connection Type|H,c,0,WLAN Offload Indication|L,33,0,NBIFOM Container
+SM * 43 SMActivatePDPContextReject|v,0,1,SM Cause|L,27,0,Protocol Configuration Options|L,37,0,Back Off Timer|L,6b,0,Reattempt Indication|L,33,0,NBIFOM Container
+SM * 44 SMRequestPDPContextActivation|l,0,0,PDP Address|L,28,0,APN|L,27,0,Protocol Configuration Options|L,33,0,NBIFOM Container
+SM * 45 SMRequestPDPContextActivationReject|v,0,1,SM Cause|L,27,0,Protocol Configuration Options|L,33,0,NBIFOM Container
+SM * 46 SMDeactivatePDPContextRequest|v,0,1,SM Cause|H,9,0,Tear Down Indication|L,27,0,Protocol Configuration Options|L,35,0,MBMS Prot Configuration|L,37,0,T3396|H,c,0,WLAN Offload Indication
+SM * 47 SMDeactivatePDPContextAccept|L,27,0,Protocol Configuration Options|L,35,0,MBMS Prot Configuration
+SM * 48 SMModifyPDPContextRequestMT|h,0,0,-|h,0,0,Radio Priority|v,0,1,LLC SAPI|l,0,0,QoS|L,2b,0,PDP Address|L,34,0,Packet Flow Id|L,27,0,Protocol Configuration Options|L,36,0,Traffic Flow Template|H,c,0,WLAN Offload Indication|L,33,0,NBIFOM Container
+SM * 49 SMModifyPDPContextAcceptMO|L,27,0,Protocol Configuration Options|L,33,0,NBIFOM Container
+SM * 4a SMModifyPDPContextRequestMO|t,32,1,LLC SAPI|L,30,0,QoS|L,31,0,Traffic Flow Template|L,27,0,Protocol Configuration Options|H,c,0,Device Properties|L,33,0,NBIFOM Container
+SM * 4b SMModifyPDPContextAcceptMT|L,30,0,QoS|t,32,1,LLC SAPI|H,8,0,Radio Priority|L,34,0,Packet Flow Id|L,27,0,Protocol Configuration Options|H,c,0,WLAN Offload Indication|L,33,0,NBIFOM Container
+SM * 4c SMModifyPDPContextReject|v,0,1,SM Cause|L,27,0,Protocol Configuration Options|L,37,0,Back Off Timer|L,6b,0,Reattempt Indication|L,33,0,NBIFOM Container
+SM * 4d SMActivateSecondaryPDPContextRequest|v,0,1,NSAPI|v,0,1,LLC SAPI|l,0,0,QoS|l,0,0,Linked TI|L,36,0,Traffic Flow Template|L,27,0,Protocol Configuration Options|H,c,0,Device Properties|L,33,0,NBIFOM Container
+SM * 4e SMActivateSecondaryPDPContextAccept|v,0,1,LLC SAPI|l,0,0,QoS|h,0,0,-|h,0,0,Radio Priority|L,34,0,Packet Flow Id|L,27,0,Protocol Configuration Options|H,c,0,WLAN Offload Indication|L,33,0,NBIFOM Container
+SM * 4f SMActivateSecondaryPDPContextReject|v,0,1,SM Cause|L,27,0,Protocol Configuration Options|L,37,0,Back Off Timer|L,6b,0,Reattempt Indication|L,33,0,NBIFOM Container
+SM * 55 SMStatus|v,0,1,SM Cause
+SM * 56 SMActivateMBMSContextRequest|v,0,1,MBMS NSAPI|v,0,1,LLC SAPI|l,0,0,MBMS Bearer Capability|l,0,0,M Cast Addr|l,0,0,APN|L,35,0,MBMS Prot Configuration|H,c,0,Device Properties
+SM * 57 SMActivateMBMSContextAccept|l,0,0,TMGI|v,0,1,LLC SAPI|L,35,0,MBMS Prot Configuration
+SM * 58 SMActivateMBMSContextReject|v,0,1,SM Cause|L,35,0,MBMS Prot Configuration|L,37,0,Back Off Timer|L,6b,0,Reattempt Indication
+SM * 59 SMRequestMBMSContextActivation|v,0,1,Linked NSAPI|l,0,0,M Cast Addr|l,0,0,APN|L,35,0,MBMS Prot Configuration
+SM * 5a SMRequestMBMSContextActivationReject|v,0,1,SM Cause|L,35,0,MBMS Prot Configuration
+SM * 5b SMRequestSecondaryPDPContextActivation|l,0,0,QoS|l,0,0,Linked TI|L,36,0,Traffic Flow Template|L,27,0,Protocol Configuration Options|H,c,0,WLAN Offload Indication|L,33,0,NBIFOM Container
+SM * 5c SMRequestSecondaryPDPContextActivationReject|v,0,1,SM Cause|L,27,0,Protocol Configuration Options|L,33,0,NBIFOM Container
+SM * 5d SMNotification|l,0,0,Notification Indication
