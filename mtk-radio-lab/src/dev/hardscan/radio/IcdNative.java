@@ -36,6 +36,26 @@ final class IcdNative {
         long dlAt;
         int cqi0 = NONE, cqi1 = NONE, ri = NONE;
         long cqiAt;
+        /** SRS: the calculated power before the limit; the phone sends min(this, Pcmax), TS 36.213 5.1.3.1. */
+        int srs = NONE;
+        long srsAt;
+    }
+
+    /** What the modem itself says about the network and its own state; one per SIM. */
+    static final class Radio {
+        /** Feature id of 0x7625 -> its text and time. */
+        final java.util.TreeMap<Integer, String> feature = new java.util.TreeMap<>();
+        final java.util.HashMap<Integer, Long> featureAt = new java.util.HashMap<>();
+        /** Mobility procedure of 0x7626 -> attempts, successes; counted by the modem, not by the recording. */
+        final java.util.TreeMap<Integer, int[]> mobility = new java.util.TreeMap<>();
+        /** RF temperature, degrees Celsius. */
+        int temperature = NONE;
+        long temperatureAt;
+        /** DRX: share of time awake over the last full window, percent. */
+        int awake = NONE;
+        long awakeAt;
+        private long drxFrom, drxLast, awakeMs;
+        private int drxState = NONE;
     }
 
     /** RLC and PDCP downlink of one second, all radio bearers together. */
@@ -60,6 +80,7 @@ final class IcdNative {
     private final Cc[][] cc = new Cc[2][CARRIERS];
     private final Sum[][] ulSum = new Sum[2][CARRIERS], dlSum = new Sum[2][CARRIERS];
     private final Bearer[] bearer = new Bearer[2];
+    private final Radio[] radio = {new Radio(), new Radio()};
     private final int[] prefixCell = {-1, -1}, prefix = {NONE, NONE};
     private final StringBuilder pending = new StringBuilder();
     private final Known known;
@@ -120,6 +141,12 @@ final class IcdNative {
             case 0x7005: if (v == 2 && n >= 16) { prefixCell[slot] = bits(b, 56, 18) << 10 | bits(b, 14, 9); prefix[slot] = bits(b, 74, 1); } break;
             case 0x7014: if (v == 2) pusch(slot, b, end, ms, nowMs); break;
             case 0x7015: if (v == 4) pcmax(slot, b, end, nowMs); break;
+            case 0x7009: if (v == 1) srs(slot, b, end, nowMs); break;
+            // 0x700f (PDCCH) is left out: it holds only a third to a half of the grants EM counts, so its CCE shares are wrong.
+            case 0x7019: if (v == 5 && n >= 44) temperature(slot, b, nowMs); break;
+            case 0x7592: if (v == 1 && n >= 8) drx(slot, b, ms, nowMs); break;
+            case 0x7625: if (v == 1) feature(slot, body, end, nowMs); break;
+            case 0x7626: if (v == 1 && n >= 16) mobility(slot, b, nowMs); break;
             case 0x7012: if (v == 1) pucch(slot, b, end, nowMs); break;
             case 0x700a: if (v == 1) dci(slot, b, end, nowMs); break;
             case 0x700d: if (v == 4) pdsch(slot, b, end, ms, nowMs); break;
@@ -152,7 +179,7 @@ final class IcdNative {
         if (pci > 503 || b + 3 + 20 * count > end) return;
         Cc c = carrier(slot, index, pci);
         Sum s = sum(ulSum[slot], index, pci);
-        if (s.from < 0 || ms < s.from) s.clear(ms);
+        if (s.from < 0 || ms < s.from || ms - s.from > 2000) s.clear(ms);
         for (int i = 0; i < count; i++) {
             int r = b + 3 + 20 * i, rb = bits(r, 74, 7), power = rec[r + 16], mod = bits(r, 14, 2), hop = bits(r, 46, 2);
             if (rb < 1 || rb > 100 || power < -60 || power > 33) continue;
@@ -208,6 +235,88 @@ final class IcdNative {
         }
     }
 
+    /** 0x7009 v1: the same head, records of 16 bytes; only where SRS is on for both the UE and the cell (0 = enable). */
+    private void srs(int slot, int b, int end, long nowMs) {
+        int pci = bits(b, 0, 9), count = bits(b, 19, 5);
+        if (pci > 503 || b + 3 + 16 * count > end) return;
+        for (int i = 0; i < count; i++) {
+            int r = b + 3 + 16 * i, power = (short) bits(r, 96, 16);
+            if (bits(r, 14, 2) != 0 || power < -60 || power > 60) continue;
+            Cc c = carrier(slot, bits(b, 9, 3), pci);
+            c.srs = power;
+            c.srsAt = nowMs;
+        }
+    }
+
+    /** 0x7019 v5: s16 RF temperature at bit 264; 0 stands in records without a measurement. */
+    private void temperature(int slot, int b, long nowMs) {
+        int t = (short) bits(b, 264, 16);
+        if (t < -30 || t > 120 || t == 0) return;
+        Radio x = radio[slot];
+        if (x.temperature != t && nowMs - x.temperatureAt >= 1000 || x.temperature == NONE) pending.append("{\"source\":\"%SRC%.rf_temperature\",\"sim\":").append(slot + 1)
+            .append(",\"celsius\":").append(t).append(",\"elapsedMs\":").append(nowMs).append("}\n");
+        else if (x.temperature != t) return;
+        x.temperature = t;
+        x.temperatureAt = nowMs;
+    }
+
+    /** 0x7592 v1: a change of the DRX state (bit 24 valid, bit 25 active); windows of at least two seconds. */
+    private void drx(int slot, int b, long ms, long nowMs) {
+        if (bits(b, 24, 1) == 0) return;
+        Radio x = radio[slot];
+        int state = bits(b, 25, 1);
+        // A silence longer than any DRX cycle (2560 ms) is a released connection, not a state.
+        if (x.drxState == NONE || ms < x.drxLast || ms - x.drxLast > 5000) { x.drxFrom = ms; x.awakeMs = 0; }
+        else if (x.drxState == 1) x.awakeMs += ms - x.drxLast;
+        x.drxState = state;
+        x.drxLast = ms;
+        if (ms - x.drxFrom < 2000) return;
+        x.awake = (int) Math.round(100.0 * x.awakeMs / (ms - x.drxFrom));
+        x.awakeAt = nowMs;
+        x.drxFrom = ms;
+        x.awakeMs = 0;
+    }
+
+    /** 0x7625 v1: u8 feature, u8 length, u8, text of the modem ("4G/4x4 MIMO PCell band 38"). */
+    private void feature(int slot, int body, int end, long nowMs) {
+        int id = rec[body + 1] & 255, n = Math.min(rec[body + 2] & 255, end - body - 4);
+        if (id > 47) return;
+        StringBuilder t = new StringBuilder();
+        for (int i = 0; i < n; i++) { int c = rec[body + 4 + i]; if (c == 0) break; if (c < 32) return; t.append((char) c); }
+        Radio x = radio[slot];
+        synchronized (x) {
+            if (!t.toString().equals(x.feature.put(id, t.toString()))) pending.append("{\"source\":\"%SRC%.lte_network_feature\",\"sim\":").append(slot + 1)
+                .append(",\"feature\":").append(id).append(",\"elapsedMs\":").append(nowMs).append("}\n");
+            x.featureAt.put(id, nowMs);
+        }
+    }
+
+    /** 0x7626 v1: u8 procedure, status 0 begin, 1 success, 2 failure; u32 attempts at bit 56, successes at 88. */
+    private void mobility(int slot, int b, long nowMs) {
+        int id = bits(b, 0, 8), status = bits(b, 8, 8), tries = bits(b, 56, 32), good = bits(b, 88, 32);
+        if (id > 58 || status > 2 || good < 0 || good > tries || tries > 10_000_000) return;
+        Radio x = radio[slot];
+        synchronized (x) { x.mobility.put(id, new int[]{tries, good}); }
+        if (status > 0) pending.append("{\"source\":\"%SRC%.lte_mobility\",\"sim\":").append(slot + 1).append(",\"procedure\":").append(id)
+            .append(",\"success\":").append(status == 1).append(",\"attempts\":").append(tries).append(",\"successes\":").append(good)
+            .append(",\"elapsedMs\":").append(nowMs).append("}\n");
+    }
+
+    private final long[] cellKey = {-1, -1}, cellSince = new long[2];
+
+    /** Features named on this cell. A reconnection to the same cell keeps them; the first ones may precede the screen by a moment. */
+    java.util.TreeMap<Integer, String> features(int slot, int earfcn, int pci, long nowMs) {
+        java.util.TreeMap<Integer, String> out = new java.util.TreeMap<>();
+        if (earfcn < 0 || pci < 0) return out;
+        long key = earfcn * 1000L + pci;
+        if (cellKey[slot] != key) { cellKey[slot] = key; cellSince[slot] = nowMs - 1000; }
+        Radio x = radio[slot];
+        synchronized (x) { for (java.util.Map.Entry<Integer, String> e : x.feature.entrySet()) if (x.featureAt.get(e.getKey()) >= cellSince[slot]) out.put(e.getKey(), e.getValue()); }
+        return out;
+    }
+    java.util.TreeMap<Integer, int[]> mobility(int slot) { Radio x = radio[slot]; synchronized (x) { return new java.util.TreeMap<>(x.mobility); } }
+    Radio radio(int slot) { return radio[slot]; }
+
     /** 0x700a v1: records 5 | 19, then records of 28 bytes; the first uplink grant at bit 32. The carrier has no PCI here. */
     private void dci(int slot, int b, int end, long nowMs) {
         int count = bits(b, 0, 5);
@@ -238,7 +347,7 @@ final class IcdNative {
             int cell = same ? had.pci : pci;
             Cc c = carrier(slot, index, cell);
             Sum s = sum(dlSum[slot], index, cell);
-            if (s.from < 0 || ms < s.from) s.clear(ms);
+            if (s.from < 0 || ms < s.from || ms - s.from > 2000) s.clear(ms);
             s.dlRb += rb;
             s.dlGrants++;
             s.dlLayers = layers;

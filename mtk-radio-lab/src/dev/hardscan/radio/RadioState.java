@@ -146,6 +146,11 @@ final class RadioState {
         /** Per-second PHY values of the native ICD records by carrier index, and the RLC/PDCP downlink; null without them. */
         IcdNative.Cc[] icd;
         IcdNative.Bearer icdBearer;
+        IcdNative.Radio icdRadio;
+        java.util.TreeMap<Integer, String> features;
+        java.util.TreeMap<Integer, int[]> mobility;
+        /** Power headroom of the SIM's last report, dB. */
+        int phr = NONE;
         final List<Carrier> carriers = new ArrayList<>();
         final List<Neighbour> neighbours = new ArrayList<>();
         int handovers, releases;
@@ -378,6 +383,7 @@ final class RadioState {
             if (pl > 40 && pl < 180) m.pathLoss = pl;
         }
         int ph = cells.icd.phrDb(slot, nowMs);
+        m.phr = ph;
         if (ph != NONE) {
             int pcmax = si != null && si.pMax != Integer.MIN_VALUE ? Math.min(23, si.pMax) : 23;
             m.txDbm = Math.min(pcmax, pcmax - ph);   // PHR = Pcmax − P_PUSCH; negative PHR: power-limited at Pcmax
@@ -395,6 +401,9 @@ final class RadioState {
             if (m.dlPrefix == NONE) m.dlPrefix = cells.icdNative.prefix(slot, m.earfcn, m.pci);
             m.icd = cells.icdNative.view(slot);
             m.icdBearer = cells.icdNative.bearers(slot);
+            m.icdRadio = cells.icdNative.radio(slot);
+            m.features = cells.icdNative.features(slot, m.earfcn, m.pci, nowMs);
+            m.mobility = cells.icdNative.mobility(slot);
         }
         IcdScan.Bsr bsr = cells.icd.bsr(slot);
         if (bsr != null && bsr.at >= m.displaySince) m.bsr = bsr;

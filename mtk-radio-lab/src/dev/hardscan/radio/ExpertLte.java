@@ -347,6 +347,11 @@ final class ExpertLte {
         return c==null?v:or(v,modulation(c.mod[cw]),c.dlAt);
     }
     private String carrierBler(int i) {
+        String v=knownBler(i);
+        IcdNative.Cc c=NA.equals(v)?icd(i):null;
+        return c==null||c.dlBlocks<=0?v:or(v,Math.round(100f*c.dlFailed/c.dlBlocks)+" %",c.dlAt);
+    }
+    private String knownBler(int i) {
         EmLteScan.Cc e=em(i);
         return e!=null&&e.dlBlocks>0&&(i==0||now-e.dlAt<=RadioState.STREAM_TIMEOUT)?timed(e.bler+" %",e.dlAt):combine(cw(i,0,true),cw(i,1,true));
     }
@@ -394,7 +399,13 @@ final class ExpertLte {
     }
     private String icdPower(int i,int kind) {
         IcdNative.Cc c=icd(i);
-        return c==null||kind>1?NA:or(NA,metric(kind==0?c.pusch:c.pucch," dBm"),kind==0?c.ulAt:c.pucchAt);
+        // The headroom report names no carrier: it is the PCell's only where that is the one uplink.
+        if(kind==3)return i==0&&uplinkCarriers().length==1?metric(s.phr," dB"):NA;
+        if(kind==2) {
+            int limit=c!=null&&c.pcmax!=RadioState.NONE?c.pcmax:23;
+            return c==null||c.srs==RadioState.NONE?NA:or(NA,Math.min(c.srs,limit)+" dBm",c.srsAt);
+        }
+        return c==null?NA:or(NA,metric(kind==0?c.pusch:c.pucch," dBm"),kind==0?c.ulAt:c.pucchAt);
     }
     private static String[] splitRx(String r) {
         String[] a={NA,NA,NA,NA};
@@ -907,6 +918,7 @@ final class ExpertLte {
         for(int i=0;i<2;i++)row("P-CSCF #"+(i+1),i<csc.size()?csc.get(i)+(present||ids.pdns.containsValue(ids.ims)?"":NasIds.date(ids.ims.wallMs)):NA);
         grid(new String[]{"Bands"},new String[]{bands},null,43);
         p.observation("ue_bands",bands,y-11*d);
+        features();
     }
     private void data() {
         grid(new String[]{"Thput DL","Thput UL"},new String[]{heldRate("DL",s.dlMbps),heldRate("UL",s.ulMbps)},null,40);
@@ -988,6 +1000,12 @@ final class ExpertLte {
         double[] scale={0,100};
         plot(new String[]{"64QAM DL(%)","256QAM DL(%)","64QAM UL(%)","256QAM UL(%)","Resource Blocks"},new int[]{CYAN,0xfff0857c,YELLOW,0xffef8f2e,LEAF},
             new double[][]{scale,scale,scale,scale,scale},new double[]{80,60,40,20},(q,k)->q.load[k],230,null);
+        IcdNative.Radio r=s.icdRadio;
+        if(r==null)return;
+        String awake=r.awake==RadioState.NONE?NA:recent(r.awake+" %",r.awakeAt),heat=r.temperature==RadioState.NONE?NA:recent(r.temperature+" °C",r.temperatureAt);
+        // Both exist only with the native ICD records.
+        if(!NA.equals(awake))row("DRX: приём активен",awake);
+        if(!NA.equals(heat))row("Температура RF модема",heat);
     }
     /** Share of the new blocks with this modulation; carrier -1 is all carriers of the SIM. */
     private String modShare(int carrier,boolean ul,int code) {
@@ -1150,6 +1168,49 @@ final class ExpertLte {
             of(c,ModemCounters.HO_OK,ModemCounters.HO_FAIL),of(c,ModemCounters.TAU,ModemCounters.TAU_OK),of(c,ModemCounters.ATTACH,ModemCounters.ATTACH_OK)},null,42);
         grid(new String[]{"Auth всего/ОК","CSFB успех/сбой","Потери LTE"},new String[]{
             of(c,ModemCounters.AUTH,ModemCounters.AUTH_OK),of(c,ModemCounters.CSFB_OK,ModemCounters.CSFB_FAIL),count(c,ModemCounters.LTE_LOST)},null,42);
+        if(s.mobility==null||s.mobility.isEmpty())return;
+        legend("Мобильность · успешно / попыток · накоплено модемом");
+        for(java.util.Map.Entry<Integer,int[]> e:s.mobility.entrySet()) {
+            int[] n=e.getValue();
+            row(mobility(e.getKey()),n[1]+" / "+n[0]+(n[0]>0?" · "+Math.round(100.0*n[1]/n[0])+" %":""));
+        }
+    }
+    /** Procedures of the ICD record 0x7626; the rest are the same between radio technologies. */
+    private static String mobility(int id) {
+        switch(id) {
+            case 0: return "Перевыбор LTE";
+            case 5: return "HO внутри соты";
+            case 6: return "HO между сотами";
+            case 12: return "HO FDD → TDD";
+            case 13: return "HO TDD → FDD";
+            case 20: return "Перевыбор FDD → TDD";
+            case 21: return "Перевыбор TDD → FDD";
+            case 30: return "Redirect FDD → TDD";
+            case 31: return "Redirect TDD → FDD";
+            case 56: return "CCO 4G → 2G";
+            case 57: return "Выбор соты LTE";
+            case 58: return "Redirect LTE";
+            case 2: case 24: case 25: return "Перевыбор 4G → 2G";
+            case 4: case 28: case 29: return "Перевыбор 2G → 4G";
+            case 8: case 16: case 17: return "HO 4G → 2G";
+            case 10: return "HO 4G → 5G";
+            case 11: return "HO 5G → 4G";
+            case 38: case 39: case 40: case 41: case 42: case 43: return "Redirect 4G → 2G";
+            default: return "Процедура "+id;
+        }
+    }
+    /** What the modem has recognised in the configuration of this cell; no line, no claim that the cell lacks it. */
+    private void features() {
+        if(s.features==null||s.features.isEmpty())return;
+        legend("Функции сети на этой соте · по данным модема");
+        for(java.util.Map.Entry<Integer,String> e:s.features.entrySet()) {
+            int id=e.getKey();
+            if(id==37||id==39)continue; // The mode and the band are above already.
+            String v=e.getValue();
+            java.util.regex.Matcher m=java.util.regex.Pattern.compile("DL (\\d+) layers? detect for DL CC number (\\d+)").matcher(v);
+            row(id==22?"64QAM UL":id==24?"256QAM DL":id==28?"4x4 MIMO PCell":id==29?"4x4 MIMO SCell":id==31?"TM9":id==30?"TM8":id==18?"MDT (координаты)":id==17?"MDT (журнал)":id==38?"Слоёв DL / несущих":"Функция "+id,
+                m.find()?m.group(1)+" / "+m.group(2):id==22||id==24||id>=28&&id<=31||id==17||id==18?"Есть":v.replaceFirst("^(4G|IRAT)/",""));
+        }
     }
     private String of(ModemCounters.Sim c,int a,int b) {
         return c.value[a]==RadioState.NONE&&c.value[b]==RadioState.NONE?NA:count(c,a)+" / "+count(c,b);

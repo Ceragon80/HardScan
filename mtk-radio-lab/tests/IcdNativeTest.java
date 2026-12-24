@@ -124,8 +124,29 @@ public final class IcdNativeTest {
         check(b.pdu==201&&b.retx==6&&b.nack==2&&b.pdcp==90&&b.pdcpLost==2,"RLC and PDCP of a second");
     }
 
+    private static void network() throws IOException {
+        IcdNative x=reader(new ArrayList<>());
+        byte[] srs=head(1,301,0,2,32);srs[4+12]=27;srs[20+12]=9;bits(srs,20,14,1,1);
+        feed(x,record(0x7009,1,MS,srs),1000);
+        check(x.view(0)[0].srs==27,"SRS only where it is enabled");
+        byte[] text="LTE UL64QAM enabled".getBytes("US-ASCII"),f=new byte[24];f[0]=1;f[1]=22;f[2]=20;System.arraycopy(text,0,f,4,text.length);
+        feed(x,record(0x7625,1,MS,f),2000);
+        check("LTE UL64QAM enabled".equals(x.features(0,1300,301,2500).get(22))&&x.features(0,1300,301,90000).size()==1,"feature stays while the cell does");
+        check(x.features(0,1300,302,91000).isEmpty()&&x.features(1,1300,301,2000).isEmpty(),"another cell or SIM has none");
+        byte[] m=new byte[28];m[0]=1;m[1]=6;m[2]=1;m[8]=10;m[12]=7;
+        feed(x,record(0x7626,2,MS,m),2000);
+        check(x.mobility(1).get(6)[0]==10&&x.mobility(1).get(6)[1]==7&&x.mobility(0).isEmpty(),"mobility counters");
+        byte[] heat=new byte[48];heat[0]=5;
+        feed(x,record(0x7019,1,MS,heat),2000);
+        check(x.radio(0).temperature==IcdNative.NONE,"no temperature in the record");
+        heat[1+33]=44;feed(x,record(0x7019,1,MS,heat),2000);
+        check(x.radio(0).temperature==44,"temperature");
+        for(int k=0;k<=8;k++) { byte[] d=new byte[8];d[0]=1;bits(d,1,24,1,1);bits(d,1,25,1,k&1);feed(x,record(0x7592,1,MS+(k/2)*500L+(k&1)*400L,d),3000); }
+        check(x.radio(0).awake==20,"awake share "+x.radio(0).awake);
+    }
+
     public static void main(String[] args) throws Exception {
-        framing();uplink();downlink();bearers();
+        framing();uplink();downlink();bearers();network();
         System.out.println("IcdNativeTest OK");
     }
 }
