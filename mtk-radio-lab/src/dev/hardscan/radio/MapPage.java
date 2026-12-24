@@ -17,7 +17,7 @@ import java.util.concurrent.ExecutorService;
 /** The last page: the map with the drive, the sites and the line to the serving sector. Its buttons are at the bottom. */
 final class MapPage extends FrameLayout {
     /** Request codes of the file pickers. */
-    static final int IMPORT=20,ADD=21,EARTH=22,MY_MAPS=23,CSV=24,SAMPLE=25;
+    static final int IMPORT=20,ADD=21,EARTH=22,MY_MAPS=23,CSV=24,SAMPLE=25,REPORT=26;
     private static final String SOURCE="map_source",KEY="map_key_",METRIC="map_metric",SITES="map_sites",NAMES="map_names",SECTORS="map_sectors",FAULTS="map_faults",CLEARED="map_cleared",FOLLOW="map_follow",AT="map_at";
     private final Activity host;
     private final ExecutorService files;
@@ -33,6 +33,9 @@ final class MapPage extends FrameLayout {
     private boolean follow,placed,loaded;
     /** Failures on the map by their key; the ones without a place near in time are only remembered as seen. */
     private final LinkedHashMap<String,FaultLog.Fault> faults=new LinkedHashMap<>();
+    /** Procedures that wait for the file; how many are in it. */
+    private final List<DriveReport.Proc> procs=new ArrayList<>();
+    private int procCount;
     private final Map<String,FaultLog.Fault> seen=new HashMap<>();
     private long lastFix;
     /** Shows a long text: title, text. */
@@ -70,12 +73,14 @@ final class MapPage extends FrameLayout {
             if(siteFile().isFile())try(InputStream in=new FileInputStream(siteFile())) { base.set(SiteBase.read(in).sectors); } catch(IOException e) { trouble="База площадок не прочитана"; }
             LinkedHashMap<String,FaultLog.Fault> marks=new LinkedHashMap<>();
             try { marks=FaultLog.load(faultFile()); } catch(IOException e) { trouble="Прошлые сбои не прочитаны"; }
-            List<DriveLog.Point> before=old;String t=trouble;Map<String,FaultLog.Fault> known=marks;
-            post(()->{ faults.putAll(known);log.before(before);draw.track=log.points();draw.sites=base;loaded=true;if(t!=null)note(t);sheet.invalidate(); });
+            int done=0;try { done=DriveReport.load(procFile()).size(); } catch(IOException e) { trouble="Прошлые процедуры не прочитаны"; }
+            int count=done;List<DriveLog.Point> before=old;String t=trouble;Map<String,FaultLog.Fault> known=marks;
+            post(()->{ faults.putAll(known);procCount+=count;log.before(before);draw.track=log.points();draw.sites=base;loaded=true;if(t!=null)note(t);sheet.invalidate(); });
         });
     }
     private void sheetChanged() { if(sheet!=null)sheet.invalidate(); }
     private File trackFile() { return new File(host.getFilesDir(),"map-drive.csv"); }
+    private File procFile() { return new File(host.getFilesDir(),"map-procedures.txt"); }
     private File faultFile() { return new File(host.getFilesDir(),"map-faults.txt"); }
     private File siteFile() { return new File(host.getFilesDir(),"map-sites.csv"); }
     private void note(String s) { Toast.makeText(host,s,Toast.LENGTH_LONG).show(); }
@@ -121,6 +126,11 @@ final class MapPage extends FrameLayout {
         }
         draw.track=log.points();
         if(loaded)mark(snap);
+        procs.addAll(DriveReport.take());
+        if(loaded&&!procs.isEmpty()) {
+            List<DriveReport.Proc> add=new ArrayList<>(procs);procs.clear();procCount+=add.size();
+            files.execute(()->{ try { DriveReport.append(procFile(),add); } catch(IOException e) { post(()->draw.notice="Процедуры не записываются: нет места?"); } });
+        }
         draw.locate(snap.sims[slot]);
         if(getVisibility()!=VISIBLE)return;
         if(fresh&&(follow||!placed)) {
@@ -138,8 +148,9 @@ final class MapPage extends FrameLayout {
             FaultLog.Fault f=l.get(i),old=seen.put(f.key(),f);
             if(old==f||f.wallMs<=cleared)continue;
             FaultLog.Fault was=faults.get(f.key());
-            if(was!=null) { f.lat=was.lat;f.lon=was.lon; }
-            else if(!FaultLog.place(f,log.points()))continue;
+            // Without a place it is only in the report.
+            if(was!=null&&!Double.isNaN(was.lat)) { f.lat=was.lat;f.lon=was.lon; }
+            else FaultLog.place(f,log.points());
             faults.put(f.key(),f);add.add(f);
         }
         if(!add.isEmpty())files.execute(()->{ try { FaultLog.append(faultFile(),add); } catch(IOException e) { post(()->draw.notice="Сбои не записываются: нет места?"); } });
@@ -214,15 +225,35 @@ final class MapPage extends FrameLayout {
             names.add("Удалить базу площадок");acts.add(()->sure("Удалить базу: секторов "+draw.sites.size()+"?","Удалить",()->{ draw.sites=new SiteBase();draw.serving=draw.station=null;draw.others.clear();files.execute(()->siteFile().delete());sheet.invalidate(); }));
         }
         if(!faults.isEmpty()) { names.add(draw.showFaults?"Скрыть сбои":"Показать сбои ("+faults.size()+")");acts.add(()->{ draw.showFaults=!draw.showFaults;prefs.edit().putBoolean(FAULTS,draw.showFaults).apply();sheet.invalidate(); }); }
+        String stamp=new java.text.SimpleDateFormat("yyyyMMdd-HHmm",Locale.ROOT).format(new Date());
+        boolean any=!log.points().isEmpty()||!faults.isEmpty()||procCount>0;
+        if(any) {
+            names.add("Отчёт по заезду: таблица по сотам");acts.add(this::report);
+            names.add("Отчёт по заезду → Excel (.xlsx)");acts.add(()->create(REPORT,"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet","report-"+stamp+".xlsx"));
+        }
         if(!log.points().isEmpty()) {
-            String stamp=new java.text.SimpleDateFormat("yyyyMMdd-HHmm",Locale.ROOT).format(new Date());
             names.add("Заезд → Google Планета Земля (.kml)");acts.add(()->create(EARTH,"application/vnd.google-earth.kml+xml","drive-"+stamp+".kml"));
             names.add("Заезд → слой Google Мои карты (.kml, до 2000 объектов)");acts.add(()->create(MY_MAPS,"application/vnd.google-earth.kml+xml","mymaps-"+stamp+".kml"));
             names.add("Заезд → таблица (.csv)");acts.add(()->create(CSV,"text/csv","drive-"+stamp+".csv"));
-            names.add("Новый заезд (очистить трек и сбои)");acts.add(()->sure("Стереть точек: "+log.points().size()+(faults.isEmpty()?"":", сбоев: "+faults.size())+"? Сначала сохраните нужное.","Стереть",()->{
-                log.clear();pending.clear();draw.track=log.points();faults.clear();prefs.edit().putLong(CLEARED,System.currentTimeMillis()).apply();files.execute(()->{ trackFile().delete();faultFile().delete(); });sheet.invalidate(); }));
+        }
+        if(any) {
+            names.add("Новый заезд (очистить трек, сбои и процедуры)");acts.add(()->sure("Стереть точек: "+log.points().size()+(faults.isEmpty()?"":", сбоев: "+faults.size())+(procCount>0?", процедур: "+procCount:"")+"? Сначала сохраните нужное.","Стереть",()->{
+                log.clear();pending.clear();draw.track=log.points();faults.clear();prefs.edit().putLong(CLEARED,System.currentTimeMillis()).apply();files.execute(()->{ trackFile().delete();faultFile().delete();procFile().delete(); });procs.clear();procCount=0;sheet.invalidate(); }));
         }
         new AlertDialog.Builder(host).setTitle("Точек "+log.points().size()+" · секторов "+n).setItems(names.toArray(new String[0]),(q,i)->acts.get(i).run()).setNegativeButton("Закрыть",null).show();
+    }
+    /** From the files, on the thread that writes them: all that was before is in them. */
+    private DriveReport readReport() throws IOException {
+        SiteBase base=new SiteBase();
+        if(siteFile().isFile())try(InputStream in=new FileInputStream(siteFile())) { base.set(SiteBase.read(in).sectors); }
+        return new DriveReport(DriveLog.load(trackFile()),DriveReport.load(procFile()),FaultLog.load(faultFile()).values(),base);
+    }
+    private void report() {
+        note("Собираю отчёт…");
+        files.execute(()->{
+            try { String t=readReport().text();post(()->reader.accept("Отчёт по заезду",t)); }
+            catch(IOException|RuntimeException e) { post(()->note("Отчёт не собран: "+e.getMessage())); }
+        });
     }
     private void sure(String question,String yes,Runnable act) {
         new AlertDialog.Builder(host).setMessage(question).setPositiveButton(yes,(q,i)->act.run()).setNegativeButton("Отмена",null).show();
@@ -233,7 +264,7 @@ final class MapPage extends FrameLayout {
 
     /** True when the answer of the picker was for the map. */
     boolean result(int code,Uri uri) {
-        if(code<IMPORT||code>SAMPLE)return false;
+        if(code<IMPORT||code>REPORT)return false;
         // The activity may be new after the picker: everything is read from the files, not from this page.
         if(code==IMPORT||code==ADD)files.execute(()->{
             try(InputStream in=host.getContentResolver().openInputStream(uri)) {
@@ -256,7 +287,8 @@ final class MapPage extends FrameLayout {
         else { int metric=draw.metric;files.execute(()->{
             try(OutputStream o=host.getContentResolver().openOutputStream(uri,"wt")) {
                 if(o==null)throw new IOException("файл недоступен");
-                try(Writer w=new BufferedWriter(new OutputStreamWriter(o,StandardCharsets.UTF_8))) {
+                if(code==REPORT)readReport().xlsx(o);
+                else try(Writer w=new BufferedWriter(new OutputStreamWriter(o,StandardCharsets.UTF_8))) {
                     if(code==SAMPLE)w.write(SiteBase.SAMPLE);
                     else {
                         List<DriveLog.Point> p=DriveLog.load(trackFile());

@@ -109,12 +109,16 @@ final class SignalFlow {
         if(result==OK&&k.frequent())return;
         Done d=new Done();d.net=k.net;d.name=k.name;d.result=result;d.ms=ms;d.cause=cause;d.clock=clock.format(new Date());
         ArrayDeque<Done> q=done.get(slot);q.addFirst(d);if(q.size()>KEEP)q.removeLast();
+        fresh.get(slot).add(d);if(fresh.get(slot).size()>1000)fresh.get(slot).remove(0);
         journal.append("{\"source\":\"%SRC%.signal_procedure\",\"sim\":").append(slot+1).append(",\"net\":\"").append(k.net).append("\",\"name\":\"").append(k.name)
             .append("\",\"result\":\"").append(result==OK?"ok":result==FAIL?"fail":"silent").append('"');
         if(result!=SILENT)journal.append(",\"ms\":").append(Math.round(ms));
         if(cause!=null)journal.append(",\"cause\":\"").append(cause.replace("\\","").replace("\"","")).append('"');
         journal.append(",\"elapsedMs\":").append(nowMs).append("}\n");
     }
+    /** Finished since the last call, oldest first; for the report of the drive. */
+    private final List<List<Done>> fresh=Arrays.asList(new ArrayList<>(),new ArrayList<>());
+    synchronized List<Done> drain(int slot) { List<Done> l=new ArrayList<>(fresh.get(slot));fresh.get(slot).clear();return l; }
     synchronized String journal() { String s=journal.toString();journal.setLength(0);return s; }
 
     synchronized View view(int slot) {

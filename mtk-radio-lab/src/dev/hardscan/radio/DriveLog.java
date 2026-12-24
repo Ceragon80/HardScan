@@ -238,7 +238,7 @@ final class DriveLog {
         if(!faults.isEmpty()) {
             for(int i=0;i<FaultLog.KINDS.length;i++)w.write("<Style id=\"f"+i+"\"><IconStyle><color>"+abgr(FaultLog.COLORS[i],255)+"</color><scale>1.2</scale><Icon><href>http://maps.google.com/mapfiles/kml/shapes/caution.png</href></Icon></IconStyle></Style>\n");
             w.write("<Folder><name>Сбои</name>\n");
-            for(FaultLog.Fault f:faults)w.write("<Placemark><name>"+xml(f.title)+"</name><styleUrl>#f"+f.kind+"</styleUrl><description>"+xml(f.text)+"</description>"
+            for(FaultLog.Fault f:faults)if(!Double.isNaN(f.lat))w.write("<Placemark><name>"+xml(f.title)+"</name><styleUrl>#f"+f.kind+"</styleUrl><description>"+xml(f.text)+"</description>"
                 +String.format(Locale.ROOT,"<Point><coordinates>%.6f,%.6f</coordinates></Point></Placemark>%n",f.lon,f.lat));
             w.write("</Folder>\n");
         }

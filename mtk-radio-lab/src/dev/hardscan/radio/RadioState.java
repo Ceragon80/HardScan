@@ -386,6 +386,7 @@ final class RadioState {
         }
         if (second) lastPointMs = nowMs;
         s.faults = cells.faults.update(s);
+        cells.report.collect(s, cells.ota.flow);
         latest = s;
         return s;
     }

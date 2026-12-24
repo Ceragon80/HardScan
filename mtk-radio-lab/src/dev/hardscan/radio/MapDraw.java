@@ -280,7 +280,7 @@ final class MapDraw {
     private void faults(GraphPainter p) {
         float r=9*d;
         for(FaultLog.Fault f:faults) {
-            if(f.slot!=slot)continue;
+            if(f.slot!=slot||Double.isNaN(f.lat))continue;
             float x=px(f.lon),y=py(f.lat);
             if(x<-r||y<-r||x>w+r||y>h+r)continue;
             p.rect(x-r-1.5f*d,y-r-1.5f*d,x+r+1.5f*d,y+r+1.5f*d,r+1.5f*d,0xffffffff);

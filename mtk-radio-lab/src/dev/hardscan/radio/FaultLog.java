@@ -204,7 +204,7 @@ final class FaultLog {
         if(last!=null&&!level.isEmpty()) {
             boolean g2="2G".equals(last.tech),g3="3G".equals(last.tech);
             double l=median(level),q=quality.isEmpty()?Double.NaN:median(quality);
-            boolean weak=l<(g2?-100:g3?-105:-115),noisy=q<(g2?9:g3?-14:0);
+            boolean weak=l<weak(last.tech),noisy=q<(g2?9:g3?-14:0);
             if(weak)r.add("слабое покрытие, "+names(last.tech)[0]+" "+number(l));
             if(noisy)r.add((weak?"":"помехи: уровень достаточный, а ")+(g3?"Ec/No":names(last.tech)[2])+" "+number(q));
             if(first-end>=10)r.add("уровень упал на "+number(first-end)+" дБ за 5 с");
@@ -217,6 +217,8 @@ final class FaultLog {
         if(!radio.isEmpty())return radio;
         return level.isEmpty()?"нет измерений за 10 с до сбоя":"уровень и качество были в норме: смотрите сообщения, UL и настройки сети";
     }
+    /** Below this, dBm, the coverage is called weak: RxLev, RSCP or RSRP. */
+    static int weak(String tech) { return "2G".equals(tech)?-100:"3G".equals(tech)?-105:-115; }
     private static Sample known(List<Sample> before) {
         Sample k=null;
         for(Sample s:before)if(!Double.isNaN(s.level))k=s;
