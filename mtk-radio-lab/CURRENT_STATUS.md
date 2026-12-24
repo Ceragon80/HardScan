@@ -5,10 +5,15 @@
 ## 1. Где находится проект и последняя проверенная сборка
 
 - GitHub: [Ceragon80/HardScan](https://github.com/Ceragon80/HardScan), ветка **radio-lab**, каталог `mtk-radio-lab/`. Не путать с отдельным инвентаризационным Android-приложением в корне репозитория.
-- Radio Lab 2, пакет `dev.hardscan.radio.lab2`. Последняя проверенная версия **2.50**, versionCode 250. Релизный код: [3a642884abd58374075fe57eca8f2ceb22701968](https://github.com/Ceragon80/HardScan/commit/3a642884abd58374075fe57eca8f2ceb22701968). Документационные коммиты после него не означают новый APK.
-- [Успешная сборка GitHub Actions 51572429115](https://github.com/Ceragon80/HardScan/actions/runs/51572429115), [подписанный ZIP с APK, артефакт 17761954909](https://github.com/Ceragon80/HardScan/actions/runs/51572429115/artifacts/17761954909).
-- SHA-256 ZIP: `f55b804e2641e66358fb0677ed8fa82e5c9a0adfa79d861ac63a777b3776a9d8`; APK: `a849bc59b656658b8bb38fa4a2d95e19775adbeb1e6c7e140fca86fc8a168fa2`; сертификат: `4302c31322dc5b77173d7cc863df60b24dc408b58b0335dda081985f28efa458`, прежний. CI сам сверяет сертификат и версию. 19 Java-наборов прошли в CI и локально, native-сценарии — в CI. Для 2.18 повторены два сырых архива (1797798729851 и 1797795888509), число строк каждого вида прежнее, кроме служебного `ul_frame_probe`: он меняется и между прогонами одной версии; четыре архива повторялись для 2.13 ([проверка](docs/lte-213-link-failures.md)). Установка на телефон не подтверждена.
+- Radio Lab 2, пакет `dev.hardscan.radio.lab2`. Последняя проверенная версия **2.51**, versionCode 251. Релизный код: [0683c9b6862093d3073715e22d76c205a8338973](https://github.com/Ceragon80/HardScan/commit/0683c9b6862093d3073715e22d76c205a8338973). Документационные коммиты после него не означают новый APK.
+- [Успешная сборка GitHub Actions 51574867951](https://github.com/Ceragon80/HardScan/actions/runs/51574867951), [подписанный ZIP с APK, артефакт 17763102855](https://github.com/Ceragon80/HardScan/actions/runs/51574867951/artifacts/17763102855).
+- SHA-256 ZIP: `1d9ad7ee92326c5830d2c9e08519dfd4bf8e2bf70d4a59cbebf5a42657a0e085`; APK: `9f443c20bc060ae0de03688b383d7fe858bbf92151838144321d59fd515ed6c5`; сертификат: `4302c31322dc5b77173d7cc863df60b24dc408b58b0335dda081985f28efa458`, прежний. CI сам сверяет сертификат и версию. 19 Java-наборов прошли в CI и локально, native-сценарии — в CI. Для 2.18 повторены два сырых архива (1797798729851 и 1797795888509), число строк каждого вида прежнее, кроме служебного `ul_frame_probe`: он меняется и между прогонами одной версии; четыре архива повторялись для 2.13 ([проверка](docs/lte-213-link-failures.md)). Установка на телефон не подтверждена.
+- Предыдущая версия 2.50: [сборка 51572429115](https://github.com/Ceragon80/HardScan/actions/runs/51572429115), SHA-256 APK `a849bc59b656658b8bb38fa4a2d95e19775adbeb1e6c7e140fca86fc8a168fa2`.
 - Предыдущая версия 2.49: [сборка 51565997404](https://github.com/Ceragon80/HardScan/actions/runs/51565997404), SHA-256 APK `eabcbf2a232079f2d771f5c5722a62dc2024a8c06e951a66b2e2bf13fe56ba57`.
+- Предыдущая версия 2.48: [сборка 51442270408](https://github.com/Ceragon80/HardScan/actions/runs/51442270408), SHA-256 APK `debd0096c1479cf2ff67d0b29d04b711ea8c6327d7bbf4cbdc6b5d6b12cce9e4`.
+- Предыдущая версия 2.47: [сборка 51440365265](https://github.com/Ceragon80/HardScan/actions/runs/51440365265), SHA-256 APK `9b7a70e7c299b33bee179760a4839f2b4737f6a03f09f2c57293e1498249b1f7`.
+- Предыдущая версия 2.46: [сборка 51436628619](https://github.com/Ceragon80/HardScan/actions/runs/51436628619), SHA-256 APK `b4c57e46fa5a26a13787e923a367cf555b1e2b5979d83dcf7647a3abb0422bc5`.
+- Предыдущая версия 2.45: [сборка 51429937329](https://github.com/Ceragon80/HardScan/actions/runs/51429937329), SHA-256 APK `98e0dbafd30ea52147783b1a21725084a140d91065c32300c34993dc070261e2`.
 - Предыдущая версия 2.44: [сборка 51429194387](https://github.com/Ceragon80/HardScan/actions/runs/51429194387), SHA-256 APK `c7ee7c2b461d925bfc2071dfc419580f1c4172cbd72f5cafa6e1dee5a9ba4404`.
 - Предыдущая версия 2.43: [сборка 51417656038](https://github.com/Ceragon80/HardScan/actions/runs/51417656038), SHA-256 APK `10d3d1ea9fe6e378c692a3709ecdb2438283fbb9dfa5ce95eb56890eed9484b3`.
 - Предыдущая версия 2.42: [сборка 51410338916](https://github.com/Ceragon80/HardScan/actions/runs/51410338916), SHA-256 APK `63ef6ed502a8f2d32d80de69b592494a70e422dc37d6da023d2ed0710ead9cd1`.
@@ -20,6 +25,10 @@
 - Предыдущая версия 2.36: [сборка 51325202543](https://github.com/Ceragon80/HardScan/actions/runs/51325202543), SHA-256 APK `73f91474ea4214f714d551e3cf40993899346bcd6e9ae1b7471ff244775ed1e2`.
 - Предыдущая версия 2.35: [сборка 51323329055](https://github.com/Ceragon80/HardScan/actions/runs/51323329055), SHA-256 APK `ded6bc3bbc74dd1dec5b6a9a06c1575bff7496a0081c98e7716809d9be0c9614`.
 - Предыдущая версия 2.34: [сборка 51322053770](https://github.com/Ceragon80/HardScan/actions/runs/51322053770), SHA-256 APK `c1bda6134b96366ab93c3afad0b163f582f7c0fcd50b42081d2f94f226b924c2`.
+- Предыдущая версия 2.33: [сборка 51317983680](https://github.com/Ceragon80/HardScan/actions/runs/51317983680), SHA-256 APK `8bdfd36c85e58ed17da5c9070a2d38d98a9947d7e8adf97c5c5ff77364d4cd60`.
+- Предыдущая версия 2.32: [сборка 51300279134](https://github.com/Ceragon80/HardScan/actions/runs/51300279134), SHA-256 APK `7b246260fad4a1f64b8becf2318295be0884874bd7116e8ac2ad4af33ab62d00`.
+- Предыдущая версия 2.31: [сборка 51296059101](https://github.com/Ceragon80/HardScan/actions/runs/51296059101), SHA-256 APK `78f35a69c477d8ddd40e0e3a72daae031320b18ff2b7f3dcb1c7256424c51059`.
+- Предыдущая версия 2.30: [сборка 51295268732](https://github.com/Ceragon80/HardScan/actions/runs/51295268732), SHA-256 APK `ded1f51b6a53b9090d0a1302277d68c61fe919bed029c5a9310b4bab032602e5`.
 - Предыдущая версия 2.29: [сборка 51290741276](https://github.com/Ceragon80/HardScan/actions/runs/51290741276), SHA-256 APK `936ae8d2da881e1c964ba20cb068f5cf7ccc9c23f1dbce20546fa0bc03a50411`.
 - Предыдущая версия 2.28: [сборка 51289787377](https://github.com/Ceragon80/HardScan/actions/runs/51289787377), SHA-256 APK `9b838f97ea74caaf77695a09f4d49f203a7ed7dd2304fa393bafd8eda53171dc`.
 - Предыдущая версия 2.27 (**вылетает на MIMO, не ставить**): [сборка 51287209556](https://github.com/Ceragon80/HardScan/actions/runs/51287209556), SHA-256 APK `241d16571b00cf70161f4e26042bbbafb4f84ced82f995b466d2a64d81da9f7a`.
@@ -70,7 +79,7 @@
 | Скорость/BLER/RLC | Раздельные уровни PHY, SIM, Android; PDSCH по CW, RLC UL (0x5c229) и счётчики с периодом. | RLC retx не PHY/HARQ ReTx Rate. |
 | GSM/VoLTE/WCDMA | GSM: idle, BCCH/SI, соседи, BSIC/RXLEV/RXQUAL, C/I, TA/реквизиты и переходы/события при наличии подтверждения; CSFB/VoLTE и профили RRC/EPS частично. Состояние подробно в исторических разделах README/HANDOFF. WCDMA существенно неполно. | Не переносить LTE-форматы на 2G/3G; не объявлять всё декодированным. |
 
-## 4. Что изменилось с 1.97 до 2.50
+## 4. Что изменилось с 1.97 до 2.51
 
 - 1.97–2.00: 12 экспертных LTE-панелей, RACH/SIB2, раздельные источники, журналирование. История RACH и параметры конфигурации доступны, прямые задержка и начальная мощность не доказаны.
 - 2.01: исправлена потеря записей/полей в очищенном LTE-отчёте (UL, BLER/iBLER, CQI arrays, EARFCN, радиометрики и счётчики). Проверять все три выхода, а не только экран.
@@ -97,6 +106,7 @@
 - 2.26: управление в панели снизу, сверху одна строка; графики на всю высоту. Сама панель на телефоне ещё не проверена: здесь нет Android, проверены сборка и отрисовка графиков.
 - 2.27: сверху нет ни одного элемента управления (просьба владельца, не возвращать); ☰, точки и SIM в одном нижнем ряду. На телефоне ещё не проверено.
 - 2.28: исправлен вылет MIMO при несущей без номера (ошибка с телефона воспроизведена тестом); ошибка страницы больше не закрывает приложение. На телефоне ещё не проверено.
+- 2.51: голос VoLTE из родных записей ICD (на живом вызове не проверено), таймеры соты T300–N311, PDCP UL и ожидание в буфере
 - 2.50: функции сети на соте, счётчики мобильности, SRS, PHR, BLER по CRC, DRX, температура RF. ICD+ подтверждён на телефоне (запись 1798109904404). Новые строки 2.50 на телефоне не проверены ([подробно](docs/lte-250-network-features.md)).
 - 2.49: родные записи ICD (`0x11`/`0x20`) — источник NSG: мощность, модуляция, MCS, RB, CP DL, TA/RACH, RLC/PDCP DL; ICD+ включён по умолчанию. Вывод 1.35 был ошибочным. На телефоне подтверждено записью 1798109904404 ([подробно](docs/lte-249-native-icd.md)).
 - 2.48: приём 2G: RLC Thpt DL, CS Used DL, LLC Errors DL (блоки RLC — записи типа 2, счёт — `0x182e`). На телефоне не проверено. [Подробно](docs/gsm-248-downlink-blocks.md).
