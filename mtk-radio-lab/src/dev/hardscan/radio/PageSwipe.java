@@ -100,9 +100,10 @@ final class PageSwipe extends FrameLayout {
         now.setTranslationX(x);
         if(next!=null)next.setTranslationX(x+way*getWidth());
     }
+    void finish() { if(slide!=null)slide.end(); }
     /** The same slide without a finger, for the dots. */
     void turn(int way) {
-        if(slide!=null)slide.end();
+        finish();
         if(dragging||getWidth()==0)return;
         now=pages.current();this.way=way;next=pages.beside(way);place(0);
         glide(true,0);

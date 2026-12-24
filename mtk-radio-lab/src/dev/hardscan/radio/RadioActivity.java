@@ -132,7 +132,9 @@ public final class RadioActivity extends Activity {
     private static final String UI_PREFS="ui", DEV_MODE="dev_mode", AUTO_CONNECT="auto_connect";
     private LinearLayout devPage, normalPage;
     private RadioGraphView graph;
-    private TextView startButton, recordButton, menuButton, simButton, panelStatus, expertDots;
+    private TextView startButton, recordButton, menuButton, simButton, panelStatus;
+    private PageDots expertDots;
+    private final java.util.List<Integer> dotPages=new java.util.ArrayList<>();
     private final TextView[] simTabs=new TextView[2];
     private TextView[] screenTiles,gsmTiles,nrTiles;
     private TextView mapTile;
@@ -185,7 +187,7 @@ public final class RadioActivity extends Activity {
         middle.addView(map,new FrameLayout.LayoutParams(-1,-1));
         normalPage.addView(middle,new LinearLayout.LayoutParams(-1,0,1));
         // The station the phone is on, under every page; without a base it takes no room.
-        stationLine=new TextView(this);stationLine.setTextSize(12);stationLine.setSingleLine(true);stationLine.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        stationLine=new TextView(this);stationLine.setTextSize(12);stationLine.setBreakStrategy(android.text.Layout.BREAK_STRATEGY_BALANCED);
         stationLine.setGravity(Gravity.CENTER);stationLine.setPadding((int)(8*dp),(int)(3*dp),(int)(8*dp),(int)(3*dp));stationLine.setVisibility(View.GONE);
         stationLine.setOnClickListener(v->showMap(true));
         normalPage.addView(stationLine,new LinearLayout.LayoutParams(-1,-2));
@@ -194,17 +196,8 @@ public final class RadioActivity extends Activity {
         int high=(int)(36*dp);
         menuButton=footer("☰",20);menuButton.setOnClickListener(v->showPanel());
         foot.addView(menuButton,new LinearLayout.LayoutParams((int)(64*dp),high));
-        expertDots=footer("",12);
+        expertDots=new PageDots(this,this::pickDot);
         expertDots.setOnClickListener(v->chooseRadioPanel());
-        expertDots.setOnTouchListener(new View.OnTouchListener() {
-            private float from;
-            @Override public boolean onTouch(View v,android.view.MotionEvent e) {
-                if(e.getActionMasked()==android.view.MotionEvent.ACTION_DOWN)from=e.getX();
-                if(e.getActionMasked()!=android.view.MotionEvent.ACTION_UP||Math.abs(e.getX()-from)<40*dp)return false;
-                v.setPressed(false);swipe.turn(e.getX()<from?1:-1);
-                return true;
-            }
-        });
         foot.addView(expertDots,new LinearLayout.LayoutParams(0,high,1));
         simButton=footer("SIM 1",12);simButton.setFontFeatureSettings("tnum");simButton.setMaxLines(2);
         simButton.setOnClickListener(v->pickSim(1-shownSim));
@@ -245,7 +238,8 @@ public final class RadioActivity extends Activity {
     /** The pages go round: after the map comes the first one again. */
     private View besidePage(int way) {
         int set=network.set,page=shownPage(),last=GsmSwitch.titles(set).length;
-        if(mapShown)besideTo=way>0?GsmSwitch.step(set,GsmSwitch.first(set)-1,1,bare):GsmSwitch.step(set,last,-1,bare);
+        if(goTo!=null)besideTo=goTo;
+        else if(mapShown)besideTo=way>0?GsmSwitch.step(set,GsmSwitch.first(set)-1,1,bare):GsmSwitch.step(set,last,-1,bare);
         else { besideTo=GsmSwitch.step(set,page,way,bare);if(besideTo==page)besideTo=MAP; }
         if(besideTo==MAP) { map.setVisibility(View.VISIBLE);return map; }
         side.selectSlot(shownSim);
@@ -255,6 +249,16 @@ public final class RadioActivity extends Activity {
         sideScroll.scrollTo(0,0);sideScroll.setVisibility(View.VISIBLE);
         return sideScroll;
     }
+    private void pickDot(int place,boolean led) {
+        swipe.finish();
+        if(place>=dotPages.size())return;
+        int to=dotPages.get(place),from=dotPages.indexOf(mapShown?MAP:shownPage());
+        if(place==from)return;
+        if(led) { besideTo=to;settledPage(true); }
+        else { goTo=to;swipe.turn(place>from?1:-1);goTo=null; }
+    }
+    /** The page of a tapped dot, only while the slide to it is set up. */
+    private Integer goTo;
     private void settledPage(boolean turned) {
         if(turned) {
             int to=besideTo;
@@ -581,27 +585,15 @@ public final class RadioActivity extends Activity {
     }
 
     private void dots(int set,int page) {
-        if(page<0&&!mapShown) {
-            expertDots.setText(page==-1?"Несущие ▾":"Обзор ▾");expertDots.setContentDescription("Выбрать экран");
-            return;
-        }
         String[] titles=GsmSwitch.titles(set);
-        android.text.SpannableStringBuilder s=new android.text.SpannableStringBuilder();
-        int open=0,place=0;
-        for(int i=0;i<titles.length;i++) {
+        java.util.List<String> names=new java.util.ArrayList<>();
+        dotPages.clear();
+        for(int i=GsmSwitch.first(set);i<titles.length;i++) {
             if(!GsmSwitch.open(set,i,bare))continue;
-            open++;
-            if(i==page)place=open;
-            if(open>1)s.append(" ");
-            int at=s.length();
-            s.append("●");
-            s.setSpan(new android.text.style.ForegroundColorSpan(i==page&&!mapShown?0xff13c5dd:0xff505050),at,s.length(),0);
+            dotPages.add(i);names.add(i==-2?"Обзор":i==-1?"Несущие":titles[i]);
         }
-        s.append(mapShown?" ◆ Карта":" ◆");
-        s.setSpan(new android.text.style.ForegroundColorSpan(mapShown?0xff13c5dd:0xff505050),s.toString().indexOf('◆'),s.length(),0);
-        open++;if(mapShown)place=open;
-        expertDots.setText(s);
-        expertDots.setContentDescription((mapShown?"Карта":titles[page])+": "+place+" из "+open+". Выбрать экран");
+        dotPages.add(MAP);names.add("Карта");
+        expertDots.set(names.toArray(new String[0]),Math.max(0,dotPages.indexOf(mapShown?MAP:page)));
     }
 
     private void note(String text) { Toast.makeText(this,text,Toast.LENGTH_LONG).show(); }
@@ -763,7 +755,7 @@ public final class RadioActivity extends Activity {
         map.update(snap,shownSim,androidRadio.place());
         String station=map.station();
         stationLine.setVisibility(station==null?View.GONE:View.VISIBLE);
-        if(station!=null) { stationLine.setText(station);stationLine.setTextColor(map.found()?MapDraw.LINE:0xff8a93a0); }
+        if(station!=null) { if(!station.contentEquals(stationLine.getText()))stationLine.setText(station);stationLine.setTextColor(map.found()?MapDraw.LINE:0xff8a93a0); }
         shownSnap=snap;shownHint=hint;shownSource=displaySource;
         if(!mapShown)graph.show(snap,hint,displaySource);
     }
