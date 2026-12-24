@@ -11,7 +11,46 @@ public final class MapTest {
     private static void near(double a,double b,double by,String what) { check(Math.abs(a-b)<=by,what+": "+a+" != "+b); }
     private static byte[] utf(String s) { return s.getBytes(StandardCharsets.UTF_8); }
 
-    public static void main(String[] args) throws Exception { geo();files();matching();carriers();drive();text();sources();System.out.println("MapTest OK"); }
+    /** Tables of 2G and 3G, their cells with and without a place, and the line under the pages. */
+    private static DriveLog.Point at(String tech,long cell,int area,int channel,int pci) { DriveLog.Point p=new DriveLog.Point();p.tech=tech;p.cell=cell;p.area=area;p.channel=channel;p.pci=pci;return p; }
+    private static String station(SiteBase b,DriveLog.Point p,double lat,double lon) { return SiteBase.line(b.find(p.tech,p.cell,p.area,p.channel,p.pci,lat,lon),p); }
+    private static void stations() throws IOException {
+        int no=SiteBase.NONE;double nan=Double.NaN;
+        SiteBase b=base();
+        check(station(b,at("LTE",1001*256+2,100,1300,102),nan,nan).equals("Пример-1 · сектор 2 · Город, ул. Примерная, 1"),"LTE without a place");
+        check(station(b,at("LTE",1001*256+9,100,1300,99),nan,nan).equals("Пример-1 · сектора нет в базе · Город, ул. Примерная, 1"),"site only");
+        check(station(b,at("LTE",5*256+1,100,1300,99),55,37).equals("LTE · сота 5-1 · станции нет в базе"),"unknown");
+        check(station(b,at("LTE",-1,no,1300,101),55,37).startsWith("≈ Пример-1 · сектор 1"),"by code");
+        check(b.find("LTE",-1,no,1300,101,nan,nan)==null,"a code needs a place");
+        check(station(b,at("3G",(77L<<16)+12346,12,10700,205),55,37).equals("Пример-2 · сектор 2 · пос. Примерный, башня"),"3G cell without the RNC in the table");
+        check(b.find("3G",(77L<<16)+12346,13,10700,1,55,37)==null,"another area");
+        check(SiteBase.line(null,null).equals("Соты нет"),"no cell");
+
+        List<SiteBase.Sector> l=SiteBase.parse(utf("Адрес;БС;Cell Name;Широта;Долгота;RNC;Cell ID;LAC;PSC;UARFCN\n\"100000, Россия, Примерный край, г. Город, улица Новая, д. 5\";AB12;AB12_3;55,2;37,3;77;500;12;301;10650\n")).sectors;
+        SiteBase.Sector s=l.get(0);
+        check(s.tech.equals("3G")&&s.cell==(77L<<16)+500&&s.pci==301&&s.channel==10650&&s.area==12,"3G table");
+        b.set(l);
+        check(station(b,at("3G",(77L<<16)+500,12,10650,301),nan,nan).equals("AB12 · сектор 3 · Город, ул. Новая, 5"),"short address");
+        File f=File.createTempFile("sites",".csv");b.save(f);s=SiteBase.parse(java.nio.file.Files.readAllBytes(f.toPath())).sectors.get(0);f.delete();
+        check(s.tech.equals("3G")&&s.cell==(77L<<16)+500&&s.pci==301&&s.address.contains("Новая"),"saved base");
+
+        l=SiteBase.parse(utf("site,tech,lat,lon,earfcn,uarfcn,arfcn,pci,psc,bsic,tac,lac,cellid,rnc,enb\nA,L1800,55,37,1300,,,7,,,100,,1,,9\nA,U2100,55,37,,10700,,,8,,,12,3,4,\nA,G900,55,37,,,60,,,2-5,,13,44,,\n")).sectors;
+        check(l.get(0).tech.equals("LTE")&&l.get(0).cell==9*256+1&&l.get(0).channel==1300&&l.get(0).area==100,"mixed 4G");
+        check(l.get(1).tech.equals("3G")&&l.get(1).cell==(4<<16)+3&&l.get(1).channel==10700&&l.get(1).pci==8&&l.get(1).area==12,"mixed 3G");
+        check(l.get(2).tech.equals("2G")&&l.get(2).cell==44&&l.get(2).channel==60&&l.get(2).pci==21&&l.get(2).area==13,"mixed 2G");
+
+        java.io.ByteArrayOutputStream o=new java.io.ByteArrayOutputStream();
+        try(java.util.zip.ZipOutputStream z=new java.util.zip.ZipOutputStream(o)) {
+            String[] x={"xl/workbook.xml","<workbook xmlns:r=\"x\"><sheets><sheet name=\"Соты 3G\" sheetId=\"1\" r:id=\"rId1\"/></sheets></workbook>",
+                "xl/_rels/workbook.xml.rels","<Relationships><Relationship Id=\"rId1\" Target=\"worksheets/sheet1.xml\"/></Relationships>",
+                "xl/worksheets/sheet1.xml","<worksheet><sheetData><row><c r=\"A1\" t=\"str\"><v>lat</v></c><c r=\"B1\" t=\"str\"><v>lon</v></c><c r=\"C1\" t=\"str\"><v>ci</v></c></row><row><c r=\"A2\"><v>55</v></c><c r=\"B2\"><v>37</v></c><c r=\"C2\"><v>9</v></c></row></sheetData></worksheet>"};
+            for(int i=0;i<x.length;i+=2) { z.putNextEntry(new java.util.zip.ZipEntry(x[i]));z.write(utf(x[i+1]));z.closeEntry(); }
+        }
+        s=SiteBase.parse(o.toByteArray()).sectors.get(0);
+        check(s.tech.equals("3G")&&s.cell==9,"sheet named after the standard");
+    }
+
+    public static void main(String[] args) throws Exception {stations(); geo();files();matching();carriers();drive();text();sources();System.out.println("MapTest OK"); }
 
     private static void geo() {
         near(MapGeo.lat(MapGeo.y(55.5)),55.5,1e-9,"mercator");near(MapGeo.y(0),.5,1e-12,"equator");
@@ -23,7 +62,7 @@ public final class MapTest {
 
     private static void files() throws Exception {
         List<SiteBase.Sector> a=SiteBase.parse(utf(SiteBase.SAMPLE)).sectors;
-        check(a.size()==4,"sample rows "+a.size());
+        check(a.size()==5,"sample rows "+a.size());
         check(a.get(1).cell==1001*256+2&&a.get(1).pci==102&&a.get(1).channel==1300&&a.get(1).area==100,"LTE sector");
         check(a.get(3).tech.equals("2G")&&a.get(3).pci==12&&a.get(3).cell==345,"2G sector, octal BSIC");
         // Excel in Russian: windows-1251, semicolons, decimal commas, a title above the header.
@@ -51,7 +90,7 @@ public final class MapTest {
         File f=File.createTempFile("sites",".csv");b.save(f);
         SiteBase c=new SiteBase();try(InputStream in=new FileInputStream(f)) { c.set(SiteBase.read(in).sectors); }
         f.delete();
-        check(c.size()==4&&c.sites()==2,"saved "+c.size());
+        check(c.size()==5&&c.sites()==2,"saved "+c.size());
         for(int i=0;i<4;i++)check(c.all().get(i).key().equals(b.all().get(i).key()),"round trip "+c.all().get(i).key());
     }
 
@@ -124,9 +163,9 @@ public final class MapTest {
         for(int m=0;m<DriveLog.TITLES.length;m++) {
             w=new StringWriter();DriveLog.kml(w,l.points(),base().all(),m,0);
             javax.xml.parsers.DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(new org.xml.sax.InputSource(new StringReader(w.toString())));
-            check(w.toString().split("<Placemark>",-1).length-1==l.points().size()+4,"kml "+m);
+            check(w.toString().split("<Placemark>",-1).length-1==l.points().size()+5,"kml "+m);
         }
-        check(base().near(l.points(),5000).size()==4&&base().near(l.points(),500).size()==3,"sites by the track");
+        check(base().near(l.points(),5000).size()==5&&base().near(l.points(),500).size()==3,"sites by the track");
     }
 
     private static void text() {

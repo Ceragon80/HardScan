@@ -184,6 +184,11 @@ public final class RadioActivity extends Activity {
         map=new MapPage(this,files,version());map.setVisibility(View.GONE);
         middle.addView(map,new FrameLayout.LayoutParams(-1,-1));
         normalPage.addView(middle,new LinearLayout.LayoutParams(-1,0,1));
+        // The station the phone is on, under every page; without a base it takes no room.
+        stationLine=new TextView(this);stationLine.setTextSize(12);stationLine.setSingleLine(true);stationLine.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        stationLine.setGravity(Gravity.CENTER);stationLine.setPadding((int)(8*dp),(int)(3*dp),(int)(8*dp),(int)(3*dp));stationLine.setVisibility(View.GONE);
+        stationLine.setOnClickListener(v->showMap(true));
+        normalPage.addView(stationLine,new LinearLayout.LayoutParams(-1,-2));
         // Nothing above the page: the controls are in the panel behind ☰, in one line with the dots.
         LinearLayout foot=new LinearLayout(this);foot.setBaselineAligned(false);
         int high=(int)(36*dp);
@@ -230,6 +235,7 @@ public final class RadioActivity extends Activity {
         dots(network.set,shownPage());
     }
     private PageSwipe swipe;
+    private TextView stationLine;
     private ScrollView sideScroll;
     private RadioGraphView side;
     private RadioState.Snap shownSnap;
@@ -413,7 +419,8 @@ public final class RadioActivity extends Activity {
         layoutPages();
         heading(box,"Заезд, площадки и сектора",dp);
         mapTile=chip("Карта");mapTile.setOnClickListener(v->{panel.dismiss();showMap(true);});
-        tiles(box,new TextView[]{mapTile},(int)(38*dp),gap);
+        TextView sites=chip("Импорт сот 2G/3G/4G");sites.setOnClickListener(v->{panel.dismiss();map.importSites();});
+        tiles(box,new TextView[]{mapTile,sites},(int)(38*dp),gap);
         heading(box,"Файлы и сервис",dp);
         String[] names={"Режим разработчика","Тест скорости · Яндекс","Сохранить журнал (.jsonl)","Сохранить сырой поток (.bin.gz)","Сохранить трек GPS (.kml / .csv)","Google Диск · отправить вручную","Облако · режим и очередь","Диагностика DSP · 20 с","Словарь модема (MDDB)","Выход · остановить модем"};
         TextView[] service=new TextView[names.length];
@@ -754,6 +761,9 @@ public final class RadioActivity extends Activity {
             if(network.set!=before)showPages();
         }
         map.update(snap,shownSim,androidRadio.place());
+        String station=map.station();
+        stationLine.setVisibility(station==null?View.GONE:View.VISIBLE);
+        if(station!=null) { stationLine.setText(station);stationLine.setTextColor(map.found()?MapDraw.LINE:0xff8a93a0); }
         shownSnap=snap;shownHint=hint;shownSource=displaySource;
         if(!mapShown)graph.show(snap,hint,displaySource);
     }

@@ -18,7 +18,8 @@ final class MapDraw {
     DriveLog.Point now;
     SiteBase sites=new SiteBase();
     List<DriveLog.Point> track=Collections.emptyList();
-    SiteBase.Match serving;
+    /** station is known without a place too; serving is what can be drawn from the place. */
+    SiteBase.Match serving,station;
     final List<SiteBase.Match> others=new ArrayList<>();
     String notice;
 
@@ -39,9 +40,11 @@ final class MapDraw {
 
     /** Finds the sectors of the serving cell and of the added carriers for the last point. */
     void locate(RadioState.Sim s) {
-        serving=null;others.clear();
-        if(now==null||sites.size()==0||Double.isNaN(lat))return;
-        serving=sites.find(now.tech,now.cell,now.area,now.channel,now.pci,lat,lon);
+        serving=station=null;others.clear();
+        if(now==null||sites.size()==0)return;
+        station=sites.find(now.tech,now.cell,now.area,now.channel,now.pci,lat,lon);
+        if(Double.isNaN(lat))return;
+        serving=station;
         if(s==null||!s.lte())return;
         for(RadioState.Carrier c:s.carriers) {
             if(c.primary||!c.active||c.channel==NONE||c.pci==NONE||c.channel==now.channel&&c.pci==now.pci)continue;
@@ -61,10 +64,11 @@ final class MapDraw {
         if(!Double.isNaN(s.beam))b.append(String.format(Locale.ROOT," · луч %.0f°",s.beam));
         if(!Double.isNaN(s.height))b.append(String.format(Locale.ROOT," · высота %.0f м",s.height));
         if(s.channel!=NONE)b.append(s.tech.equals("2G")?"\nARFCN ":"\nКанал ").append(s.channel);
-        if(s.pci!=NONE)b.append(s.tech.equals("2G")?" · BSIC "+Integer.toString(s.pci,8):" · PCI "+s.pci);
-        if(s.cell>=0)b.append("\nСота ").append(s.tech.equals("LTE")?(s.cell>>8)+"-"+(s.cell&255):""+s.cell);
+        if(s.pci!=NONE)b.append(s.tech.equals("2G")?" · BSIC "+Integer.toString(s.pci,8):(s.tech.equals("3G")?" · PSC ":" · PCI ")+s.pci);
+        if(s.cell>=0)b.append("\nСота ").append(s.tech.equals("LTE")?(s.cell>>8)+"-"+(s.cell&255):s.tech.equals("3G")&&s.cell>65535?(s.cell>>16)+"-"+(s.cell&0xffff):""+s.cell);
         else if(s.enb>=0)b.append("\neNB ").append(s.enb);
-        if(s.area!=NONE)b.append(s.tech.equals("2G")?" · LAC ":" · TAC ").append(s.area);
+        if(s.area!=NONE)b.append(s.tech.equals("2G")||s.tech.equals("3G")?" · LAC ":" · TAC ").append(s.area);
+        if(!s.address.isEmpty())b.append("\n").append(s.address);
         return b.toString();
     }
 

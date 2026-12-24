@@ -17,10 +17,10 @@ import org.xml.sax.helpers.DefaultHandler;
 final class SiteBase {
     static final int NONE=RadioState.NONE;
     static final class Sector {
-        String site="",name="",tech="",band="";
+        String site="",name="",tech="",band="",address="";
         double lat,lon,azimuth=Double.NaN,beam=Double.NaN,height=Double.NaN;
         int channel=NONE,pci=NONE,area=NONE;
-        /** ECI, NCI or the 2G cell number; −1 unknown. */
+        /** ECI, NCI, the 2G cell number or RNC and cell of 3G (the cell alone when the table has no RNC); −1 unknown. */
         long cell=-1;
         /** eNB of LTE, also when the local cell is not given; −1 unknown. */
         long enb=-1;
@@ -51,6 +51,7 @@ final class SiteBase {
         Map<String,List<Sector>> i=new HashMap<>(),c=new HashMap<>(),n=new HashMap<>();
         for(Sector s:a) {
             if(s.cell>=0)i.computeIfAbsent(s.tech+s.cell,k->new ArrayList<>()).add(s);
+            if(s.cell>=0&&"3G".equals(s.tech))i.computeIfAbsent("short"+(s.cell&0xffff),k->new ArrayList<>()).add(s);
             if(s.pci!=NONE)c.computeIfAbsent(s.tech+s.pci,k->new ArrayList<>()).add(s);
             if(s.enb>=0)n.computeIfAbsent(s.tech+s.enb,k->new ArrayList<>()).add(s);
         }
@@ -81,13 +82,19 @@ final class SiteBase {
     /** The sector of this cell as seen from the place; null when the base does not have it. */
     Match find(String tech,long cell,int area,int channel,int pci,double lat,double lon) {
         if(cell>=0) {
-            Sector s=nearest(ids.get(tech+cell),lat,lon,Double.MAX_VALUE,x->area==NONE||x.area==NONE||x.area==area||!"2G".equals(tech));
+            java.util.function.Predicate<Sector> here=x->area==NONE||x.area==NONE||x.area==area||!"2G".equals(tech),same=x->channel==NONE||x.channel==NONE||x.channel==channel;
+            // Two operators may use one number: the channel tells them apart.
+            Sector s=nearest(ids.get(tech+cell),lat,lon,Double.MAX_VALUE,here.and(same));
+            if(s==null)s=nearest(ids.get(tech+cell),lat,lon,Double.MAX_VALUE,here);
+            // Without the RNC the 3G number is unique only in its area.
+            if(s==null&&"3G".equals(tech))s=nearest(ids.get("short"+(cell&0xffff)),lat,lon,FAR,
+                x->(x.cell<65536||cell<65536)&&(area==NONE||x.area==NONE||x.area==area)&&same.test(x));
             if(s!=null)return match(s,false,"по номеру соты",lat,lon);
         }
         // A sector with another number is another cell, however near it is.
-        if(pci!=NONE&&channel!=NONE) {
+        if(pci!=NONE&&channel!=NONE&&!Double.isNaN(lat)) {
             Sector s=nearest(codes.get(tech+pci),lat,lon,FAR,x->x.channel==channel&&(cell<0||x.cell<0)&&(cell<0||!"LTE".equals(tech)||x.enb<0||x.enb==cell>>8));
-            if(s!=null)return match(s,false,"2G".equals(tech)?"по ARFCN и BSIC, ближайшая":"по каналу и PCI, ближайшая",lat,lon);
+            if(s!=null)return match(s,false,"2G".equals(tech)?"по ARFCN и BSIC, ближайшая":"3G".equals(tech)?"по UARFCN и PSC, ближайшая":"по каналу и PCI, ближайшая",lat,lon);
         }
         if(cell>=0&&"LTE".equals(tech)) {
             Sector s=nearest(nodes.get(tech+(cell>>8)),lat,lon,Double.MAX_VALUE,x->true);
@@ -100,8 +107,40 @@ final class SiteBase {
     }
     private static Sector nearest(List<Sector> from,double lat,double lon,double limit,java.util.function.Predicate<Sector> fits) {
         Sector best=null;double d=limit;
+        if(Double.isNaN(lat)) {
+            // No place known: only when there is nothing to choose from.
+            if(from!=null)for(Sector s:from)if(fits.test(s)) { if(best!=null&&(best.lat!=s.lat||best.lon!=s.lon))return null;best=s; }
+            return best;
+        }
         if(from!=null)for(Sector s:from)if(fits.test(s)) { double m=MapGeo.metres(lat,lon,s.lat,s.lon);if(m<=d) { d=m;best=s; } }
         return best;
+    }
+
+    // ---------- the line under every page ----------
+    /** Site, number of the sector and a short address; ≈ when the sector is only the likely one. */
+    static String line(Match m,DriveLog.Point now) {
+        if(now==null)return "Соты нет";
+        String id=now.cell<0?"":"LTE".equals(now.tech)?(now.cell>>8)+"-"+(now.cell&255):"3G".equals(now.tech)&&now.cell>65535?(now.cell>>16)+"-"+(now.cell&0xffff):""+now.cell;
+        if(m==null)return now.tech+(id.isEmpty()?"":" · сота "+id)+" · станции нет в базе";
+        Sector s=m.sector;String number=m.siteOnly?"":sectorNumber(s),where=shortAddress(s.address);
+        return (m.by.contains("ближайшая")?"≈ ":"")+s.site+(m.siteOnly?" · сектора нет в базе":number.isEmpty()?id.isEmpty()?"":" · сота "+id:" · сектор "+number)+(where.isEmpty()?"":" · "+where);
+    }
+    /** Often the name of the sector is that of the site with a number after it. */
+    static String sectorNumber(Sector s) {
+        String n=s.name;
+        if(n.equals(s.site))return "";
+        if(!s.site.isEmpty()&&n.startsWith(s.site)) { String rest=n.substring(s.site.length()).replaceFirst("^[\\s_./-]+","");if(!rest.isEmpty())n=rest; }
+        return n.replaceFirst("(?iu)^(сектор|sector|сек\\.?)\\s*","");
+    }
+    /** Without the postcode, the country and the region. */
+    static String shortAddress(String a) {
+        StringBuilder b=new StringBuilder();
+        for(String p:a.trim().split("\\s*[,;]\\s*")) {
+            if(p.isEmpty()||p.matches("(?iu)\\d{6}|россия|рф|российская федерация|(.*\\s)?(область|обл\\.?|край|республика|респ\\.?|район|р-н|округ)(\\s.*)?"))continue;
+            p=p.replaceAll("(?iu)(^|\\s)улица(?=\\s|$)","$1ул.").replaceAll("(?iu)(^|\\s)проспект(?=\\s|$)","$1пр-т").replaceAll("(?iu)(^|\\s)(дом|д\\.)\\s*(?=\\d)","$1").replaceFirst("(?iu)^(город\\s+|г\\.\\s*)","");
+            b.append(b.length()>0?", ":"").append(p);
+        }
+        return b.length()==0?a.trim():b.toString();
     }
 
     // ---------- reading ----------
@@ -117,7 +156,7 @@ final class SiteBase {
         String head=text.substring(0,Math.min(text.length(),2000)).toLowerCase(Locale.ROOT);
         if(head.contains("<kml"))return kml(text);
         Import r=new Import();
-        table(csv(text),r);
+        table(csv(text),r,"");
         if(r.sectors.isEmpty())throw new IOException(r.columns.isEmpty()?"Нет строки заголовков с широтой и долготой (lat, lon)":"Ни одной строки с координатами");
         return r;
     }
@@ -158,16 +197,22 @@ final class SiteBase {
         {"azimuth","azimut","az","азимут","direction","dir","antennaazimuth"},
         {"beam","beamwidth","hbw","hbeamwidth","horizontalbeamwidth","width","ширинадн","дн","ширина"},
         {"tech","technology","rat","system","standard","стандарт","технология","сеть","network"},
-        {"earfcn","earfcndl","dlearfcn","arfcn","bcch","bcchno","bccharfcn","nrarfcn","ssbarfcn","channel","канал","uarfcn"},
+        {"earfcn","earfcndl","dlearfcn","nrarfcn","ssbarfcn","channel","канал","номерканала","частотныйканал"},
         {"pci","physcellid","physicalcellid","pcid"},
         {"bsic"},
         {"enb","enodeb","enbid","enodebid","gnb","gnbid","gnodebid"},
         {"cellid","ci","cid","localcellid","lcid","номерсоты"},
-        {"eci","ecgi","ecellid","eutrancellid","cellidentity","nci"},
-        {"tac","lac","tac/lac","lac/tac","taclac","lactac"},
+        {"eci","ecgi","ecellid","eutrancellid","cellidentity","nci","ucid","utrancellid","cgi"},
+        {"tac","lac","tac/lac","lac/tac","taclac","lactac","lac/rac"},
         {"band","диапазон","freqband","frequencyband"},
-        {"height","высота","antennaheight","высотаподвеса","hgt"}};
-    private static final int LAT=0,LON=1,BOTH=2,SITE=3,SECTOR=4,AZ=5,BEAM=6,TECH=7,CHANNEL=8,PCI=9,BSIC=10,ENB=11,CELL=12,ECI=13,AREA=14,BAND=15,HEIGHT=16;
+        {"height","высота","antennaheight","высотаподвеса","hgt"},
+        {"psc","primaryscramblingcode","scramblingcode","dlprimaryscramblingcode","scrcode","sc","скремблкод","скремблинговыйкод","скремблирующийкод"},
+        {"rnc","rncid"},
+        {"uarfcn","uarfcndl","dluarfcn","uarfcndownlink"},
+        {"arfcn","bcch","bcchno","bccharfcn"},
+        {"lac"},
+        {"address","адрес","siteaddress","адресплощадки","адресбс","адресобъекта","addr","улица","street","описание","описаниеплощадки","description","местоположение"}};
+    private static final int LAT=0,LON=1,BOTH=2,SITE=3,SECTOR=4,AZ=5,BEAM=6,TECH=7,CHANNEL=8,PCI=9,BSIC=10,ENB=11,CELL=12,ECI=13,AREA=14,BAND=15,HEIGHT=16,PSC=17,RNC=18,UARFCN=19,ARFCN=20,LAC=21,ADDRESS=22;
     private static String plain(String s) { return s.toLowerCase(Locale.ROOT).replaceAll("\\(.*?\\)","").replaceAll("[^\\p{L}\\p{N}/]",""); }
     static int[] header(String[] row) {
         int[] at=new int[NAMES.length];Arrays.fill(at,-1);
@@ -177,19 +222,21 @@ final class SiteBase {
         }
         return at[LAT]>=0&&at[LON]>=0||at[BOTH]>=0?at:null;
     }
-    private static void table(List<String[]> rows,Import out) {
+    /** The hint is the standard the sheet is named after. */
+    private static void table(List<String[]> rows,Import out,String hint) {
         int[] at=null;int first=0;String[] head=null;
         for(;first<Math.min(rows.size(),30)&&at==null;first++)at=header(head=rows.get(first));
         if(at==null)return;
         StringBuilder used=new StringBuilder(out.columns);
-        for(int i:at)if(i>=0)used.append(used.length()>0?", ":"").append(head[i]);
+        for(int i:new TreeSet<>(ints(at)))if(i>=0)used.append(used.length()>0?", ":"").append(head[i]);
         out.columns=used.toString();
         String prefix=plain(at[CHANNEL]<0?"":head[at[CHANNEL]]),area=plain(at[AREA]<0?"":head[at[AREA]]);
         for(int r=first;r<rows.size();r++) {
-            Sector s=sector(rows.get(r),at,prefix,area);
+            Sector s=sector(rows.get(r),at,prefix,area,hint);
             if(s==null)out.skipped++;else out.sectors.add(s);
         }
     }
+    private static List<Integer> ints(int[] a) { List<Integer> l=new ArrayList<>();for(int i:a)l.add(i);return l; }
     private static String get(String[] r,int i) { return i<0||i>=r.length?"":r[i].trim(); }
     private static double number(String s) {
         s=s.replace("\u00a0","").replace(" ","").replace("°","").replace(',','.');
@@ -197,7 +244,7 @@ final class SiteBase {
         return Double.parseDouble(s);
     }
     private static int whole(String s) { double d=number(s);return Double.isNaN(d)||d<0||d>Integer.MAX_VALUE||d!=Math.rint(d)?NONE:(int)d; }
-    private static Sector sector(String[] r,int[] at,String channelName,String areaName) {
+    private static Sector sector(String[] r,int[] at,String channelName,String areaName,String hint) {
         Sector s=new Sector();
         s.lat=number(get(r,at[LAT]));s.lon=number(get(r,at[LON]));
         if(at[LAT]<0||at[LON]<0) {
@@ -212,13 +259,26 @@ final class SiteBase {
         double beam=number(get(r,at[BEAM]));if(beam>0&&beam<=360)s.beam=beam;
         s.height=number(get(r,at[HEIGHT]));
         s.channel=whole(get(r,at[CHANNEL]));s.pci=whole(get(r,at[PCI]));s.area=whole(get(r,at[AREA]));s.band=get(r,at[BAND]);
+        s.address=get(r,at[ADDRESS]).replaceAll("\\s+"," ");
+        int uarfcn=whole(get(r,at[UARFCN])),arfcn=whole(get(r,at[ARFCN])),psc=whole(get(r,at[PSC])),rnc=whole(get(r,at[RNC])),lac=whole(get(r,at[LAC]));
         String bsic=get(r,at[BSIC]);
-        s.tech=tech(get(r,at[TECH]));
+        String named=get(r,at[TECH]);
+        s.tech=tech(named.matches("[2-5]")?named+"G":named);
         if(s.tech.isEmpty())s.tech=tech(s.band);
+        if(s.tech.isEmpty())s.tech=hint;
+        if(s.tech.isEmpty()&&s.pci==NONE&&(psc!=NONE||rnc!=NONE||uarfcn!=NONE))s.tech="3G";
+        // The only channel is an UTRA one, or the number has an RNC in it.
+        if(s.tech.isEmpty()&&bsic.isEmpty()&&s.pci==NONE&&areaName.equals("lac")
+            &&(s.channel>=10562&&s.channel<=10838||s.channel>=2937&&s.channel<=3088||number(get(r,at[CELL]))>65535))s.tech="3G";
+        if(s.tech.isEmpty()&&s.channel==NONE&&s.pci==NONE&&arfcn!=NONE)s.tech="2G";
         if(s.tech.isEmpty())s.tech=!bsic.isEmpty()&&s.pci==NONE||areaName.equals("lac")?"2G":channelName.contains("nr")||channelName.contains("ssb")||s.channel!=NONE&&s.channel>=100000?"NR":"LTE";
+        boolean old="2G".equals(s.tech)||"3G".equals(s.tech);
+        if(s.channel==NONE||old)s.channel="3G".equals(s.tech)&&uarfcn!=NONE?uarfcn:!"LTE".equals(s.tech)&&arfcn!=NONE?arfcn:s.channel;
+        if(old&&lac!=NONE)s.area=lac;
+        if("3G".equals(s.tech)&&psc!=NONE)s.pci=psc;
         if("2G".equals(s.tech)) {
             // BSIC is written as two octal digits, NCC and BCC.
-            s.pci=bsic.matches("[0-7]{1,2}")?Integer.parseInt(bsic,8):NONE;
+            s.pci=bsic.matches("[0-7]-?[0-7]?")?Integer.parseInt(bsic.replace("-",""),8):NONE;
         }
         int enb=whole(get(r,at[ENB]));String eci=get(r,at[ECI]);double cell=number(get(r,at[CELL]));
         if(eci.contains("-"))eci=eci.substring(eci.lastIndexOf('-')+1);
@@ -228,6 +288,7 @@ final class SiteBase {
             if(cell>255)s.cell=(long)cell;
             else if(cell>=0&&enb!=NONE)s.cell=enb*256L+(long)cell;
         } else if(cell>=0)s.cell=(long)cell;
+        if("3G".equals(s.tech)&&rnc!=NONE&&s.cell>=0&&s.cell<65536)s.cell|=(long)rnc<<16;
         if("LTE".equals(s.tech))s.enb=enb!=NONE?enb:s.cell>=0?s.cell>>8:-1;
         if(s.site.isEmpty())s.site=s.enb>=0?"eNB "+s.enb:String.format(Locale.ROOT,"%.5f, %.5f",s.lat,s.lon);
         return s;
@@ -237,6 +298,7 @@ final class SiteBase {
         if(t.contains("LTE")||t.contains("4G")||t.contains("EUTRA"))return "LTE";
         if(t.contains("5G")||t.matches(".*\\bNR.*"))return "NR";
         if(t.contains("GSM")||t.contains("2G")||t.contains("DCS"))return "2G";
+        if(t.matches("[GULN]\\d{3,4}(\\D.*)?"))return t.charAt(0)=='G'?"2G":t.charAt(0)=='U'?"3G":t.charAt(0)=='L'?"LTE":"NR";
         if(t.contains("UMTS")||t.contains("3G")||t.contains("WCDMA"))return "3G";
         return "";
     }
@@ -256,7 +318,7 @@ final class SiteBase {
         try(ZipInputStream z=new ZipInputStream(new ByteArrayInputStream(b))) {
             byte[] buf=new byte[65536];
             for(ZipEntry e;(e=z.getNextEntry())!=null;) {
-                if(!e.getName().matches("xl/(sharedStrings|worksheets/sheet\\d+)\\.xml"))continue;
+                if(!e.getName().matches("xl/(sharedStrings|workbook|worksheets/[^/]+)\\.xml|xl/_rels/workbook\\.xml\\.rels"))continue;
                 ByteArrayOutputStream o=new ByteArrayOutputStream();
                 for(int n;(n=z.read(buf))>0;) { o.write(buf,0,n);if((total+=n)>4L*LIMIT)throw new IOException("Таблица слишком большая"); }
                 parts.put(e.getName(),o.toByteArray());
@@ -270,8 +332,19 @@ final class SiteBase {
             @Override public void characters(char[] c,int s,int n) { if(in&&t!=null)t.append(c,s,n); }
             @Override public void endElement(String u,String l,String q) { in=false;if(q.equals("si")) { shared.add(t.toString());t=null; } }
         });
+        // Sheets are often named after the standard: their names lead to the parts by the relations of the book.
+        Map<String,String> names=new HashMap<>(),hints=new HashMap<>();
+        byte[] book=parts.remove("xl/workbook.xml"),links=parts.remove("xl/_rels/workbook.xml.rels");
+        if(book!=null&&links!=null) {
+            sax(book,new DefaultHandler() { @Override public void startElement(String u,String l,String q,Attributes a) { if(q.equals("sheet")&&a.getValue("name")!=null)names.put(a.getValue("r:id"),a.getValue("name")); } });
+            sax(links,new DefaultHandler() { @Override public void startElement(String u,String l,String q,Attributes a) {
+                String to=a.getValue("Target");
+                if(to!=null&&names.containsKey(a.getValue("Id")))hints.put(to.startsWith("/")?to.substring(1):"xl/"+to,tech(names.get(a.getValue("Id"))));
+            } });
+        }
         Import out=new Import();
-        for(byte[] sheet:parts.values()) {
+        for(Map.Entry<String,byte[]> part:parts.entrySet()) {
+            byte[] sheet=part.getValue();String hint=hints.getOrDefault(part.getKey(),"");
             List<String[]> rows=new ArrayList<>();
             sax(sheet,new DefaultHandler() {
                 final List<String> row=new ArrayList<>();final StringBuilder v=new StringBuilder();boolean in;String type;int col;
@@ -297,7 +370,7 @@ final class SiteBase {
                     }
                 }
             });
-            table(rows,out);
+            table(rows,out,hint);
         }
         if(out.sectors.isEmpty())throw new IOException("В таблице нет листа с колонками широты и долготы (lat, lon)");
         return out;
@@ -328,18 +401,19 @@ final class SiteBase {
     }
 
     // ---------- the file of the app ----------
-    static final String HEADER="site,sector,tech,band,lat,lon,azimuth,beamwidth,height,channel,pci,bsic,enb,eci,tac";
+    static final String HEADER="site,sector,tech,band,lat,lon,azimuth,beamwidth,height,channel,pci,bsic,enb,eci,tac,address";
     /** Two invented sites as a sample of the format. */
-    static final String SAMPLE="\ufeffsite;sector;tech;band;lat;lon;azimuth;beamwidth;height;earfcn;pci;bsic;enb;cellid;tac\n"
-        +"Пример-1;1;LTE;B3;55.000000;37.000000;0;65;30;1300;101;;1001;1;100\nПример-1;2;LTE;B3;55.000000;37.000000;120;65;30;1300;102;;1001;2;100\n"
-        +"Пример-1;3;LTE;B3;55.000000;37.000000;240;65;30;1300;103;;1001;3;100\nПример-2;1;GSM;900;55.010000;37.010000;60;65;25;77;;14;;345;12\n";
+    static final String SAMPLE="\ufeffsite;sector;tech;band;lat;lon;azimuth;beamwidth;height;earfcn;pci;bsic;enb;cellid;tac;address\n"
+        +"Пример-1;1;LTE;B3;55.000000;37.000000;0;65;30;1300;101;;1001;1;100;г. Город, ул. Примерная, 1\nПример-1;2;LTE;B3;55.000000;37.000000;120;65;30;1300;102;;1001;2;100;г. Город, ул. Примерная, 1\n"
+        +"Пример-1;3;LTE;B3;55.000000;37.000000;240;65;30;1300;103;;1001;3;100;г. Город, ул. Примерная, 1\nПример-2;1;GSM;900;55.010000;37.010000;60;65;25;77;;14;;345;12;пос. Примерный, башня\n"
+        +"Пример-2;2;UMTS;2100;55.010000;37.010000;180;65;25;10700;205;;;12346;12;пос. Примерный, башня\n";
     void save(File f) throws IOException {
         File t=new File(f.getPath()+".tmp");
         try(Writer w=new BufferedWriter(new OutputStreamWriter(new FileOutputStream(t),StandardCharsets.UTF_8))) {
             w.write(HEADER+"\n");
             for(Sector s:all)w.write(quote(s.site)+","+quote(s.name)+","+(s.tech.isEmpty()?"":s.tech)+","+quote(s.band)+","+s.lat+","+s.lon+","+num(s.azimuth)+","+num(s.beam)+","+num(s.height)
                 +","+num(s.channel)+","+("2G".equals(s.tech)?"":num(s.pci))+","+("2G".equals(s.tech)&&s.pci!=NONE?Integer.toString(s.pci,8):"")
-                +","+(s.enb<0?"":""+s.enb)+","+(s.cell<0?"":""+s.cell)+","+num(s.area)+"\n");
+                +","+(s.enb<0?"":""+s.enb)+","+(s.cell<0?"":""+s.cell)+","+num(s.area)+","+quote(s.address)+"\n");
         }
         if(!t.renameTo(f))throw new IOException("База не сохранена");
     }

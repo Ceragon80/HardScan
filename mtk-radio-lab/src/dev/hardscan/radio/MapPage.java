@@ -111,14 +111,18 @@ final class MapPage extends FrameLayout {
             files.execute(()->{ try { DriveLog.append(trackFile(),add); } catch(IOException e) { post(()->draw.notice="Трек не записывается: нет места?"); } });
         }
         draw.track=log.points();
-        if(getVisibility()!=VISIBLE)return;
         draw.locate(snap.sims[slot]);
+        if(getVisibility()!=VISIBLE)return;
         if(fresh&&(follow||!placed)) {
             draw.centre(draw.lat,draw.lon);
             if(!placed) { draw.zoom=14;placed=true; }
         }
         sheet.invalidate();
     }
+
+    /** The station and sector of the shown SIM in one line; null without a base. */
+    String station() { return draw.sites.size()==0?null:SiteBase.line(draw.station,draw.now); }
+    boolean found() { return draw.station!=null; }
 
     void close() {
         prefs.edit().putString(AT,draw.cx+" "+draw.cy+" "+draw.zoom).apply();
@@ -167,17 +171,18 @@ final class MapPage extends FrameLayout {
             }).show();
     }
 
+    void importSites() {
+        if(draw.sites.size()==0) { open(IMPORT);return; }
+        new AlertDialog.Builder(host).setTitle("В базе уже "+draw.sites.size()+" секторов").setItems(new String[]{"Заменить базу","Добавить к базе"},(q,i)->open(i==0?IMPORT:ADD)).setNegativeButton("Отмена",null).show();
+    }
     private void more() {
         int n=draw.sites.size();
         List<String> names=new ArrayList<>();List<Runnable> acts=new ArrayList<>();
-        names.add("Импорт площадок и секторов (CSV, XLSX, KML)");acts.add(()->{
-            if(draw.sites.size()==0) { open(IMPORT);return; }
-            new AlertDialog.Builder(host).setTitle("В базе уже "+draw.sites.size()+" секторов").setItems(new String[]{"Заменить базу","Добавить к базе"},(q,i)->open(i==0?IMPORT:ADD)).setNegativeButton("Отмена",null).show();
-        });
+        names.add("Импорт сот 2G, 3G, 4G (CSV, XLSX, KML)");acts.add(this::importSites);
         names.add("Сохранить образец таблицы площадок");acts.add(()->create(SAMPLE,"text/csv","sites-sample.csv"));
         if(n>0) {
             names.add(draw.showSites?"Скрыть площадки":"Показать площадки");acts.add(()->{ draw.showSites=!draw.showSites;prefs.edit().putBoolean(SITES,draw.showSites).apply();sheet.invalidate(); });
-            names.add("Удалить базу площадок");acts.add(()->sure("Удалить базу: секторов "+draw.sites.size()+"?","Удалить",()->{ draw.sites=new SiteBase();draw.serving=null;draw.others.clear();files.execute(()->siteFile().delete());sheet.invalidate(); }));
+            names.add("Удалить базу площадок");acts.add(()->sure("Удалить базу: секторов "+draw.sites.size()+"?","Удалить",()->{ draw.sites=new SiteBase();draw.serving=draw.station=null;draw.others.clear();files.execute(()->siteFile().delete());sheet.invalidate(); }));
         }
         if(!log.points().isEmpty()) {
             String stamp=new java.text.SimpleDateFormat("yyyyMMdd-HHmm",Locale.ROOT).format(new Date());
@@ -208,10 +213,10 @@ final class MapPage extends FrameLayout {
                 if(code==ADD&&siteFile().isFile())try(InputStream old=new FileInputStream(siteFile())) { all.addAll(SiteBase.read(old).sectors); }
                 all.addAll(r.sectors);
                 SiteBase base=new SiteBase();base.set(all);base.save(siteFile());
-                int ids=0,codes=0,az=0;
-                for(SiteBase.Sector s:r.sectors) { if(s.cell>=0)ids++;if(s.channel!=RadioState.NONE&&s.pci!=RadioState.NONE)codes++;if(!Double.isNaN(s.azimuth))az++; }
+                int ids=0,codes=0,az=0,where=0;TreeMap<String,Integer> kinds=new TreeMap<>();
+                for(SiteBase.Sector s:r.sectors) { kinds.merge(s.tech.isEmpty()?"без стандарта":s.tech.equals("LTE")?"4G":s.tech.equals("NR")?"5G":s.tech,1,Integer::sum);if(!s.address.isEmpty())where++;if(s.cell>=0)ids++;if(s.channel!=RadioState.NONE&&s.pci!=RadioState.NONE)codes++;if(!Double.isNaN(s.azimuth))az++; }
                 String text="Прочитано строк: "+r.sectors.size()+(r.skipped>0?", пропущено без координат: "+r.skipped:"")+"\nВ базе площадок: "+base.sites()+", секторов: "+base.size()
-                    +"\n\nС азимутом: "+az+"\nС номером соты: "+ids+"\nС каналом и PCI (BSIC): "+codes+"\n\nКолонки: "+r.columns
+                    +"\n\n"+kinds.toString().replaceAll("[{}]","").replace("="," — ")+"\nС адресом: "+where+"\nС азимутом: "+az+"\nС номером соты: "+ids+"\nС каналом и PCI (PSC, BSIC): "+codes+"\n\nКолонки: "+r.columns
                     +(ids==0&&codes==0?"\n\nСтанцию, на которой телефон, определить нельзя: нужны номер соты (eNB и CellID, ECI) или канал с PCI.":"");
                 post(()->{ draw.sites=base;draw.showSites=true;prefs.edit().putBoolean(SITES,true).apply();sheet.invalidate();
                     if(!host.isFinishing())new AlertDialog.Builder(host).setTitle("Площадки загружены").setMessage(text).setPositiveButton("OK",null).show(); });
