@@ -5,6 +5,7 @@ import java.io.StringWriter;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 
 /** Native ICD records 0x11 / 0x20 made up here; the cells are invented. */
@@ -16,7 +17,7 @@ public final class IcdNativeTest {
         for(int i=0;i<n;i++)if((v>>i&1)!=0)b[from+(off+i>>3)]|=1<<(off+i&7);
     }
     private static byte[] record(int code,int sim,long ms,byte[] body) {
-        boolean event=code>=0x7500&&code<0x7800;
+        boolean event=code>=0x7500&&code<0x7800||code>>8==0x22;
         int head=event?16:20,n=head+body.length,w0=(n<<8)|(event?0x20:0x11),w1=code<<16|0x2a00|sim<<4|8;
         ByteBuffer b=ByteBuffer.allocate(n).order(ByteOrder.LITTLE_ENDIAN).putInt(w0).putInt(w1);
         if(!event)b.putInt(w0+w1);
@@ -120,7 +121,15 @@ public final class IcdNativeTest {
         for(int i=0;i<2;i++)rlc.putInt(8+220*i+16,100+i).putInt(8+220*i+48,3).putInt(8+220*i+76,1);
         ByteBuffer pdcp=ByteBuffer.allocate(8+136).order(ByteOrder.LITTLE_ENDIAN).put(0,(byte)1).putInt(4,1).putInt(8+40,90).putInt(8+20,2);
         feed(x,record(0x7088,1,MS,rlc.array()),1000);feed(x,record(0x708d,1,MS,pdcp.array()),1010);
+        ByteBuffer up=ByteBuffer.allocate(8+224).order(ByteOrder.LITTLE_ENDIAN).put(0,(byte)4).putInt(4,2);
+        up.putInt(8+28,30).putInt(8+96,10).putInt(8+100,40).putInt(120+28,10).putInt(120+40,2).putInt(120+96,50).putInt(120+100,90);
+        feed(x,record(0x708e,1,MS,up.array()),1020);
         IcdNative.Bearer b=x.bearers(0);
+        check(b.ulPdu==40&&b.ulDropped==2&&b.ulWait==20&&b.ulWaitMax==90,"PDCP uplink and its buffer");
+        byte[] t={1,0,45,1,0x14,5,0,0,4,4,0,0,5,2,6,0,60,0,0,0};
+        feed(x,record(0x7621,1,MS,t),1030);
+        check(Arrays.equals(x.timers(0,1300,301),new int[]{600,600,1000,10,5000,1}),"timers are RRC indices from 0");
+        check(x.timers(0,1300,302)==null&&x.timers(1,1300,301)==null,"timers of another cell or SIM");
         check(b.pdu==201&&b.retx==6&&b.nack==2&&b.pdcp==90&&b.pdcpLost==2,"RLC and PDCP of a second");
     }
 
@@ -145,8 +154,38 @@ public final class IcdNativeTest {
         check(x.radio(0).awake==20,"awake share "+x.radio(0).awake);
     }
 
+    private static byte[] packet(int way,int status,int kind,int length,int ssrc) {
+        return ByteBuffer.allocate(24).order(ByteOrder.LITTLE_ENDIAN).put(0,(byte)1).put(1,(byte)way).put(2,(byte)1).put(6,(byte)status).put(7,(byte)kind)
+            .putShort(8,(short)length).put(10,(byte)0x80).put(11,(byte)104).putInt(20,ssrc).array();
+    }
+    private static void voice() throws IOException {
+        IcdNative x=reader(new ArrayList<>());IcdVoice.Call c=x.voice.call(1);
+        byte[] call=new byte[236];call[0]=2;call[1]=1;call[2]=1;
+        feed(x,record(0x2200,2,MS,call),1000);
+        check("VoLTE".equals(c.technology)&&"Voice".equals(c.type)&&x.voice.call(0).technology==null,"call of its SIM");
+        feed(x,record(0x2220,2,MS,new byte[]{1,1,8,0}),1000);
+        feed(x,record(0x2220,2,MS,new byte[]{1,1,9,0}),1000);
+        check("AMR-WB/23.85".equals(c.codec),"silence is no codec change");
+        check(x.voice.codec(1,0,1000)==null,"no packets, no codec at work");
+        for(int i=0;i<=50;i++)feed(x,record(0x2224,2,MS+20L*i,packet(2,i==3?1:i==4?2:0,1,61,0x1234abcd)),1000+20*i);
+        check(c.packets==51&&c.late==1&&c.dropped==1&&c.payload==61&&Math.abs(c.kbps[0]-51*73*8/1000.0)<1e-9&&"1234abcd".equals(c.ssrc[0])&&c.rateAt[1]==0,"downlink packets of a second");
+        check("AMR-WB/23.85".equals(x.voice.codec(1,0,2100))&&x.voice.codec(1,1,2100)==null&&x.voice.codec(1,0,20000)==null,"codec of the direction");
+        byte[] bad=packet(1,0,1,61,5);bad[10]=0x40;
+        for(int i=0;i<=50;i++)feed(x,record(0x2224,2,MS+20L*i,bad),1000+20*i);
+        check(c.rateAt[1]==0&&c.kindAt[1]==0,"RTP version 2 only");
+        for(int i=0;i<=50;i++)feed(x,record(0x2223,2,MS+20L*i,ByteBuffer.allocate(12).order(ByteOrder.LITTLE_ENDIAN).put(0,(byte)1).putInt(8,40+i%3*20).array()),2000);
+        check(c.bufferMean==60&&c.bufferMin==40&&c.bufferMax==80,"jitter buffer "+c.bufferMean);
+        feed(x,record(0x2222,2,MS,ByteBuffer.allocate(12).order(ByteOrder.LITTLE_ENDIAN).put(0,(byte)1).putInt(8,7).array()),2000);
+        feed(x,record(0x2226,2,MS,ByteBuffer.allocate(16).order(ByteOrder.LITTLE_ENDIAN).put(0,(byte)2).putInt(4,97).putInt(8,3).put(12,(byte)1).array()),2000);
+        check(c.jitter==7&&c.loss==3&&"сеть".equals(c.reason),"jitter and loss");
+        feed(x,record(0x2225,2,MS,ByteBuffer.allocate(72).order(ByteOrder.LITTLE_ENDIAN).put(0,(byte)1).putInt(40,61000).putInt(64,0).put(68,(byte)2).array()),2000);
+        check(c.durationMs==61000&&c.lossPct==2&&c.roundTripMs==IcdNative.NONE,"no round trip without a report");
+        java.io.StringWriter log=new java.io.StringWriter();x.flush(log,"t");
+        check(log.toString().contains("t.ims_rtp")&&!log.toString().contains("1234abcd")&&!log.toString().contains("ssrc"),"journal without SSRC");
+    }
+
     public static void main(String[] args) throws Exception {
-        framing();uplink();downlink();bearers();network();
+        framing();uplink();downlink();bearers();network();voice();
         System.out.println("IcdNativeTest OK");
     }
 }

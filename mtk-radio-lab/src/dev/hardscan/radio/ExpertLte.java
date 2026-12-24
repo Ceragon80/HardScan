@@ -918,6 +918,10 @@ final class ExpertLte {
         for(int i=0;i<2;i++)row("P-CSCF #"+(i+1),i<csc.size()?csc.get(i)+(present||ids.pdns.containsValue(ids.ims)?"":NasIds.date(ids.ims.wallMs)):NA);
         grid(new String[]{"Bands"},new String[]{bands},null,43);
         p.observation("ue_bands",bands,y-11*d);
+        if(s.timers!=null) {
+            grid(new String[]{"T300 / T301","T310 / N310","T311 / N311"},new String[]{s.timers[0]+" / "+s.timers[1]+" мс",
+                s.timers[2]+" мс / "+s.timers[3],s.timers[4]+" мс / "+s.timers[5]},null,43);
+        }
         features();
     }
     private void data() {
@@ -946,6 +950,11 @@ final class ExpertLte {
             String rlc=timed(b.pdu+" / "+b.retx+" / "+b.nack,b.at),lost=b.pdcp==RadioState.NONE?NA:timed(b.pdcp+" / "+b.pdcpLost,b.at);
             row("RLC DL: PDU / повторы / NACK",rlc);p.observation("rlc_dl",rlc,y-8*d);
             row("PDCP DL: PDU / потеряно",lost);p.observation("pdcp_dl",lost,y-8*d);
+            if(b.ulWait!=RadioState.NONE) {
+                String up=timed(b.ulPdu+" / "+b.ulDropped,b.ulAt),wait=timed(b.ulWait+" / "+b.ulWaitMax+" мс",b.ulAt);
+                row("PDCP UL: PDU / сброшено",up);p.observation("pdcp_ul",up,y-8*d);
+                row("Ожидание в буфере UL: ср. / макс.",wait);p.observation("pdcp_ul_wait",wait,y-8*d);
+            }
         }
         y+=6*d;
         double max=.1;
@@ -1287,11 +1296,19 @@ final class ExpertLte {
         y+=6*d;
         grid(new String[]{"MOS","Max Delay","Min Delay"},new String[]{NA,NA,NA},null,42);
         grid(new String[]{"Pitch R.","Pitch D.","MOS Ver."},new String[]{NA,NA,NA},null,42);
+        voiceBuffer();
         ModemCounters.Sim c=events().counters(slot);
         boolean ended=events().shown(c.callAt);
         legend("Итог последнего вызова · модем");
         grid(new String[]{"Длительность","RTP loss MO/MT","Тишина MO/MT"},new String[]{
             ended?timed(String.format(java.util.Locale.ROOT,"%.1f с",c.value[ModemCounters.CALL_MS]/1000.0),c.callAt):NA,
             ended?of(c,ModemCounters.MO_LOSS,ModemCounters.MT_LOSS):NA,ended?of(c,ModemCounters.MO_SILENCE,ModemCounters.MT_SILENCE):NA},null,42);
+    }
+    /** Jitter buffer and lost packets of the native records: only while the modem sends them. */
+    private void voiceBuffer() {
+        String[] v=events().buffer(slot);
+        if(v==null)return;
+        legend("Буфер приёма речи · модем");
+        grid(new String[]{"Задержка ср/мин/макс","Опоздало / сброшено","Причина потерь"},v,null,42);
     }
 }

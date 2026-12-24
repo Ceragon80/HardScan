@@ -41,6 +41,7 @@ final class ExpertLteEvents {
             cells==null?Collections.emptyList():cells.events.lte.of(1));
         for(int slot=0;slot<2;slot++) {
             if(cells!=null)volte(volte[slot],cells,slot,now);
+            buffer[slot]=cells==null?null:buffer(cells.icdNative.voice.call(slot),now);
             for(int i=0;i<volte[slot].length;i++)if(volte[slot][i]==null)volte[slot][i]=NA;
         }
         for (int slot=0;slot<2;slot++) {
@@ -153,6 +154,7 @@ final class ExpertLteEvents {
             }
             if(v.kbps[i]>=0)r[13+i]=aged(String.format(java.util.Locale.ROOT,"%.1f Kbps",v.kbps[i]),v.rateAt[i],now);
         }
+        nativeVoice(r,cells.icdNative.voice,slot,now);
         LteVoice.Voice bearer=call?cells.em.voice.voice(slot,now):null;
         if(bearer==null)return;
         if(r[8]==null&&bearer.received>0)r[8]=String.format(java.util.Locale.ROOT,"%.1f %%",100.0*bearer.lost/(bearer.lost+bearer.received));
@@ -166,6 +168,33 @@ final class ExpertLteEvents {
             if(r[13+i]==null&&!Double.isNaN(rate))r[13+i]=String.format(java.util.Locale.ROOT,"%.1f Kbps",rate);
             if(!Double.isNaN(head))r[15+i]=String.format(java.util.Locale.ROOT,"%.1f %%",head);
         }
+    }
+    /** The native ICD records of the call where EM, SIP and the modem text gave nothing. */
+    private static void nativeVoice(String[] r,IcdVoice voice,int slot,long now) {
+        IcdVoice.Call c=voice.call(slot);
+        if(c.technologyAt>0&&now-c.technologyAt<7200000&&(r[3]==null||"VoLTE".equals(r[3]))) {
+            if(c.technology!=null)r[3]=c.technology;
+            if(c.type!=null)r[4]=c.type;
+        }
+        if(r[5]==null&&c.roundTripMs!=RadioState.NONE&&now-c.endAt<600000)r[5]=aged(c.roundTripMs+" ms",c.endAt,now);
+        if(r[6]==null&&c.jitter!=RadioState.NONE&&EmVolteScan.fresh(c.jitterAt,now))r[6]=aged(c.jitter+" ms",c.jitterAt,now);
+        if(r[7]==null&&c.payload!=RadioState.NONE&&EmVolteScan.fresh(c.rateAt[0],now))r[7]=aged(Integer.toString(c.payload),c.rateAt[0],now);
+        if(r[8]==null&&!Double.isNaN(c.loss)&&EmVolteScan.fresh(c.lossAt,now))r[8]=aged(String.format(java.util.Locale.ROOT,"%.1f %%",c.loss),c.lossAt,now);
+        for(int i=0;i<2;i++) {
+            if(r[11+i]==null)r[11+i]=voice.codec(slot,i,now);
+            if(!EmVolteScan.fresh(c.rateAt[i],now))continue;
+            if(r[9+i]==null)r[9+i]=c.ssrc[i];
+            if(r[13+i]==null)r[13+i]=aged(String.format(java.util.Locale.ROOT,"%.1f Kbps",c.kbps[i]),c.rateAt[i],now);
+        }
+    }
+    private final String[][] buffer=new String[2][];
+    /** Buffer delay, late and dropped packets, reason of the losses; null without a call. */
+    String[] buffer(int slot) { return buffer[slot]; }
+    private static String[] buffer(IcdVoice.Call c,long now) {
+        boolean delay=EmVolteScan.fresh(c.bufferAt,now),packets=EmVolteScan.fresh(c.packetsAt,now),reason=EmVolteScan.fresh(c.reasonAt,now);
+        if(!delay&&!packets&&!reason)return null;
+        return new String[]{delay?c.bufferMean+" / "+c.bufferMin+" / "+c.bufferMax+" мс":NA,packets?c.late+" / "+c.dropped+" из "+c.packets:NA,
+            reason&&c.reason!=null?c.reason:reason?"Нет":NA};
     }
     private static String aged(String v,long at,long now) { return now-at<=3000?v:v+" ↺"+(now-at)/1000+"с"; }
     private static String answer(String code) {

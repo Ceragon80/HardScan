@@ -48,6 +48,9 @@ final class IcdNative {
         final java.util.HashMap<Integer, Long> featureAt = new java.util.HashMap<>();
         /** Mobility procedure of 0x7626 -> attempts, successes; counted by the modem, not by the recording. */
         final java.util.TreeMap<Integer, int[]> mobility = new java.util.TreeMap<>();
+        /** T300, T301, T310, N310, T311, N311 at work in the cell timersCell (EARFCN << 10 | PCI). */
+        int[] timers;
+        int timersCell = -1;
         /** RF temperature, degrees Celsius. */
         int temperature = NONE;
         long temperatureAt;
@@ -61,6 +64,9 @@ final class IcdNative {
     /** RLC and PDCP downlink of one second, all radio bearers together. */
     static final class Bearer {
         long at;
+        /** Uplink PDCP of the same second; the waiting time is that of a packet in the PDCP buffer, ms. */
+        long ulAt;
+        int ulPdu, ulDropped, ulWait = NONE, ulWaitMax = NONE;
         int pdu, retx, dup, dropped, nack, umLost;
         int pdcp = NONE, pdcpLost, rohcFail, pdcpDup;
     }
@@ -84,6 +90,7 @@ final class IcdNative {
     private final int[] prefixCell = {-1, -1}, prefix = {NONE, NONE};
     private final StringBuilder pending = new StringBuilder();
     private final Known known;
+    final IcdVoice voice = new IcdVoice();
     long records;
 
     IcdNative(Known known) { this.known = known; }
@@ -153,6 +160,10 @@ final class IcdNative {
             case 0x7016: if (v == 1) csf(slot, b, end, nowMs); break;
             case 0x7088: if (v == 2) rlc(slot, b, end, nowMs); break;
             case 0x708d: if (v == 1) pdcp(slot, body, end, nowMs); break;
+            case 0x708e: if (v == 4) pdcpUl(slot, body, end, nowMs); break;
+            case 0x7621: if (v == 1 && n >= 16) timers(slot, body, nowMs); break;
+            case 0x2200: case 0x2220: case 0x2222: case 0x2223: case 0x2224: case 0x2225: case 0x2226:
+                voice.record(code, slot, rec, body, n, ms, nowMs, pending); break;
             default:
         }
     }
@@ -433,6 +444,56 @@ final class IcdNative {
         }
         if (s.pdcp > 0) pending.append("{\"source\":\"%SRC%.lte_icd_pdcp_dl\",\"sim\":").append(slot + 1).append(",\"pdu\":").append(s.pdcp).append(",\"lost\":").append(s.pdcpLost)
             .append(",\"rohcFail\":").append(s.rohcFail).append(",\"dup\":").append(s.pdcpDup).append(",\"elapsedMs\":").append(nowMs).append("}\n");
+    }
+
+    /** 0x708e v4: u32 version | u32 bearers, then 112 bytes per bearer; the counters are those of the last second. */
+    private void pdcpUl(int slot, int body, int end, long nowMs) {
+        long count = u32(body + 4);
+        if (count > 20 || body + 8 + 112 * count > end) return;
+        Bearer s = second(slot, nowMs);
+        if (s.at == 0) s.at = nowMs;
+        s.ulAt = nowMs;
+        s.ulPdu = s.ulDropped = 0; s.ulWait = s.ulWaitMax = NONE;
+        long sum = 0;
+        for (int i = 0; i < count; i++) {
+            int r = body + 8 + 112 * i, pdu = count(r + 28);
+            s.ulPdu += pdu; s.ulDropped += count(r + 40);
+            if (pdu == 0) continue;
+            sum += (long) pdu * count(r + 96);
+            s.ulWaitMax = Math.max(s.ulWaitMax == NONE ? 0 : s.ulWaitMax, count(r + 100));
+        }
+        if (s.ulPdu == 0) return;
+        s.ulWait = (int) Math.min(Integer.MAX_VALUE, Math.round((double) sum / s.ulPdu));
+        pending.append("{\"source\":\"%SRC%.lte_icd_pdcp_ul\",\"sim\":").append(slot + 1).append(",\"pdu\":").append(s.ulPdu).append(",\"dropped\":").append(s.ulDropped)
+            .append(",\"waitMs\":").append(s.ulWait).append(",\"waitMaxMs\":").append(s.ulWaitMax).append(",\"elapsedMs\":").append(nowMs).append("}\n");
+    }
+
+    private static final int[][] TIMER = {{100, 200, 300, 400, 600, 1000, 1500, 2000}, {100, 200, 300, 400, 600, 1000, 1500, 2000},
+        {0, 50, 100, 200, 500, 1000, 2000}, {1, 2, 3, 4, 6, 8, 10, 20}, {1000, 3000, 5000, 10000, 15000, 20000, 30000}, {1, 2, 3, 4, 5, 6, 8, 10}};
+    /**
+     * 0x7621 v1. The document numbers the values from 1, the modem sends the RRC index from 0: all six agreed with SIB2
+     * of the same cell only so. T302 and T304 are left out: their 0 may be "not set" as well as the first value.
+     */
+    private void timers(int slot, int body, long nowMs) {
+        int[] at = {8, 9, 12, 14, 13, 15}, out = new int[6];
+        for (int i = 0; i < 6; i++) {
+            int k = rec[body + at[i]] & 255;
+            if (k >= TIMER[i].length) return;
+            out[i] = TIMER[i][k];
+        }
+        int pci = u16(body + 2);
+        long earfcn = u32(body + 4);
+        if (pci > 503 || earfcn > 262143) return;
+        Radio x = radio[slot];
+        synchronized (x) { x.timers = out; x.timersCell = (int) earfcn << 10 | pci; }
+        pending.append("{\"source\":\"%SRC%.lte_icd_timers\",\"sim\":").append(slot + 1).append(",\"earfcn\":").append(earfcn).append(",\"pci\":").append(pci)
+            .append(",\"t300\":").append(out[0]).append(",\"t301\":").append(out[1]).append(",\"t310\":").append(out[2]).append(",\"n310\":").append(out[3])
+            .append(",\"t311\":").append(out[4]).append(",\"n311\":").append(out[5]).append(",\"elapsedMs\":").append(nowMs).append("}\n");
+    }
+    /** T300, T301, T310, N310, T311, N311 of this cell, or null. */
+    int[] timers(int slot, int earfcn, int pci) {
+        Radio x = radio[slot];
+        synchronized (x) { return earfcn >= 0 && pci >= 0 && x.timersCell == (earfcn << 10 | pci) ? x.timers : null; }
     }
 
     /** The carriers of a SIM as they are now; the caller checks cell and age. */

@@ -146,6 +146,8 @@ final class RadioState {
         /** Per-second PHY values of the native ICD records by carrier index, and the RLC/PDCP downlink; null without them. */
         IcdNative.Cc[] icd;
         IcdNative.Bearer icdBearer;
+        /** T300, T301, T310, N310, T311, N311 of the serving cell; null until the modem names them. */
+        int[] timers;
         IcdNative.Radio icdRadio;
         java.util.TreeMap<Integer, String> features;
         java.util.TreeMap<Integer, int[]> mobility;
@@ -401,6 +403,7 @@ final class RadioState {
             if (m.dlPrefix == NONE) m.dlPrefix = cells.icdNative.prefix(slot, m.earfcn, m.pci);
             m.icd = cells.icdNative.view(slot);
             m.icdBearer = cells.icdNative.bearers(slot);
+            m.timers = cells.icdNative.timers(slot, m.earfcn, m.pci);
             m.icdRadio = cells.icdNative.radio(slot);
             m.features = cells.icdNative.features(slot, m.earfcn, m.pci, nowMs);
             m.mobility = cells.icdNative.mobility(slot);
