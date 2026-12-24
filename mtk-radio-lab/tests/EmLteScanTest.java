@@ -342,6 +342,25 @@ public final class EmLteScanTest {
         p=ExpertLteTest.paint(RadioState.update(c,null,1,2110),1,4);
         check("n/a".equals(p.samples.get("sr_counts")),"another cell");
     }
+    private static ByteBuffer accesses(int begun,int ok,int preambles,int answers,int sum,int mean,int max) {
+        return requests(1,1,1,0).putInt(3300,begun).putInt(3324,ok).putInt(3304,preambles).putInt(3308,answers)
+            .putInt(3252,sum).putInt(3240,mean).putInt(3244,max);
+    }
+    private static void counters() throws IOException {
+        L1CellScan c=new L1CellScan();
+        cc(c,1,3048,432,1000);
+        send(c,accesses(500,400,900,600,0,0,0),1010);
+        check(c.em.mac(1).accesses[0]==0&&c.em.mac(1).wait==RadioState.NONE,"the past is not counted");
+        send(c,accesses(503,402,907,604,90,30,45),1500);
+        EmLteScan.Mac m=c.em.mac(1);
+        check(java.util.Arrays.equals(m.accesses,new int[]{3,2,7,4})&&m.wait==30&&m.waitMax==45,"accesses and buffer");
+        ExpertLteTest.Painter p=ExpertLteTest.paint(RadioState.update(c,null,1,1510),1,9);
+        check("30 / 45 мс".equals(p.samples.get("pdcp_ul_wait")),"buffer on the screen "+p.samples.get("pdcp_ul_wait"));
+        send(c,accesses(503,402,907,604,90,60,45),1600);
+        check(c.em.mac(1).wait==30,"a mean above the greatest is not taken");
+        send(c,accesses(1,1,1,1,0,0,0),2000);
+        check(c.em.mac(1).accesses[0]==0,"counters started anew");
+    }
     /** The screen is closed for 19 s while the reader goes on; power comes from the EM frame. */
     private static void chartHistory() throws IOException {
         RadioState.reset();
@@ -667,7 +686,7 @@ public final class EmLteScanTest {
 
     public static void main(String[] args) throws Exception {
         phyAndRx();
-        aggregation();powers();hopping();layout();namedFields();servingCell();registration();macCounters();schedulingRequests();chartHistory();delays();
+        aggregation();powers();hopping();layout();namedFields();servingCell();registration();macCounters();schedulingRequests();counters();chartHistory();delays();
         partialAggregation();phyDetails();
         namedSim();
         secondaryCarrierRefresh();

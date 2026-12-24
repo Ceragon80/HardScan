@@ -188,6 +188,7 @@ final class ExpertGsm {
             if(c==null)cell(TEXT,i==0?"S":"N",NA,NA,NA,NA,NA,Double.NaN);
             else cell(TEXT,i==0?"S":"N",number(c.arfcn),bsic(c.bsic),Long.toString(Math.round(c.dbm)),metric(c.c1,""),metric(c.c2,""),c.dbm);
         }
+        neighbours();
         title("GSM Dedicated Channels");
         channel(DIM,"ARFCN","Band","Antenna","Rxlev","C/I",Double.NaN,Double.NaN);
         EmGsmScan.Burst b=g.burst;
@@ -198,6 +199,16 @@ final class ExpertGsm {
             if(i==1) { p.observation("rx1_level",rx,y-8*d);p.observation("rx1_ci",ci,y-8*d); }
         }
         if(!g.call)note("Выделенный канал есть только во время звонка");
+    }
+    /** Identity of the neighbours and their frames against the serving cell; only of those whose BSIC the phone has read. */
+    private void neighbours() {
+        boolean head=false;
+        for(int i=1;i<Math.min(8,g.cells.size());i++) {
+            EmGsmScan.Cell c=g.cells.get(i);
+            if(c.ci<0&&c.shift<0)continue;
+            if(!head) { note("Соседи: ARFCN · Cell ID · сдвиг кадра от своей соты");head=true; }
+            line(c.arfcn+(c.ci<0?"":" · "+c.ci),c.shift<0?NA:EmGsmScan.shift(c.shift));
+        }
     }
     private void bars(String name,String[] v,float[] part,int[] color) {
         float left=.32f*w,col=(w-left-4*d)/v.length;
@@ -256,7 +267,7 @@ final class ExpertGsm {
         grid(44,"Channel Type",type,"Sub Channel",part,"Ciphering",g.call&&a.cipher!=null?a.cipher.split(" · ")[0]:NA);
         grid(44,"Hopping",g.hopping==null?NA:g.hopping?"On":"Off","HSN",number(g.hsn),"MAIO",number(g.maio));
         grid(44,"Speech Codec DL",g.speech==null?NA:EmGsmScan.codec(g.speech.dl),"Speech Codec UL",g.speech==null?NA:EmGsmScan.codec(g.speech.ul));
-        grid(44,"TSC",number(g.tsc));
+        grid(44,"TSC",number(g.tsc),"DTX DL",g.dtx==null?NA:g.dtx?"On":"Off");
         if(!g.call)note("Сейчас нет выделенного канала 2G");
     }
 

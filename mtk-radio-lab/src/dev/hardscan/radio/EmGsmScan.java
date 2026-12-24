@@ -21,10 +21,13 @@ final class EmGsmScan {
     private int pos,length;
     private final StringBuilder pending=new StringBuilder();
 
-    static final class Cell { int arfcn,bsic=-1,c1=RadioState.NONE,c2=RadioState.NONE;double dbm; }
+    /** shift: of the cell's frames against the serving cell, in eighths of a bit, 10000 a frame; −1 until the BSIC is read. */
+    static final class Cell { int arfcn,bsic=-1,ci=-1;long shift=-1;int c1=RadioState.NONE,c2=RadioState.NONE;double dbm; }
     static final class Meas {
         long at;
         int state,arfcn,bsic,band,ta=-1,txLevel=-1,txDbm=RadioState.NONE,qFull=-1,qSub=-1;
+        /** The network paused the downlink in silence; only on a dedicated channel. */
+        Boolean dtx;
         /** NaN until measured. */
         double full=Double.NaN,sub=Double.NaN,bcch=Double.NaN;
         int c1=RadioState.NONE,c2=RadioState.NONE;
@@ -93,6 +96,7 @@ final class EmGsmScan {
         if(u16(770)<=39)m.txDbm=u16(770);
         if(u8(767)<=7)m.qSub=u8(767);
         if(u8(768)<=7)m.qFull=u8(768);
+        if(m.dedicated()&&u8(772)==1&&u8(780)<=1)m.dtx=u8(780)==1;
         boolean idle=!m.dedicated(); // In a dedicated state C1 and C2 are not calculated: −1 and zeros in the frame.
         if(idle&&!Double.isNaN(m.sub)) { m.c1=criterion(78);m.c2=criterion(80); }
         int n=Math.min(32,u8(84));
@@ -102,6 +106,12 @@ final class EmGsmScan {
             Cell c=new Cell();
             c.arfcn=u16(86+2*i);c.dbm=v;
             if(u8(278+i)<=63)c.bsic=u8(278+i);
+            if(c.bsic>=0) {
+                long frames=u32(312+4*i),bits=u32(440+4*i);
+                if(u8(246+i)!=0&&frames>=0&&frames<HYPERFRAME&&bits>=0&&bits<FRAME)c.shift=frames*FRAME+bits;
+                int ci=u16(844+2*i);
+                if(ci>0&&ci<65535)c.ci=ci;
+            }
             if(idle&&c.bsic>=0) { c.c1=criterion(568+2*i);c.c2=criterion(632+2*i); }
             m.cells.add(c);
         }
@@ -117,10 +127,20 @@ final class EmGsmScan {
             Cell c=m.cells.get(i);
             b.append(i==0?"":",").append("{\"arfcn\":").append(c.arfcn).append(",\"dbm\":").append(c.dbm);
             if(c.bsic>=0)b.append(",\"bsic\":").append(c.bsic);
+            if(c.ci>=0)b.append(",\"cid\":").append(c.ci);
+            if(c.shift>=0)b.append(",\"shiftEighthBits\":").append(c.shift);
             if(c.c1!=RadioState.NONE)b.append(",\"c1\":").append(c.c1).append(",\"c2\":").append(c.c2);
             b.append('}');
         }
         b.append("]}\n");
+    }
+    /** A TDMA frame is 1250 bits; the frame number runs 26·51·2048. */
+    static final int FRAME=10000,HYPERFRAME=2715648;
+    /** "+5 к., −0.2 бит": whole frames nearest to the shift and the rest. */
+    static String shift(long v) {
+        if(v>FRAME*(long)HYPERFRAME/2)v-=FRAME*(long)HYPERFRAME;
+        long frames=Math.floorDiv(v+FRAME/2,(long)FRAME);double bits=(v-frames*FRAME)/8.0;
+        return (frames<0?"−":"+")+Math.abs(frames)+" к., "+(bits<0?"−":"+")+String.format(java.util.Locale.ROOT,"%.1f",Math.abs(bits))+" бит";
     }
     /** C1 and C2 in quarter dB: the serving cell at −65 dBm gives 160, NSG shows 40; all ones = not calculated. */
     private int criterion(int o) { int v=s16(o);return v==-1?RadioState.NONE:(int)Math.round(v/4.0); }

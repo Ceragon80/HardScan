@@ -1087,6 +1087,12 @@ final class ExpertLte {
                 row("Ожидание в буфере UL: ср. / макс.",wait);p.observation("pdcp_ul_wait",wait,y-8*d);
             }
         }
+        // The same of the whole uplink, from EM, when the record of the bearer does not come.
+        EmLteScan.Mac wait=events().mac(slot);
+        if((b==null||b.ulWait==RadioState.NONE)&&wait!=null&&wait.wait!=RadioState.NONE&&events().shown(wait.waitAt)) {
+            String v=timed(wait.wait+" / "+wait.waitMax+" мс",wait.waitAt);
+            row("Ожидание в буфере UL: ср. / макс.",v);p.observation("pdcp_ul_wait",v,y-8*d);
+        }
         IcdScan.UlGrant grant=s.ulGrant;
         if(grant!=null&&grant.at>=s.displaySince&&now-grant.at<=RadioState.STREAM_TIMEOUT&&grant.granted>0)
             row("Гранты UL: использовано",timed(share(100.0*grant.used/grant.granted)+" из "+grant.granted+" Б",grant.at));
@@ -1350,6 +1356,13 @@ final class ExpertLte {
             of(c,ModemCounters.HO_OK,ModemCounters.HO_FAIL),of(c,ModemCounters.TAU,ModemCounters.TAU_OK),of(c,ModemCounters.ATTACH,ModemCounters.ATTACH_OK)},null,42);
         grid(new String[]{"Auth всего/ОК","CSFB успех/сбой","Потери LTE"},new String[]{
             of(c,ModemCounters.AUTH,ModemCounters.AUTH_OK),of(c,ModemCounters.CSFB_OK,ModemCounters.CSFB_FAIL),count(c,ModemCounters.LTE_LOST)},null,42);
+        EmLteScan.Mac mac=events().mac(slot);
+        if(mac!=null&&mac.accesses!=null&&mac.accesses[0]>0) {
+            int[] n=mac.accesses;
+            legend("Случайный доступ · с начала записи, по счётчикам MAC");
+            row("Доступы: успешно / всего",n[1]+" / "+n[0]);
+            row("Преамбул отправлено / ответов RAR",n[2]+" / "+n[3]);
+        }
         if(s.mobility==null||s.mobility.isEmpty())return;
         legend("Мобильность · успешно / попыток · накоплено модемом");
         for(java.util.Map.Entry<Integer,int[]> e:s.mobility.entrySet()) {

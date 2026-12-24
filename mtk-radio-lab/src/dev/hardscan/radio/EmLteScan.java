@@ -333,8 +333,13 @@ final class EmLteScan {
         long handoverAt;
         /** SCell: configured to first activated; how long it last stayed active; activations since the start. */
         int scellDelay=RadioState.NONE,scellActive=RadioState.NONE,scellCount;
+        /** Random accesses since the start: begun, successful, preambles sent, answers got. */
+        int[] accesses;
+        /** Time in the uplink buffer, mean and greatest, ms. */
+        int wait=RadioState.NONE,waitMax;long waitAt;
         long scellDelayAt,scellActiveAt;
     }
+    private final int[][] accessBase=new int[2][];
     private final Mac[] mac=new Mac[2];
     private final java.util.List<java.util.ArrayDeque<int[]>> phich=java.util.Arrays.asList(new java.util.ArrayDeque<>(),new java.util.ArrayDeque<>());
     private final long[] hoStart={-1,-1}, scellSum={-1,-1}, scellOn={-1,-1};
@@ -348,6 +353,7 @@ final class EmLteScan {
         if(known) {
             a.handover=old.handover;a.handoverAt=old.handoverAt;a.scellDelay=old.scellDelay;a.scellDelayAt=old.scellDelayAt;
             a.scellActive=old.scellActive;a.scellActiveAt=old.scellActiveAt;a.scellCount=old.scellCount;a.srFailed=old.srFailed;
+            a.wait=old.wait;a.waitMax=old.waitMax;a.waitAt=old.waitAt;
         }
         java.util.ArrayDeque<int[]> q=phich.get(slot);
         int[] c={u32(3508),u32(3512),u32(3548),u32(3552),u32(3572),u32(3576),u32(3580),u32(3584),(int)now},last=q.peekLast();
@@ -357,6 +363,12 @@ final class EmLteScan {
         while(q.size()>2&&now-q.peekFirst()[8]>5000)q.removeFirst();
         int[] first=q.peekFirst();
         for(int k=0;k<4;k++) { a.phich[k]=c[k]-first[k];a.sr[k]=c[k+4]-first[k+4]; }
+        int[] ra={u32(3300),u32(3324),u32(3304),u32(3308)},base=accessBase[slot];
+        if(base==null||ra[0]<base[0]||ra[1]<base[1]||ra[2]<base[2]||ra[3]<base[3])base=accessBase[slot]=ra;
+        a.accesses=new int[4];
+        for(int k=0;k<4;k++)a.accesses[k]=ra[k]-base[k];
+        int mean=u32(3240),max=u32(3244);
+        if(u32(3252)>0&&mean>=0&&max>=mean&&max<=60000) { a.wait=mean;a.waitMax=max;a.waitAt=now; }
         a.srPeriod=frame[3263]&255;
         if(last!=null&&c[7]-last[7]>0&&c[7]-last[7]<1000)a.srFailed+=c[7]-last[7];
         if(q.size()>1)a.phichAt=now;

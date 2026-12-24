@@ -12,6 +12,7 @@ final class GsmView {
     boolean call;
     int arfcn=-1,bcch=-1,bsic=-1,band=-1,mcc=-1,mnc=-1,lac=-1,cid=-1,ta=-1,txDbm=RadioState.NONE;
     double rxlev=Double.NaN,ci=Double.NaN,full=Double.NaN,sub=Double.NaN;
+    Boolean dtx;
     int qFull=-1,qSub=-1,rlt=-1,rltMax=-1;
     List<EmGsmScan.Cell> cells=Collections.emptyList();
     EmGsmScan.Burst burst;
@@ -51,7 +52,7 @@ final class GsmView {
         }
         if(q!=null) {
             v.arfcn=v.bcch=q.arfcn;v.bsic=q.bsic;v.band=q.band;v.ta=q.ta;v.txDbm=q.txDbm;
-            v.full=q.full;v.sub=q.sub;v.qFull=q.qFull;v.qSub=q.qSub;
+            v.full=q.full;v.sub=q.sub;v.qFull=q.qFull;v.qSub=q.qSub;v.dtx=q.dtx;
             if(!Double.isNaN(q.sub))v.rxlev=q.sub;
             v.cells=new ArrayList<>();
             EmGsmScan.Cell s=new EmGsmScan.Cell();

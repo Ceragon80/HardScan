@@ -33,6 +33,15 @@ public final class GsmScreenTest {
         check(m.sub==-61.25&&m.full==-72.5&&m.bcch==-62.5&&m.qSub==0&&m.qFull==5,"levels in quarter dBm");
         check(m.ta==2&&m.txDbm==23&&m.txLevel==10&&m.cells.size()==3&&m.cells.get(2).bsic==-1,"power, advance, cells");
         check(m.c1==RadioState.NONE&&m.cells.get(1).c1==RadioState.NONE,"no C1 in a call");
+        check(m.dtx==null&&m.cells.get(1).ci==-1&&m.cells.get(1).shift==-1,"nothing claimed without the marks");
+        byte[] x=measured(274,6);
+        x[247]=7;put(x,316,4,4);put(x,444,9998,4);put(x,846,1234,2);x[772]=1;x[780]=1;
+        x[248]=7;put(x,320,9,4);put(x,848,77,2);
+        feed(s,x,5001);m=s.meas[1];
+        check(m.dtx&&m.cells.get(1).ci==1234&&"+5 к., −0.3 бит".equals(EmGsmScan.shift(m.cells.get(1).shift)),"neighbour "+EmGsmScan.shift(m.cells.get(1).shift));
+        check(m.cells.get(2).ci==-1&&m.cells.get(2).shift==-1,"no identity without the BSIC");
+        check("+0 к., −1.0 бит".equals(EmGsmScan.shift(EmGsmScan.HYPERFRAME*10000L-8))
+            &&"−5 к., +0.0 бит".equals(EmGsmScan.shift(EmGsmScan.HYPERFRAME*10000L-50000)),"a neighbour ahead of the serving cell");
         feed(s,measured(273,3),5000);
         check(s.meas[0].c2==RadioState.NONE&&s.meas[0].cells.get(1).c1==29&&s.meas[0].cells.get(1).c2==33&&s.meas[0].cells.get(2).c1==RadioState.NONE,"C1 and C2 while idle");
         byte[] b=measured(273,6);put(b,68,-1000,2);feed(s,b,5100);
