@@ -48,6 +48,13 @@ public final class MapTest {
         SiteBase.Import in=SiteBase.parse(utf(t));
         check(in.removed==3&&in.sectors.size()==3&&in.skipped==0,"dismantled "+in.removed+" "+in.sectors.size());
         check(!in.sectors.get(0).off&&in.sectors.get(1).off&&!in.sectors.get(2).off,"switched off");
+        // A status column decides alone; without one any cell of the row may say it.
+        String[][] rows={{"Работает","Демонтаж старой опоры"},{"Выключен (авария)",""},{"","выключен"},{"Демонтирована",""},{"не выключена",""}};
+        t="Имя БС;Широта;Долгота;Статус соты;Примечание\r\n";for(String[] r:rows)t+="A;55,1;37,2;"+r[0]+";"+r[1]+"\r\n";
+        SiteBase.Import own=SiteBase.parse(utf(t)),any=SiteBase.parse(utf(t.replace("Статус соты","Поле")));
+        check(own.removed==1&&own.sectors.size()==4&&own.columns.contains("Статус соты"),"status column "+own.removed);
+        check(!own.sectors.get(0).off&&own.sectors.get(1).off&&!own.sectors.get(2).off&&!own.sectors.get(3).off,"status column: off");
+        check(any.removed==2&&any.sectors.get(1).off,"no status column "+any.removed);
         SiteBase off=new SiteBase();off.set(in.sectors.subList(1,2));
         check(off.find("LTE",-1,SiteBase.NONE,1300,303,55,37)!=null&&off.find("LTE",1001*256+3,SiteBase.NONE,1300,303,55,37)!=null,"a switched off sector is found as any other");
         File f=File.createTempFile("sites",".csv");off.save(f);check(SiteBase.parse(java.nio.file.Files.readAllBytes(f.toPath())).sectors.get(0).off,"status is kept");f.delete();

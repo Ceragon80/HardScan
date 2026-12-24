@@ -217,8 +217,9 @@ final class SiteBase {
         {"lac"},
         {"address","адрес","siteaddress","адресплощадки","адресбс","адресобъекта","addr","улица","street","описание","описаниеплощадки","description","местоположение"},
         {"ncc"},{"bcc"},
-        {"населенныйпункт","населённыйпункт","нп","город","city","town","settlement"}};
-    private static final int LAT=0,LON=1,BOTH=2,SITE=3,SECTOR=4,AZ=5,BEAM=6,TECH=7,CHANNEL=8,PCI=9,BSIC=10,ENB=11,CELL=12,ECI=13,AREA=14,BAND=15,HEIGHT=16,PSC=17,RNC=18,UARFCN=19,ARFCN=20,LAC=21,ADDRESS=22,NCC=23,BCC=24,TOWN=25;
+        {"населенныйпункт","населённыйпункт","нп","город","city","town","settlement"},
+        {"статуссоты","статуссектора","статус","состояниесоты","состояниесектора","состояние","статусбс","cellstatus","sectorstatus","status","sitestatus"}};
+    private static final int LAT=0,LON=1,BOTH=2,SITE=3,SECTOR=4,AZ=5,BEAM=6,TECH=7,CHANNEL=8,PCI=9,BSIC=10,ENB=11,CELL=12,ECI=13,AREA=14,BAND=15,HEIGHT=16,PSC=17,RNC=18,UARFCN=19,ARFCN=20,LAC=21,ADDRESS=22,NCC=23,BCC=24,TOWN=25,STATUS=26;
     private static String plain(String s) { return s.toLowerCase(Locale.ROOT).replaceAll("\\(.*?\\)","").replaceAll("[^\\p{L}\\p{N}/]",""); }
     static int[] header(String[] row) {
         int[] at=new int[NAMES.length];Arrays.fill(at,-1);
@@ -230,8 +231,12 @@ final class SiteBase {
     }
     private static final java.util.regex.Pattern
         REMOVED=java.util.regex.Pattern.compile("(?iu)(^|.*[^\\p{L}])(?<!не )(демонтирован[аоы]?|демонтаж|dismantled|demounted)([^\\p{L}].*|$)"),
-        OFF=java.util.regex.Pattern.compile("(?iu)(выключен[аоы]?|отключен[аоы]?|отключён|выкл\\.?|off|switched off)");
-    /** The status has no fixed column: a cell of the row that says so is enough. */
+        OFF=java.util.regex.Pattern.compile("(?iu)(выключен[аоы]?|отключен[аоы]?|отключён|выкл\\.?|off|switched off)"),
+        OFF_PHRASE=java.util.regex.Pattern.compile("(?iu)(^|.*[^\\p{L}])(?<!не )(выключен[аоы]?|отключен[аоы]?|отключён|выкл|off)([^\\p{L}].*|$)");
+    /** A status column decides alone; without one, a cell of the row that says so is enough. */
+    private static boolean says(String[] r,int[] at,java.util.regex.Pattern p) {
+        return at[STATUS]<0?says(r,p):(p==OFF?OFF_PHRASE:p).matcher(get(r,at[STATUS]).replaceAll("\\s+"," ")).matches();
+    }
     private static boolean says(String[] r,java.util.regex.Pattern p) {
         for(String c:r) {
             int n=c.length();
@@ -250,7 +255,7 @@ final class SiteBase {
         private String prefix,area;
         Table(Import out,String hint) { this.out=out;this.hint=hint; }
         void row(String[] r) {
-            if(at!=null&&says(r,REMOVED)) { out.removed++;return; }
+            if(at!=null&&says(r,at,REMOVED)) { out.removed++;return; }
             if(at!=null) { Sector s=sector(r,at,prefix,area,hint);if(s==null)out.skipped++;else out.sectors.add(s);return; }
             if(seen++>=30||(at=header(r))==null)return;
             StringBuilder used=new StringBuilder(out.columns);
@@ -278,7 +283,7 @@ final class SiteBase {
     private static int whole(String s) { double d=number(s);return Double.isNaN(d)||d<0||d>Integer.MAX_VALUE||d!=Math.rint(d)?NONE:(int)d; }
     private static Sector sector(String[] r,int[] at,String channelName,String areaName,String hint) {
         Sector s=new Sector();
-        s.off=says(r,OFF);
+        s.off=says(r,at,OFF);
         s.lat=degrees(get(r,at[LAT]));s.lon=degrees(get(r,at[LON]));
         if(at[LAT]<0||at[LON]<0) {
             String[] c=get(r,at[BOTH]).split("[;\\s]+|,(?=\\s*-?\\d+\\.)");
