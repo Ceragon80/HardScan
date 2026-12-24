@@ -68,6 +68,7 @@ final class MapDraw {
         if(s.cell>=0)b.append("\nСота ").append(s.tech.equals("LTE")?(s.cell>>8)+"-"+(s.cell&255):s.tech.equals("3G")&&s.cell>65535?(s.cell>>16)+"-"+(s.cell&0xffff):""+s.cell);
         else if(s.enb>=0)b.append("\neNB ").append(s.enb);
         if(s.area!=NONE)b.append(s.tech.equals("2G")||s.tech.equals("3G")?" · LAC ":" · TAC ").append(s.area);
+        if(s.off)b.append("\nВыключен");
         if(!s.address.isEmpty())b.append("\n").append(s.address);
         return b.toString();
     }

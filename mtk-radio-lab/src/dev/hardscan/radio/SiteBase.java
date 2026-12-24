@@ -24,6 +24,8 @@ final class SiteBase {
         long cell=-1;
         /** eNB of LTE, also when the local cell is not given; −1 unknown. */
         long enb=-1;
+        /** Switched off by the word of the table: it stays on the map and is no guess for the serving cell. */
+        boolean off;
         String key() { return site+"|"+tech+"|"+channel+"|"+pci+"|"+cell+"|"+azimuth+"|"+lat+"|"+lon+"|"+name; }
     }
     static final class Match {
@@ -33,7 +35,7 @@ final class SiteBase {
         String by;
         double metres;
     }
-    static final class Import { final List<Sector> sectors=new ArrayList<>();int skipped;String columns=""; }
+    static final class Import { final List<Sector> sectors=new ArrayList<>();int skipped,removed;String columns=""; }
 
     /** By latitude, so that the ones on the screen are found at once. */
     private List<Sector> all=new ArrayList<>();
@@ -93,7 +95,7 @@ final class SiteBase {
         }
         // A sector with another number is another cell, however near it is.
         if(pci!=NONE&&channel!=NONE&&!Double.isNaN(lat)) {
-            Sector s=nearest(codes.get(tech+pci),lat,lon,FAR,x->x.channel==channel&&(cell<0||x.cell<0)&&(cell<0||!"LTE".equals(tech)||x.enb<0||x.enb==cell>>8));
+            Sector s=nearest(codes.get(tech+pci),lat,lon,FAR,x->!x.off&&x.channel==channel&&(cell<0||x.cell<0)&&(cell<0||!"LTE".equals(tech)||x.enb<0||x.enb==cell>>8));
             if(s!=null)return match(s,false,"2G".equals(tech)?"по ARFCN и BSIC, ближайшая":"3G".equals(tech)?"по UARFCN и PSC, ближайшая":"по каналу и PCI, ближайшая",lat,lon);
         }
         if(cell>=0&&"LTE".equals(tech)) {
@@ -157,7 +159,7 @@ final class SiteBase {
         if(head.contains("<kml"))return kml(text);
         Import r=new Import();
         csv(text,new Table(r,""));
-        if(r.sectors.isEmpty())throw new IOException(r.columns.isEmpty()?"Нет строки заголовков с широтой и долготой (lat, lon)":"Ни одной строки с координатами");
+        if(r.sectors.isEmpty())throw new IOException(r.columns.isEmpty()?"Нет строки заголовков с широтой и долготой (lat, lon)":r.removed>0?"Все строки со статусом «демонтирован»":"Ни одной строки с координатами");
         return r;
     }
     private static String decode(byte[] b) {
@@ -170,7 +172,9 @@ final class SiteBase {
     /** Row by row: all cells of a table of a whole region would not fit into the memory of the app. */
     private static void csv(String text,Table to) {
         int[] n=new int[3];String marks=";\t,";
-        for(int i=0,line=0;i<text.length()&&line<5;i++) { char c=text.charAt(i);if(c=='\n')line++;int k=marks.indexOf(c);if(k>=0)n[k]++; }
+        boolean inside=false;
+        // Marks within quotes belong to an address.
+        for(int i=0,line=0;i<text.length()&&line<5;i++) { char c=text.charAt(i);if(c=='"')inside=!inside;if(c=='\n')line++;int k=inside?-1:marks.indexOf(c);if(k>=0)n[k]++; }
         // Semicolons mean that commas are decimal points.
         char sep=n[1]>0&&n[1]>=n[0]?'\t':n[0]>0?';':',';
         List<String> row=new ArrayList<>();StringBuilder cell=new StringBuilder();boolean quoted=false;
@@ -224,6 +228,18 @@ final class SiteBase {
         }
         return at[LAT]>=0&&at[LON]>=0||at[BOTH]>=0?at:null;
     }
+    private static final java.util.regex.Pattern
+        REMOVED=java.util.regex.Pattern.compile("(?iu)(^|.*[^\\p{L}])(?<!не )(демонтирован[аоы]?|демонтаж|dismantled|demounted)([^\\p{L}].*|$)"),
+        OFF=java.util.regex.Pattern.compile("(?iu)(выключен[аоы]?|отключен[аоы]?|отключён|выкл\\.?|off|switched off)");
+    /** The status has no fixed column: a cell of the row that says so is enough. */
+    private static boolean says(String[] r,java.util.regex.Pattern p) {
+        for(String c:r) {
+            int n=c.length();
+            if(n<3||n>200||c.charAt(0)<'A')continue;
+            if(p==OFF?n<13&&p.matcher(c).matches():(c.contains("емонт")||c.contains("ЕМОНТ")||c.contains("mount")||c.contains("mantled"))&&p.matcher(c).matches())return true;
+        }
+        return false;
+    }
     /** Rows of one table; the header is looked for in the first 30. */
     private static final class Table {
         final Import out;
@@ -234,6 +250,7 @@ final class SiteBase {
         private String prefix,area;
         Table(Import out,String hint) { this.out=out;this.hint=hint; }
         void row(String[] r) {
+            if(at!=null&&says(r,REMOVED)) { out.removed++;return; }
             if(at!=null) { Sector s=sector(r,at,prefix,area,hint);if(s==null)out.skipped++;else out.sectors.add(s);return; }
             if(seen++>=30||(at=header(r))==null)return;
             StringBuilder used=new StringBuilder(out.columns);
@@ -261,6 +278,7 @@ final class SiteBase {
     private static int whole(String s) { double d=number(s);return Double.isNaN(d)||d<0||d>Integer.MAX_VALUE||d!=Math.rint(d)?NONE:(int)d; }
     private static Sector sector(String[] r,int[] at,String channelName,String areaName,String hint) {
         Sector s=new Sector();
+        s.off=says(r,OFF);
         s.lat=degrees(get(r,at[LAT]));s.lon=degrees(get(r,at[LON]));
         if(at[LAT]<0||at[LON]<0) {
             String[] c=get(r,at[BOTH]).split("[;\\s]+|,(?=\\s*-?\\d+\\.)");
@@ -426,7 +444,7 @@ final class SiteBase {
     }
 
     // ---------- the file of the app ----------
-    static final String HEADER="site,sector,tech,band,lat,lon,azimuth,beamwidth,height,channel,pci,bsic,enb,eci,tac,address";
+    static final String HEADER="site,sector,tech,band,lat,lon,azimuth,beamwidth,height,channel,pci,bsic,enb,eci,tac,address,status";
     /** Two invented sites as a sample of the format. */
     static final String SAMPLE="\ufeffsite;sector;tech;band;lat;lon;azimuth;beamwidth;height;earfcn;pci;bsic;enb;cellid;tac;address\n"
         +"Пример-1;1;LTE;B3;55.000000;37.000000;0;65;30;1300;101;;1001;1;100;г. Город, ул. Примерная, 1\nПример-1;2;LTE;B3;55.000000;37.000000;120;65;30;1300;102;;1001;2;100;г. Город, ул. Примерная, 1\n"
@@ -438,7 +456,7 @@ final class SiteBase {
             w.write(HEADER+"\n");
             for(Sector s:all)w.write(quote(s.site)+","+quote(s.name)+","+(s.tech.isEmpty()?"":s.tech)+","+quote(s.band)+","+s.lat+","+s.lon+","+num(s.azimuth)+","+num(s.beam)+","+num(s.height)
                 +","+num(s.channel)+","+("2G".equals(s.tech)?"":num(s.pci))+","+("2G".equals(s.tech)&&s.pci!=NONE?Integer.toString(s.pci,8):"")
-                +","+(s.enb<0?"":""+s.enb)+","+(s.cell<0?"":""+s.cell)+","+num(s.area)+","+quote(s.address)+"\n");
+                +","+(s.enb<0?"":""+s.enb)+","+(s.cell<0?"":""+s.cell)+","+num(s.area)+","+quote(s.address)+","+(s.off?"выключен":"")+"\n");
         }
         if(!t.renameTo(f))throw new IOException("База не сохранена");
     }

@@ -213,9 +213,9 @@ final class MapPage extends FrameLayout {
                 if(code==ADD&&siteFile().isFile())try(InputStream old=new FileInputStream(siteFile())) { all.addAll(SiteBase.read(old).sectors); }
                 all.addAll(r.sectors);
                 SiteBase base=new SiteBase();base.set(all);base.save(siteFile());
-                int ids=0,codes=0,az=0,where=0;TreeMap<String,Integer> kinds=new TreeMap<>();
-                for(SiteBase.Sector s:r.sectors) { kinds.merge(s.tech.isEmpty()?"без стандарта":s.tech.equals("LTE")?"4G":s.tech.equals("NR")?"5G":s.tech,1,Integer::sum);if(!s.address.isEmpty())where++;if(s.cell>=0)ids++;if(s.channel!=RadioState.NONE&&s.pci!=RadioState.NONE)codes++;if(!Double.isNaN(s.azimuth))az++; }
-                String text="Прочитано строк: "+r.sectors.size()+(r.skipped>0?", пропущено без координат: "+r.skipped:"")+"\nВ базе площадок: "+base.sites()+", секторов: "+base.size()
+                int ids=0,codes=0,az=0,where=0,off=0;TreeMap<String,Integer> kinds=new TreeMap<>();
+                for(SiteBase.Sector s:r.sectors) { kinds.merge(s.tech.isEmpty()?"без стандарта":s.tech.equals("LTE")?"4G":s.tech.equals("NR")?"5G":s.tech,1,Integer::sum);if(!s.address.isEmpty())where++;if(s.off)off++;if(s.cell>=0)ids++;if(s.channel!=RadioState.NONE&&s.pci!=RadioState.NONE)codes++;if(!Double.isNaN(s.azimuth))az++; }
+                String text="Прочитано строк: "+r.sectors.size()+(r.skipped>0?", пропущено без координат: "+r.skipped:"")+(r.removed>0?"\nДемонтированных исключено: "+r.removed:"")+(off>0?"\nВыключенных: "+off:"")+"\nВ базе площадок: "+base.sites()+", секторов: "+base.size()
                     +"\n\n"+kinds.toString().replaceAll("[{}]","").replace("="," — ")+"\nС адресом: "+where+"\nС азимутом: "+az+"\nС номером соты: "+ids+"\nС каналом и PCI (PSC, BSIC): "+codes+"\n\nКолонки: "+r.columns
                     +(ids==0&&codes==0?"\n\nСтанцию, на которой телефон, определить нельзя: нужны номер соты (eNB и CellID, ECI) или канал с PCI.":"");
                 post(()->{ draw.sites=base;draw.showSites=true;prefs.edit().putBoolean(SITES,true).apply();sheet.invalidate();

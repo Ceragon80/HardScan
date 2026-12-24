@@ -40,6 +40,17 @@ public final class MapTest {
             check(station(base,at("3G",(9L<<16)+12346,12,10700,205),55,37).startsWith("BS_Test · сектор 2"),"report 3G line");
             check(station(base,at("2G",501,12,60,21),Double.NaN,Double.NaN).startsWith("BS_Test · сектор 1"),"report 2G line");
         }
+        String t=String.join(";",REPORT)+";Статус\r\n";String[] base={"№ сектора","1","CellID","3","eNodeB_ID","1001","Диапазон","LTE1800","ARFCN/BCCH","1300","SC/PCI","303"};
+        for(String status:new String[]{"Работает","Демонтирован","выключен","ДЕМОНТИРОВАНА","Сектор демонтирован 01.02.2020","не демонтирован"}) {
+            List<String> l=new ArrayList<>(Arrays.asList(place));l.addAll(Arrays.asList(base));l.set(1,"BS "+status.length());
+            t+=row(l.toArray(new String[0])).trim()+";"+status+"\r\n";
+        }
+        SiteBase.Import in=SiteBase.parse(utf(t));
+        check(in.removed==3&&in.sectors.size()==3&&in.skipped==0,"dismantled "+in.removed+" "+in.sectors.size());
+        check(!in.sectors.get(0).off&&in.sectors.get(1).off&&!in.sectors.get(2).off,"switched off");
+        SiteBase off=new SiteBase();off.set(in.sectors.subList(1,2));
+        check(off.find("LTE",-1,SiteBase.NONE,1300,303,55,37)==null&&off.find("LTE",1001*256+3,SiteBase.NONE,1300,303,55,37)!=null,"a switched off sector is no guess");
+        File f=File.createTempFile("sites",".csv");off.save(f);check(SiteBase.parse(java.nio.file.Files.readAllBytes(f.toPath())).sectors.get(0).off,"status is kept");f.delete();
         near(SiteBase.degrees("55°30'36\""),55.51,1e-9,"degrees");near(SiteBase.degrees("37° 15,0' в.д."),37.25,1e-9,"минуты");
         check(Double.isNaN(SiteBase.degrees("нет")),"no degrees");
     }
