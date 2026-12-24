@@ -115,6 +115,7 @@ final class FaultLog {
                     if(c==null) {
                         c=open[slot]=new Case();
                         c.at=e.at;c.kind=kind;c.clock=e.clock;c.wallMs=System.currentTimeMillis()-Math.max(0,s.nowMs-e.at);
+                        while(done.get(slot).containsKey(c.wallMs+"/"+slot))c.wallMs++; // The time is the key of a card.
                         for(Sample q:samples.get(slot))if(q.at<=e.at&&e.at-q.at<=BEFORE)c.before.add(q);
                         for(Object[] q:trace.get(slot))if(s.nowMs-(Long)q[0]<=BEFORE)c.lines.add((Line)q[1]);
                     }
