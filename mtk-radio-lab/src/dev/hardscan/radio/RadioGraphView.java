@@ -24,7 +24,7 @@ final class RadioGraphView extends View implements GraphPainter {
     private int slot;
     private boolean carriers;
     private int expert=-1;
-    /** Which set of pages: GsmSwitch.LTE, GSM or NR. */
+    /** Which set of pages: GsmSwitch.LTE, GSM, UMTS or NR. */
     private int set;
     private boolean resetScroll;
     private OverviewHistory overview = new OverviewHistory();
@@ -101,7 +101,7 @@ final class RadioGraphView extends View implements GraphPainter {
     }
 
     private float page(float width,float screen) {
-        return expert>=0&&set==GsmSwitch.NR?ExpertNr.draw(this,snap,slot,expert,width,density,screen):expert>=0&&set==GsmSwitch.GSM?ExpertGsm.draw(this,snap,slot,expert,width,density,screen):expert>=0?ExpertLte.draw(this,snap,overview,slot,expert,width,density,screen)
+        return expert>=0&&set==GsmSwitch.UMTS?ExpertUmts.draw(this,snap,slot,expert,width,density,screen):expert>=0&&set==GsmSwitch.NR?ExpertNr.draw(this,snap,slot,expert,width,density,screen):expert>=0&&set==GsmSwitch.GSM?ExpertGsm.draw(this,snap,slot,expert,width,density,screen):expert>=0?ExpertLte.draw(this,snap,overview,slot,expert,width,density,screen)
             :RadioGraph.draw(this,snap,width,density,hint,slot,carriers,overview);
     }
 
@@ -173,7 +173,7 @@ final class RadioGraphView extends View implements GraphPainter {
     private void writeScreen(ScreenAudit audit) {
         try {
             RadioState.Sim sim=snap.sims[slot];
-            JSONObject meta=new JSONObject().put("sim",slot+1).put("pane",expert>=0?set==GsmSwitch.NR?"nr_"+ExpertNr.KEYS[expert]:set==GsmSwitch.GSM?"gsm_"+ExpertGsm.KEYS[expert]:"lte_"+ExpertLte.KEYS[expert]:carriers?"carriers":"overview")
+            JSONObject meta=new JSONObject().put("sim",slot+1).put("pane",expert>=0?set==GsmSwitch.UMTS?"umts_"+ExpertUmts.KEYS[expert]:set==GsmSwitch.NR?"nr_"+ExpertNr.KEYS[expert]:set==GsmSwitch.GSM?"gsm_"+ExpertGsm.KEYS[expert]:"lte_"+ExpertLte.KEYS[expert]:carriers?"carriers":"overview")
                 .put("source",source).put("values",displayed);
             if(sim.earfcn>=0) meta.put("earfcn",sim.earfcn);
             if(sim.pci>=0) meta.put("pci",sim.pci);

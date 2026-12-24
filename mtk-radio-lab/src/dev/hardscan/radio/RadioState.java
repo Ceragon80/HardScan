@@ -120,6 +120,8 @@ final class RadioState {
         int rxlev = NONE, rxqual = NONE, ci = NONE, c1 = NONE;
         /** The 2G pages; null while the SIM is not in 2G or the source is Android. */
         GsmView gsm;
+        /** The 3G pages; null while the SIM is not in 3G or the source is Android. */
+        UmtsView umts;
         String codec, ta, lastTa, accessTa, taDiagnostic;
         long taAt, lastTaAt, accessTaAt, emMacTaAt;
         int emMacTa = NONE;
@@ -160,6 +162,7 @@ final class RadioState {
 
         boolean lte() { return "LTE".equals(tech); }
         boolean gsm() { return "2G".equals(tech); }
+        boolean umts() { return "3G".equals(tech); }
         /** Standalone 5G: with an LTE anchor the SIM stays in LTE. */
         boolean nr() { return "NR".equals(tech); }
         /** LTE, NR and 3G share the RSRP/RSRQ/SINR fields (RSCP and Ec/No in 3G). */
@@ -175,6 +178,8 @@ final class RadioState {
         boolean lte;
         /** 2G chart: RxLev, C/I, RxQual, transmit power; NaN when not measured. */
         final double[] gsm = {Double.NaN,Double.NaN,Double.NaN,Double.NaN};
+        /** 3G chart: RSSI, RSCP, RSCP of two neighbours, transmit power. */
+        final double[] umts = {Double.NaN,Double.NaN,Double.NaN,Double.NaN,Double.NaN};
         /** 5G chart: SS-RSRP, SS-RSRQ, SS-SINR. */
         final double[] nr = {Double.NaN,Double.NaN,Double.NaN};
         final int[] rf = {NONE,NONE,NONE,NONE,NONE,NONE,NONE,NONE,NONE}; // RSRP/S1, RSSI/S1, SINR/S1, PUSCH, RSRP Rx1−Rx0/S1
@@ -204,6 +209,16 @@ final class RadioState {
                 gsm[1]=g!=null&&!Double.isNaN(g.ci)?g.ci:m.ci==NONE?Double.NaN:m.ci;
                 gsm[2]=g!=null&&g.qSub>=0?g.qSub:m.rxqual==NONE?Double.NaN:m.rxqual;
                 gsm[3]=g==null||g.txDbm==NONE?Double.NaN:g.txDbm;
+            }
+            if(m.umts()) {
+                umts[0]=m.rssi==NONE?Double.NaN:m.rssi;
+                EmUmtsScan.Cell c=m.umts==null?null:m.umts.cell;
+                umts[1]=c!=null?c.rscp:m.rsrp==NONE?Double.NaN:m.rsrp;
+                if(c!=null) {
+                    int k=0;
+                    for(EmUmtsScan.Near q:c.cells)if((q.psc!=c.psc||q.uarfcn!=c.uarfcn)&&k<2)umts[2+k++]=q.rscp;
+                    if(c.txDbm!=NONE)umts[4]=c.txDbm;
+                }
             }
             if(!lte)return;
             rf[0]=validRf(m.rsrp); rf[2]=validRf(m.rssi); rf[4]=validRf(m.sinr);
@@ -315,6 +330,7 @@ final class RadioState {
             }
             EmGsmScan.Meas two = cells.emGsm.meas[slot];
             if (m.empty() && two != null && EmGsmScan.fresh(two.at, nowMs)) m.tech = "2G";
+            m = umts(s, m, cells, slot, nowMs, callHere);
             if (m.gsm()) gsm(m, cells, slot, nowMs);
             if (m.lte()) {
                 m.rxRsrq=cells.pcellRsrq(m,slot,nowMs);
@@ -369,6 +385,35 @@ final class RadioState {
         if (second) lastPointMs = nowMs;
         latest = s;
         return s;
+    }
+
+    /** The SIM in 3G, when its engineering frames are the newest of all networks; else the same SIM as before. */
+    private static Sim umts(Snap s, Sim m, L1CellScan cells, int slot, long nowMs, boolean gsmCall) {
+        EmUmtsScan.Cell c = cells.emUmts.serving(slot, nowMs);
+        int act = cells.mipc.registeredAct(slot);
+        if (c == null) { if (!m.empty() || act < 8 || act >= 0x1000) return m; }
+        else if (m.lte()) {
+            NeighborScan.Cell sc = cells.meas.servingCell(slot, nowMs);
+            if (Math.max(m.pcellMs, sc == null ? 0 : sc.ms) >= c.at) return m;
+        } else if (m.gsm()) {
+            EmGsmScan.Meas two = cells.emGsm.meas[slot];
+            if (gsmCall || Math.max(cells.gsmIdle.lastMs(slot), two == null ? 0 : two.at) >= c.at) return m;
+        }
+        m = s.sims[slot] = new Sim();
+        m.slot = slot;
+        m.data = slot == s.dataSlot;
+        m.tech = "3G";
+        cells.icd.rates(m, slot, nowMs);
+        UmtsView v = m.umts = UmtsView.capture(cells, slot, nowMs);
+        m.rrc = v.rrc;
+        if (c == null) return m;
+        m.earfcn = c.uarfcn; m.pci = c.psc;
+        m.rsrp = (int) Math.round(c.rscp); m.rsrq = (int) Math.round(c.ecno);
+        m.rssi = c.rssi; m.txDbm = c.txDbm;
+        m.band = c.band != NONE ? c.band : UmtsView.band(c.uarfcn);
+        if (c.cid >= 0 && c.lac != NONE) m.cell = "LAC " + c.lac + " · CID " + c.cid;
+        if (c.mcc != NONE) { m.networkCode = String.format(java.util.Locale.ROOT, "%03d %02d", c.mcc, c.mnc); m.plmn = operator(c.mcc, c.mnc); }
+        return m;
     }
 
     private static void gsm(Sim m, L1CellScan cells, int slot, long nowMs) {
@@ -434,6 +479,7 @@ final class RadioState {
             if (ch >= 512 && ch <= 885) return 1805.2 + 0.2 * (ch - 512);
             return Double.NaN;
         }
+        if ("3G".equals(tech)) return ExpertUmts.dl(ch);
         if (!"LTE".equals(tech)) return Double.NaN;
         double[] b = lteBand(ch);
         return b == null ? Double.NaN : b[3] + 0.1 * (ch - b[1]);

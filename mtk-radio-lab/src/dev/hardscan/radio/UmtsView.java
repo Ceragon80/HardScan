@@ -1,0 +1,37 @@
+package dev.hardscan.radio;
+
+import java.util.Collections;
+import java.util.List;
+
+/** Everything the 3G pages show of one SIM, taken together at one moment. */
+final class UmtsView {
+    EmUmtsScan.Cell cell;
+    EmUmtsScan.Broadcast broadcast;
+    EmUmtsScan.Antennas antennas;
+    String rrc;
+    UmtsRrc.State messages=new UmtsRrc.State();
+    List<UmtsRrc.Session> sessions=Collections.emptyList();
+    List<LteSignal> signals=Collections.emptyList();
+
+    static UmtsView capture(L1CellScan cells,int slot,long now) {
+        UmtsView v=new UmtsView();
+        v.cell=cells.emUmts.serving(slot,now);
+        v.broadcast=cells.emUmts.broadcast(slot);
+        if(v.cell!=null&&v.cell.dch)v.antennas=cells.emUmts.antennas(slot,now);
+        v.messages=cells.ota.umts.state(slot);
+        v.rrc=cells.emUmts.state(slot);
+        if(v.rrc==null&&v.cell!=null&&v.cell.dch)v.rrc="CELL_DCH"; // The code comes on a change only.
+        if(v.rrc==null)v.rrc=v.messages.rrc; // A paging state is named by the message that ordered it.
+        v.sessions=cells.ota.umts.sessions(slot);
+        EmGsmScan.Pdp p=cells.emGsm.pdp[slot];
+        if(v.sessions.isEmpty()&&p!=null) {
+            UmtsRrc.Session s=new UmtsRrc.Session();
+            s.nsapi=5;s.apn=p.apn;s.ip=p.ip;s.state="Active";
+            v.sessions=Collections.singletonList(s);
+        }
+        v.signals=cells.ota.umts.signals(slot);
+        return v;
+    }
+    /** Band of a downlink channel, TS 25.101; the numbers of the bands do not overlap here. */
+    static int band(int uarfcn) { return uarfcn>=10562&&uarfcn<=10838?1:uarfcn>=2937&&uarfcn<=3088?8:uarfcn>=1162&&uarfcn<=1513?3:RadioState.NONE; }
+}

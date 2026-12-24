@@ -102,6 +102,8 @@ final class RrcTree {
     static volatile RrcTree shared;
     /** The same for the messages of 5G (TS 38.331): assets/nr_rrc.bin, tools/nr_rrc_schema.py. */
     static volatile RrcTree nr;
+    /** The same for the messages of 3G (TS 25.331): assets/umts_rrc.bin, tools/umts_rrc_schema.py. */
+    static volatile RrcTree umts;
 
     /** "1,3,7,…,66" of UE-EUTRA-Capability, or null. A band above 64 is written as 64 with its number in the v9e0 list. */
     String bands(byte[] capability) { return bandsOf(whole(0x2c4,capability)); }

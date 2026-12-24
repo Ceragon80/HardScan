@@ -84,7 +84,7 @@ public final class GsmScreenTest {
         w.update(snap("LTE",false,"LTE",false));check(w.slot==1,"no second return");
         check(!w.update(snap("2G",false,"LTE",false))&&w.slot==1,"idle 2G of the other SIM does not take the screen");
         check(w.update(snap("LTE",false,"2G",false))&&w.set==GsmSwitch.GSM,"the shown SIM moves to 2G without a call");
-        w.pages(GsmSwitch.LTE);check(!w.update(snap("LTE",false,"2G",false))&&w.set==GsmSwitch.LTE,"LTE page picked by hand");
+        w.pages(GsmSwitch.LTE);check(!w.update(snap("LTE",false,"2G",false))&&w.set==GsmSwitch.GSM&&!w.offers(GsmSwitch.LTE)&&!w.offers(GsmSwitch.UMTS),"no LTE pages in 2G");
         w.update(snap("LTE",false,"LTE",false));
         check(w.update(snap("LTE",false,"2G",false))&&w.set==GsmSwitch.GSM,"next time by itself again");
         w.pages(GsmSwitch.GSM);check(w.update(snap("LTE",false,"LTE",false))&&w.set==GsmSwitch.LTE,"leaves 2G");

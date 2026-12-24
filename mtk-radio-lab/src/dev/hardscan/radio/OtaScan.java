@@ -27,6 +27,7 @@ final class OtaScan {
     /** The SIM on the dedicated 2G channel when proven, else -1: RR of both SIMs uses the address of the first one there. */
     int gsmSlot = -1;
     GsmIdleScan gsmIdle;
+    final UmtsRrc umts = new UmtsRrc();
     @SuppressWarnings("unchecked")
     private final ArrayDeque<LteSignal>[] expertGsmSignal = new ArrayDeque[]{new ArrayDeque<>(), new ArrayDeque<>()};
     @SuppressWarnings("unchecked")
@@ -207,7 +208,7 @@ final class OtaScan {
         int type = u32(r, m + 6), n = u16(r, m + 10), d = m + 12;
         if (n <= 0 || d + n > len) return;
         int module = u16(r, 14);
-        String ch = NrScan.accepts(type) ? NrScan.channel(type) : channel(type);
+        String ch = NrScan.accepts(type) ? NrScan.channel(type) : UmtsRrc.accepts(type) ? UmtsRrc.channel(type) : channel(type);
         if (ch == null) return;
         // The same message is often traced twice in a row by two trace points: keep one
         int hash = java.util.Arrays.hashCode(java.util.Arrays.copyOfRange(r, d, d + n)) * 31 + type * 7 + module;
@@ -221,7 +222,13 @@ final class OtaScan {
             pending.append("{\"source\":\"%SRC%.ota\",").append(nr.message(type, java.util.Arrays.copyOfRange(r, d, d + n), slot, module, nowMs)).append("}\n");
             return;
         }
+        if (UmtsRrc.accepts(type)) {
+            if (firstMs < 0) firstMs = nowMs;
+            umts(type, java.util.Arrays.copyOfRange(r, d, d + n), slot, module, nowMs);
+            return;
+        }
         boolean lte = type >= 0x2bc && type <= 0x2c4;
+        if (lte || type == 0xc8 || type == 0xc9 || type >= 0x1f4 && type <= 0x1f7) in3g[slot] = false;
         int earfcn = -1, pci = -1;
         if (lte) {
             // Cell of the message: u32 EARFCN and u16 PCI among the arguments before the array.
@@ -495,8 +502,10 @@ final class OtaScan {
         if (cause != null) { extra += ",\"cause\":\"" + cause + "\""; eventText = name + ": " + cause; }
         if (eventText != null && events != null) events.add(nowMs, slot, eventText);
         if (events != null && (lte && expertRrcModule(module) || type == 0x321 && expertNasModule(module))) events.lte.message(nowMs, slot, name, cause);
+        if (type == 0x1a2) umts.session(slot, java.util.Arrays.copyOfRange(r, d, d + n));
         if (events != null && slot >= 0 && slot < 2 && (type == 0x1f4 || type == 0x1a2 || type >= 0x191 && type <= 0x194))
-            events.lte.gsm(nowMs, type == 0x1f4 && gsmSlot >= 0 ? gsmSlot : slot, name, cause != null ? cause : detail);
+            if (type != 0x1f4 && in3g[slot]) events.lte.umts(nowMs, slot, name, cause != null ? cause : detail);
+            else events.lte.gsm(nowMs, type == 0x1f4 && gsmSlot >= 0 ? gsmSlot : slot, name, cause != null ? cause : detail);
         boolean broadcast = type == 0x2bc || type == 0x2bd || type == 0x1f5;
         pending.append("{\"source\":\"%SRC%.ota\",\"sim\":").append(slot + 1).append(",\"ch\":\"").append(ch).append("\",\"dir\":\"")
             .append(ul ? "ul" : "dl").append("\",\"msg\":\"").append(name).append("\",\"type\":\"0x").append(Integer.toHexString(type))
@@ -542,7 +551,7 @@ final class OtaScan {
      *  ESM: bearers of SIM2's VoLTE calls (MegaFon APN, QCI 1) came from 0x132 in 1796811252820 / 1796834235003, so 0x131
      *  is taken as SIM1 (not seen yet: SIM1 has no VoLTE). */
     private static final int[] BASES = {0x2d6, 0x2d8, 0x2da, 0x2de, 0x14f, 0x161, 0x133, 0x111, 0x122, 0x131,
-        0x37e, 0x380, 0x382, 0x388, 0x38a, 0x167, 0x169};   // 5G by the table of the firmware: NRRC, its SCG, background and SI parts, VGSM, VGMM
+        0x37e, 0x380, 0x382, 0x388, 0x38a, 0x167, 0x169, 0xb1, 0xa9};   // the last two: RRC of 3G and its broadcast;    // 5G by the table of the firmware: NRRC, its SCG, background and SI parts, VGSM, VGMM
 
     private static boolean expertRrcModule(int module) {
         return module >= 0x2d6 && module <= 0x2db || module == 0x2de || module == 0x2df;
@@ -752,7 +761,28 @@ final class OtaScan {
         synchronized (recent) { return new java.util.ArrayList<>(expertGsmSignal[slot]); }
     }
 
+    /** The last RRC message of the SIM was of 3G: the mobility management messages belong there. */
+    private final boolean[] in3g = new boolean[2];
+    private void umts(int type, byte[] b, int slot, int module, long nowMs) {
+        String name = UmtsRrc.name(type, b), tree = RrcTree.umts == null ? null : RrcTree.umts.text(type, b), detail = umts.message(slot, type, name, tree);
+        boolean ul = UmtsRrc.uplink(type);
+        in3g[slot] = true;
+        pending.append("{\"source\":\"%SRC%.ota\",\"sim\":").append(slot + 1).append(",\"rat\":\"3G\",\"ch\":\"").append(UmtsRrc.channel(type)).append("\",\"dir\":\"")
+            .append(ul ? "ul" : "dl").append("\",\"msg\":\"").append(name).append("\",\"type\":\"0x").append(Integer.toHexString(type))
+            .append("\",\"module\":\"0x").append(Integer.toHexString(module)).append("\",\"len\":").append(b.length);
+        if (detail != null) pending.append(",\"info\":\"").append(detail).append('"').append(umts.json(slot));
+        pending.append(",\"elapsedMs\":").append(nowMs).append("}\n");
+        if (type == UmtsRrc.PCCH) return;           // Every paging occasion: it would push out the rest.
+        synchronized (recent) {
+            umts.signal(slot, new LteSignal(name, expertClock.format(new java.util.Date()), ul, type, -1, -1, detail, b));
+            recent.addLast(String.format(Locale.ROOT, "%6.1f с SIM%d %s 3G %s", (nowMs - firstMs) / 1000.0, slot + 1, ul ? "↑" : "↓", name) + (detail == null ? "" : " · " + detail));
+            while (recent.size() > HISTORY) recent.removeFirst();
+        }
+        if (events != null) events.lte.umts(nowMs, slot, name, detail);
+    }
+
     private void gsmSignal(int slot, LteSignal m) {
+        if ("MM".equals(m.layer()) || "SM".equals(m.layer()) || "CC".equals(m.layer())) umts.signal(slot, m); // The same layers serve 3G.
         expertGsmSignal[slot].addFirst(m);
         while (expertGsmSignal[slot].size() > 200) expertGsmSignal[slot].removeLast();
         if (!"RMAC".equals(m.layer())) return;

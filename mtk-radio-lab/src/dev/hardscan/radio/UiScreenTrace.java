@@ -80,6 +80,7 @@ final class UiScreenTrace {
 
     private static boolean expertPane(String pane) {
         for(String page:ExpertGsm.KEYS)if(pane.equals("gsm_"+page))return true;
+        for(String page:ExpertUmts.KEYS)if(pane.equals("umts_"+page))return true;
         for(String page:ExpertNr.KEYS)if(pane.equals("nr_"+page))return true;
         for(String page:ExpertLte.KEYS)if(pane.equals("lte_"+page))return true;
         return false;

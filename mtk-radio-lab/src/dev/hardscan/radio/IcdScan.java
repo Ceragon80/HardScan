@@ -1857,6 +1857,12 @@ final class IcdScan {
 
     private final long[] unassignedSince = new long[2];
 
+    /** IP throughput; the record is the same in every network. */
+    void rates(RadioState.Sim m, int slot, long nowMs) {
+        if (fresh(dlMs[slot], nowMs)) m.dlMbps = dlBps[slot] / 1e6;
+        if (fresh(ulMs[slot], nowMs)) m.ulMbps = ulBps[slot] / 1e6;
+    }
+
     void fill(RadioState.Sim m, int slot, long nowMs) {
         long after = Math.max(screenSince, Math.max(displayReset[slot], unassignedSince[slot]));
         for (int index = 0; index < dlStat[slot].length; index++) {
@@ -2064,8 +2070,7 @@ final class IcdScan {
             List<MeasCell> rep0 = reports[slot].get(0);
             if (rep0 != null) for (MeasCell c : rep0) if (fresh(c.seen, nowMs) && c.kind.equals("serving")) { m.earfcn = c.earfcn; m.pci = c.pci; break; }
         }
-        if (fresh(dlMs[slot], nowMs)) m.dlMbps = dlBps[slot] / 1e6;
-        if (fresh(ulMs[slot], nowMs)) m.ulMbps = ulBps[slot] / 1e6;
+        rates(m, slot, nowMs);
         if (reportMs[slot] != 0 && nowMs - reportMs[slot] <= FRESH_MS) {
             List<MeasCell> best = new ArrayList<>();
             java.util.Set<String> seen = new java.util.HashSet<>();

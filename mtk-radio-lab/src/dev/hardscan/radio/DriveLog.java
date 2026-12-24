@@ -72,7 +72,7 @@ final class DriveLog {
                     if(p.channel==NONE)p.channel=c.arfcn;if(p.pci==NONE)p.pci=c.pci;
                     if(c.band!=NONE)p.band="n"+c.band;
                 } else identity(p,s.cell,"NCI (\\d+) · TAC (\\d+)",1,2);
-            } else identity(p,s.cell,"LAC (\\d+) · CID (\\d+)",2,1);
+            } else { identity(p,s.cell,"LAC (\\d+) · CID (\\d+)",2,1);int b=s.band!=NONE?s.band:UmtsView.band(s.earfcn);if(b!=NONE)p.band="B"+b; }
             // The floor of the scale: the cell was not measured.
             if(s.rsrp!=NONE&&s.rsrp>-140&&s.rsrp<0) { put(p,LEVEL,s.rsrp);put(p,QUALITY,value(s.rsrq));put(p,SINR,Math.abs(value(s.sinr))==255?Double.NaN:value(s.sinr)); }
         }

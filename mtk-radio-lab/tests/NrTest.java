@@ -146,9 +146,14 @@ public final class NrTest {
         check(!w.update(snap("LTE","LTE"))&&w.set==GsmSwitch.LTE,"LTE");
         check(w.update(snap("NR","LTE"))&&w.set==GsmSwitch.NR,"5G by itself");
         check(!w.update(snap(null,"LTE"))&&w.set==GsmSwitch.NR,"a pause");
-        w.pages(GsmSwitch.LTE);check(!w.update(snap("NR","LTE"))&&w.set==GsmSwitch.LTE,"by hand");
+        w.pages(GsmSwitch.LTE);check(!w.update(snap("NR","LTE"))&&w.set==GsmSwitch.NR&&!w.offers(GsmSwitch.LTE),"no LTE pages in 5G SA");
         w.choose(1);same(w.set,GsmSwitch.LTE,"other SIM");w.choose(0);same(w.set,GsmSwitch.NR,"back");
         check(w.update(snap("2G","LTE"))&&w.set==GsmSwitch.GSM,"5G to 2G");check(w.update(snap("LTE","LTE"))&&w.set==GsmSwitch.LTE,"LTE again");
+        RadioState.Snap nsa=snap("LTE","LTE");nsa.nr[0]=new RadioState.NrCell();nsa.nr[0].pci=321;
+        w.pages(GsmSwitch.NR);same(w.set,GsmSwitch.LTE,"no 5G leg");
+        check(!w.update(nsa)&&w.offers(GsmSwitch.NR)&&w.offers(GsmSwitch.LTE),"NSA offers both");
+        w.pages(GsmSwitch.NR);check(!w.update(nsa)&&w.set==GsmSwitch.NR,"5G pages by hand");
+        check(w.update(snap("LTE","LTE"))&&w.set==GsmSwitch.LTE,"the leg is gone");
     }
 
     private static RadioState.Sim phone(boolean sa) {

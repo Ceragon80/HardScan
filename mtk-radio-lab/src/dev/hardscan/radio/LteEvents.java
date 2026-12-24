@@ -106,15 +106,25 @@ final class LteEvents {
     }
 
     /** Main steps in 2G; NSG has no names of its own for them in the material at hand. */
-    void gsm(long at,int slot,String name,String detail) {
+    void gsm(long at,int slot,String name,String detail) { below4g(at,slot,name,detail,"GSM_"); }
+    void umts(long at,int slot,String name,String detail) { below4g(at,slot,name,detail,"UMTS_"); }
+    private void below4g(long at,int slot,String name,String detail,String net) {
         switch(name) {
+            case "RRC Connection Request": case "RRC Connection Setup": case "RRC Connection Setup Complete": case "RRC Connection Reject": case "RRC Connection Release":
+            case "Cell Update": case "Cell Update Confirm": case "URA Update": case "Active Set Update": case "Active Set Update Failure":
+            case "Radio Bearer Setup": case "Radio Bearer Setup Failure": case "Radio Bearer Release": case "Radio Bearer Reconfiguration": case "Radio Bearer Reconfiguration Failure":
+            case "Physical Channel Reconfiguration": case "Physical Channel Reconfiguration Failure": case "Transport Channel Reconfiguration": case "Security Mode Failure":
+            case "Handover To UTRAN Complete": case "Handover From UTRAN Command GSM": case "Handover From UTRAN Command EUTRA": case "Handover From UTRAN Failure":
+            case "Cell Change Order From UTRAN":
+                if(net.equals("UMTS_"))add(at,slot,net+name.replace(' ','_'),detail);
+                break;
             case "Assignment Command": case "Assignment Complete": case "Handover Command": case "Handover Complete": case "Handover Failure":
             case "Channel Release": case "Ciphering Mode Command": case "GPRS Suspension Request":
             case "GPRS Attach Request": case "GPRS Attach Accept": case "GPRS Attach Reject": case "Routing Area Update Request": case "Routing Area Update Accept":
             case "Routing Area Update Reject": case "Location Updating Request": case "Location Updating Accept": case "Location Updating Reject":
             case "CM Service Request": case "CM Service Reject": case "Paging Response":
             case "Activate PDP Context Request": case "Activate PDP Context Accept": case "Activate PDP Context Reject": case "Deactivate PDP Context Request":
-                add(at,slot,(name.startsWith("GPRS")?"":"GSM_")+name.replace(' ','_'),detail);break;
+                add(at,slot,(name.startsWith("GPRS")?"":net)+name.replace(' ','_'),detail);break;
             default:
         }
     }

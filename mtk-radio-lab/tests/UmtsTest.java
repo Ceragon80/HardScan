@@ -1,0 +1,244 @@
+package dev.hardscan.radio;
+
+import java.io.*;
+import java.nio.*;
+import java.util.*;
+
+/** 3G: engineering frames, RRC messages of another encoder, sessions, pages, switching. All values are invented. */
+public final class UmtsTest {
+    private static final String REQUEST="3100000000001010000080f0",CELL_UPDATE="0800000000000000004c",REPORT="22400018c8a0a0003200",TO_FACH="28000140",RELEASE="3c00";
+    private static final int NONE=RadioState.NONE;
+
+    private static void check(boolean ok,String what) { if(!ok)throw new AssertionError(what); }
+    private static void same(Object got,Object want,String what) { check(Objects.equals(got,want),what+": "+got+" != "+want); }
+    private static byte[] hex(String s) {
+        s=s.replace(" ","");
+        byte[] b=new byte[s.length()/2];
+        for(int i=0;i<b.length;i++)b[i]=(byte)Integer.parseInt(s.substring(2*i,2*i+2),16);
+        return b;
+    }
+
+    public static void main(String[] args) throws Exception {
+        RrcTree.umts=new RrcTree(new FileInputStream("assets/umts_rrc.bin"));
+        frames();noise();rrc();channel();sessions();record();merge();switching();pages();
+        System.out.println("UmtsTest OK");
+    }
+
+    private static ByteBuffer frame(int id,int module,int length) {
+        ByteBuffer b=ByteBuffer.allocate(length).order(ByteOrder.LITTLE_ENDIAN);
+        return b.put(0,(byte)0x13).putShort(1,(short)length).putShort(6,(short)77).putShort(8,(short)module).putInt(16,101).putInt(20,id).putInt(24,length-52).putInt(56,77);
+    }
+    private static ByteBuffer dch(int slot) {
+        ByteBuffer b=frame(16571,163+slot,2752).put(60,(byte)17).put(61,(byte)1).put(62,(byte)3);
+        int[][] c={{10700,100,-85,-7,0},{10700,200,-95,-14,1},{10700,300,-101,-20,1}};
+        for(int i=0;i<3;i++) {
+            int o=64+84*i;
+            b.putShort(o,(short)c[i][0]).putShort(o+2,(short)c[i][1]).putInt(o+4,c[i][2]).putInt(o+8,c[i][3]).put(o+12,(byte)c[i][4]).put(o+13,(byte)1)
+                .putInt(o+16,-78).putInt(o+20,12<<16|345).putShort(o+26,(short)1).putShort(o+28,(short)2).putShort(o+50,(short)678).put(o+52,(byte)9).putShort(o+78,(short)9750);
+        }
+        return b.putShort(90,(short)250).putShort(92,(short)99);
+    }
+    private static ByteBuffer camped(int slot) {
+        ByteBuffer b=frame(16564,167+slot,192).putShort(62,(short)10700).putShort(64,(short)100).put(67,(byte)-18).put(68,(byte)-115)
+            .putInt(72,25*4096).putInt(76,10*4096).putInt(80,-90*4096).putInt(84,-8*4096-2048).put(91,(byte)1).putInt(92,-80).putInt(96,12<<16|345);
+        b.put(109,(byte)1);
+        byte[] plmn={2,5,0,9,9,15};for(int i=0;i<6;i++)b.put(110+i,plmn[i]);
+        return b.put(146,(byte)1).putShort(148,(short)678).put(150,(byte)1).put(151,(byte)9).put(152,(byte)1).put(154,(byte)16).put(155,(byte)1).put(156,(byte)2)
+            .put(182,(byte)33).put(183,(byte)-104).putShort(186,(short)9750);
+    }
+    private static ByteBuffer rrcState(int module,int state) { return frame(16562,module,72).put(60,(byte)4).put(61,(byte)state); }
+    private static ByteBuffer antenna(int slot) {
+        return frame(16633,370+slot,96).put(60,(byte)1).putShort(70,(short)11).putShort(82,(short)13).putShort(86,(short)-84).putShort(88,(short)-88).putShort(90,(short)-77).putShort(92,(short)-81);
+    }
+    private static void feed(EmUmtsScan s,ByteBuffer b,long at) { for(byte x:b.array())s.accept(x&255,at); }
+
+    private static void frames() throws Exception {
+        EmUmtsScan s=new EmUmtsScan();
+        feed(s,camped(0),1000);feed(s,rrcState(173,1),1000);feed(s,rrcState(167,6),1000);
+        EmUmtsScan.Cell c=s.serving(0,2000);
+        check(c!=null&&!c.dch,"camped");
+        same(c.uarfcn+"/"+c.psc+"/"+c.uarfcnUl,"10700/100/9750","cell");same(c.rscp+"/"+c.ecno,"-90.0/-8.5","level");same(c.rssi,-80,"RSSI");
+        same(c.cid,12L<<16|345,"id");same(c.mcc+"/"+c.mnc+"/"+c.lac+"/"+c.rac,"250/99/678/9","area");same(c.txDbm,NONE,"no transmitter");
+        same(s.state(0),"CELL_FACH","state");
+        EmUmtsScan.Broadcast b=s.broadcast(0);
+        same(b.qualMin+"/"+b.rxLevMin+"/"+b.srxlev+"/"+b.squal+"/"+b.cpichDbm+"/"+b.interference+"/"+b.ura,"-18/-115/25.0/10.0/33/-104/258","broadcast");
+
+        feed(s,dch(0),3000);feed(s,rrcState(173,4),3000);feed(s,antenna(0),3000);
+        c=s.serving(0,3000);
+        check(c.dch,"dedicated");same(c.txDbm,17,"power");same(c.cells.size(),3,"cells");check(c.cells.get(0).active&&!c.cells.get(1).active,"active set");
+        same(c.rscp+"/"+c.ecno,"-85.0/-7.0","level");same(c.cid,12L<<16|345,"id");same(s.state(0),"CELL_DCH","state");
+        check(s.broadcast(0)!=null,"the broadcast is of the same cell");
+        EmUmtsScan.Antennas a=s.antennas(0,3000);
+        same(a.dpcch+"/"+a.headroom+"/"+a.rscp[0]+"/"+a.rscp[1]+"/"+a.rssi[1],"11/13/-84/-88/-81","antennas");
+        check(s.serving(0,3000+EmUmtsScan.FRESH_MS+1)==null&&s.antennas(0,7000)==null,"old data");check(s.serving(1,3000)==null,"other SIM");
+        feed(s,dch(1).put(61,(byte)0).putShort(66,(short)101),3000);
+        same(s.serving(1,3000).psc,101,"SIM2");same(s.serving(1,3000).txDbm,NONE,"transmitter off");
+        StringWriter w=new StringWriter();s.flush(w,"x");
+        String j=w.toString();
+        check(j.contains("x.umts_em_cell")&&j.contains("\"txDbm\":17")&&j.contains("x.umts_em_antennas"),j);
+        check(!j.contains("678")&&!j.contains("345"),"area and cell in the journal: "+j);
+    }
+
+    private static void noise() {
+        EmUmtsScan s=new EmUmtsScan();
+        for(int k:new int[]{1,6,16,20,24,28,56}) { ByteBuffer b=dch(0);b.put(k,(byte)(b.get(k)^0x40));feed(s,b,1000);s.breakFrame(); }
+        check(s.serving(0,1000)==null,"a wrong heading");
+        feed(s,dch(0).putInt(68,0),1000);check(s.serving(0,1000)==null,"no level, no cell");
+        s=new EmUmtsScan();feed(s,camped(0).putShort(62,(short)-1),1000);check(s.serving(0,1000)==null,"no channel");
+        Random r=new Random(3);
+        for(int i=0;i<300000;i++)s.accept(r.nextInt(8)==0?0x13:r.nextInt(256),i);
+        check(s.serving(0,300000)==null&&s.serving(1,300000)==null,"noise");
+        feed(s,camped(0),300001);feed(s,camped(0),300002);check(s.serving(0,300002)!=null,"after the noise");
+    }
+
+    private static String message(UmtsRrc u,int type,String h) { byte[] b=hex(h);return u.message(0,type,UmtsRrc.name(type,b),RrcTree.umts.text(type,b)); }
+    private static void rrc() {
+        UmtsRrc u=new UmtsRrc();
+        same(UmtsRrc.name(UmtsRrc.UL_CCCH,hex(REQUEST)),"RRC Connection Request","name");same(UmtsRrc.name(UmtsRrc.UL_CCCH,hex(CELL_UPDATE)),"Cell Update","name");
+        same(UmtsRrc.name(UmtsRrc.UL_DCCH,hex(REPORT)),"Measurement Report","name");same(UmtsRrc.name(UmtsRrc.DL_DCCH,hex(TO_FACH)),"Physical Channel Reconfiguration","name");
+        same(UmtsRrc.name(UmtsRrc.DL_DCCH,hex(RELEASE)),"RRC Connection Release","name");same(UmtsRrc.name(UmtsRrc.DL_DCCH,new byte[0]),"?","empty");
+        same(message(u,UmtsRrc.UL_CCCH,REQUEST),"originatingInteractiveCall","cause");same(u.state(0).accessEcno,-9.5,"Ec/N0 of the access");
+        same(message(u,UmtsRrc.UL_CCCH,CELL_UPDATE),"cellReselection","cause");
+        same(message(u,UmtsRrc.UL_DCCH,REPORT),"1a · PSC 100","report");
+        same(u.state(0).reportEcno+"/"+u.state(0).reportRscp,"-14.5/-106.0","report");
+        same(message(u,UmtsRrc.DL_DCCH,TO_FACH),"→ CELL_FACH","state");same(u.state(0).rrc,"CELL_FACH","state");
+        same(message(u,UmtsRrc.DL_DCCH,RELEASE),"normalEvent","release");same(u.state(0).rrc,"IDLE","released");same(u.state(1).rrc,null,"other SIM");
+        for(int t:new int[]{UmtsRrc.UL_CCCH,UmtsRrc.DL_CCCH,UmtsRrc.UL_DCCH,UmtsRrc.DL_DCCH,UmtsRrc.MIB,UmtsRrc.PCCH})for(int n=0;n<6;n++) {
+            byte[] b=new byte[n];for(int k=0;k<n;k++)b[k]=(byte)(37*k+11*t);
+            UmtsRrc.name(t,b);String tree=RrcTree.umts.text(t,b);u.message(1,t,UmtsRrc.name(t,b),tree);
+        }
+    }
+
+    /** The fields of a channel as the tree writes them. */
+    private static void channel() {
+        UmtsRrc u=new UmtsRrc();
+        String setup="rrc-StateIndicator: cell-DCH\npowerControlAlgorithm\n  algorithm1: 1\nspreadingFactor: sf32\nsf-AndCodeNumber\n  sf64: 5\n";
+        same(u.message(0,UmtsRrc.DL_CCCH,"RRC Connection Setup",setup),"→ CELL_DCH","setup");
+        UmtsRrc.State s=u.state(0);
+        same(s.sfUl+"/"+s.sfDl+"/"+s.algorithm+"/"+s.step,"32/64/1/2 dB","dedicated");check(!s.hsdpa&&!s.hsupa,"no HSPA");
+        String bearer="rrc-StateIndicator: cell-DCH\nul-TrCH-Type\n  e-dch\n    modeSpecific\n      fdd\n        tti: tti2\nnumberOfProcesses: 8\nmac-ehs\n  x: 1\nnotPresent\n"
+            +"ul-EDCH-Information\n  maxChannelisationCodes: sf4x2-and-sf2x2\nservingGrant\n  value: 21\ndl-HSPDSCH-Information\n  dl-64QAM-Configured: true\n";
+        same(u.message(0,UmtsRrc.DL_DCCH,"Radio Bearer Setup",bearer),"→ CELL_DCH · HSDPA · HSUPA","bearer");
+        s=u.state(0);
+        same(s.sfUl+"/"+s.tti+"/"+s.codes+"/"+s.harq+"/"+s.mac+"/"+s.grant+"/"+s.qam64,"null/2 ms/2×SF4 + 2×SF2/8/MAC-ehs/21/true","HSPA");
+        u.message(0,UmtsRrc.DL_DCCH,"RRC Connection Release","releaseCause: normalEvent\n");
+        s=u.state(0);check(!s.hsdpa&&s.codes==null&&s.sfDl==null&&s.harq==null,"nothing is left of the channel");
+    }
+
+    private static final String ACTIVATE="0a 41 05 03 0c 000000000000000000000000 02 0121 28 09 04 74657374 03 6c6162";
+    // QoS: MBR 1024 kbps up and 8640 + 21 Mbps down, no guaranteed rate.
+    private static final String ACCEPT="8a 42 03 0e 0000000000 87 fe 0000000000 4f 00 04 2b 06 0121 0a000001";
+    private static void sessions() {
+        UmtsRrc u=new UmtsRrc();
+        u.session(0,hex(ACTIVATE));
+        UmtsRrc.Session s=u.sessions(0).get(0);
+        same(s.nsapi+"/"+s.apn+"/"+s.state,"5/test.lab/Requested","request");
+        u.session(0,hex(ACCEPT));
+        s=u.sessions(0).get(0);
+        same(s.apn+"/"+s.ip+"/"+s.state,"test.lab/10.0.0.1/Active","accept");same(s.mbr,"21 Mbps / 1.024 Mbps","MBR");same(s.gbr,"- / -","GBR");
+        for(int n=0;n<hex(ACCEPT).length;n++)u.session(1,Arrays.copyOf(hex(ACCEPT),n));
+        u.session(0,hex("0a 47"));same(u.sessions(0).size(),1,"a cut message");
+        u.session(0,hex("0a 47 00"));same(u.sessions(0).size(),0,"closed");
+    }
+
+    private static byte[] trace(int type,int module,byte[] m) {
+        byte[] r=new byte[36+m.length];
+        r[14]=(byte)module;r[15]=(byte)(module>>8);
+        int[] mark={0x8f,0x9a,0x9a,0x8d,4,0,type&255,type>>8,0,0,m.length&255,m.length>>8};
+        for(int i=0;i<12;i++)r[24+i]=(byte)mark[i];
+        System.arraycopy(m,0,r,36,m.length);
+        return r;
+    }
+    private static void record() throws Exception {
+        RadioEvents e=new RadioEvents();
+        OtaScan o=new OtaScan(e);
+        byte[] r=trace(UmtsRrc.UL_CCCH,0xb1,hex(REQUEST));o.record(r,r.length,1000);
+        r=trace(UmtsRrc.DL_DCCH,0xb1,hex(TO_FACH));o.record(r,r.length,1500);
+        r=trace(UmtsRrc.DL_DCCH,0xb1,hex(RELEASE));o.record(r,r.length,2000);
+        r=trace(0x1a2,0x167,hex(ACTIVATE));o.record(r,r.length,2500);
+        StringWriter w=new StringWriter();o.flush(w,"x");
+        String j=w.toString();
+        check(j.contains("\"rat\":\"3G\"")&&j.contains("RRC Connection Request")&&j.contains("\"release\":\"normalEvent\""),j);check(!j.contains("test.lab"),"APN in the journal");
+        same(o.umts.sessions(0).get(0).apn,"test.lab","the APN is for the screen");
+        List<LteSignal> all=o.umts.signals(0);
+        int rrc=0;
+        for(LteSignal x:all)if("UMTS".equals(x.tag())) {
+            rrc++;String t=x.details(null);
+            check(t.contains("OTA_UMTS_")&&!t.contains("дальше не разобрано")&&!t.contains("Нет описания"),t);
+        }
+        same(rrc,3,"messages");same(o.umts.signals(1).size(),0,"other SIM");
+        boolean seen=false;
+        for(LteEvents.Event x:e.lte.of(0))seen|=x.name.equals("UMTS_RRC_Connection_Release");
+        check(seen,"event");
+    }
+
+    private static RadioState.Snap state(L1CellScan c,long now) { RadioState.reset();RadioState.update(c,null,0,now);return RadioState.latest; }
+    private static L1CellScan live() {
+        L1CellScan c=new L1CellScan();
+        feed(c.emUmts,camped(0),1000);feed(c.emUmts,rrcState(173,4),1000);feed(c.emUmts,dch(0),2000);feed(c.emUmts,antenna(0),2000);
+        return c;
+    }
+    private static void merge() {
+        L1CellScan c=live();
+        RadioState.Sim m=state(c,2500).sims[0];
+        check(m.umts()&&!m.lte()&&!m.gsm()&&!m.nr(),"3G: "+m.tech);
+        same(m.earfcn+"/"+m.pci+"/"+m.rsrp+"/"+m.rsrq+"/"+m.band+"/"+m.txDbm+"/"+m.rrc,"10700/100/-85/-7/1/17/CELL_DCH","numbers");
+        same(m.networkCode,"250 99","PLMN");same(m.cell,"LAC 678 · CID "+(12<<16|345),"cell");check(m.umts.antennas!=null&&m.umts.broadcast!=null,"view");
+        same(ExpertUmts.dl(10700),2140.0,"B1");same(ExpertUmts.dl(3000),940.0,"B8");check(Double.isNaN(ExpertUmts.dl(5)),"unknown band");
+        check(!state(c,2000+EmUmtsScan.FRESH_MS+2500).sims[0].umts(),"3G is gone");
+        check(state(c,2500).sims[1].empty(),"other SIM");
+    }
+
+    private static RadioState.Snap snap(String a,String b) { RadioState.Snap s=new RadioState.Snap();s.sims[0].tech=a;s.sims[1].tech=b;return s; }
+    private static void switching() {
+        GsmSwitch w=new GsmSwitch();
+        String[] net={"LTE","2G","NR","3G"};
+        for(int k:new int[]{GsmSwitch.UMTS,GsmSwitch.GSM,GsmSwitch.UMTS,GsmSwitch.LTE,GsmSwitch.UMTS,GsmSwitch.NR}) {
+            check(w.update(snap(net[k],"LTE")),"to "+net[k]);
+            for(int set=0;set<GsmSwitch.SETS;set++) {
+                same(w.offers(set),set==k,net[k]+" offers "+set);
+                w.pages(set);same(w.set,k,net[k]+" by hand "+set);
+            }
+        }
+        for(int set=0;set<GsmSwitch.SETS;set++)for(int page=GsmSwitch.first(set);page<GsmSwitch.titles(set).length;page++) {
+            check(!GsmSwitch.title(set,page).isEmpty(),"title");
+            for(int way=-1;way<2;way+=2) { int to=GsmSwitch.step(set,page,way,true);check(to==page||GsmSwitch.open(set,to,true),"closed page"); }
+        }
+    }
+
+    private static final class Paint implements GraphPainter {
+        final StringBuilder all=new StringBuilder();
+        public void rect(float l,float t,float r,float b,float radius,int color) { check(l>=-1&&r<=321,"bar "+l+" "+r); }
+        public void line(float x,float y,float x1,float y1,float width,int color) {}
+        public void polyline(float[] xy,int n,float w,int c) {}
+        public void polygon(float[] xy,int n,int c) {}
+        public float measure(String s,float size,boolean bold) { return s.length()*size*.53f; }
+        public float text(String s,float x,float y,float size,boolean bold,int color,int align) {
+            float width=measure(s,size,bold),left=align==CENTER?x-width/2:align==RIGHT?x-width:x;
+            check(left>=0&&left+width<=321,"overflow: "+s);
+            all.append(s).append('|');
+            return width;
+        }
+        public void observation(String key,String value,float y) { check(UiScreenTrace.accepts(key,value),key+" = "+value); }
+    }
+    private static String paint(RadioState.Snap s,int page) { Paint p=new Paint();ExpertUmts.draw(p,s,0,page,320,1,700);return p.all.toString(); }
+    private static void has(String text,String... parts) { for(String p:parts)check(text.contains(p),p+" in "+text); }
+    private static void pages() {
+        same(ExpertUmts.KEYS.length,ExpertUmts.TITLES.length,"names");
+        for(int i=0;i<ExpertUmts.TITLES.length;i++) { paint(null,i);paint(snap("3G","LTE"),i);paint(snap("LTE","LTE"),i); }
+        L1CellScan c=live();
+        for(String h:new String[]{REQUEST}) { byte[] r=trace(UmtsRrc.UL_CCCH,0xb1,hex(h));c.ota.record(r,r.length,1100); }
+        byte[] q=trace(UmtsRrc.UL_DCCH,0xb1,hex(REPORT));c.ota.record(q,q.length,1200);
+        c.ota.umts.session(0,hex(ACTIVATE));c.ota.umts.session(0,hex(ACCEPT));
+        RadioState.Snap s=state(c,2500);s.fromModem=true;
+        for(int i=0;i<ExpertUmts.TITLES.length;i++)has(paint(s,i),"10700","-85.0 dBm","-7.0 dB","B01","678","12 / 345","250 / 99");
+        has(paint(s,1),"test.lab","10.0.0.1","Active");has(paint(s,2),"OriginatingInteractiveCall","-9.5 dB");
+        has(paint(s,5),"CELL_DCH","10700 / 9750","2140 MHz","-78 dBm","17 dBm","-104 dBm","200","-95.0","1a · PSC 100");
+        has(paint(s,6),"33 dBm","118.0 dB","-115 dBm","258");has(paint(s,7),"11 dBm","13 dB","-84 / -88 dBm");has(paint(s,8),"UMTS","Measurement Report");
+        // Without the modem: what Android knows, and no dashes in the place of the rest.
+        RadioState.Snap a=snap("3G","LTE");a.androidOnly=true;
+        a.sims[0].earfcn=10700;a.sims[0].pci=100;a.sims[0].rsrp=-85;
+        for(int i:ExpertUmts.ANDROID)has(paint(a,i),"10700","-85.0 dBm");
+        check(!paint(a,5).contains("UL Interference"),"an empty line of Android");
+    }
+}

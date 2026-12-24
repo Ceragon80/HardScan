@@ -42,7 +42,7 @@ final class LteSignal {
     private boolean nr() { return NrScan.accepts(type); }
 
     /** Tag of an LTE or 5G message as in NSG. */
-    String tag() { return nr()?!NrScan.nas(type)?"NR":type==NrScan.NAS_SM||name.startsWith("PDU")||name.startsWith("5GSM")?"5GSM":"5GMM":type!=NAS?"LTE":esm?"ESM":"EMM"; }
+    String tag() { if(UmtsRrc.accepts(type))return "UMTS";if(layer()!=null)return layer();return nr()?!NrScan.nas(type)?"NR":type==NrScan.NAS_SM||name.startsWith("PDU")||name.startsWith("5GSM")?"5GSM":"5GMM":type!=NAS?"LTE":esm?"ESM":"EMM"; }
 
     /** Layer of a GSM message, null for LTE. */
     String layer() {
@@ -54,6 +54,11 @@ final class LteSignal {
     String details(RrcTree tree) {
         StringBuilder t=new StringBuilder(name).append('\n').append(clock).append(uplink?"  ↑ UL":"  ↓ DL").append('\n');
         if(earfcn>=0)t.append("arfcn: ").append(earfcn).append("\npci: ").append(pci).append('\n');
+        if(UmtsRrc.accepts(type)) {
+            t.append("Message Identifier: OTA_UMTS_").append(UmtsRrc.channel(type).replace('-','_')).append("\nlength: ").append(length).append("\n\n");
+            String fields=RrcTree.umts==null?null:RrcTree.umts.text(type,data);
+            return t.append(fields==null?"Нет описания этого канала\n":fields).toString();
+        }
         if(layer()!=null) {
             t.append("Message Identifier: OTA_GSM_").append(layer()).append('\n');
             if(detail!=null&&!detail.isEmpty())t.append(detail).append('\n');
