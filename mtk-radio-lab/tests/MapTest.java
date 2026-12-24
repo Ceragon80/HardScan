@@ -90,6 +90,7 @@ public final class MapTest {
         near(MapGeo.metres(55,37,56,37),111195,50,"degree");near(MapGeo.bearing(55,37,55,38),90,1,"east");
         double[] q=MapGeo.away(55,37,120,1500);
         near(MapGeo.metres(55,37,q[0],q[1]),1500,.5,"away");near(MapGeo.bearing(55,37,q[0],q[1]),120,.05,"direction");
+        check(!MapGeo.apart(520,546,78)&&!MapGeo.apart(5000,6200,78)&&MapGeo.apart(500,3000,78)&&MapGeo.apart(5000,1000,78)&&!MapGeo.apart(300,1107,553.5),"GPS and TA");
         near(MapGeo.turn(350,10),20,1e-9,"turn over north");near(MapGeo.turn(10,350),-20,1e-9,"turn back");
     }
 
@@ -158,7 +159,7 @@ public final class MapTest {
         MapDraw d=map();d.locate(lte());
         check(d.serving!=null&&d.serving.sector.pci==102,"serving");check(d.others.size()==1&&d.others.get(0).sector.pci==103,"added carrier");
         String s=String.join("\n",d.lines());
-        check(s.contains("Пример-1 · 2 · азимут 120°")&&s.contains("от оси")&&s.contains("по TA ≈ 1.09 км"),s);
+        check(s.contains("Пример-1 · 2 · азимут 120°")&&s.contains("от оси")&&s.contains("· GPS ")&&s.contains(" · TA 1.09 км"),s);
         check(!s.contains("—")&&!s.contains("-2147"),"no empty fields: "+s);
         double x=d.cx+(100-360)/d.world();d.zoom(1.5,100,200);near(d.cx+(100-360)/d.world(),x,1e-12,"place under the fingers");
         d=new MapDraw();d.w=720;d.h=1280;d.d=2;

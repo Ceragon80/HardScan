@@ -5,6 +5,12 @@
 Версия 1.99: [источники и поля LTE RACH](docs/lte-199-rach.md).
 Версия 1.98: [RB, PMI0 и раздельный RSRQ](docs/lte-198.md).
 
+## 2.58 · GPS и TA рядом, DRX, события измерений
+
+На карте расстояние до станции по GPS и по TA. Новое от модема: DRX, HARQ и таймеры BSR, SR, TA, события A1–A6/B1/B2 с порогами, доли символов PDCCH, повторы RLC UL, использование грантов UL. Подробно: [docs/lte-258-mac-measurements.md](docs/lte-258-mac-measurements.md).
+
+Код: `IcdNative` (cfi, rlcUl, macSettings, ulSettings, events), `ExpertLte.radioSettings`, `MapGeo.apart`; тест `IcdNativeTest.connection`.
+
 ## 2.57 · Полный адрес и точки страниц
 
 Строка станции переносится и видна целиком. Нажатие на точку внизу открывает её страницу, палец вдоль точек листает страницы, над точками — название. Долгое нажатие — список страниц.

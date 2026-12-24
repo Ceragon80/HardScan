@@ -1,5 +1,9 @@
-# MTK Radio Lab 2.57 · Radio Lab 2
+# MTK Radio Lab 2.58 · Radio Lab 2
 Тестовый регистратор LTE/NR для Android 11+. Пакет `dev.hardscan.radio.lab2`.
+
+## 2.58 · GPS и TA рядом, DRX, события измерений
+
+На карте расстояние до станции по GPS и по TA. Новое от модема: DRX, HARQ и таймеры BSR, SR, TA, события A1–A6/B1/B2 с порогами, доли символов PDCCH, повторы RLC UL, использование грантов UL. Подробно: [docs/lte-258-mac-measurements.md](docs/lte-258-mac-measurements.md).
 
 ## 2.57 · Полный адрес и точки страниц
 

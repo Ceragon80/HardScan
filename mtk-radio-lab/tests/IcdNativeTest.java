@@ -231,7 +231,37 @@ public final class IcdNativeTest {
         feed(x,record(0x7082,1,MS,new byte[]{1,0,0,0,0,0,0,0,0,0,0,0}),10000);check(r.answerMs==5&&r.accessMs==30&&r.accessAt==9000,"delays");
     }
 
-    public static void main(String[] args) throws Exception {settings();
+    /** MAC settings, measurement events, PDCCH symbols and uplink RLC with invented numbers. */
+    private static void connection() {
+        IcdNative x=reader(new ArrayList<>());IcdNative.Radio r=x.radio(0);
+        byte[] m=new byte[20];m[0]=2;bits(m,1,2,14,1920);bits(m,1,56,2,3);bits(m,1,64,12,160);bits(m,1,76,12,33);bits(m,1,88,11,8);bits(m,1,99,12,60);bits(m,1,111,9,4);bits(m,1,120,10,40);bits(m,1,130,14,80);
+        byte[] u=new byte[8];u[0]=2;bits(u,1,0,1,1);bits(u,1,1,5,5);bits(u,1,24,16,10);bits(u,1,40,16,320);
+        feed(x,record(0x7584,1,MS,m),1000);feed(x,record(0x7586,1,MS,u),1000);feed(x,record(0x7580,1,MS,new byte[]{1,20,0,0}),1000);
+        check(Arrays.equals(r.drx,new int[]{160,8,60,4,40,80})&&r.taTimer==1920,"DRX "+Arrays.toString(r.drx));
+        check(r.harqUl==5&&r.bsrPeriod==10&&r.bsrRetx==320&&r.srPeriod==20&&!r.bundling,"uplink settings");
+
+        byte[] e=new byte[4+28*3];e[0]=2;e[1]=3;e[2]=(byte)255;
+        byte[][] v={{1,2,0,3,3,2,(byte)0x40,1,20,5,0,0,1,0,0,0,0,0,0,0,0,0,0,0,10},{2,2,0,5,3,0,40,0,20,5,0,0,1,0,0,0,3,1,40,0,3,1,30,0},{3,1,0,0,3}};
+        for(int i=0;i<3;i++)System.arraycopy(v[i],0,e,4+28*i,v[i].length);
+        feed(x,record(0x7616,1,MS,e),1000);
+        check(r.events.length==2&&r.events[0].name().equals("A3")&&r.events[0].channel==1300&&r.events[0].text().equals("+5 дБ · гист. 1 · 320 мс"),"A3 "+r.events[0].text());
+        check(r.events[1].text().equals("-100 дБм / -110 дБм · 40 мс"),"A5 "+r.events[1].text());
+        m[1]|=2;feed(x,record(0x7584,1,MS,m),2000);check(r.drx==null&&r.events==null&&r.harqUl==IcdNative.NONE,"released");
+
+        byte[] c=new byte[4+16];c[0]=1;bits(c,1,19,5,4);int[] cfi={1,2,2,3};
+        for(int i=0;i<4;i++) { bits(c,4+4*i,14,9,i==3?302:301);bits(c,4+4*i,23,2,cfi[i]); }
+        feed(x,record(0x700e,1,MS,c),2000);check(x.view(0)[0]==null,"no carrier from PCFICH alone");
+        feed(x,record(0x7014,1,MS,pusch(301,0,2,0,-7)),2000);
+        feed(x,record(0x700e,1,MS,c),10000);feed(x,record(0x700e,1,MS,c),11000);
+        IcdNative.Cc k=x.view(0)[0];
+        check(k.cfiAt==11000&&k.cfi[0]>0&&k.cfi[1]>0&&k.cfi[2]==0,"symbols of PDCCH, not of another cell "+Arrays.toString(k.cfi));
+
+        byte[] q=new byte[12+264];q[0]=3;q[4]=2;for(int i=0;i<2;i++) { int o=12+132*i;q[o+12]=50;q[o+36]=3;q[o+48]=2;q[o+52]=1;q[o+64]=1; }
+        feed(x,record(0x708a,1,MS,q),12000);IcdNative.Bearer w=x.bearers(0);
+        check(w.rlcPdu==106&&w.rlcRetx==6&&w.rlcNack==6&&w.rlcExpired==2,"uplink RLC");
+    }
+
+    public static void main(String[] args) throws Exception {connection();settings();
         framing();uplink();downlink();bearers();network();voice();
         System.out.println("IcdNativeTest OK");
     }

@@ -100,3 +100,5 @@ Access Delay и тип доступа — [2.25](lte-225-access-delay.md). Мо�
 **Поправка 2.51.** Для прочерков VxLTE (кодек, SSRC, скорость, джиттер, потери, round-trip) источник есть: родные события ICD 0x2200–0x2229, уже включены командами ICD+. Прежний вывод «источника нет» неверен. Чтение проверено на вызове в 2.52: [lte-251-voice-pdcp.md](lte-251-voice-pdcp.md).
 
 2.54: настройки RACH, предел скорости, паузы, шифрование, RoHC, антенна передачи и причина сбоя хэндовера читаются из родных ICD — [lte-254-native-settings.md](lte-254-native-settings.md).
+
+2.58: DRX, таймеры MAC, события измерений, CFI и RLC UL — [lte-258-mac-measurements.md](lte-258-mac-measurements.md).

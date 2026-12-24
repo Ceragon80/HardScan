@@ -956,6 +956,20 @@ final class ExpertLte {
             if(r.gap!=RadioState.NONE)row("Измерительные паузы",r.gap==0?"нет":"каждые "+r.gap+" мс, сдвиг "+r.gapOffset);
             if(r.srsPeriod!=RadioState.NONE)row("Период SRS",r.srsPeriod==0?"SRS не настроен":r.srsPeriod+" мс");
         }
+        if(r.drx!=null) {
+            row("DRX",r.drx[0]==0?"выключен":"цикл "+r.drx[0]+" мс, приём "+r.drx[1]+", ожидание "+r.drx[2]);
+            if(r.drx[4]>0)row("DRX, короткий цикл",r.drx[4]+" мс, до "+r.drx[5]+" мс");
+        }
+        if(r.harqUl!=RadioState.NONE) {
+            row("Передач HARQ UL, не более",r.harqUl+(r.bundling?" · TTI bundling":""));
+            row("Таймеры BSR: период / повтор",timer(r.bsrPeriod)+" / "+timer(r.bsrRetx));
+            if(r.srPeriod!=RadioState.NONE)row("Период SR",r.srPeriod==0?"не выделен":r.srPeriod+" мс");
+            if(r.taTimer!=RadioState.NONE)row("Таймер TA",r.taTimer==0?"∞":r.taTimer+" мс");
+        }
+        if(r.events!=null&&r.events.length>0) {
+            legend("События измерений: порог или сдвиг · гистерезис, дБ · TTT");
+            for(IcdNative.Event e:r.events)row(e.name()+" · "+(e.rat==3?"":e.rat==0?"2G ":e.rat==1?"3G ":e.rat==4?"5G ":"")+e.channel,e.text());
+        }
         if(r.integrity>0)row("Шифрование / целостность",algorithm("EEA",r.cipher)+" / "+algorithm("EIA",r.integrity));
         if(s.rohc!=null&&r.integrity>0)for(java.util.Map.Entry<Integer,int[]> e:s.rohc.entrySet()) {
             int[] c=e.getValue();
@@ -970,6 +984,7 @@ final class ExpertLte {
             }
         }
     }
+    private static String timer(int ms) { return ms==65535?"∞":ms==0?NA:ms+" мс"; }
     private static String algorithm(String kind,int n) { return kind+n+(n==0?" (без шифра)":n==1?" (SNOW 3G)":n==2?" (AES)":" (ZUC)"); }
     private void data() {
         grid(new String[]{"Thput DL","Thput UL"},new String[]{heldRate("DL",s.dlMbps),heldRate("UL",s.ulMbps)},null,40);
@@ -1007,12 +1022,19 @@ final class ExpertLte {
             String rlc=timed(b.pdu+" / "+b.retx+" / "+b.nack,b.at),lost=b.pdcp==RadioState.NONE?NA:timed(b.pdcp+" / "+b.pdcpLost,b.at);
             row("RLC DL: PDU / повторы / NACK",rlc);p.observation("rlc_dl",rlc,y-8*d);
             row("PDCP DL: PDU / потеряно",lost);p.observation("pdcp_dl",lost,y-8*d);
+            if(b.rlcAt>=s.displaySince) {
+                String up=timed(b.rlcPdu+" / "+b.rlcRetx+" / "+b.rlcNack,b.rlcAt);
+                row("RLC UL: PDU / повторы / NACK",up);p.observation("rlc_ul",up,y-8*d);
+            }
             if(b.ulWait!=RadioState.NONE) {
                 String up=timed(b.ulPdu+" / "+b.ulDropped,b.ulAt),wait=timed(b.ulWait+" / "+b.ulWaitMax+" мс",b.ulAt);
                 row("PDCP UL: PDU / сброшено",up);p.observation("pdcp_ul",up,y-8*d);
                 row("Ожидание в буфере UL: ср. / макс.",wait);p.observation("pdcp_ul_wait",wait,y-8*d);
             }
         }
+        IcdScan.UlGrant grant=s.ulGrant;
+        if(grant!=null&&grant.at>=s.displaySince&&now-grant.at<=RadioState.STREAM_TIMEOUT&&grant.granted>0)
+            row("Гранты UL: использовано",timed(share(100.0*grant.used/grant.granted)+" из "+grant.granted+" Б",grant.at));
         speedChart();
         caSummary();
         carrierRoster();
@@ -1070,6 +1092,12 @@ final class ExpertLte {
         double[] scale={0,100};
         plot(new String[]{"64QAM DL(%)","256QAM DL(%)","64QAM UL(%)","256QAM UL(%)","Resource Blocks"},new int[]{CYAN,0xfff0857c,YELLOW,0xffef8f2e,LEAF},
             new double[][]{scale,scale,scale,scale,scale},new double[]{80,60,40,20},(q,k)->q.load[k],230,null);
+        for(int i:columns()) {
+            IcdNative.Cc c=icd(i);
+            if(c==null||c.cfiAt<s.displaySince)continue;
+            int n=c.cfi[0]+c.cfi[1]+c.cfi[2];
+            if(n>0)row("PDCCH 1 / 2 / 3 символа"+(i==0?"":" · SCell "+i),recent(share(100.0*c.cfi[0]/n)+" / "+share(100.0*c.cfi[1]/n)+" / "+share(100.0*c.cfi[2]/n),c.cfiAt));
+        }
         IcdNative.Radio r=s.icdRadio;
         if(r==null)return;
         String awake=r.awake==RadioState.NONE?NA:recent(r.awake+" %",r.awakeAt),heat=r.temperature==RadioState.NONE?NA:recent(r.temperature+" °C",r.temperatureAt);

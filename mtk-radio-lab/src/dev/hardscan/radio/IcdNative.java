@@ -39,6 +39,11 @@ final class IcdNative {
         /** SRS: the calculated power before the limit; the phone sends min(this, Pcmax), TS 36.213 5.1.3.1. */
         int srs = NONE;
         long srsAt;
+        /** Subframes of the last second with 1, 2 and 3 symbols of PDCCH. */
+        final int[] cfi = new int[3];
+        long cfiAt;
+        private final int[] cfiSum = new int[3];
+        private long cfiFrom;
     }
 
     /** What the modem itself says about the network and its own state; one per SIM. */
@@ -77,8 +82,35 @@ final class IcdNative {
         /** Algorithms of SRB1; header compression by EPS bearer: 0 off, 1 both ways, 2 uplink only, and its first profile. */
         int cipher = NONE, integrity = NONE;
         final java.util.TreeMap<Integer, int[]> rohc = new java.util.TreeMap<>();
+        /** MAC settings of the connection, 0x7584 and 0x7586: cycle, on duration, inactivity, repeat, short cycle, its time, ms; cycle 0 = no DRX. */
+        int[] drx;
+        /** Greatest number of uplink HARQ transmissions; BSR timers, ms, 65535 = never; TTI bundling; TA timer, 0 = never; period of the SR, 0 = none. */
+        int harqUl = NONE, bsrPeriod, bsrRetx, taTimer = NONE, srPeriod = NONE;
+        boolean bundling;
+        /** Events of the measurement configuration, as the modem holds it. */
+        Event[] events;
         private long drxFrom, drxLast, awakeMs;
         private int drxState = NONE;
+    }
+
+    /** One event of 0x7616. Thresholds are in dBm or dB, hysteresis and offset in dB. */
+    static final class Event {
+        /** 1–6 are A1–A6, 7 and 8 are B1 and B2; rat 0 GERAN, 1 UTRA, 3 LTE, 4 NR. */
+        int id, type, rat, ttt, channel;
+        double hysteresis, offset;
+        String first, second;
+        String name() { return type < 7 ? "A" + type : "B" + (type - 6); }
+        String text() {
+            StringBuilder b = new StringBuilder();
+            if (type == 3 || type == 6) b.append(number(offset, true)).append(" дБ");
+            else b.append(first).append(second == null ? "" : " / " + second);
+            if (hysteresis != 0) b.append(" · гист. ").append(number(hysteresis, false));
+            return b.append(" · ").append(ttt).append(" мс").toString();
+        }
+        private static String number(double v, boolean sign) {
+            String t = v == Math.rint(v) ? Long.toString(Math.round(v)) : String.format(java.util.Locale.ROOT, "%.1f", v);
+            return sign && v > 0 ? "+" + t : t;
+        }
     }
 
     /** 0x7585: what SIB2 or the handover command set for the random access. */
@@ -93,6 +125,9 @@ final class IcdNative {
         long ulAt;
         int ulPdu, ulDropped, ulWait = NONE, ulWaitMax = NONE;
         int pdu, retx, dup, dropped, nack, umLost;
+        /** Uplink RLC of one second: PDUs with repeats, repeats, missing PDUs in the reports of the cell, reports that did not come. */
+        long rlcAt;
+        int rlcPdu, rlcRetx, rlcNack, rlcExpired;
         int pdcp = NONE, pdcpLost, rohcFail, pdcpDup;
     }
 
@@ -189,6 +224,12 @@ final class IcdNative {
             case 0x7621: if (v == 1 && n >= 16) timers(slot, body, nowMs); break;
             case 0x7585: if (v == 2 && n >= 12) access(slot, b, nowMs); break;
             case 0x7018: if (v == 5 && n >= 60) physical(slot, b); break;
+            case 0x700e: if (v == 1) cfi(slot, b, end, nowMs); break;
+            case 0x708a: if (v == 3 && n >= 12) rlcUl(slot, body, end, nowMs); break;
+            case 0x7584: if (v == 2 && n >= 20) macSettings(slot, b); break;
+            case 0x7586: if (v == 2 && n >= 8) ulSettings(slot, b); break;
+            case 0x7580: if (v == 1 && n >= 4) radio[slot].srPeriod = rec[b] & 255; break;
+            case 0x7616: if (v == 2 && n >= 4) events(slot, body, end); break;
             case 0x7082: if (v == 1 && n >= 12) delays(slot, body, nowMs); break;
             case 0x7607: if (v == 1 && n >= 24) handover(slot, b, ms, nowMs); break;
             case 0x7017: if (v == 2 && n >= 16) antenna(slot, b, body, nowMs); break;
@@ -525,6 +566,93 @@ final class IcdNative {
     int[] timers(int slot, int earfcn, int pci) {
         Radio x = radio[slot];
         synchronized (x) { return earfcn >= 0 && pci >= 0 && x.timersCell == (earfcn << 10 | pci) ? x.timers : null; }
+    }
+
+    /** 0x700e v1: 19 | records 5, then SFN 10 | subframe 4 | PCI 9 | CFI 2 | carrier 3. Idle records have no carrier here and are left out. */
+    private void cfi(int slot, int b, int end, long nowMs) {
+        int count = bits(b, 19, 5);
+        if (b + 3 + 4 * count > end) return;
+        for (int i = 0; i < count; i++) {
+            int r = b + 3 + 4 * i, value = bits(r, 23, 2);
+            Cc c = cc[slot][bits(r, 25, 3)];
+            if (c == null || value == 0 || c.pci != bits(r, 14, 9)) continue;
+            if (nowMs < c.cfiFrom || nowMs - c.cfiFrom > 3000) { Arrays.fill(c.cfiSum, 0); c.cfiFrom = nowMs; }
+            c.cfiSum[value - 1]++;
+            if (nowMs - c.cfiFrom < 1000) continue;
+            System.arraycopy(c.cfiSum, 0, c.cfi, 0, 3);
+            c.cfiAt = nowMs;
+            Arrays.fill(c.cfiSum, 0);
+            c.cfiFrom = nowMs;
+        }
+    }
+
+    /** 0x708a v3: u32 bearers at body+4, their time at +8, then 132 bytes per bearer; the bytes agree with the used grants. */
+    private void rlcUl(int slot, int body, int end, long nowMs) {
+        long count = u32(body + 4);
+        if (count > 20 || body + 12 + 132 * count > end) return;
+        Bearer s = second(slot, nowMs);
+        if (s.at == 0) s.at = nowMs;
+        s.rlcAt = nowMs;
+        s.rlcPdu = s.rlcRetx = s.rlcNack = s.rlcExpired = 0;
+        for (int i = 0; i < count; i++) {
+            int r = body + 12 + 132 * i;
+            s.rlcPdu += count(r + 12) + count(r + 36); s.rlcRetx += count(r + 36);
+            s.rlcNack += count(r + 48) + count(r + 52); s.rlcExpired += count(r + 64);
+        }
+        if (s.rlcPdu > 0) pending.append("{\"source\":\"%SRC%.lte_icd_rlc_ul\",\"sim\":").append(slot + 1).append(",\"pdu\":").append(s.rlcPdu).append(",\"retx\":").append(s.rlcRetx)
+            .append(",\"nack\":").append(s.rlcNack).append(",\"pollExpired\":").append(s.rlcExpired).append(",\"elapsedMs\":").append(nowMs).append("}\n");
+    }
+
+    /** 0x7584 v2: cause 2 | TA timer 14 | … | DRX at bit 56. All of it agreed with mac-MainConfig of the RRC messages. */
+    private void macSettings(int slot, int b) {
+        Radio x = radio[slot];
+        int cause = bits(b, 0, 2);
+        if (cause > 1) { x.drx = null; x.taTimer = x.harqUl = x.srPeriod = NONE; x.events = null; return; }
+        x.taTimer = bits(b, 2, 14);
+        boolean on = bits(b, 56, 1) == 1, brief = on && bits(b, 57, 1) == 1;
+        x.drx = on ? new int[]{bits(b, 64, 12), bits(b, 88, 11), bits(b, 99, 12), bits(b, 111, 9), brief ? bits(b, 120, 10) : 0, brief ? bits(b, 130, 14) : 0} : new int[6];
+    }
+
+    /** 0x7586 v2: SR 1 | HARQ 5 | TTI bundling 1 | … | periodic BSR 16 at 24 | repeat of the BSR 16; no HARQ number is a reset. */
+    private void ulSettings(int slot, int b) {
+        Radio x = radio[slot];
+        int harq = bits(b, 1, 5);
+        x.harqUl = harq == 0 ? NONE : harq;
+        x.bundling = bits(b, 6, 1) == 1;
+        x.bsrPeriod = bits(b, 24, 16);
+        x.bsrRetx = bits(b, 40, 16);
+    }
+
+    /** 0x7616 v2: u8 events at body+1, then 28 bytes each; the same values as in the RRC reconfiguration. */
+    private void events(int slot, int body, int end) {
+        int count = rec[body + 1] & 255;
+        if (count > 64 || body + 4 + 28 * count > end) return;
+        java.util.List<Event> l = new java.util.ArrayList<>();
+        for (int i = 0; i < count; i++) {
+            int r = body + 4 + 28 * i;
+            Event e = new Event();
+            e.id = rec[r]; e.type = rec[r + 3]; e.rat = rec[r + 4];
+            if (rec[r + 1] != 2 || e.type < 1 || e.type > 8) continue;
+            e.hysteresis = rec[r + 5] / 2.0;
+            e.ttt = u16(r + 6);
+            e.channel = (int) u32(r + 8);
+            e.first = threshold(r + 16);
+            e.second = e.type == 5 || e.type == 8 ? threshold(r + 20) : null;
+            e.offset = rec[r + 24] / 2.0;
+            l.add(e);
+        }
+        radio[slot].events = l.toArray(new Event[0]);
+    }
+    /** Ranges of TS 36.331 6.3.5 and, for NR, TS 38.133 10.1. */
+    private String threshold(int r) {
+        int rat = rec[r], what = rec[r + 1], v = (short) u16(r + 2);
+        double x;
+        if (rat == 3) x = what == 1 ? v - 140 : (v - 40) / 2.0;
+        else if (rat == 4) x = what == 1 ? v - 156 : what == 2 ? (v - 87) / 2.0 : (v - 46) / 2.0;
+        else if (rat == 1) x = what == 1 ? v - 115 : (v - 49) / 2.0;
+        else if (rat == 0) x = v - 110;
+        else return "?";
+        return Event.number(x, false) + (what == 1 || rat == 0 ? " дБм" : " дБ");
     }
 
     /** 0x7018 v5 of the PCell. It comes just before 0x7585 of a new cell, so it also names the cell of that one. */

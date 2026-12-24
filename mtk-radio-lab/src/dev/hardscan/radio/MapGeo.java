@@ -32,6 +32,8 @@ final class MapGeo {
         double l=Math.toRadians(lon)+Math.atan2(Math.sin(t)*Math.sin(r)*Math.cos(a),Math.cos(r)-Math.sin(a)*Math.sin(b));
         return new double[]{Math.toDegrees(b),Math.toDegrees(l)};
     }
+    /** GPS and TA tell different ways when they differ by more than a step of TA, the way made meanwhile and a third of the distance. */
+    static boolean apart(double gps,double ta,double step) { return Math.abs(gps-ta)>Math.max(250+2*step,gps*.3); }
     static String length(double m) {
         return m<1000?String.format(java.util.Locale.ROOT,"%.0f м",m):String.format(java.util.Locale.ROOT,m<10000?"%.2f км":"%.1f км",m/1000);
     }

@@ -163,7 +163,14 @@ final class MapDraw {
         // The distance stands on the part of the line that is on the screen.
         float t=.5f;
         if(a<0||b<0||a>w||b>h) { double far=Math.hypot(a-x,b-y);t=(float)Math.min(.5,Math.min(w,h)*.28/far); }
-        label(p,MapGeo.length(serving.metres),x+(a-x)*t,y+(b-y)*t,13,TEXT);
+        double ta=now.v[DriveLog.DISTANCE];
+        label(p,"GPS "+MapGeo.length(serving.metres)+(Double.isNaN(ta)?"":" · TA "+MapGeo.length(ta)),x+(a-x)*t,y+(b-y)*t,13,apart()?WARN:TEXT);
+    }
+    private static final int WARN=0xffffb02e;
+    /** The signal comes by another way than the straight one, or the site is not that one. */
+    private boolean apart() {
+        double ta=now.v[DriveLog.DISTANCE];
+        return !Double.isNaN(ta)&&MapGeo.apart(serving.metres,ta,now.tech.equals("2G")?DriveLog.GSM_TA:DriveLog.LTE_TA);
     }
     private void label(GraphPainter p,String s,float x,float y,float size,int color) {
         float n=p.measure(s,size*d,false)/2+4*d;
@@ -213,14 +220,14 @@ final class MapDraw {
         }
         if(serving!=null) {
             SiteBase.Sector s=serving.sector;
-            l.add("▶ "+(serving.siteOnly?s.site:title(s))+(serving.siteOnly||Double.isNaN(s.azimuth)?"":String.format(Locale.ROOT," · азимут %.0f°",s.azimuth))+" · "+MapGeo.length(serving.metres));
+            l.add("▶ "+(serving.siteOnly?s.site:title(s))+(serving.siteOnly||Double.isNaN(s.azimuth)?"":String.format(Locale.ROOT," · азимут %.0f°",s.azimuth))+" · GPS "+MapGeo.length(serving.metres)+(Double.isNaN(now.v[DriveLog.DISTANCE])?"":" · TA "+MapGeo.length(now.v[DriveLog.DISTANCE])));
             StringBuilder b=new StringBuilder(serving.by);
             if(!serving.siteOnly&&!Double.isNaN(s.azimuth)&&serving.metres>30) {
                 double off=MapGeo.turn(s.azimuth,MapGeo.bearing(s.lat,s.lon,lat,lon));
                 b.append(String.format(Locale.ROOT," · мы %+.0f° от оси",off)).append(Math.abs(off)<=beam(s)/2?"":" (вне луча)");
             }
-            if(!Double.isNaN(now.v[DriveLog.DISTANCE]))b.append(" · по TA ≈ ").append(MapGeo.length(now.v[DriveLog.DISTANCE]));
             l.add(b.toString());
+            if(apart())l.add("GPS и TA расходятся: отражение, репитер или не та станция");
         } else if(now!=null) {
             if(!Double.isNaN(now.v[DriveLog.DISTANCE]))l.add("До станции по TA ≈ "+MapGeo.length(now.v[DriveLog.DISTANCE]));
             if(sites.size()>0&&!Double.isNaN(lat))l.add("Этой соты нет в базе площадок");
