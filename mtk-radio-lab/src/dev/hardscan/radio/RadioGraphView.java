@@ -53,6 +53,20 @@ final class RadioGraphView extends View implements GraphPainter {
     java.util.function.Consumer<Object> opened;
     private Object pressed;
     private float pressX,pressY;
+    /** Every text of the last drawing, for the explanation by a long press. */
+    private final java.util.ArrayList<Help.Word> words=new java.util.ArrayList<>();
+    java.util.function.Consumer<Help.Entry> explain;
+    private final Runnable hold=this::explainPressed;
+    private void explainPressed() {
+        if(explain==null)return;
+        Help.Entry e=Help.at(expert<0||set==GsmSwitch.LTE?"4G":set==GsmSwitch.GSM?"2G":set==GsmSwitch.NR?"5G":"3G",words,pressX,pressY,density);
+        if(e==null)return;
+        pressed=null; // The release must not open the row as well.
+        performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
+        explain.accept(e);
+    }
+    private void release() { removeCallbacks(hold); }
+    @Override protected void onDetachedFromWindow() { release();super.onDetachedFromWindow(); }
 
     @Override public void touch(Object item,float top,float bottom) { if(canvas!=null)rows.add(new Row(item,top,bottom)); }
 
@@ -62,12 +76,13 @@ final class RadioGraphView extends View implements GraphPainter {
         if(a==android.view.MotionEvent.ACTION_DOWN) {
             pressed=null;pressX=e.getX();pressY=e.getY();
             for(Row r:rows)if(pressY>=r.top&&pressY<r.bottom)pressed=r.item;
-            return pressed!=null;
+            release();
+            postDelayed(hold,android.view.ViewConfiguration.getLongPressTimeout());
+            return true;
         }
-        if(pressed==null)return false;
         int slop=android.view.ViewConfiguration.get(getContext()).getScaledTouchSlop();
-        if(a==android.view.MotionEvent.ACTION_CANCEL||Math.abs(e.getX()-pressX)>slop||Math.abs(e.getY()-pressY)>slop)pressed=null;
-        else if(a==android.view.MotionEvent.ACTION_UP)performClick();
+        if(a==android.view.MotionEvent.ACTION_CANCEL||Math.abs(e.getX()-pressX)>slop||Math.abs(e.getY()-pressY)>slop) { pressed=null;release(); }
+        else if(a==android.view.MotionEvent.ACTION_UP) { release();if(pressed!=null)performClick(); }
         return true;
     }
 
@@ -160,7 +175,7 @@ final class RadioGraphView extends View implements GraphPainter {
         }
         try {
             canvas = c;
-            rows.clear();
+            rows.clear();words.clear();
             c.drawColor(expert>=0?ExpertLte.BG:RadioGraph.BG);
             render(getWidth(), getHeight());
             if(displayed!=null) writeScreen(audit);
@@ -238,7 +253,9 @@ final class RadioGraphView extends View implements GraphPainter {
         float w = text.measureText(s);
         if (canvas != null) {
             text.setColor(argb);
-            canvas.drawText(s, align == CENTER ? x - w / 2 : align == RIGHT ? x - w : x, y, text);
+            float left = align == CENTER ? x - w / 2 : align == RIGHT ? x - w : x;
+            canvas.drawText(s, left, y, text);
+            words.add(new Help.Word(s, left, left + w, y - size, y + size * .3f));
         }
         return w;
     }

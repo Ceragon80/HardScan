@@ -42,6 +42,10 @@ final class IcdNative {
         /** Subframes of the last second with 1, 2 and 3 symbols of PDCCH. */
         final int[] cfi = new int[3];
         long cfiAt;
+        /** Mean size of a transport block of the last second, bytes; retransmissions count as they came. */
+        int dlTbs = NONE;
+        /** MAC of the last second, bit/s, padding included; −1 before the first record. */
+        long dlRate = -1, ulRate = -1, dlRateAt, ulRateAt;
         private final int[] cfiSum = new int[3];
         private long cfiFrom;
     }
@@ -89,9 +93,24 @@ final class IcdNative {
         boolean bundling;
         /** Events of the measurement configuration, as the modem holds it. */
         Event[] events;
+        /** RRC timers by RRC_TIMER: limit, time it ran when it was last stopped, ms, and how often it ran out. */
+        final int[][] rrc = new int[RRC_TIMER.length][];
+        /** Padding in the MAC data of the last second with traffic, percent; −1 = no traffic yet. */
+        final double[] padding = {-1, -1};
+        final long[] paddingAt = new long[2];
+        private final long[] rateMs = new long[2];
+        /** 0 DSDS, 1 DR-DSDS, 2 DSDA, 3 DR-DSDA. */
+        int twoSims = NONE;
+        long twoSimsAt;
+        /** Cells of 2G {ARFCN, BSIC or −1, RSSI} and 3G {UARFCN, PSC, RSCP, Ec/N0} measured from LTE; levels in quarters of a dB. */
+        int[][] near2g, near3g;
+        long near2gAt, near3gAt;
         private long drxFrom, drxLast, awakeMs;
         private int drxState = NONE;
     }
+
+    /** Names of 0x7606; T320 and the others are not shown. */
+    static final String[] RRC_TIMER = {"T300", "T301", "T302", "T303", "T304", "T305", "T306", "T311"};
 
     /** One event of 0x7616. Thresholds are in dBm or dB, hysteresis and offset in dB. */
     static final class Event {
@@ -134,10 +153,11 @@ final class IcdNative {
     private static final class Sum {
         long from = -1;
         int pci = NONE, ulBlocks, ulRetx, ulRb, dlBlocks, dlFailed, dlRb, dlGrants, hop, layers = NONE;
+        long dlBytes;
         final int[] ul = new int[4], dl = new int[4], mcs = {NONE, NONE}, mod = {NONE, NONE};
         int ulMod = NONE, dlLayers = NONE, tm = NONE;
         void clear(long at) {
-            from = at; ulBlocks = ulRetx = ulRb = dlBlocks = dlFailed = dlRb = dlGrants = hop = 0;
+            from = at; dlBytes = 0; ulBlocks = ulRetx = ulRb = dlBlocks = dlFailed = dlRb = dlGrants = hop = 0;
             Arrays.fill(ul, 0); Arrays.fill(dl, 0); Arrays.fill(mcs, NONE); Arrays.fill(mod, NONE);
             ulMod = dlLayers = tm = layers = NONE;
         }
@@ -200,17 +220,23 @@ final class IcdNative {
     private void done(long nowMs) {
         int slot = ((rec[4] & 255) >> 4) - 1, stamp = rec[0] == 0x11 ? 12 : 8, body = stamp + 8, n = need - body, code = code();
         records++;
-        if (slot < 0 || n < 4) return;
+        if (slot < 0 || n < (code == 0x7708 ? 3 : 4)) return;
         long ms = u32(stamp) | (long) u16(stamp + 4) << 32;
         int v = rec[body] & 255, b = body + 1, end = body + n;
         switch (code) {
-            case 0x7588: case 0x7006: case 0x7581: case 0x7100: known.icd(code, slot, rec, body, n, nowMs); break;
+            case 0x7588: case 0x7006: case 0x7581: case 0x7582: case 0x7100: known.icd(code, slot, rec, body, n, nowMs); break;
             case 0x7005: if (v == 2 && n >= 16) { prefixCell[slot] = bits(b, 56, 18) << 10 | bits(b, 14, 9); prefix[slot] = bits(b, 74, 1); } break;
             case 0x7014: if (v == 2) pusch(slot, b, end, ms, nowMs); break;
             case 0x7015: if (v == 4) pcmax(slot, b, end, nowMs); break;
             case 0x7009: if (v == 1) srs(slot, b, end, nowMs); break;
             // 0x700f (PDCCH) is left out: it holds only a third to a half of the grants EM counts, so its CCE shares are wrong.
             case 0x7019: if (v == 5 && n >= 44) temperature(slot, b, nowMs); break;
+            case 0x7080: if (v == 3 && n >= 16) rate(slot, body, end, 0, ms, nowMs); break;
+            case 0x7081: if (v == 3 && n >= 16) rate(slot, body, end, 1, ms, nowMs); break;
+            case 0x7606: if (v == 1 && n >= 8) { rrcTimer(slot, body, nowMs); known.icd(code, slot, rec, body, n, nowMs); } break;
+            case 0x7106: if (v == 1 && n >= 4) near3g(slot, body, end, nowMs); break;
+            case 0x7107: if (v == 1 && n >= 4) near2g(slot, body, end, nowMs); break;
+            case 0x7708: if (v == 1 && n >= 2 && (rec[b] & 255) < 4) { radio[slot].twoSims = rec[b]; radio[slot].twoSimsAt = nowMs; } break;
             case 0x7592: if (v == 1 && n >= 8) drx(slot, b, ms, nowMs); break;
             case 0x7625: if (v == 1) feature(slot, body, end, nowMs); break;
             case 0x7626: if (v == 1 && n >= 16) mobility(slot, b, nowMs); break;
@@ -440,6 +466,7 @@ final class IcdNative {
             for (int k = 0; k < streams; k++, t += 12) {
                 int cw = bits(t, 49, 1), mod = bits(t, 68, 2);
                 s.dlBlocks++;
+                s.dlBytes += bits(t, 4, 16);
                 if (bits(t, 0, 1) == 0) s.dlFailed++;
                 if (bits(t, 65, 3) == 0) s.dl[mod]++;
                 s.mcs[cw] = bits(t, 20, 5);
@@ -451,16 +478,92 @@ final class IcdNative {
             if (s.tm != NONE) c.tm = s.tm;
             c.dlBlocks = s.dlBlocks;
             c.dlFailed = s.dlFailed;
+            c.dlTbs = Math.round((float) s.dlBytes / s.dlBlocks);
             c.dlAt = nowMs;
             System.arraycopy(s.mcs, 0, c.mcs, 0, 2);
             System.arraycopy(s.mod, 0, c.mod, 0, 2);
             System.arraycopy(s.dl, 0, c.dlShare, 0, 4);
             pending.append("{\"source\":\"%SRC%.lte_icd_pdsch\",\"sim\":").append(slot + 1).append(",\"cc\":").append(index).append(",\"pci\":").append(cell)
                 .append(",\"tm\":").append(c.tm).append(",\"layers\":").append(c.dlLayers).append(",\"rb\":").append(c.dlRb)
-                .append(",\"blocks\":").append(c.dlBlocks).append(",\"failed\":").append(c.dlFailed)
+                .append(",\"blocks\":").append(c.dlBlocks).append(",\"failed\":").append(c.dlFailed).append(",\"tbs\":").append(c.dlTbs)
                 .append(",\"mod\":").append(Arrays.toString(c.dlShare)).append(",\"elapsedMs\":").append(nowMs).append("}\n");
             s.clear(ms);
         }
+    }
+
+    /**
+     * 0x7080 / 0x7081 v3, every second: bits of the SIM, padding, u32 carriers, then {index, bits, padding}. The sum of the
+     * downlink equals the blocks of 0x7083; the value counts bits since the record before, so a late record is divided by its time.
+     */
+    private void rate(int slot, int body, int end, int way, long ms, long nowMs) {
+        long all = u32(body + 4), padding = u32(body + 8), count = u32(body + 12);
+        if (count > CARRIERS || body + 16 + 12 * count > end || padding > all) return;
+        Radio x = radio[slot];
+        long time = ms - x.rateMs[way];
+        x.rateMs[way] = ms;
+        if (time < 900 || time > 5000) time = 1000;
+        if (all > 0) { x.padding[way] = 100.0 * padding / all; x.paddingAt[way] = nowMs; }
+        long[] bits = new long[CARRIERS];
+        boolean[] is = new boolean[CARRIERS];
+        is[0] = true; // An idle second lists no carrier at all.
+        for (int i = 0; i < count; i++) {
+            long index = u32(body + 16 + 12 * i);
+            if (index >= CARRIERS) return;
+            is[(int) index] = true;
+            bits[(int) index] = u32(body + 20 + 12 * i);
+        }
+        for (int i = 0; i < CARRIERS; i++) {
+            Cc c = cc[slot][i];
+            if (c == null || !is[i]) continue;
+            long v = bits[i] * 1000 / time;
+            if (way == 0) { c.dlRate = v; c.dlRateAt = nowMs; } else { c.ulRate = v; c.ulRateAt = nowMs; }
+        }
+        if (all > 0) pending.append("{\"source\":\"%SRC%.lte_icd_mac_rate\",\"sim\":").append(slot + 1).append(",\"uplink\":").append(way == 1).append(",\"bits\":").append(all)
+            .append(",\"padding\":").append(padding).append(",\"ms\":").append(time).append(",\"carriers\":").append(Arrays.toString(bits)).append(",\"elapsedMs\":").append(nowMs).append("}\n");
+    }
+
+    /** 0x7606 v1: name, state 0 started, 1 stopped, 2 ran out; u32 time left, ms. */
+    private void rrcTimer(int slot, int body, long nowMs) {
+        int name = rec[body + 1] & 255, state = rec[body + 2] & 255;
+        long left = u32(body + 4);
+        if (name >= RRC_TIMER.length || state > 2 || left > 60000) return;
+        int[][] all = radio[slot].rrc;
+        int[] was = all[name], t = was == null ? new int[]{NONE, NONE, 0} : was.clone();
+        if (state == 0) t[0] = (int) left;
+        else if (t[0] == NONE || left > t[0]) return;
+        else if (state == 2) t[2]++;
+        else t[1] = t[0] - (int) left;
+        all[name] = t;
+        if (state > 0) pending.append("{\"source\":\"%SRC%.lte_icd_rrc_timer\",\"sim\":").append(slot + 1).append(",\"timer\":\"").append(RRC_TIMER[name]).append("\",\"limitMs\":").append(t[0])
+            .append(",\"ranMs\":").append(state == 2 ? t[0] : t[1]).append(",\"expired\":").append(state == 2).append(",\"elapsedMs\":").append(nowMs).append("}\n");
+    }
+
+    /** 0x7106 v1: frequencies, then 80 bytes for each: u8 cells, u32 UARFCN at +4, cells of 12 bytes from +8. */
+    private void near3g(int slot, int body, int end, long nowMs) {
+        int count = Math.min(16, rec[body + 1] & 255);
+        java.util.List<int[]> l = new java.util.ArrayList<>();
+        for (int i = 0; i < count && body + 84 + 80 * i <= end; i++) {
+            int f = body + 4 + 80 * i, cells = Math.min(6, rec[f] & 255), channel = (int) u32(f + 4);
+            for (int k = 0; k < cells; k++) {
+                int c = f + 8 + 12 * k, level = (int) u32(c + 4), quality = (int) u32(c + 8);
+                if (channel > 0 && channel <= 16383 && u16(c) < 512 && level >= -480 && level <= -60 && quality >= -120 && quality <= 0) l.add(new int[]{channel, u16(c), level, quality});
+            }
+        }
+        l.sort((p, q) -> q[2] - p[2]);
+        radio[slot].near3g = l.toArray(new int[0][]);
+        radio[slot].near3gAt = nowMs;
+    }
+    /** 0x7107 v1: the count may be 20 and more, but the record holds the first six; BSIC 255 = not read. */
+    private void near2g(int slot, int body, int end, long nowMs) {
+        int count = Math.min(6, rec[body + 1] & 255);
+        java.util.List<int[]> l = new java.util.ArrayList<>();
+        for (int i = 0; i < count && body + 12 + 8 * i <= end; i++) {
+            int c = body + 4 + 8 * i, bsic = rec[c] & 255, level = (int) u32(c + 4);
+            if (u16(c + 2) < 1024 && level >= -480 && level <= -100) l.add(new int[]{u16(c + 2), bsic < 64 ? bsic : -1, level});
+        }
+        l.sort((p, q) -> q[2] - p[2]);
+        radio[slot].near2g = l.toArray(new int[0][]);
+        radio[slot].near2gAt = nowMs;
     }
 
     /** 0x7016 v1: records 5 | 19, then records of 32 bytes: CQI report on PUSCH. The carrier has no PCI here. */

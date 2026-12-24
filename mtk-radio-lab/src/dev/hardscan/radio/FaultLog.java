@@ -85,7 +85,7 @@ final class FaultLog {
     }
     /** Steps told by the messages themselves are not repeated as events. */
     private static boolean shown(LteEvents.Event e) {
-        return kind(e.name,e.detail)>=0||e.name.matches("(LTE_(Handover|Radio|CA_|Cell_)|LTE_RACH_Attempt|ERRC_Meas|VoLTE|IMS|NR_|GSM_|UMTS_).*");
+        return kind(e.name,e.detail)>=0||e.name.matches("(LTE_(Handover|Radio|CA_|Cell_|RRC_Timer)|LTE_RACH_Attempt|ERRC_Meas|VoLTE|IMS|NR_|GSM_|UMTS_).*");
     }
     private static boolean shown(LteSignal m) {
         return (m.tag().equals("LTE")||m.type==LteSignal.NAS)&&!m.name.matches("(MIB|SIB|SI |System Information|Paging).*");

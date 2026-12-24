@@ -379,7 +379,9 @@ final class ExpertLte {
     private String carrierRate(int i) {
         EmLteScan.Cc e=em(i);
         String v=sumCw(i==0?pc:ca[i]);
-        return NA.equals(v)&&e!=null?timed(rate((e.bps[0]+e.bps[1])/1e6),e.at):v;
+        if(NA.equals(v)&&e!=null)v=timed(rate((e.bps[0]+e.bps[1])/1e6),e.at);
+        IcdNative.Cc c=NA.equals(v)?icd(i):null;
+        return c==null||c.dlRate<0?v:or(v,rate(c.dlRate/1e6),c.dlRateAt);
     }
     /** As NSG: the mean over the carriers that received in the report. */
     private String meanRb() {
@@ -711,8 +713,9 @@ final class ExpertLte {
     /** 0 retransmissions, 1 RB, 2 modulation, 3 MCS, 4 rate. */
     private String ulField(int i,int metric) {
         String v=ulValue(i,metric);
-        IcdNative.Cc c=metric==4?null:icd(i);
+        IcdNative.Cc c=icd(i);
         if(c==null)return v;
+        if(metric==4)return c.ulRate<0?v:or(v,rate(c.ulRate/1e6),c.ulRateAt);
         return or(v,metric==0?c.ulBlocks<=0?NA:String.format(Locale.ROOT,"%.1f %%",100.0*c.ulRetx/c.ulBlocks):metric==1?positive(c.ulRb):metric==2?modulation(c.ulMod):mcsText(c.ulMcs),
             metric==3?c.mcsAt:c.ulAt);
     }
@@ -899,6 +902,7 @@ final class ExpertLte {
             if(bare&&fc<0)continue;
             cellRow("N",band(fc).replaceFirst("^B([0-9])$","B0$1"),positive(fc),pci(id),n==null?NA:tenth(fc,id,0,metric(n.level,"")),n==null?NA:tenth(fc,id,1,metric(n.quality,"")),false);
         }
+        otherNetworks();
     }
     /** The same reading with a tenth when the modem's quarter-dB list has this cell and agrees with it. */
     private String tenth(int channel,int phys,int field,String whole) {
@@ -946,9 +950,37 @@ final class ExpertLte {
             grid(new String[]{"T300 / T301","T310 / N310","T311 / N311"},new String[]{s.timers[0]+" / "+s.timers[1]+" мс",
                 s.timers[2]+" мс / "+s.timers[3],s.timers[4]+" мс / "+s.timers[5]},null,43);
         }
+        rrcTimers();
         radioSettings();
         features();
     }
+    /** How long the RRC timers really ran: the answer of the network, the handover, the search for a cell. */
+    private void rrcTimers() {
+        IcdNative.Radio r=s.icdRadio;
+        if(r==null)return;
+        int[] show={0,4,7,1};
+        String[] what={"ответ на запрос RRC","вход в соту при HO","поиск соты после обрыва","ответ на переустановление"};
+        for(int i=0;i<show.length;i++) {
+            int[] t=r.rrc[show[i]];
+            if(t==null||t[1]==RadioState.NONE&&t[2]==0)continue;
+            row(IcdNative.RRC_TIMER[show[i]]+" · "+what[i],(t[1]==RadioState.NONE?"":t[1]+" из "+t[0]+" мс")+(t[2]==0?"":(t[1]==RadioState.NONE?"":" · ")+"истёк: "+t[2]));
+        }
+        if(r.twoSims!=RadioState.NONE)row("Две SIM",r.twoSims==0?"DSDS · один приёмник на двоих":r.twoSims==1?"DR-DSDS · два приёмника":r.twoSims==2?"DSDA":"DR-DSDA");
+    }
+    /** Cells of the other networks the phone measured on the order of LTE. */
+    private void otherNetworks() {
+        IcdNative.Radio r=s.icdRadio;
+        if(r==null)return;
+        if(r.near3g!=null&&r.near3g.length>0&&r.near3gAt>=s.displaySince&&now-r.near3gAt<=60000) {
+            legend("Соседи 3G, измерены из LTE: UARFCN / PSC · RSCP / Ec/No"+age(r.near3gAt));
+            for(int[] c:r.near3g)row(c[0]+" / "+c[1],String.format(Locale.ROOT,"%.1f дБм / %.1f дБ",c[2]/4.,c[3]/4.));
+        }
+        if(r.near2g!=null&&r.near2g.length>0&&r.near2gAt>=s.displaySince&&now-r.near2gAt<=60000) {
+            legend("Соседи 2G, измерены из LTE: ARFCN / BSIC · RSSI"+age(r.near2gAt));
+            for(int[] c:r.near2g)row(c[0]+" / "+(c[1]<0?"—":ExpertGsm.bsic(c[1])),String.format(Locale.ROOT,"%.1f дБм",c[2]/4.));
+        }
+    }
+    private String age(long at) { return now-at<=3000?"":" · "+(now-at)/1000+" с назад"; }
     /** Settings from the native ICD records; a row exists only with its record. */
     private void radioSettings() {
         IcdNative.Radio r=s.icdRadio;
@@ -1037,11 +1069,20 @@ final class ExpertLte {
         IcdScan.UlGrant grant=s.ulGrant;
         if(grant!=null&&grant.at>=s.displaySince&&now-grant.at<=RadioState.STREAM_TIMEOUT&&grant.granted>0)
             row("Гранты UL: использовано",timed(share(100.0*grant.used/grant.granted)+" из "+grant.granted+" Б",grant.at));
+        if(grant!=null&&grant.pending>=0&&grant.at>=s.displaySince&&now-grant.at<=RadioState.STREAM_TIMEOUT)row("Очередь на передачу UL",timed(bytes(grant.pending),grant.at));
+        for(int i:cols) {
+            IcdNative.Cc c=icd(i);
+            if(c!=null&&c.dlTbs!=RadioState.NONE&&c.dlAt>=s.displaySince)row("Размер блока DL, средний"+(i==0?"":" · SCell "+i),recent(bytes(c.dlTbs),c.dlAt));
+        }
+        IcdNative.Radio r=s.icdRadio;
+        if(r!=null)for(int k=0;k<2;k++)if(r.padding[k]>=0&&r.paddingAt[k]>=s.displaySince)
+            row("Заполнение пустыми битами "+(k==0?"DL":"UL"),recent(share(r.padding[k]),r.paddingAt[k]));
         speedChart();
         caSummary();
         carrierRoster();
         unboundPrimary();
     }
+    private static String bytes(long v) { return v<10000?v+" Б":String.format(Locale.ROOT,"%.1f КБ",v/1000.); }
     private void note(String t) { y+=6*d;text(t,w/2,y+12*d,11,false,DIM,GraphPainter.CENTER,w-16*d);y+=20*d; }
     private void speedChart() {
         y+=6*d;

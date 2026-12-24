@@ -173,6 +173,10 @@ public final class RadioActivity extends Activity {
         sc.setFillViewport(true);
         graphScroll=sc;
         graph=new RadioGraphView(this);
+        if(!Help.loaded())
+            try { Help.load(getAssets().open("help.txt")); }
+            catch(java.io.IOException e) { android.util.Log.e("RadioLab","help",e); }
+        graph.explain=this::explain;
         graph.opened=item->{ if(item instanceof LteSignal)showSignal((LteSignal)item);else if(item instanceof FaultLog.Fault)showText(((FaultLog.Fault)item).title,((FaultLog.Fault)item).text); };
         graph.screenAudit=()->liveSession==null?null:liveSession.screenAudit;
         sc.addView(graph,new FrameLayout.LayoutParams(-1,-2));
@@ -539,6 +543,12 @@ public final class RadioActivity extends Activity {
         },"rrc-details").start();
     }
     /** A long text of fixed width, to scroll both ways and to copy. */
+    /** What the parameter under a long press means. */
+    private void explain(Help.Entry e) {
+        if(isFinishing()||isDestroyed())return;
+        new android.app.AlertDialog.Builder(this).setTitle(e.title).setMessage(e.text).setPositiveButton("Понятно",null).show();
+    }
+
     private void showText(String title,String details) {
         if(isFinishing()||isDestroyed())return;
         float dp=getResources().getDisplayMetrics().density;

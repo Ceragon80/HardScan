@@ -231,6 +231,51 @@ public final class IcdNativeTest {
         feed(x,record(0x7082,1,MS,new byte[]{1,0,0,0,0,0,0,0,0,0,0,0}),10000);check(r.answerMs==5&&r.accessMs==30&&r.accessAt==9000,"delays");
     }
 
+    private static byte[] ints(int version,int... v) {
+        ByteBuffer b=ByteBuffer.allocate(4+4*v.length).order(ByteOrder.LITTLE_ENDIAN).put(0,(byte)version);
+        for(int i=0;i<v.length;i++)b.putInt(4+4*i,v[i]);
+        return b.array();
+    }
+    /** MAC rates, RRC timers, cells of 2G and 3G, the mode of two SIMs; invented numbers. */
+    private static void rates() {
+        List<String> known=new ArrayList<>();
+        IcdNative x=reader(known);IcdNative.Radio r=x.radio(0);
+        byte[] p=pdsch(301,77,3);
+        for(int o:new int[]{16,28,48})bits(p,o,4,16,o==48?700:1000);
+        feed(x,record(0x700d,1,MS,p),1000);feed(x,record(0x700d,1,MS+1000,p),2000);
+        IcdNative.Cc c=x.view(0)[0];
+        check(c!=null&&c.dlTbs==900,"mean block "+(c==null?"-":c.dlTbs));
+        feed(x,record(0x7080,1,MS,ints(3,4000,1000,2,0,3000,1000,1,1000,0)),2000);
+        check(c.dlRate==3000&&r.padding[0]==25&&x.view(0)[1]==null,"rate of the PCell; no carrier from the rate alone");
+        feed(x,record(0x7080,1,MS+2000,ints(3,4000,0,1,0,4000,0)),4000);check(c.dlRate==2000,"a record after two seconds "+c.dlRate);
+        feed(x,record(0x7080,1,MS+3000,ints(3,0,0,0)),5000);check(c.dlRate==0&&r.padding[0]==0&&r.paddingAt[0]==4000,"an idle second");
+        feed(x,record(0x7080,1,MS+4000,ints(3,8,0,3,0,8,0)),6000);check(c.dlRate==0,"a count beyond the record");
+        feed(x,record(0x7081,1,MS,ints(3,800,0,1,0,800,0)),6000);check(c.ulRate==800&&c.ulRateAt==6000,"uplink");
+
+        byte[] t=ints(1,600);feed(x,record(0x7606,1,MS,t),7000);t=ints(1,560);t[2]=1;feed(x,record(0x7606,1,MS,t),7000);
+        check(Arrays.equals(r.rrc[0],new int[]{600,40,0}),"T300 "+Arrays.toString(r.rrc[0]));
+        t=ints(1,500);t[1]=4;t[2]=1;feed(x,record(0x7606,1,MS,t),7000);check(r.rrc[4]==null,"an end without a beginning");
+        t=ints(1,1000);t[1]=4;feed(x,record(0x7606,1,MS,t),7000);t=ints(1,0);t[1]=4;t[2]=2;feed(x,record(0x7606,1,MS,t),8000);
+        check(r.rrc[4][2]==1&&r.rrc[4][1]==IcdNative.NONE,"T304 ran out");
+        check(known.contains("7606/0/1/8"),"the events need the timers too");
+
+        byte[] g=new byte[52];g[0]=1;g[1]=20;ByteBuffer w=ByteBuffer.wrap(g).order(ByteOrder.LITTLE_ENDIAN);
+        for(int i=0;i<6;i++)w.put(4+8*i,(byte)(i==1?255:18)).putShort(6+8*i,(short)(20+i)).putInt(8+8*i,-400+8*i);
+        feed(x,record(0x7107,1,MS,g),9000);
+        check(r.near2g.length==6&&Arrays.equals(r.near2g[0],new int[]{25,18,-360})&&r.near2g[4][1]==-1,"2G cells, strongest first");
+        byte[] u=new byte[1284];u[0]=1;u[1]=1;w=ByteBuffer.wrap(u).order(ByteOrder.LITTLE_ENDIAN);
+        w.put(4,(byte)2).putInt(8,10600).putShort(12,(short)100).putInt(16,-400).putInt(20,-40).putShort(24,(short)101).putInt(28,-380).putInt(32,-36);
+        feed(x,record(0x7106,1,MS,u),9000);
+        check(r.near3g.length==2&&Arrays.equals(r.near3g[0],new int[]{10600,101,-380,-36}),"3G cells");
+        check(r.twoSims==IcdNative.NONE,"mode unknown");feed(x,record(0x7708,1,MS,new byte[]{1,1,0}),9000);check(r.twoSims==1,"two receivers");
+
+        L1CellScan l=new L1CellScan();
+        t=ints(1,10000);t[1]=7;l.icd.nativeRecord(0x7606,0,t,0,8,1000);t=ints(1,9880);t[1]=7;t[2]=1;l.icd.nativeRecord(0x7606,0,t,0,8,1120);
+        t=ints(1,0);t[1]=4;t[2]=2;l.icd.nativeRecord(0x7606,0,t,0,8,2000);
+        List<LteEvents.Event> e=l.icd.events.lte.of(0);
+        check(e.size()==2&&e.get(1).detail.equals("T311 · сота найдена через 120 мс")&&e.get(0).detail.startsWith("T304 истёк"),"events of the timers");
+    }
+
     /** MAC settings, measurement events, PDCCH symbols and uplink RLC with invented numbers. */
     private static void connection() {
         IcdNative x=reader(new ArrayList<>());IcdNative.Radio r=x.radio(0);
@@ -261,7 +306,7 @@ public final class IcdNativeTest {
         check(w.rlcPdu==106&&w.rlcRetx==6&&w.rlcNack==6&&w.rlcExpired==2,"uplink RLC");
     }
 
-    public static void main(String[] args) throws Exception {connection();settings();
+    public static void main(String[] args) throws Exception {connection();settings();rates();
         framing();uplink();downlink();bearers();network();voice();
         System.out.println("IcdNativeTest OK");
     }

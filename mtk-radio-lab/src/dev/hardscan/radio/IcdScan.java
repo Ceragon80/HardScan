@@ -144,10 +144,34 @@ final class IcdScan {
             if (n >= 34 && !cellIds[slot].containsKey(r[body + 1] & 255) && u32(r, body + 4) <= 70000) cell(r, body, slot, nowMs);
             return;
         }
+        if (code == 0x7606) { rrcTimer(r[body + 1] & 255, r[body + 2] & 255, u32(r, body + 4), slot, nowMs); return; }
+        if (code == 0x7582) {
+            int why = (int) bits(r, body, 28, 3);
+            if (n == 16 && (r[body] & 255) == 1 && why < RACH_REASON.length) { rachReason[slot] = why; rachReasonAt[slot] = nowMs; }
+            return;
+        }
         taReportAt[slot] = nowMs;
         if (code == 0x7588 && n >= 5) taEvent(r, body, slot, nowMs);
         else if (code == 0x7006 && n >= 32) rachInfo(r, body, n, slot, nowMs);
         else if (code == 0x7581 && n == 32 && (r[body] & 255) == 1) rachAttempt(r, body, slot, nowMs);
+    }
+
+    /** EL2_MAC_RACH_Attempt_Reason_Event: why the MAC began the access. */
+    static final String[] RACH_REASON = {"Connection Request", "RLF", "UL Data Arrival", "PDCCH Order", "Handover"};
+    private final int[] rachReason = new int[2];
+    private final long[] rachReasonAt = new long[2];
+    private final long[] searchFrom = new long[2], answerFrom = new long[2];
+    /** What the timers add to a failure: T311 is the search for a cell after it, T301 the wait for the answer of that cell. */
+    private void rrcTimer(int name, int state, long left, int slot, long nowMs) {
+        if (name == 1 || name == 7) {
+            long[] from = name == 1 ? answerFrom : searchFrom;
+            if (state == 0) { from[slot] = left; return; }
+            String t = name == 1 ? "T301" : "T311", what = name == 1 ? "ответ на переустановление" : "сота найдена";
+            if (state == 1 && from[slot] >= left && from[slot] > 0) events.lte.add(nowMs, slot, "LTE_RRC_Timer", t + " · " + what + " через " + (from[slot] - left) + " мс");
+            else if (state == 2) events.lte.add(nowMs, slot, "LTE_RRC_Timer", t + " истёк: " + (name == 1 ? "нет ответа соты" : "сота не найдена"));
+            from[slot] = 0;
+        } else if (state == 2 && name == 0) events.lte.add(nowMs, slot, "LTE_RRC_Timer", "T300 истёк: нет ответа на запрос RRC");
+        else if (state == 2 && name == 4) events.lte.add(nowMs, slot, "LTE_RRC_Timer", "T304 истёк: хэндовер не завершён");
     }
 
     /** ICD records from the MDDB ICD document (stream code = (0x10000 + document code) << 2 | 1, SIM2 = +1):
@@ -302,6 +326,7 @@ final class IcdScan {
             if (rrc[slot]==3 || (rrc[slot]==4 && rrcCause[slot]==0x20)) out[1] = "Connection Request";
             else if (rrc[slot]==4 && reestablishment(rrcCause[slot])!=null) out[1] = "RRC Reestablishment";
         }
+        if (out[1]==null && rachReasonAt[slot]>=screenSince && rachReasonAt[slot]>0 && fresh(rachReasonAt[slot],now)) out[1] = RACH_REASON[rachReason[slot]];
         if (expertRach[slot]!=null && expertRachEpoch[slot]==emTaEpoch(slot) && fresh(rachMs[slot],now)) {
             // A MSG1 report does not establish that it was the first attempt.
             out[5] = expertRach[slot][0]; out[10] = expertRach[slot][1]; out[11] = expertRach[slot][2];

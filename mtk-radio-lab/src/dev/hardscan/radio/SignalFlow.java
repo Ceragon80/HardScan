@@ -71,6 +71,8 @@ final class SignalFlow {
     static final class View { final List<Row> rows=new ArrayList<>();final List<Done> last=new ArrayList<>(); }
     private static final class Sum { double open=-1,total,longest,last;int ok,fail,silent;String cause; }
 
+    /** Every procedure as the page writes it. */
+    static List<String> names() { List<String> l=new ArrayList<>();for(Kind k:KINDS)l.add(k.net+" · "+k.name);return l; }
     private final Sum[][] sums=new Sum[2][KINDS.length];
     private final List<ArrayDeque<Done>> done=Arrays.asList(new ArrayDeque<>(),new ArrayDeque<>());
     private final StringBuilder journal=new StringBuilder();
