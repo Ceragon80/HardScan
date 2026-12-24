@@ -17,6 +17,20 @@ final class GsmSwitch {
 
     static String[] titles(int set) { return set==GSM?ExpertGsm.TITLES:set==NR?ExpertNr.TITLES:ExpertLte.TITLES; }
 
+    /** Is there anything on this page? Without the modem only the pages Android can fill; −2 is the overview, −1 the carriers. */
+    static boolean open(int set,int page,boolean androidOnly) {
+        if(!androidOnly||set==LTE&&page==-2)return true;
+        for(int x:set==GSM?ExpertGsm.ANDROID:set==NR?ExpertNr.ANDROID:ExpertLte.ANDROID)if(x==page)return true;
+        return false;
+    }
+    /** The page to show for the wanted one; the wish itself is kept for the return of the modem. */
+    static int fit(int set,int page,boolean androidOnly) { return open(set,page,androidOnly)?page:set==LTE&&page<0?-2:0; }
+    /** The next page to the side that has something, or this one at the edge. */
+    static int step(int set,int page,int way,boolean androidOnly) {
+        for(int i=page+way;i>=0&&i<titles(set).length;i+=way)if(open(set,i,androidOnly))return i;
+        return page;
+    }
+
     /** The user picked a SIM: it stays although the call is on the other one. */
     void choose(int slot) { this.slot=slot;back=-1;byHand=false;set=in[slot]; }
 

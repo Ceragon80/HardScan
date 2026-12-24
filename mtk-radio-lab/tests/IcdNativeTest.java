@@ -176,6 +176,13 @@ public final class IcdNativeTest {
         for(int i=0;i<=50;i++)feed(x,record(0x2223,2,MS+20L*i,ByteBuffer.allocate(12).order(ByteOrder.LITTLE_ENDIAN).put(0,(byte)1).putInt(8,40+i%3*20).array()),2000);
         check(c.bufferMean==60&&c.bufferMin==40&&c.bufferMax==80,"jitter buffer "+c.bufferMean);
         feed(x,record(0x2222,2,MS,ByteBuffer.allocate(12).order(ByteOrder.LITTLE_ENDIAN).put(0,(byte)1).putInt(8,7).array()),2000);
+        ByteBuffer v2=ByteBuffer.allocate(44).order(ByteOrder.LITTLE_ENDIAN).put(0,(byte)2);
+        IcdVoice.Call first=x.voice.call(0);
+        feed(x,record(0x2222,1,MS,v2.array()),2000);
+        check(first.jitter==IcdNative.NONE&&first.depthAt==0,"zeros before the first packet are no jitter");
+        v2.putInt(24,3).putInt(28,60).putInt(32,40).putInt(36,2);
+        feed(x,record(0x2222,1,MS,v2.array()),2000);
+        check(first.jitter==3&&first.target==60&&first.depth==40&&first.underrun==2,"version 2 of the jitter record");
         feed(x,record(0x2226,2,MS,ByteBuffer.allocate(16).order(ByteOrder.LITTLE_ENDIAN).put(0,(byte)2).putInt(4,97).putInt(8,3).put(12,(byte)1).array()),2000);
         check(c.jitter==7&&c.loss==3&&"сеть".equals(c.reason),"jitter and loss");
         feed(x,record(0x2225,2,MS,ByteBuffer.allocate(72).order(ByteOrder.LITTLE_ENDIAN).put(0,(byte)1).putInt(40,61000).putInt(64,0).put(68,(byte)2).array()),2000);

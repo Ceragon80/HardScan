@@ -5,8 +5,8 @@ import java.util.Map;
 
 /**
  * The voice call in the native ICD events 0x2200-0x2229. They are in the set of the ICD+ commands and come only during
- * an IMS call. Layouts are those of the ICD document; no recorded call has them yet, so every record checks itself:
- * the exact length, the RTP version, a count against the one before. See docs/lte-251-voice-pdcp.md.
+ * an IMS call. Layouts are those of the ICD document, proven on a call: the packets of 0x2224 are as many as 0x2225
+ * counts at its end. 0x2223 and version 1 of 0x2222 have not been seen. See docs/lte-251-voice-pdcp.md.
  * Neither SSRC, addresses, ports nor the call id go to the journal.
  */
 final class IcdVoice {
@@ -27,6 +27,9 @@ final class IcdVoice {
         /** Delay of the jitter buffer over the last second, ms. */
         int bufferMean = NONE, bufferMin = NONE, bufferMax = NONE;
         long bufferAt;
+        /** Jitter buffer: target and present depth, ms; packets it threw away and moments it ran empty, since the start. */
+        int target = NONE, depth = NONE, discarded, underrun;
+        long depthAt;
         /** Downlink packets of the last second and those that came late or were dropped. */
         int late, dropped, packets;
         long packetsAt;
@@ -89,10 +92,19 @@ final class IcdVoice {
                 break;
             }
             case 0x2222: {
-                // Version 2 gives no unit for its average: only the milliseconds of version 1 are shown.
-                if (v != 1 || (o = start(body, n, 8)) < 0) return;
-                long jitter = u32(r, o + 4);
-                if (jitter <= 10_000) { c.jitter = (int) jitter; c.jitterAt = nowMs; }
+                // Version 2 (seen in calls) names no units: its average follows the milliseconds of the modem text,
+                // the target and the depth of the buffer are whole speech frames of 20 ms.
+                if (v < 1 || v > 2 || (o = start(body, n, v == 1 ? 8 : 40)) < 0) return;
+                long jitter = u32(r, o + (v == 1 ? 4 : 20));
+                if (v == 1) { if (jitter <= 10_000) { c.jitter = (int) jitter; c.jitterAt = nowMs; } return; }
+                long target = u32(r, o + 24), depth = u32(r, o + 28), discarded = u32(r, o + 12), late = u32(r, o + 32);
+                // Before the first packet the modem sends zeros.
+                if (target == 0 || jitter > 10_000 || target > 5_000 || depth > 5_000 || discarded > 10_000_000 || late > 10_000_000) return;
+                c.jitter = (int) jitter; c.jitterAt = nowMs;
+                c.target = (int) target; c.depth = (int) depth; c.discarded = (int) discarded; c.underrun = (int) late; c.depthAt = nowMs;
+                log.append("{\"source\":\"%SRC%.ims_jitter\",\"sim\":").append(slot + 1).append(",\"jitterMs\":").append(jitter).append(",\"targetMs\":").append(target)
+                    .append(",\"depthMs\":").append(depth).append(",\"discarded\":").append(discarded).append(",\"underrun\":").append(late)
+                    .append(",\"elapsedMs\":").append(nowMs).append("}\n");
                 break;
             }
             case 0x2223: {

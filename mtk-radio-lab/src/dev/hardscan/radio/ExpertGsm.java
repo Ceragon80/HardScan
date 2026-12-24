@@ -8,6 +8,8 @@ final class ExpertGsm {
     static final String[] TITLES={"GSM Cell Graphing","GPRS PDP Context Info","GPRS Data Metrics","GSM RACH Analysis",
         "GSM Cell Table","GSM Cell Configurations","GSM Dedicated Mode","GSM Signaling","Events"};
     static final String[] KEYS={"graph","pdp","data","rach","cells","config","dedicated","signaling","events"};
+    /** The pages Android has something for. */
+    static final int[] ANDROID={0,4};
     private static final int DIM=ExpertLte.DIM,TEXT=ExpertLte.TEXT,GRID=ExpertLte.GRID;
     private static final int STRONG=0xff1f9e3e,GOOD=ExpertLte.GOOD,FAIR=ExpertLte.FAIR,WEAK=ExpertLte.WEAK,BAD=ExpertLte.BAD;
     private static final int[] LINES={0xffab6cd0,0xffff9c32,0xff88b324,0xffe34d51};
@@ -42,7 +44,13 @@ final class ExpertGsm {
         grid(38,"ARFCN",number(arfcn),"BSIC",bsic(bsic),"RxLev",rx,"C/I",ci);
         p.observation("rxlev",rx,y-9*d);p.observation("ci",ci,y-9*d);
         String network=g.mcc>=0?g.mcc+" / "+String.format(Locale.ROOT,"%02d",g.mnc):s.networkCode==null?NA:s.networkCode.replace(" "," / ");
-        grid(40,"PLMN",network,"Band",arfcn>=0?band(arfcn):NA,"LAC",number(g.lac),"CellID",number(g.cid));
+        String lac=number(g.lac),cid=number(g.cid);
+        if(snap!=null&&snap.androidOnly) {
+            if(NA.equals(network)&&s.plmn!=null)network=s.plmn;
+            java.util.regex.Matcher m=java.util.regex.Pattern.compile("LAC (\\d+) · CID (\\d+)").matcher(s.cell==null?"":s.cell);
+            if(m.find()) { lac=m.group(1);cid=m.group(2); }
+        }
+        grid(40,"PLMN",network,"Band",arfcn>=0?band(arfcn):NA,"LAC",lac,"CellID",cid);
         y+=10*d;
         if(page!=4)title(TITLES[page]);
         switch(page) {
@@ -143,7 +151,20 @@ final class ExpertGsm {
         return v;
     }
 
+    /** What Android gives in 2G: no C1/C2, bursts or dedicated channel. */
+    private void androidCells() {
+        grid(44,"Band Class",s.earfcn>=0?bandClass(s.earfcn):NA);
+        grid(44,"Timing Advance",s.ta==null?NA:s.ta,"RxQual",s.rxqual==RadioState.NONE?NA:Integer.toString(s.rxqual));
+        title(TITLES[4]);
+        cell(DIM,"","ARFCN","BSIC","Rxlev","","",Double.NaN);
+        cell(TEXT,"S",number(s.earfcn),bsic(s.pci),s.rxlev==RadioState.NONE?NA:Integer.toString(s.rxlev),"","",s.rxlev==RadioState.NONE?Double.NaN:s.rxlev);
+        for(RadioState.Neighbour n:s.neighbours) {
+            String[] id=n.label==null?new String[0]:n.label.split("/");
+            cell(TEXT,"N",id.length>0?id[0]:NA,id.length>1&&id[1].matches("\\d+")?bsic(Integer.parseInt(id[1])):NA,n.level==RadioState.NONE?NA:Integer.toString(n.level),"","",n.level==RadioState.NONE?Double.NaN:n.level);
+        }
+    }
     private void cells() {
+        if(snap!=null&&snap.androidOnly) { androidCells();return; }
         text("Band Class",.30f*w,y+15*d,12,DIM,GraphPainter.RIGHT,.28f*w);
         text(g.bcch>=0?bandClass(g.bcch):NA,.65f*w,y+15*d,15,TEXT,GraphPainter.CENTER,.6f*w);y+=22*d;
         String tx=metric(g.txDbm," dBm"),ta=number(g.ta);
@@ -261,6 +282,14 @@ final class ExpertGsm {
     }
     /** Names and values by turns, in equal columns. */
     private void grid(int height,String... cells) {
+        if(snap!=null&&snap.androidOnly) {
+            java.util.List<String> have=new java.util.ArrayList<>();
+            // The card on top keeps its columns: its bars are drawn apart.
+            if(y<85*d) { cells=cells.clone();for(int i=0;i+1<cells.length;i+=2)if(NA.equals(cells[i+1]))cells[i]=cells[i+1]="";have=java.util.Arrays.asList(cells); }
+            else for(int i=0;i+1<cells.length;i+=2)if(!NA.equals(cells[i+1])&&!cells[i+1].isEmpty()) { have.add(cells[i]);have.add(cells[i+1]); }
+            if(have.isEmpty())return;
+            cells=have.toArray(new String[0]);
+        }
         int n=cells.length/2;float c=w/n;
         for(int i=0;i<n;i++) {
             text(cells[2*i],(i+.5f)*c,y+13*d,12,DIM,GraphPainter.CENTER,c-8*d);

@@ -21,7 +21,11 @@ final class ExpertLte {
     private final OverviewHistory.Cell last;
     private final int slot;
     private final long now;
+    /** Without the modem: a field that Android does not give takes no place. */
+    private final boolean bare;
     private float y;
+    /** The pages Android has something for. */
+    static final int[] ANDROID={0,7,8,9};
 
     static float draw(GraphPainter p,RadioState.Snap snap,OverviewHistory history,int slot,int page,float width,float density) {
         return draw(p,snap,history,slot,page,width,density,0);
@@ -34,7 +38,7 @@ final class ExpertLte {
     }
     private float screen;
     private ExpertLte(GraphPainter p,RadioState.Snap snap,OverviewHistory history,int slot,float w,float d) {
-        this.p=p; this.snap=snap; this.w=w; this.d=d; this.slot=slot; now=snap==null?0:snap.nowMs;
+        this.p=p; this.snap=snap; this.w=w; this.d=d; this.slot=slot; now=snap==null?0:snap.nowMs; bare=snap!=null&&snap.androidOnly;
         RadioState.Sim m=snap==null?null:snap.sims[slot];
         s=m!=null&&m.lte()?m:new RadioState.Sim();
         meta=snap==null?null:snap.metadata[slot];
@@ -80,6 +84,7 @@ final class ExpertLte {
         }
         return y+14*d;
     }
+    private static boolean none(String v) { return v==null||v.replace(NA,"").replaceAll("[-—x/ ]","").isEmpty(); }
     private String cellId() { int e=eci();return e>0?(e>>8)+" / "+(e&255):NA; }
     private void title(String name) {
         y+=24*d; text(name,w/2,y,19,false,TEXT,GraphPainter.CENTER,w-12*d); y+=13*d;
@@ -92,6 +97,14 @@ final class ExpertLte {
         p.text(t,x,yy,q,bold,color,align);
     }
     private void grid(String[] keys,String[] vals,int[] colors,int height) {
+        if(bare) {
+            int n=0;
+            String[] k=new String[keys.length],v=new String[keys.length];int[] l=colors==null?null:new int[keys.length];
+            for(int i=0;i<keys.length;i++)if(!none(vals[i])) { k[n]=keys[i];v[n]=vals[i];if(l!=null)l[n]=colors[i];n++; }
+            // The card on top keeps its height.
+            if(n==0) { if(y<85*d)y+=height*d;return; }
+            keys=java.util.Arrays.copyOf(k,n);vals=java.util.Arrays.copyOf(v,n);colors=l;
+        }
         float c=w/keys.length;
         for(int i=0;i<keys.length;i++) {
             float mid=(i+.5f)*c;
@@ -109,6 +122,12 @@ final class ExpertLte {
         grid(new String[]{a,b},new String[]{av,bv},null,42);
     }
     private void row(String label,String... vals) {
+        if(bare) {
+            int n=0;String[] v=new String[vals.length];
+            for(String x:vals)if(!none(x))v[n++]=x;
+            if(n==0)return;
+            vals=java.util.Arrays.copyOf(v,n);
+        }
         float left=.41f*w, col=(w-left)/vals.length;
         if(!label.isEmpty())text(label,8*d,y+17*d,13,false,DIM,GraphPainter.LEFT,left-12*d);
         for(int i=0;i<vals.length;i++) {
@@ -875,6 +894,7 @@ final class ExpertLte {
             RadioState.Neighbour n=i<s.neighbours.size()?s.neighbours.get(i):null;
             String[] ids=n==null||n.label==null?new String[0]:n.label.split("/");
             int fc=ids.length>=2?number(ids[0]):RadioState.NONE, id=ids.length>=2?number(ids[1]):RadioState.NONE;
+            if(bare&&fc<0)continue;
             cellRow("N",band(fc).replaceFirst("^B([0-9])$","B0$1"),positive(fc),pci(id),n==null?NA:tenth(fc,id,0,metric(n.level,"")),n==null?NA:tenth(fc,id,1,metric(n.quality,"")),false);
         }
     }
@@ -886,8 +906,10 @@ final class ExpertLte {
     }
     private static int number(String s) { try{return Integer.parseInt(s.trim());}catch(NumberFormatException e){return RadioState.NONE;} }
     private void cellRow(String t,String b,String f,String pci,String l,String q,boolean head) {
-        String[] cells={t,b,f,pci,l,q};float[] x={.035f,.145f,.315f,.515f,.715f,.90f};
-        if(!head)for(int i=4;i<6;i++)bar(x[i]*w-.085f*w,y+3*d,.17f*w,18*d,meter(i==4?"RSRP":"RSRQ",cells[i]),level(i==4?"RSRP":"RSRQ",cells[i]));
+        String[] cells={t,b,f,pci,l,q};
+        if(bare)for(int i=0;i<cells.length;i++)if(none(cells[i]))cells[i]="";
+        float[] x={.035f,.145f,.315f,.515f,.715f,.90f};
+        if(!head)for(int i=4;i<6;i++)if(!cells[i].isEmpty())bar(x[i]*w-.085f*w,y+3*d,.17f*w,18*d,meter(i==4?"RSRP":"RSRQ",cells[i]),level(i==4?"RSRP":"RSRQ",cells[i]));
         for(int i=0;i<cells.length;i++)if(!cells[i].isEmpty())text(cells[i],x[i]*w,y+17*d,head?11:13,false,head?DIM:TEXT,GraphPainter.CENTER,w*.16f);
         p.line(6*d,y+22*d,w-6*d,y+22*d,0.6f*d,GRID);
         y+=24*d;
@@ -926,6 +948,16 @@ final class ExpertLte {
     }
     private void data() {
         grid(new String[]{"Thput DL","Thput UL"},new String[]{heldRate("DL",s.dlMbps),heldRate("UL",s.ulMbps)},null,40);
+        if(bare) {
+            if(!s.carriers.isEmpty())legend("Несущие · Android");
+            for(RadioState.Carrier c:s.carriers) {
+                int dot=c.label.indexOf(" · ");
+                row(dot<0?c.label:c.label.substring(0,dot),bw(c.bwMHz));
+            }
+            if(s.dlMbps<0&&s.ulMbps<0) { note("Скорость Android отдаёт только для SIM с данными");return; }
+            speedChart();
+            return;
+        }
         dataRow("",DIM,"EARFCN","B/W","Thput","BLER");
         int[] cols=columns();
         for(int i:cols) { // A row per carrier: the second one exists only while the modem reports aggregation.
@@ -956,6 +988,13 @@ final class ExpertLte {
                 row("Ожидание в буфере UL: ср. / макс.",wait);p.observation("pdcp_ul_wait",wait,y-8*d);
             }
         }
+        speedChart();
+        caSummary();
+        carrierRoster();
+        unboundPrimary();
+    }
+    private void note(String t) { y+=6*d;text(t,w/2,y+12*d,11,false,DIM,GraphPainter.CENTER,w-16*d);y+=20*d; }
+    private void speedChart() {
         y+=6*d;
         double max=.1;
         if(snap!=null)for(RadioState.Point q:snap.history[slot])if(q.lte&&q.ms>now-SPANS[3]*1000L)max=Math.max(max,Math.max(q.dl,q.ul));
@@ -964,9 +1003,6 @@ final class ExpertLte {
         double[] scale={0,Math.max(max*1.05,step*2)};
         plot(new String[]{"Thput DL","Thput UL"},new int[]{RED,BLUE},new double[][]{scale,scale},new double[]{step,2*step,3*step,4*step},
             (q,k)->!q.lte||(k==0?q.dl:q.ul)<0?Double.NaN:k==0?q.dl:q.ul,220,null);
-        caSummary();
-        carrierRoster();
-        unboundPrimary();
     }
     private void dataRow(String mark,int color,String channel,String width,String speed,String loss) {
         boolean head=mark.isEmpty();
@@ -1050,16 +1086,19 @@ final class ExpertLte {
         String[] names={"RSRP","RSRP S1","RSSI","RSSI S1","SINR","SINR S1","PUSCH TxPower"},units={"dBm","dBm","dBm","dBm","dB","dB","dBm"};
         int[] colors={BLUE,0xff59bdd7,RED,0xffbc2929,AMBER,0xffff8f20,VIOLET};
         double[][] scale=new double[7][];
+        int shown=0;
         for(int k=0;k<7;k++) {
             scale[k]=k<4?new double[]{-140,-40}:k<6?new double[]{-20,35}:new double[]{-30,26};
             boolean any=false;
             if(snap!=null)for(RadioState.Point q:snap.history[slot])any|=q.ms<=now&&q.ms>now-SPANS[3]*1000L&&q.rf[k]!=RadioState.NONE;
-            float x=w/2*(k%2)+12*d;
+            if(bare&&!any)continue;
+            float x=w/2*(shown%2)+12*d;
             p.rect(x,y+4*d,x+8*d,y+11*d,1*d,colors[k]);
             text(names[k]+" · "+(any?units[k]:NA),x+12*d,y+11*d,11,false,TEXT,GraphPainter.LEFT,w/2-28*d);
-            if(k%2==1||k==6)y+=16*d;
+            if(++shown%2==0)y+=16*d;
         }
-        plot(null,colors,scale,new double[]{-60,-80,-100,-120},(q,k)->known(q.rf[k]),250,"RSRP/RSSI −140…−40 dBm · SINR −20…35 dB · Tx −30…26 dBm");
+        if(shown%2==1)y+=16*d;
+        plot(null,colors,scale,new double[]{-60,-80,-100,-120},(q,k)->known(q.rf[k]),250,"RSRP/RSSI −140…−40 dBm · SINR −20…35 dB"+(bare?"":" · Tx −30…26 dBm"));
     }
 
     /**
@@ -1087,6 +1126,7 @@ final class ExpertLte {
             text(RadioState.mhz(digit),left+2*d,yy-2*d,10,false,DIM,GraphPainter.LEFT,44*d);
         }
         boolean any=false;
+        boolean[] seen=new boolean[scales.length];
         for(int k=0;k<scales.length&&(names==null||k<names.length);k++) {
             float[] xy=new float[4*points.size()+4];int n=0;long last=-1;
             for(RadioState.Point q:points) {
@@ -1098,12 +1138,17 @@ final class ExpertLte {
                 if(n==0)p.rect(x-d,yy-d,x+d,yy+d,d,colors[k]);
                 else { xy[2*n]=x;xy[2*n+1]=xy[2*n-1];n++; }
                 xy[2*n]=x;xy[2*n+1]=yy;n++;
-                last=q.ms;any=true;
+                last=q.ms;any=seen[k]=true;
             }
             if(n>1)p.polyline(xy,n,1.3f*d,colors[k]);
         }
         if(!points.isEmpty()) { float x=left+(now-start)*scale;p.line(x,top,x,top+height,1.2f*d,0xffeeeeee); }
-        if(names!=null) {
+        if(names!=null&&bare) { // Only the lines that are there.
+            int n=0;String[] have=new String[names.length];int[] tint=new int[names.length];
+            for(int k=0;k<names.length;k++)if(seen[k]) { have[n]=names[k];tint[n++]=colors[k]; }
+            names=java.util.Arrays.copyOf(have,n);colors=tint;
+        }
+        if(names!=null&&names.length>0) {
             float wide=0;
             for(String name:names)wide=Math.max(wide,p.measure(name,10*d,false));
             float x=right-wide-16*d;
@@ -1309,6 +1354,7 @@ final class ExpertLte {
         String[] v=events().buffer(slot);
         if(v==null)return;
         legend("Буфер приёма речи · модем");
-        grid(new String[]{"Задержка ср/мин/макс","Опоздало / сброшено","Причина потерь"},v,null,42);
+        pair("Глубина / цель",v[0],"Опоздало / сброшено",v[1]);
+        pair("Пустой буфер / отброшено",v[3],"Причина потерь",v[2]);
     }
 }

@@ -191,10 +191,10 @@ final class ExpertLteEvents {
     /** Buffer delay, late and dropped packets, reason of the losses; null without a call. */
     String[] buffer(int slot) { return buffer[slot]; }
     private static String[] buffer(IcdVoice.Call c,long now) {
-        boolean delay=EmVolteScan.fresh(c.bufferAt,now),packets=EmVolteScan.fresh(c.packetsAt,now),reason=EmVolteScan.fresh(c.reasonAt,now);
-        if(!delay&&!packets&&!reason)return null;
-        return new String[]{delay?c.bufferMean+" / "+c.bufferMin+" / "+c.bufferMax+" мс":NA,packets?c.late+" / "+c.dropped+" из "+c.packets:NA,
-            reason&&c.reason!=null?c.reason:reason?"Нет":NA};
+        boolean delay=EmVolteScan.fresh(c.bufferAt,now),depth=EmVolteScan.fresh(c.depthAt,now),packets=EmVolteScan.fresh(c.packetsAt,now),reason=EmVolteScan.fresh(c.reasonAt,now);
+        if(!delay&&!depth&&!packets&&!reason)return null;
+        return new String[]{depth?c.depth+" / "+c.target+" мс":delay?c.bufferMean+" мс":NA,packets?c.late+" / "+c.dropped+" из "+c.packets:NA,
+            reason&&c.reason!=null?c.reason:reason?"Нет":NA,depth?c.underrun+" / "+c.discarded:NA};
     }
     private static String aged(String v,long at,long now) { return now-at<=3000?v:v+" ↺"+(now-at)/1000+"с"; }
     private static String answer(String code) {

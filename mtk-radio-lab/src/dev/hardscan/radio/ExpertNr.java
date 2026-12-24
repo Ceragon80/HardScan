@@ -10,6 +10,8 @@ final class ExpertNr {
     private static final String NA=ExpertLte.NA;
     static final String[] TITLES={"NR Cell Graphing","NR Cell Table","NR Cell Configurations","NR Sessions","NR Signaling","Events"};
     static final String[] KEYS={"graph","cells","config","sessions","signaling","events"};
+    /** The pages Android has something for. */
+    static final int[] ANDROID={0,1,2};
     private static final int DIM=ExpertLte.DIM,TEXT=ExpertLte.TEXT,GRID=ExpertLte.GRID,NONE=RadioState.NONE;
     private static final int[] LINES={0xff249dcc,0xffab6cd0,0xffffbc41};
     private static final RadioState.NrCell NO_CELL=new RadioState.NrCell();
@@ -71,7 +73,7 @@ final class ExpertNr {
 
     private void chart() {
         RadioState.Snap own=new RadioState.Snap();
-        if(snap!=null) { own.nowMs=snap.nowMs;own.history[slot]=snap.nrHistory[slot]; }
+        if(snap!=null) { own.nowMs=snap.nowMs;own.androidOnly=snap.androidOnly;own.history[slot]=snap.nrHistory[slot]; }
         y=ExpertLte.plot(p,own,slot,w,d,screen,y,new String[]{"SS-RSRP","SS-RSRQ","SS-SINR"},LINES,new double[][]{{-140,-40},{-43,20},{-23,40}},
             new double[]{-60,-80,-100,-120},(q,k)->q.nr[k]);
     }
@@ -85,13 +87,17 @@ final class ExpertNr {
         bars("SS-RSRQ / CSI",rsrq,metric(c.csi[1]," dB"),quality(c.ss[1]),quality(c.csi[1]),qualityColor(c.ss[1]),qualityColor(c.csi[1]));
         p.observation("ss_rsrq",rsrq,y-8*d);
         bars("SS-SINR / CSI",metric(c.ss[2]," dB"),metric(c.csi[2]," dB"),noise(c.ss[2]),noise(c.csi[2]),noiseColor(c.ss[2]),noiseColor(c.csi[2]));
+        boolean bare=snap!=null&&snap.androidOnly;
+        if(bare&&c.neighbours.isEmpty())return;
         title("Neighbours");
         row(DIM,"","NR-ARFCN","PCI","SS-RSRP","SS-RSRQ","SINR",NONE);
         for(int i=0;i<8;i++) {
             NrScan.Measured x=i<c.neighbours.size()?c.neighbours.get(i):null;
+            if(x==null&&bare)break;
             if(x==null)row(TEXT,"N",NA,NA,NA,NA,NA,NONE);
             else row(TEXT,"N",number(x.arfcn),number(x.pci),level(x.rsrp),level(x.rsrq),level(x.sinr),Double.isNaN(x.rsrp)?NONE:(int)Math.round(x.rsrp));
         }
+        if(bare)return;
         title("Measurement Report");
         if(m.report.isEmpty())note("Телефон ещё не отправлял отчёт об измерениях 5G");
         else {
@@ -114,7 +120,7 @@ final class ExpertNr {
         grid(44,"Cell Barred",m.barred==null?NA:m.barred.equals("barred")?"Barred":"Not barred","NCI",nci(s));
         long v=c.nci>=0?c.nci:s.nci;
         grid(44,"gNB / Cell · gNB 24 бита",v<0?NA:(v>>12)+" / "+(v&4095),"NCI (hex)",v<0?NA:String.format(Locale.ROOT,"%09X",v));
-        note("Параметры — из SIB1 и RRC Reconfiguration модема");
+        if(snap==null||!snap.androidOnly)note("Параметры — из SIB1 и RRC Reconfiguration модема");
     }
     private static String width(double mhz,int rb) { return rb==NONE?NA:Double.isNaN(mhz)?rb+" RB":RadioState.mhz(mhz)+" MHz / "+rb+" RB"; }
 
@@ -146,7 +152,18 @@ final class ExpertNr {
         }
     }
 
+    private static String blank(String v) { return NA.equals(v)?"":v; }
     private void bars(String name,String a,String b,float pa,float pb,int ca,int cb) {
+        if(snap!=null&&snap.androidOnly) {
+            if(NA.equals(a)&&NA.equals(b))return;
+            if(NA.equals(b)) { // One value takes the place of both.
+                text(name,.32f*w-6*d,y+15*d,12,DIM,GraphPainter.RIGHT,.32f*w-10*d);
+                bar(.32f*w+2*d,y+1*d,.68f*w-8*d,18*d,pa,ca);
+                text(a,.66f*w,y+15*d,14,TEXT,GraphPainter.CENTER,.6f*w);
+                y+=21*d;
+                return;
+            }
+        }
         float left=.32f*w,col=(w-left-4*d)/2;
         text(name,left-6*d,y+15*d,12,DIM,GraphPainter.RIGHT,left-10*d);
         if(!NA.equals(a))bar(left+2*d,y+1*d,col-4*d,18*d,pa,ca);
@@ -156,6 +173,7 @@ final class ExpertNr {
         y+=21*d;
     }
     private void row(int color,String mark,String arfcn,String pci,String rsrp,String rsrq,String sinr,int dbm) {
+        if(snap!=null&&snap.androidOnly) { rsrp=blank(rsrp);rsrq=blank(rsrq);sinr=blank(sinr);arfcn=blank(arfcn); }
         float size=color==DIM?12:14;
         text(mark,.05f*w,y+16*d,11,DIM,GraphPainter.CENTER,.08f*w);
         text(arfcn,.20f*w,y+16*d,size,color,GraphPainter.CENTER,.20f*w);
@@ -175,6 +193,14 @@ final class ExpertNr {
     }
     /** Names and values by turns, in equal columns. */
     private void grid(int height,String... cells) {
+        if(snap!=null&&snap.androidOnly) {
+            java.util.List<String> have=new java.util.ArrayList<>();
+            // The card on top keeps its columns: its bars are drawn apart.
+            if(y<85*d) { cells=cells.clone();for(int i=0;i+1<cells.length;i+=2)if(NA.equals(cells[i+1]))cells[i]=cells[i+1]="";have=java.util.Arrays.asList(cells); }
+            else for(int i=0;i+1<cells.length;i+=2)if(!NA.equals(cells[i+1])&&!cells[i+1].isEmpty()) { have.add(cells[i]);have.add(cells[i+1]); }
+            if(have.isEmpty())return;
+            cells=have.toArray(new String[0]);
+        }
         int n=cells.length/2;float q=w/n;
         for(int i=0;i<n;i++) {
             text(cells[2*i],(i+.5f)*q,y+13*d,12,DIM,GraphPainter.CENTER,q-8*d);

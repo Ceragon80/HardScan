@@ -243,6 +243,8 @@ final class RadioState {
         EmLteScan.Sample unassignedEmTa;
         long nowMs;
         boolean fromModem;
+        /** The modem is not connected at all: the pages show only what Android gives, without empty fields. */
+        boolean androidOnly;
         int dataSlot = -1;
         final Sim[] sims = {new Sim(), new Sim()};
         List<String> events = new ArrayList<>();
