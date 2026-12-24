@@ -8,8 +8,8 @@ final class ExpertLte {
     static final String NA="n/a";
     static final String[] TITLES={"LTE Cell Graphing","LTE RACH Analysis","EUTRA Sessions","LTE MIMO",
         "LTE CA Matrix UL","LTE MIMO Spatial","LTE CA Matrix DL","LTE Cell Table",
-        "LTE Cell Configurations","LTE Data Metrics","LTE Dedicated Mode","Signaling","Events","VxLTE Analysis","Signaling Analysis"};
-    static final String[] KEYS={"graph","rach","sessions","mimo","ca_ul","spatial","ca_dl","cells","config","data","dedicated","signaling","events","volte","flow"};
+        "LTE Cell Configurations","LTE Data Metrics","LTE Dedicated Mode","Signaling","Events","VxLTE Analysis","Signaling Analysis","Failure Analysis"};
+    static final String[] KEYS={"graph","rach","sessions","mimo","ca_ul","spatial","ca_dl","cells","config","data","dedicated","signaling","events","volte","flow","faults"};
     static final int BG=0xff131313, CARD=0xff414141, DIM=0xff9a9a9a, TEXT=0xffe1e1e1, GRID=0xff343434;
     private static final int BLUE=0xff249dcc, RED=0xffe34d51, AMBER=0xffffbc41, VIOLET=0xffab6cd0, GREEN=0xff88b324;
     private final GraphPainter p;
@@ -81,6 +81,7 @@ final class ExpertLte {
             case 12: events(events().events(slot)); break;
             case 13: volte(); break;
             case 14: y=SignalFlow.draw(p,events().flow(slot),w,d,y); break;
+            case 15: y=faults(p,snap,slot,w,d,y); break;
             default: throw new IllegalArgumentException("page");
         }
         return y+14*d;
@@ -1228,6 +1229,7 @@ final class ExpertLte {
         e.events(e.events().events(slot));
         return e.y;
     }
+    static float faults(GraphPainter p,RadioState.Snap snap,int slot,float w,float d,float y) { return FaultLog.draw(p,snap==null?null:snap.faults.get(slot),w,d,y); }
     static float flow(GraphPainter p,RadioState.Snap snap,int slot,float w,float d,float y) { return SignalFlow.draw(p,snap==null||snap.expertEvents==null?null:snap.expertEvents.flow(slot),w,d,y); }
     private void legendAt(String text,float at) { text(text,8*d,at,10,false,DIM,GraphPainter.LEFT,w-16*d); }
     private ExpertLteEvents events() { return snap==null||snap.expertEvents==null?ExpertLteEvents.EMPTY:snap.expertEvents; }

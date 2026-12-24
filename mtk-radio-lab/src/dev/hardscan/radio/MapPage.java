@@ -18,7 +18,7 @@ import java.util.concurrent.ExecutorService;
 final class MapPage extends FrameLayout {
     /** Request codes of the file pickers. */
     static final int IMPORT=20,ADD=21,EARTH=22,MY_MAPS=23,CSV=24,SAMPLE=25;
-    private static final String SOURCE="map_source",KEY="map_key_",METRIC="map_metric",SITES="map_sites",NAMES="map_names",SECTORS="map_sectors",FOLLOW="map_follow",AT="map_at";
+    private static final String SOURCE="map_source",KEY="map_key_",METRIC="map_metric",SITES="map_sites",NAMES="map_names",SECTORS="map_sectors",FAULTS="map_faults",CLEARED="map_cleared",FOLLOW="map_follow",AT="map_at";
     private final Activity host;
     private final ExecutorService files;
     private final SharedPreferences prefs;
@@ -31,7 +31,12 @@ final class MapPage extends FrameLayout {
     private final TextView metricButton,followButton;
     private MapSource source;
     private boolean follow,placed,loaded;
+    /** Failures on the map by their key; the ones without a place near in time are only remembered as seen. */
+    private final LinkedHashMap<String,FaultLog.Fault> faults=new LinkedHashMap<>();
+    private final Map<String,FaultLog.Fault> seen=new HashMap<>();
     private long lastFix;
+    /** Shows a long text: title, text. */
+    java.util.function.BiConsumer<String,String> reader=(title,text)->{};
 
     MapPage(Activity host,ExecutorService files,String version) {
         super(host);
@@ -41,7 +46,8 @@ final class MapPage extends FrameLayout {
         tiles=new MapTiles(host,version,()->sheetChanged());
         draw.d=d;draw.bottom=46*d;
         draw.metric=Math.max(0,Math.min(DriveLog.TITLES.length-1,prefs.getInt(METRIC,0)));
-        draw.showSites=prefs.getBoolean(SITES,true);draw.showNames=prefs.getBoolean(NAMES,true);draw.showSectors=prefs.getBoolean(SECTORS,true);
+        draw.showSites=prefs.getBoolean(SITES,true);draw.showNames=prefs.getBoolean(NAMES,true);draw.showSectors=prefs.getBoolean(SECTORS,true);draw.showFaults=prefs.getBoolean(FAULTS,true);
+        draw.faults=faults.values();
         follow=prefs.getBoolean(FOLLOW,true);
         String[] at=prefs.getString(AT,"").split(" ");
         if(at.length==3)try { draw.cx=Double.parseDouble(at[0]);draw.cy=Double.parseDouble(at[1]);draw.zoom=Double.parseDouble(at[2]);placed=draw.zoom>6; } catch(NumberFormatException e) { /* The whole country is shown. */ }
@@ -62,12 +68,15 @@ final class MapPage extends FrameLayout {
             List<DriveLog.Point> old=new ArrayList<>();SiteBase base=new SiteBase();String trouble=null;
             try { old=DriveLog.load(trackFile()); } catch(IOException e) { trouble="Прошлый трек не прочитан"; }
             if(siteFile().isFile())try(InputStream in=new FileInputStream(siteFile())) { base.set(SiteBase.read(in).sectors); } catch(IOException e) { trouble="База площадок не прочитана"; }
-            List<DriveLog.Point> before=old;String t=trouble;
-            post(()->{ log.before(before);draw.track=log.points();draw.sites=base;loaded=true;if(t!=null)note(t);sheet.invalidate(); });
+            LinkedHashMap<String,FaultLog.Fault> marks=new LinkedHashMap<>();
+            try { marks=FaultLog.load(faultFile()); } catch(IOException e) { trouble="Прошлые сбои не прочитаны"; }
+            List<DriveLog.Point> before=old;String t=trouble;Map<String,FaultLog.Fault> known=marks;
+            post(()->{ faults.putAll(known);log.before(before);draw.track=log.points();draw.sites=base;loaded=true;if(t!=null)note(t);sheet.invalidate(); });
         });
     }
     private void sheetChanged() { if(sheet!=null)sheet.invalidate(); }
     private File trackFile() { return new File(host.getFilesDir(),"map-drive.csv"); }
+    private File faultFile() { return new File(host.getFilesDir(),"map-faults.txt"); }
     private File siteFile() { return new File(host.getFilesDir(),"map-sites.csv"); }
     private void note(String s) { Toast.makeText(host,s,Toast.LENGTH_LONG).show(); }
 
@@ -111,6 +120,7 @@ final class MapPage extends FrameLayout {
             files.execute(()->{ try { DriveLog.append(trackFile(),add); } catch(IOException e) { post(()->draw.notice="Трек не записывается: нет места?"); } });
         }
         draw.track=log.points();
+        if(loaded)mark(snap);
         draw.locate(snap.sims[slot]);
         if(getVisibility()!=VISIBLE)return;
         if(fresh&&(follow||!placed)) {
@@ -118,6 +128,21 @@ final class MapPage extends FrameLayout {
             if(!placed) { draw.zoom=14;placed=true; }
         }
         sheet.invalidate();
+    }
+
+    /** Puts new cards, and the ones that have grown, at the place where the phone was then. */
+    private void mark(RadioState.Snap snap) {
+        List<FaultLog.Fault> add=new ArrayList<>();
+        long cleared=prefs.getLong(CLEARED,0);
+        for(List<FaultLog.Fault> l:snap.faults)for(int i=l.size()-1;i>=0;i--) {
+            FaultLog.Fault f=l.get(i),old=seen.put(f.key(),f);
+            if(old==f||f.wallMs<=cleared)continue;
+            FaultLog.Fault was=faults.get(f.key());
+            if(was!=null) { f.lat=was.lat;f.lon=was.lon; }
+            else if(!FaultLog.place(f,log.points()))continue;
+            faults.put(f.key(),f);add.add(f);
+        }
+        if(!add.isEmpty())files.execute(()->{ try { FaultLog.append(faultFile(),add); } catch(IOException e) { post(()->draw.notice="Сбои не записываются: нет места?"); } });
     }
 
     /** The station and sector of the shown SIM in one line; null without a base. */
@@ -188,13 +213,14 @@ final class MapPage extends FrameLayout {
             }
             names.add("Удалить базу площадок");acts.add(()->sure("Удалить базу: секторов "+draw.sites.size()+"?","Удалить",()->{ draw.sites=new SiteBase();draw.serving=draw.station=null;draw.others.clear();files.execute(()->siteFile().delete());sheet.invalidate(); }));
         }
+        if(!faults.isEmpty()) { names.add(draw.showFaults?"Скрыть сбои":"Показать сбои ("+faults.size()+")");acts.add(()->{ draw.showFaults=!draw.showFaults;prefs.edit().putBoolean(FAULTS,draw.showFaults).apply();sheet.invalidate(); }); }
         if(!log.points().isEmpty()) {
             String stamp=new java.text.SimpleDateFormat("yyyyMMdd-HHmm",Locale.ROOT).format(new Date());
             names.add("Заезд → Google Планета Земля (.kml)");acts.add(()->create(EARTH,"application/vnd.google-earth.kml+xml","drive-"+stamp+".kml"));
             names.add("Заезд → слой Google Мои карты (.kml, до 2000 объектов)");acts.add(()->create(MY_MAPS,"application/vnd.google-earth.kml+xml","mymaps-"+stamp+".kml"));
             names.add("Заезд → таблица (.csv)");acts.add(()->create(CSV,"text/csv","drive-"+stamp+".csv"));
-            names.add("Новый заезд (очистить трек)");acts.add(()->sure("Стереть точек: "+log.points().size()+"? Сначала сохраните нужное.","Стереть",()->{
-                log.clear();pending.clear();draw.track=log.points();files.execute(()->trackFile().delete());sheet.invalidate(); }));
+            names.add("Новый заезд (очистить трек и сбои)");acts.add(()->sure("Стереть точек: "+log.points().size()+(faults.isEmpty()?"":", сбоев: "+faults.size())+"? Сначала сохраните нужное.","Стереть",()->{
+                log.clear();pending.clear();draw.track=log.points();faults.clear();prefs.edit().putLong(CLEARED,System.currentTimeMillis()).apply();files.execute(()->{ trackFile().delete();faultFile().delete(); });sheet.invalidate(); }));
         }
         new AlertDialog.Builder(host).setTitle("Точек "+log.points().size()+" · секторов "+n).setItems(names.toArray(new String[0]),(q,i)->acts.get(i).run()).setNegativeButton("Закрыть",null).show();
     }
@@ -238,7 +264,7 @@ final class MapPage extends FrameLayout {
                         else {
                             SiteBase base=new SiteBase();
                             if(siteFile().isFile())try(InputStream in=new FileInputStream(siteFile())) { base.set(SiteBase.read(in).sectors); }
-                            DriveLog.kml(w,p,base.near(p,5000),metric,code==MY_MAPS?DriveLog.MY_MAPS:0);
+                            DriveLog.kml(w,p,base.near(p,5000),FaultLog.load(faultFile()).values(),metric,code==MY_MAPS?DriveLog.MY_MAPS:0);
                         }
                     }
                 }
@@ -272,6 +298,14 @@ final class MapPage extends FrameLayout {
                 }
                 @Override public boolean onDoubleTap(MotionEvent e) { draw.zoom(1,e.getX(),e.getY());placed=true;invalidate();return true; }
                 @Override public boolean onSingleTapConfirmed(MotionEvent e) {
+                    List<FaultLog.Fault> f=draw.faultsAt(e.getX(),e.getY());
+                    if(f.size()==1) { reader.accept(f.get(0).title,f.get(0).text);return true; }
+                    if(!f.isEmpty()) {
+                        String[] n=new String[f.size()];
+                        for(int i=0;i<n.length;i++)n[i]=new java.text.SimpleDateFormat("dd.MM HH:mm:ss",Locale.ROOT).format(new Date(f.get(i).wallMs))+"\n"+f.get(i).title;
+                        new AlertDialog.Builder(host).setTitle("Сбоев здесь: "+n.length).setItems(n,(q,i)->reader.accept(f.get(i).title,f.get(i).text)).setNegativeButton("Закрыть",null).show();
+                        return true;
+                    }
                     String s=draw.at(e.getX(),e.getY());
                     if(s!=null)new AlertDialog.Builder(host).setMessage(s).setPositiveButton("Закрыть",null).show();
                     return true;

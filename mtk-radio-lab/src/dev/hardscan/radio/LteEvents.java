@@ -119,7 +119,7 @@ final class LteEvents {
             case "Cell Change Order From UTRAN":
                 if(net.equals("UMTS_"))add(at,slot,net+name.replace(' ','_'),detail);
                 break;
-            case "Assignment Command": case "Assignment Complete": case "Handover Command": case "Handover Complete": case "Handover Failure":
+            case "Assignment Command": case "Assignment Complete": case "Assignment Failure": case "Handover Command": case "Handover Complete": case "Handover Failure":
             case "Channel Release": case "Ciphering Mode Command": case "GPRS Suspension Request":
             case "GPRS Attach Request": case "GPRS Attach Accept": case "GPRS Attach Reject": case "Routing Area Update Request": case "Routing Area Update Accept":
             case "Routing Area Update Reject": case "Location Updating Request": case "Location Updating Accept": case "Location Updating Reject":

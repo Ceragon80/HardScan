@@ -173,7 +173,7 @@ public final class RadioActivity extends Activity {
         sc.setFillViewport(true);
         graphScroll=sc;
         graph=new RadioGraphView(this);
-        graph.opened=item->{ if(item instanceof LteSignal)showSignal((LteSignal)item); };
+        graph.opened=item->{ if(item instanceof LteSignal)showSignal((LteSignal)item);else if(item instanceof FaultLog.Fault)showText(((FaultLog.Fault)item).title,((FaultLog.Fault)item).text); };
         graph.screenAudit=()->liveSession==null?null:liveSession.screenAudit;
         sc.addView(graph,new FrameLayout.LayoutParams(-1,-2));
         // The neighbour that slides in; the page itself stays in one view.
@@ -188,7 +188,7 @@ public final class RadioActivity extends Activity {
         PageSwipe middle=swipe;
         middle.addView(sideScroll,new FrameLayout.LayoutParams(-1,-1));
         middle.addView(sc,new FrameLayout.LayoutParams(-1,-1));
-        map=new MapPage(this,files,version());map.setVisibility(View.GONE);
+        map=new MapPage(this,files,version());map.reader=this::showText;map.setVisibility(View.GONE);
         middle.addView(map,new FrameLayout.LayoutParams(-1,-1));
         normalPage.addView(middle,new LinearLayout.LayoutParams(-1,0,1));
         // The station the phone is on, under every page; without a base it takes no room.
@@ -535,31 +535,33 @@ public final class RadioActivity extends Activity {
                 try { RrcTree.nr=new RrcTree(getAssets().open("nr_rrc.bin")); }
                 catch(java.io.IOException e) { /* The same. */ }
             String details=m.details(tree);
-            runOnUiThread(()->{
-                if(isFinishing()||isDestroyed())return;
-                float dp=getResources().getDisplayMetrics().density;
-                int pad=(int)(12*dp);
-                TextView body=new TextView(this);
-                body.setTypeface(Typeface.MONOSPACE);
-                body.setTextSize(12);
-                body.setTextColor(RadioGraph.TEXT);
-                body.setTextIsSelectable(true);
-                body.setPadding(pad,pad,pad,pad);
-                body.setText(details);
-                android.widget.HorizontalScrollView wide=new android.widget.HorizontalScrollView(this);
-                wide.addView(body);
-                android.widget.ScrollView tall=new android.widget.ScrollView(this);
-                tall.setBackgroundColor(RadioGraph.BG);
-                tall.addView(wide);
-                android.app.AlertDialog box=new android.app.AlertDialog.Builder(this).setView(tall)
-                    .setPositiveButton("Копировать",(d,w)->{
-                        ((android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE))
-                            .setPrimaryClip(android.content.ClipData.newPlainText(m.name,details));
-                        Toast.makeText(this,"Сообщение скопировано",Toast.LENGTH_SHORT).show();
-                    }).setNegativeButton("Закрыть",null).show();
-                if(box.getWindow()!=null)box.getWindow().setLayout(-1,-2);
-            });
+            runOnUiThread(()->showText(m.name,details));
         },"rrc-details").start();
+    }
+    /** A long text of fixed width, to scroll both ways and to copy. */
+    private void showText(String title,String details) {
+        if(isFinishing()||isDestroyed())return;
+        float dp=getResources().getDisplayMetrics().density;
+        int pad=(int)(12*dp);
+        TextView body=new TextView(this);
+        body.setTypeface(Typeface.MONOSPACE);
+        body.setTextSize(12);
+        body.setTextColor(RadioGraph.TEXT);
+        body.setTextIsSelectable(true);
+        body.setPadding(pad,pad,pad,pad);
+        body.setText(details);
+        android.widget.HorizontalScrollView wide=new android.widget.HorizontalScrollView(this);
+        wide.addView(body);
+        android.widget.ScrollView tall=new android.widget.ScrollView(this);
+        tall.setBackgroundColor(RadioGraph.BG);
+        tall.addView(wide);
+        android.app.AlertDialog box=new android.app.AlertDialog.Builder(this).setView(tall)
+            .setPositiveButton("Копировать",(d,w)->{
+                ((android.content.ClipboardManager)getSystemService(CLIPBOARD_SERVICE))
+                    .setPrimaryClip(android.content.ClipData.newPlainText(title,details));
+                Toast.makeText(this,"Скопировано",Toast.LENGTH_SHORT).show();
+            }).setNegativeButton("Закрыть",null).show();
+        if(box.getWindow()!=null)box.getWindow().setLayout(-1,-2);
     }
 
     /** By hand. */

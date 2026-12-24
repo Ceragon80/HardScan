@@ -231,10 +231,10 @@ public final class MapTest {
         DriveLog big=new DriveLog();
         for(int i=0;i<5000;i++) { RadioState.Sim s=lte();s.rsrp=-70-i%50;big.add(DriveLog.of(s,0,i*1000L,55+i*1e-4,37)); }
         check(big.points().size()==5000,"long drive");
-        StringWriter w=new StringWriter();DriveLog.kml(w,big.points(),base().all(),DriveLog.LEVEL,DriveLog.MY_MAPS);
+        StringWriter w=new StringWriter();DriveLog.kml(w,big.points(),base().all(),java.util.Collections.emptyList(),DriveLog.LEVEL,DriveLog.MY_MAPS);
         check(w.toString().split("<Placemark>",-1).length-1==DriveLog.MY_MAPS,"limit of My Maps");
         for(int m=0;m<DriveLog.TITLES.length;m++) {
-            w=new StringWriter();DriveLog.kml(w,l.points(),base().all(),m,0);
+            w=new StringWriter();DriveLog.kml(w,l.points(),base().all(),java.util.Collections.emptyList(),m,0);
             javax.xml.parsers.DocumentBuilderFactory.newInstance().newDocumentBuilder().parse(new org.xml.sax.InputSource(new StringReader(w.toString())));
             check(w.toString().split("<Placemark>",-1).length-1==l.points().size()+5,"kml "+m);
         }

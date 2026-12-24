@@ -24,6 +24,9 @@ final class MapDraw {
     SiteBase.Match serving,station;
     final List<SiteBase.Match> others=new ArrayList<>();
     String notice;
+    /** Failures with a place, oldest first. */
+    Collection<FaultLog.Fault> faults=Collections.emptyList();
+    boolean showFaults=true;
 
     double world() { return 256*d*Math.pow(2,zoom); }
     float sx(double x) { return (float)((x-cx)*world()+w/2); }
@@ -80,6 +83,7 @@ final class MapDraw {
         if(showSites)sectors(p);
         lines(p);
         if(showSites&&showNames)names(p);
+        if(showFaults)faults(p);
         me(p);
         header(p);
         legend(p);
@@ -273,6 +277,23 @@ final class MapDraw {
     }
 
     /** Sectors of the site or the point of the track under the finger; null for none. */
+    private void faults(GraphPainter p) {
+        float r=9*d;
+        for(FaultLog.Fault f:faults) {
+            if(f.slot!=slot)continue;
+            float x=px(f.lon),y=py(f.lat);
+            if(x<-r||y<-r||x>w+r||y>h+r)continue;
+            p.rect(x-r-1.5f*d,y-r-1.5f*d,x+r+1.5f*d,y+r+1.5f*d,r+1.5f*d,0xffffffff);
+            p.rect(x-r,y-r,x+r,y+r,r,FaultLog.COLORS[f.kind]);
+            p.text(FaultLog.SIGNS[f.kind],x,y+4.5f*d,13*d,true,0xffffffff,GraphPainter.CENTER);
+        }
+    }
+    /** Failures under the finger, newest first: at one place there may be several. */
+    List<FaultLog.Fault> faultsAt(float x,float y) {
+        List<FaultLog.Fault> l=new ArrayList<>();
+        if(showFaults)for(FaultLog.Fault f:faults)if(f.slot==slot&&Math.hypot(px(f.lon)-x,py(f.lat)-y)<18*d)l.add(0,f);
+        return l;
+    }
     String at(float x,float y) {
         if(showSites) {
             SiteBase.Sector near=null;double best=24*d;

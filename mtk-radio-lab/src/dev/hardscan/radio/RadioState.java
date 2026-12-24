@@ -267,6 +267,8 @@ final class RadioState {
         /** GPS line of the screen (Android location), or null. */
         String gps;
         ExpertLteEvents expertEvents;
+        /** Cards of failures of each SIM, newest first. */
+        List<List<FaultLog.Fault>> faults = java.util.Arrays.asList(java.util.Collections.emptyList(), java.util.Collections.emptyList());
         @SuppressWarnings("unchecked")
         final List<Point>[] history = new List[]{new ArrayList<Point>(), new ArrayList<Point>()};
     }
@@ -383,6 +385,7 @@ final class RadioState {
             s.history[slot].addAll(h);
         }
         if (second) lastPointMs = nowMs;
+        s.faults = cells.faults.update(s);
         latest = s;
         return s;
     }
@@ -564,7 +567,7 @@ final class RadioState {
         if (wasModem != s.fromModem) clearUi();
         wasModem = s.fromModem;
         s.dataSlot = androidData >= 0 ? androidData : s.fromModem ? modem.dataSlot : -1;
-        if (s.fromModem) { s.events = modem.events; s.unassignedEmTa = modem.unassignedEmTa; s.expertEvents = modem.expertEvents; }
+        if (s.fromModem) { s.events = modem.events; s.unassignedEmTa = modem.unassignedEmTa; s.expertEvents = modem.expertEvents; s.faults = modem.faults; }
         for (int slot = 0; slot < 2; slot++) {
             Sim r = s.fromModem ? modem.sims[slot] : android == null ? null : android[slot];
             // The modem frames of a 5G cell are not decoded: a SIM in SA without a measured LTE cell is shown from Android.

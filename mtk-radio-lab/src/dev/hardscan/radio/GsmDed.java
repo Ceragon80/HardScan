@@ -95,6 +95,14 @@ final class GsmDed {
     }
 
     /** {json fields starting with a comma, short text} or null. o = offset of the RR protocol discriminator (0x06). */
+    /** RR cause, TS 44.018 10.5.2.31. */
+    private static String[] release(int c) {
+        String s = c == 0 ? "normal event" : c == 1 ? "abnormal release, unspecified" : c == 2 ? "abnormal release, channel unacceptable" : c == 3 ? "abnormal release, timer expired"
+            : c == 4 ? "abnormal release, no activity on the radio path" : c == 5 ? "preemptive release" : c == 8 ? "handover impossible, timing advance out of range"
+            : c == 9 ? "channel mode unacceptable" : c == 10 ? "frequency not implemented" : c == 65 ? "call already cleared" : "cause";
+        return new String[]{",\"rrCause\":" + c, "#" + c + " " + s};
+    }
+
     static String[] decode(String name, byte[] r, int d, int n, int type) { return decode(name, r, d, n, type, -1); }
 
     static String[] decode(String name, byte[] r, int d, int n, int type, int slot) {
@@ -107,6 +115,7 @@ final class GsmDed {
                 case "Ciphering Mode Command": return ciphering(r[o + 2] & 255);
                 case "Assignment Command": return assignment(r, o + 2, end, slot);
                 case "GPRS Suspension Request": return suspension(r, o + 2, end);
+                case "Channel Release": return release(r[o + 2] & 255);
                 default: return null;
             }
         } catch (ArrayIndexOutOfBoundsException e) {

@@ -6,8 +6,8 @@ import java.util.Locale;
 final class ExpertUmts {
     private static final String NA=ExpertLte.NA;
     static final String[] TITLES={"WCDMA Cell Graphing","UTRA Sessions","WCDMA RACH Analysis","WCDMA Data Metrics","HSPA Data",
-        "WCDMA Cell Table","WCDMA Cell Configurations","WCDMA Dedicated Mode","Signaling","Events","Signaling Analysis"};
-    static final String[] KEYS={"graph","sessions","rach","data","hspa","cells","config","dedicated","signaling","events","flow"};
+        "WCDMA Cell Table","WCDMA Cell Configurations","WCDMA Dedicated Mode","Signaling","Events","Signaling Analysis","Failure Analysis"};
+    static final String[] KEYS={"graph","sessions","rach","data","hspa","cells","config","dedicated","signaling","events","flow","faults"};
     /** The pages Android has something for. */
     static final int[] ANDROID={0,5};
     private static final int DIM=ExpertLte.DIM,TEXT=ExpertLte.TEXT,GRID=ExpertLte.GRID,NONE=RadioState.NONE;
@@ -63,6 +63,7 @@ final class ExpertUmts {
             case 8: signaling();break;
             case 9: y=ExpertLte.events(p,snap,slot,w,d,screen,y);break;
             case 10: y=ExpertLte.flow(p,snap,slot,w,d,y);break;
+            case 11: y=ExpertLte.faults(p,snap,slot,w,d,y);break;
             default: throw new IllegalArgumentException("page");
         }
         return y+14*d;

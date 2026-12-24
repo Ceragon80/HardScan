@@ -214,10 +214,11 @@ final class DriveLog {
         for(int i=0;i<most;i++)l.add(all.get((int)((long)i*(all.size()-1)/Math.max(1,most-1))));
         return l;
     }
-    static void kml(Writer w,List<Point> points,List<SiteBase.Sector> sectors,int metric,int most) throws IOException {
+    static void kml(Writer w,List<Point> points,List<SiteBase.Sector> sectors,Collection<FaultLog.Fault> faults,int metric,int most) throws IOException {
         if(most>0) {
             sectors=sectors.subList(0,Math.min(sectors.size(),most/4));
-            points=thin(points,most-sectors.size());
+            if(faults.size()>most/4)faults=new ArrayList<>(faults).subList(faults.size()-most/4,faults.size());
+            points=thin(points,most-sectors.size()-faults.size());
         }
         Palette palette=new Palette(metric);
         Map<Integer,StringBuilder> folders=new LinkedHashMap<>();
@@ -234,6 +235,13 @@ final class DriveLog {
         for(Map.Entry<String,Integer> e:palette.legend().entrySet())legend.merge(e.getValue(),e.getKey(),(a,b)->a+", "+b);
         for(Map.Entry<Integer,StringBuilder> e:folders.entrySet())
             w.write("<Folder><name>"+xml(legend.getOrDefault(e.getKey(),"нет данных"))+"</name>\n"+e.getValue()+"</Folder>\n");
+        if(!faults.isEmpty()) {
+            for(int i=0;i<FaultLog.KINDS.length;i++)w.write("<Style id=\"f"+i+"\"><IconStyle><color>"+abgr(FaultLog.COLORS[i],255)+"</color><scale>1.2</scale><Icon><href>http://maps.google.com/mapfiles/kml/shapes/caution.png</href></Icon></IconStyle></Style>\n");
+            w.write("<Folder><name>Сбои</name>\n");
+            for(FaultLog.Fault f:faults)w.write("<Placemark><name>"+xml(f.title)+"</name><styleUrl>#f"+f.kind+"</styleUrl><description>"+xml(f.text)+"</description>"
+                +String.format(Locale.ROOT,"<Point><coordinates>%.6f,%.6f</coordinates></Point></Placemark>%n",f.lon,f.lat));
+            w.write("</Folder>\n");
+        }
         if(!sectors.isEmpty()) {
             w.write("<Folder><name>Площадки и сектора</name>\n");
             for(SiteBase.Sector s:sectors) {
