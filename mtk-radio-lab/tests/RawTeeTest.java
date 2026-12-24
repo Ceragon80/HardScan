@@ -66,6 +66,28 @@ public final class RawTeeTest {
         }
     }
 
+    /** Each frame of another stream comes one second after the one before: 0, 1, 2 s of every 15 are kept. */
+    private static void windows(File f, long budget, int... kept) throws IOException {
+        byte[] msg = frame(0, new byte[4]);
+        ByteArrayOutputStream in = new ByteArrayOutputStream(), wanted = new ByteArrayOutputStream();
+        for (int i = 0; i < 34; i++) {
+            byte[] other = frame(0x9c, new byte[]{(byte) i, 1, 2, 3});
+            in.write(other);in.write(msg);
+            for (int k : kept) if (k == i) wanted.write(other);
+            wanted.write(msg);
+        }
+        long[] now = {-1_000_000_000L};
+        try (RawTee tee = new RawTee(new ByteArrayInputStream(in.toByteArray()))) {
+            tee.clock = () -> now[0] += 1_000_000_000L;
+            tee.targetWindows(f, 0, 1 << 20, budget);
+            byte[] chunk = new byte[7];
+            while (tee.read(chunk) != -1) { }
+        }
+        try (InputStream saved = new GZIPInputStream(new FileInputStream(f))) {
+            if (!Arrays.equals(wanted.toByteArray(), saved.readAllBytes())) throw new AssertionError("windows of other streams, budget " + budget);
+        }
+    }
+
     public static void main(String[] args) throws IOException {
         File f = Files.createTempFile("rawtee-test", ".gz").toFile();
         try {
@@ -86,6 +108,9 @@ public final class RawTeeTest {
             byte[] bigOther = frame(0x52, Arrays.copyOf(dsp, (1 << 20) + 1));
             check(f, 0, 256, concat(bigOther, msg), msg);
             check(f, 1 << 21, 1 << 22, concat(bigOther, msg), concat(bigOther, msg));
+            windows(f, 1000, 0, 1, 2, 15, 16, 17, 30, 31, 32);
+            windows(f, 80, 0, 1, 2, 15);
+            windows(f, 0);
             diagnostic(f, fixture, 26, 256, "retained", null, 1, 0);
             diagnostic(f, msg, 26, 256, "absent", null, 0, 0);
             diagnostic(f, concat(dsp, biggerDsp, dsp, msg), 0, 256, "cutoff", "dsp_budget", 1, 28);

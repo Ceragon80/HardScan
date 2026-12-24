@@ -84,7 +84,7 @@ final class LiveSession {
 
     private static void setRawTarget(RawTee raw,File f,boolean dspWindow) throws IOException {
         if(dspWindow)raw.targetDspWindow(f);
-        else raw.target(f,16L<<20,256L<<20);
+        else raw.targetWindows(f);
     }
 
     /** Ends the recording; the capture goes on. The file gets the counters so far, as at the end of a session. */
@@ -185,13 +185,13 @@ final class LiveSession {
                     }catch(IOException ignored){}
                 });
                 diagnostic.start();
-                // Long captures: bounded whole-frame prefix, then streams 0x00 and 0x96.
+                // Long captures: bounded whole-frame prefix, then streams 0x00 and 0x96 with short windows of the others.
                 RawTee raw=new RawTee(p.getInputStream());
                 synchronized(this){
                     if(file!=null){
                         for(File old:file.getParentFile().listFiles())if(old.getName().startsWith("raw-"))old.delete();
                         if(seconds<=30)raw.target(RawTee.forLog(file),RawTee.LIMIT,RawTee.TOTAL);
-                        else raw.target(RawTee.forLog(file),16L<<20,256L<<20);
+                        else raw.targetWindows(RawTee.forLog(file));
                     }else if(pendingRecord!=null)setRawTarget(raw,RawTee.forLog(pendingRecord),pendingDspWindow);
                     rawTee=raw;
                 }

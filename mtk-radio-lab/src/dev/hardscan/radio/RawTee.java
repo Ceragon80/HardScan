@@ -15,6 +15,8 @@ import java.util.zip.GZIPOutputStream;
  * Starting at the first valid frame, copy whole frames from all streams up to {@link #LIMIT}.
  * At the next frame, switch permanently to the filtered tail: stream 0x00 (ICD/L1) and bounded
  * stream 0x96 (DSP), within the configured total. Do not cut a frame at the mode transition.
+ * With {@link #targetWindows} the tail also has short windows of every other stream (DSP of each network), spread
+ * over the whole recording: without them only the first seconds of those streams were ever saved.
  * Frames: AC CA EF 10 | u32 length | 0x10 | u8 stream | 6 bytes | body.
  */
 final class RawTee extends FilterInputStream {
@@ -29,6 +31,11 @@ final class RawTee extends FilterInputStream {
     private boolean keep, tail;
     private long limit, total;
     private long dspCopied, dspReserve = -1;
+    /** All other streams in the tail: WINDOW_NS out of each PERIOD_NS, no more than WINDOW_BYTES each and `others` in all. */
+    static final long PERIOD_NS = 15_000_000_000L, WINDOW_NS = 2_000_000_000L, WINDOW_BYTES = 4L << 20, WINDOWS_TOTAL = 48L << 20;
+    private long others, othersCopied, windowNs, windowCopied;
+    private boolean windowOpen, windowEver;
+    java.util.function.LongSupplier clock = System::nanoTime;
     private static final long NANOS_PER_MS = 1_000_000L;
     private boolean started, dspSeen, writingDsp;
     private long startedNs, dspOmittedMs, dspOmittedOffset, dspStartOffset, dspFrames;
@@ -81,6 +88,28 @@ final class RawTee extends FilterInputStream {
         target(f, limit, total, -1);
     }
 
+    /** The usual long recording. The windows have room of their own, so the streams kept in full lose nothing. */
+    synchronized void targetWindows(File f) throws IOException {
+        targetWindows(f, 16L << 20, (256L << 20) + WINDOWS_TOTAL, WINDOWS_TOTAL);
+    }
+
+    synchronized void targetWindows(File f, long limit, long total, long windows) throws IOException {
+        target(f, limit, total);
+        others = windows;
+    }
+
+    private boolean inWindow(long frameBytes) {
+        long now = clock.getAsLong();
+        if (!windowEver || now - windowNs >= PERIOD_NS) {
+            windowEver = windowOpen = true;
+            windowNs = now;
+            windowCopied = 0;
+        }
+        // A window ends at the first frame that does not fit; frames after a hole would only confuse a reader.
+        if (now - windowNs > WINDOW_NS || windowCopied + frameBytes > WINDOW_BYTES || othersCopied + frameBytes > others) windowOpen = false;
+        return windowOpen;
+    }
+
     /** From the first whole frame keep the diagnostic streams; leave room for ICD context. */
     synchronized void targetDspWindow(File f) throws IOException {
         target(f, 0, TOTAL, TOTAL * 3 / 4);
@@ -89,7 +118,8 @@ final class RawTee extends FilterInputStream {
     synchronized void target(File f, long limit, long total, long dspReserve) throws IOException {
         finish();
         this.dspReserve = dspReserve;
-        copied = filtered = dspCopied = 0;
+        copied = filtered = dspCopied = others = othersCopied = windowCopied = 0;
+        windowOpen = windowEver = false;
         started = dspSeen = writingDsp = false;
         dspReason = null;
         dspOmittedMs = dspOmittedOffset = dspStartOffset = dspFrames = 0;
@@ -154,11 +184,16 @@ final class RawTee extends FilterInputStream {
             if (!tail) {
                 keep = frameBytes <= total - copied;
             } else {
-                long dspBudget = dspReserve>=0 ? dspReserve : (total - limit) / 4;
+                long dspBudget = dspReserve>=0 ? dspReserve : (total - others - limit) / 4;
                 int maxTailFrame=dspReserve>=0 ? MAX_FRAME : MAX_TAIL_FRAME;
                 // Stop DSP at the first frame that does not fit; do not splice its byte stream.
                 keep = length <= maxTailFrame && frameBytes <= total - copied && (hdr[9] == 0
                         || (dsp && frameBytes <= dspBudget - dspCopied));
+                if (!dsp && hdr[9] != 0 && others > 0 && frameBytes <= total - copied && inWindow(frameBytes)) {
+                    keep = true;
+                    othersCopied += frameBytes;
+                    windowCopied += frameBytes;
+                }
                 if (dsp) dspCopied = keep ? dspCopied + frameBytes : dspBudget;
             }
             if (dsp && !keep && dspReason == null) {
