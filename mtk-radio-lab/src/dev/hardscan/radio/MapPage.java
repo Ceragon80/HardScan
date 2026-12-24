@@ -220,6 +220,7 @@ final class MapPage extends FrameLayout {
                     +(ids==0&&codes==0?"\n\nСтанцию, на которой телефон, определить нельзя: нужны номер соты (eNB и CellID, ECI) или канал с PCI.":"");
                 post(()->{ draw.sites=base;draw.showSites=true;prefs.edit().putBoolean(SITES,true).apply();sheet.invalidate();
                     if(!host.isFinishing())new AlertDialog.Builder(host).setTitle("Площадки загружены").setMessage(text).setPositiveButton("OK",null).show(); });
+            } catch(OutOfMemoryError e) { post(()->note("Таблица не поместилась в память: оставьте в ней один регион"));
             } catch(IOException|RuntimeException e) { post(()->{ if(!host.isFinishing())new AlertDialog.Builder(host).setTitle("Файл не загружен").setMessage(e.getMessage()+"\n\nОбразец таблицы: Ещё → Сохранить образец.").setPositiveButton("OK",null).show(); }); }
         });
         else { int metric=draw.metric;files.execute(()->{

@@ -11,6 +11,39 @@ public final class MapTest {
     private static void near(double a,double b,double by,String what) { check(Math.abs(a-b)<=by,what+": "+a+" != "+b); }
     private static byte[] utf(String s) { return s.getBytes(StandardCharsets.UTF_8); }
 
+    /** The header of the operator's own report; all rows are invented. */
+    private static final String[] REPORT={"Регион","Имя соты","Номер площадки PL","Дата вкл. по статистике","Дата вкл. (NIOSS официальная)","Дата вкл. ручной ввод","Вендор","Имя БС","Диапазон","№ сектора","Номер несущей","CellID","CGI","eNodeB_ID","Тип антенны","Тип поляризации","Азимут","Высота подвеса","С. Ш. WGS84","В. Д. WGS84","Адрес","Мех. угол","Эл. угол","Суммарный угол","Massive MIMO","Длина(м)","ТипКаб","Затухание кабеля(dB)","Тип шаринга","Ведущий оператор","Операторы в шаринге","Тип шаринга (пояснение)","TRX","ARFCN/BCCH","TCH","Ширина полосы(LTE)","LAC/TAC","NCC","BCC","SC/PCI","HSN","RAC","URA","Стат CellAvl","Высота сооружения","Населенный пункт","Вых-я мощность, Вт"};
+    private static String row(String... v) {
+        String[] r=new String[REPORT.length];Arrays.fill(r,"");
+        for(int i=0;i<v.length;i+=2) { int k=Arrays.asList(REPORT).indexOf(v[i]);check(k>=0,v[i]);r[k]=v[i+1]; }
+        return String.join(";",r)+"\r\n";
+    }
+    private static void report() throws IOException {
+        String[] place={"Имя БС","BS_Test","Номер площадки PL","PL1","С. Ш. WGS84","55,1","В. Д. WGS84","37,2","Адрес","\"Примерный край; г. Город, ул. Новая, 5\"","Населенный пункт","г. Город","Высота подвеса","30","Высота сооружения","70"};
+        java.util.function.Function<String[],String> with=x->{ List<String> l=new ArrayList<>(Arrays.asList(place));l.addAll(Arrays.asList(x));return row(l.toArray(new String[0])); };
+        for(int bare=0;bare<2;bare++) {
+            boolean b=bare==1;
+            String t=String.join(";",REPORT)+"\r\n"
+                +with.apply(new String[]{"Диапазон",b?"900":"GSM900","№ сектора","1","CellID","501","CGI","250-99-12-501","Азимут","0","ARFCN/BCCH","60","TCH","61,62","LAC/TAC","12","NCC","2","BCC","5","eNodeB_ID","0"})
+                +with.apply(new String[]{"Диапазон",b?"2100":"UMTS2100","№ сектора","2","CellID","12346","CGI","250991212346","Азимут","120","ARFCN/BCCH","10700","LAC/TAC","12","SC/PCI","205"})
+                +with.apply(new String[]{"Диапазон",b?"1800":"LTE1800","№ сектора","3","CellID","3","CGI","250-99-1001-3","eNodeB_ID","1001","Азимут","240","ARFCN/BCCH","1300","LAC/TAC","100","SC/PCI","303","Ширина полосы(LTE)","20"})
+                +with.apply(new String[]{"Диапазон",b?"2600":"LTE2600","№ сектора","1","CellID","77001","eNodeB_ID","1001","ARFCN/BCCH","3100","LAC/TAC","100","SC/PCI","304"});
+            SiteBase.Import in=SiteBase.parse(t.getBytes("windows-1251"));List<SiteBase.Sector> l=in.sectors;
+            check(l.size()==4&&in.skipped==0&&in.columns.contains("№ сектора")&&!in.columns.contains("Имя соты"),"report "+in.columns);
+            SiteBase.Sector g=l.get(0),u=l.get(1),e=l.get(2);
+            check(g.tech.equals("2G")&&g.cell==501&&g.channel==60&&g.pci==21&&g.area==12&&g.height==30,"report 2G");
+            check(u.tech.equals("3G")&&u.cell==12346&&u.channel==10700&&u.pci==205&&u.azimuth==120,"report 3G");
+            check(e.tech.equals("LTE")&&e.cell==1001*256+3&&e.channel==1300&&e.pci==303&&e.area==100&&e.lat==55.1&&e.lon==37.2,"report 4G");
+            check(l.get(3).cell<0&&l.get(3).enb==1001,"a number of another eNodeB");
+            SiteBase base=new SiteBase();base.set(l);
+            check(station(base,at("LTE",1001*256+3,100,1300,303),55,37).equals("BS_Test · сектор 3 · Город, ул. Новая, 5"),"report line "+station(base,at("LTE",1001*256+3,100,1300,303),55,37));
+            check(station(base,at("3G",(9L<<16)+12346,12,10700,205),55,37).startsWith("BS_Test · сектор 2"),"report 3G line");
+            check(station(base,at("2G",501,12,60,21),Double.NaN,Double.NaN).startsWith("BS_Test · сектор 1"),"report 2G line");
+        }
+        near(SiteBase.degrees("55°30'36\""),55.51,1e-9,"degrees");near(SiteBase.degrees("37° 15,0' в.д."),37.25,1e-9,"минуты");
+        check(Double.isNaN(SiteBase.degrees("нет")),"no degrees");
+    }
+
     /** Tables of 2G and 3G, their cells with and without a place, and the line under the pages. */
     private static DriveLog.Point at(String tech,long cell,int area,int channel,int pci) { DriveLog.Point p=new DriveLog.Point();p.tech=tech;p.cell=cell;p.area=area;p.channel=channel;p.pci=pci;return p; }
     private static String station(SiteBase b,DriveLog.Point p,double lat,double lon) { return SiteBase.line(b.find(p.tech,p.cell,p.area,p.channel,p.pci,lat,lon),p); }
@@ -50,7 +83,7 @@ public final class MapTest {
         check(s.tech.equals("3G")&&s.cell==9,"sheet named after the standard");
     }
 
-    public static void main(String[] args) throws Exception {stations(); geo();files();matching();carriers();drive();text();sources();System.out.println("MapTest OK"); }
+    public static void main(String[] args) throws Exception {stations();report(); geo();files();matching();carriers();drive();text();sources();System.out.println("MapTest OK"); }
 
     private static void geo() {
         near(MapGeo.lat(MapGeo.y(55.5)),55.5,1e-9,"mercator");near(MapGeo.y(0),.5,1e-12,"equator");

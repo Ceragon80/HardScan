@@ -156,7 +156,7 @@ final class SiteBase {
         String head=text.substring(0,Math.min(text.length(),2000)).toLowerCase(Locale.ROOT);
         if(head.contains("<kml"))return kml(text);
         Import r=new Import();
-        table(csv(text),r,"");
+        csv(text,new Table(r,""));
         if(r.sectors.isEmpty())throw new IOException(r.columns.isEmpty()?"Нет строки заголовков с широтой и долготой (lat, lon)":"Ни одной строки с координатами");
         return r;
     }
@@ -167,12 +167,13 @@ final class SiteBase {
         catch(CharacterCodingException e) { s=new String(b,Charset.forName("windows-1251")); }
         return s.startsWith("\ufeff")?s.substring(1):s;
     }
-    static List<String[]> csv(String text) {
+    /** Row by row: all cells of a table of a whole region would not fit into the memory of the app. */
+    private static void csv(String text,Table to) {
         int[] n=new int[3];String marks=";\t,";
         for(int i=0,line=0;i<text.length()&&line<5;i++) { char c=text.charAt(i);if(c=='\n')line++;int k=marks.indexOf(c);if(k>=0)n[k]++; }
         // Semicolons mean that commas are decimal points.
         char sep=n[1]>0&&n[1]>=n[0]?'\t':n[0]>0?';':',';
-        List<String[]> rows=new ArrayList<>();List<String> row=new ArrayList<>();StringBuilder cell=new StringBuilder();boolean quoted=false;
+        List<String> row=new ArrayList<>();StringBuilder cell=new StringBuilder();boolean quoted=false;
         for(int i=0;i<=text.length();i++) {
             char c=i<text.length()?text.charAt(i):'\n';
             if(quoted&&i<text.length()) {
@@ -182,23 +183,22 @@ final class SiteBase {
             } else if(c=='"'&&cell.length()==0)quoted=true;
             else if(c==sep||c=='\n') {
                 row.add(cell.toString().trim());cell.setLength(0);
-                if(c=='\n') { if(row.size()>1||!row.get(0).isEmpty())rows.add(row.toArray(new String[0]));row.clear(); }
+                if(c=='\n') { if(row.size()>1||!row.get(0).isEmpty())to.row(row.toArray(new String[0]));row.clear(); }
             } else if(c!='\r')cell.append(c);
         }
-        return rows;
     }
 
     private static final String[][] NAMES={
-        {"lat","latitude","широта","lattitude","sitelat","sitelatitude","latwgs84"},
-        {"lon","long","lng","longitude","долгота","sitelong","sitelon","sitelongitude","lonwgs84"},
+        {"lat","latitude","широта","lattitude","сш","сшwgs84","широтаwgs84","sitelat","sitelatitude","latwgs84"},
+        {"lon","long","lng","longitude","долгота","вд","вдwgs84","долготаwgs84","sitelong","sitelon","sitelongitude","lonwgs84"},
         {"coordinates","coords","координаты","latlon"},
-        {"site","sitename","siteid","siteno","bts","btsname","bsname","bs","площадка","названиеплощадки","номерплощадки","сайт","бс","номербс","имябс","названиебс","объект","enodebname","enbname","gnbname"},
-        {"sector","sectorname","sectorid","cell","cellname","сектор","номерсектора","имясоты","сота","название","name","имя"},
+        {"site","sitename","siteid","siteno","bts","btsname","bsname","bs","площадка","названиеплощадки","номерплощадки","сайт","бс","номербс","имябс","названиебс","объект","enodebname","enbname","gnbname","номерплощадкиpl"},
+        {"sector","sectorname","sectorid","сектор","сектора","номерсектора","cell","cellname","имясоты","сота","название","name","имя"},
         {"azimuth","azimut","az","азимут","direction","dir","antennaazimuth"},
         {"beam","beamwidth","hbw","hbeamwidth","horizontalbeamwidth","width","ширинадн","дн","ширина"},
         {"tech","technology","rat","system","standard","стандарт","технология","сеть","network"},
-        {"earfcn","earfcndl","dlearfcn","nrarfcn","ssbarfcn","channel","канал","номерканала","частотныйканал"},
-        {"pci","physcellid","physicalcellid","pcid"},
+        {"earfcn","earfcndl","dlearfcn","nrarfcn","ssbarfcn","channel","канал","номерканала","частотныйканал","arfcn/bcch","bcch/arfcn","bcch/uarfcn/earfcn"},
+        {"pci","physcellid","physicalcellid","pcid","sc/pci","psc/pci","pci/psc","pci/sc"},
         {"bsic"},
         {"enb","enodeb","enbid","enodebid","gnb","gnbid","gnodebid"},
         {"cellid","ci","cid","localcellid","lcid","номерсоты"},
@@ -211,8 +211,10 @@ final class SiteBase {
         {"uarfcn","uarfcndl","dluarfcn","uarfcndownlink"},
         {"arfcn","bcch","bcchno","bccharfcn"},
         {"lac"},
-        {"address","адрес","siteaddress","адресплощадки","адресбс","адресобъекта","addr","улица","street","описание","описаниеплощадки","description","местоположение"}};
-    private static final int LAT=0,LON=1,BOTH=2,SITE=3,SECTOR=4,AZ=5,BEAM=6,TECH=7,CHANNEL=8,PCI=9,BSIC=10,ENB=11,CELL=12,ECI=13,AREA=14,BAND=15,HEIGHT=16,PSC=17,RNC=18,UARFCN=19,ARFCN=20,LAC=21,ADDRESS=22;
+        {"address","адрес","siteaddress","адресплощадки","адресбс","адресобъекта","addr","улица","street","описание","описаниеплощадки","description","местоположение"},
+        {"ncc"},{"bcc"},
+        {"населенныйпункт","населённыйпункт","нп","город","city","town","settlement"}};
+    private static final int LAT=0,LON=1,BOTH=2,SITE=3,SECTOR=4,AZ=5,BEAM=6,TECH=7,CHANNEL=8,PCI=9,BSIC=10,ENB=11,CELL=12,ECI=13,AREA=14,BAND=15,HEIGHT=16,PSC=17,RNC=18,UARFCN=19,ARFCN=20,LAC=21,ADDRESS=22,NCC=23,BCC=24,TOWN=25;
     private static String plain(String s) { return s.toLowerCase(Locale.ROOT).replaceAll("\\(.*?\\)","").replaceAll("[^\\p{L}\\p{N}/]",""); }
     static int[] header(String[] row) {
         int[] at=new int[NAMES.length];Arrays.fill(at,-1);
@@ -222,18 +224,22 @@ final class SiteBase {
         }
         return at[LAT]>=0&&at[LON]>=0||at[BOTH]>=0?at:null;
     }
-    /** The hint is the standard the sheet is named after. */
-    private static void table(List<String[]> rows,Import out,String hint) {
-        int[] at=null;int first=0;String[] head=null;
-        for(;first<Math.min(rows.size(),30)&&at==null;first++)at=header(head=rows.get(first));
-        if(at==null)return;
-        StringBuilder used=new StringBuilder(out.columns);
-        for(int i:new TreeSet<>(ints(at)))if(i>=0)used.append(used.length()>0?", ":"").append(head[i]);
-        out.columns=used.toString();
-        String prefix=plain(at[CHANNEL]<0?"":head[at[CHANNEL]]),area=plain(at[AREA]<0?"":head[at[AREA]]);
-        for(int r=first;r<rows.size();r++) {
-            Sector s=sector(rows.get(r),at,prefix,area,hint);
-            if(s==null)out.skipped++;else out.sectors.add(s);
+    /** Rows of one table; the header is looked for in the first 30. */
+    private static final class Table {
+        final Import out;
+        /** The standard the sheet is named after. */
+        final String hint;
+        private int[] at;
+        private int seen;
+        private String prefix,area;
+        Table(Import out,String hint) { this.out=out;this.hint=hint; }
+        void row(String[] r) {
+            if(at!=null) { Sector s=sector(r,at,prefix,area,hint);if(s==null)out.skipped++;else out.sectors.add(s);return; }
+            if(seen++>=30||(at=header(r))==null)return;
+            StringBuilder used=new StringBuilder(out.columns);
+            for(int i:new TreeSet<>(ints(at)))if(i>=0)used.append(used.length()>0?", ":"").append(r[i].replaceAll("\\s+"," "));
+            out.columns=used.toString();
+            prefix=plain(at[CHANNEL]<0?"":r[at[CHANNEL]]);area=plain(at[AREA]<0?"":r[at[AREA]]);
         }
     }
     private static List<Integer> ints(int[] a) { List<Integer> l=new ArrayList<>();for(int i:a)l.add(i);return l; }
@@ -243,10 +249,19 @@ final class SiteBase {
         if(!s.matches("[-+]?[0-9]+(\\.[0-9]*)?([eE][-+]?[0-9]+)?"))return Double.NaN;
         return Double.parseDouble(s);
     }
+    /** 55.5 as well as 55°30'00" N. */
+    static double degrees(String s) {
+        double d=number(s);
+        if(!Double.isNaN(d))return d;
+        java.util.regex.Matcher m=java.util.regex.Pattern.compile("[^0-9-]*(-?\\d{1,3})[^0-9]+(\\d{1,2})(?:[^0-9]+(\\d{1,2}(?:[.,]\\d+)?))?[^0-9]*").matcher(s.trim());
+        if(!m.matches()||!s.contains("°")&&!s.contains("'"))return Double.NaN;
+        double v=Math.abs(Double.parseDouble(m.group(1)))+Double.parseDouble(m.group(2))/60+(m.group(3)==null?0:Double.parseDouble(m.group(3).replace(',','.'))/3600);
+        return m.group(1).startsWith("-")||s.matches("(?iu).*([SWЗ]|Ю\\.?\\s*Ш).*")?-v:v;
+    }
     private static int whole(String s) { double d=number(s);return Double.isNaN(d)||d<0||d>Integer.MAX_VALUE||d!=Math.rint(d)?NONE:(int)d; }
     private static Sector sector(String[] r,int[] at,String channelName,String areaName,String hint) {
         Sector s=new Sector();
-        s.lat=number(get(r,at[LAT]));s.lon=number(get(r,at[LON]));
+        s.lat=degrees(get(r,at[LAT]));s.lon=degrees(get(r,at[LON]));
         if(at[LAT]<0||at[LON]<0) {
             String[] c=get(r,at[BOTH]).split("[;\\s]+|,(?=\\s*-?\\d+\\.)");
             if(c.length<2)return null;
@@ -260,12 +275,20 @@ final class SiteBase {
         s.height=number(get(r,at[HEIGHT]));
         s.channel=whole(get(r,at[CHANNEL]));s.pci=whole(get(r,at[PCI]));s.area=whole(get(r,at[AREA]));s.band=get(r,at[BAND]);
         s.address=get(r,at[ADDRESS]).replaceAll("\\s+"," ");
+        String town=get(r,at[TOWN]).replaceAll("\\s+"," ");
+        if(!town.isEmpty()&&!s.address.toLowerCase(Locale.ROOT).contains(town.toLowerCase(Locale.ROOT).replaceFirst("^\\p{L}{1,4}\\.\\s*","")))s.address=town+(s.address.isEmpty()?"":", "+s.address);
         int uarfcn=whole(get(r,at[UARFCN])),arfcn=whole(get(r,at[ARFCN])),psc=whole(get(r,at[PSC])),rnc=whole(get(r,at[RNC])),lac=whole(get(r,at[LAC]));
         String bsic=get(r,at[BSIC]);
+        if(bsic.isEmpty()&&get(r,at[NCC]).matches("[0-7]")&&get(r,at[BCC]).matches("[0-7]"))bsic=get(r,at[NCC])+get(r,at[BCC]);
+        int enb=whole(get(r,at[ENB]));
+        if(enb==0)enb=NONE;
         String named=get(r,at[TECH]);
         s.tech=tech(named.matches("[2-5]")?named+"G":named);
         if(s.tech.isEmpty())s.tech=tech(s.band);
         if(s.tech.isEmpty())s.tech=hint;
+        // One table for all standards with a bare "1800" for the band: only LTE has an eNodeB.
+        if(s.tech.isEmpty()&&at[ENB]>=0&&enb!=NONE)s.tech="LTE";
+        if(s.tech.isEmpty()&&at[ENB]>=0&&at[NCC]>=0)s.tech=bsic.isEmpty()?s.pci==NONE?"":"3G":"2G";
         if(s.tech.isEmpty()&&s.pci==NONE&&(psc!=NONE||rnc!=NONE||uarfcn!=NONE))s.tech="3G";
         // The only channel is an UTRA one, or the number has an RNC in it.
         if(s.tech.isEmpty()&&bsic.isEmpty()&&s.pci==NONE&&areaName.equals("lac")
@@ -280,14 +303,17 @@ final class SiteBase {
             // BSIC is written as two octal digits, NCC and BCC.
             s.pci=bsic.matches("[0-7]-?[0-7]?")?Integer.parseInt(bsic.replace("-",""),8):NONE;
         }
-        int enb=whole(get(r,at[ENB]));String eci=get(r,at[ECI]);double cell=number(get(r,at[CELL]));
-        if(eci.contains("-"))eci=eci.substring(eci.lastIndexOf('-')+1);
-        double full=number(eci);
-        if(full>=0)s.cell=(long)full;
-        else if("LTE".equals(s.tech)) {
-            if(cell>255)s.cell=(long)cell;
-            else if(cell>=0&&enb!=NONE)s.cell=enb*256L+(long)cell;
-        } else if(cell>=0)s.cell=(long)cell;
+        double cell=number(get(r,at[CELL]));if(!(cell>=0))cell=-1;
+        // MCC-MNC-area-cell gives its last part; the same digits without a separator are too long for a cell number.
+        String[] parts=get(r,at[ECI]).split("\\D+");
+        double full=parts.length>1?number(parts[parts.length-1]):number(get(r,at[ECI]));
+        if(!(full>=0&&full<("NR".equals(s.tech)?1L<<36:1<<28)))full=-1;
+        if("LTE".equals(s.tech)) {
+            if(enb==NONE&&parts.length==4&&full<256)enb=whole(parts[2]);
+            if(enb==NONE)s.cell=(long)(full>255?full:cell>255?cell:-1);
+            // A number of another eNodeB is some number of the operator: better none than a wrong one.
+            else for(double v:new double[]{full,cell})if(s.cell<0&&v>=0)s.cell=v<256?enb*256L+(long)v:(long)v>>8==enb?(long)v:-1;
+        } else s.cell=(long)Math.max(full,cell);
         if("3G".equals(s.tech)&&rnc!=NONE&&s.cell>=0&&s.cell<65536)s.cell|=(long)rnc<<16;
         if("LTE".equals(s.tech))s.enb=enb!=NONE?enb:s.cell>=0?s.cell>>8:-1;
         if(s.site.isEmpty())s.site=s.enb>=0?"eNB "+s.enb:String.format(Locale.ROOT,"%.5f, %.5f",s.lat,s.lon);
@@ -345,7 +371,7 @@ final class SiteBase {
         Import out=new Import();
         for(Map.Entry<String,byte[]> part:parts.entrySet()) {
             byte[] sheet=part.getValue();String hint=hints.getOrDefault(part.getKey(),"");
-            List<String[]> rows=new ArrayList<>();
+            Table rows=new Table(out,hint);
             sax(sheet,new DefaultHandler() {
                 final List<String> row=new ArrayList<>();final StringBuilder v=new StringBuilder();boolean in;String type;int col;
                 @Override public void startElement(String u,String l,String q,Attributes a) {
@@ -359,7 +385,7 @@ final class SiteBase {
                 @Override public void characters(char[] c,int s,int n) { if(in)v.append(c,s,n); }
                 @Override public void endElement(String u,String l,String q) {
                     in=false;
-                    if(q.equals("row")) { if(!row.isEmpty())rows.add(row.toArray(new String[0])); }
+                    if(q.equals("row")) { if(!row.isEmpty())rows.row(row.toArray(new String[0])); }
                     else if(q.equals("c")&&col>0&&col<=1000) {
                         while(row.size()<col)row.add("");
                         String t=v.toString();
@@ -370,7 +396,6 @@ final class SiteBase {
                     }
                 }
             });
-            table(rows,out,hint);
         }
         if(out.sectors.isEmpty())throw new IOException("В таблице нет листа с колонками широты и долготы (lat, lon)");
         return out;
