@@ -135,6 +135,7 @@ public final class RadioActivity extends Activity {
     private TextView startButton, recordButton, menuButton, simButton, panelStatus, expertDots;
     private final TextView[] simTabs=new TextView[2];
     private TextView[] screenTiles,gsmTiles,nrTiles;
+    private TextView mapTile;
     private final TextView[] connectTiles=new TextView[2];
     /** Modem data on the screen, not only a running capture. */
     /** The modem is not connected: only the pages and fields Android can fill. */
@@ -179,10 +180,7 @@ public final class RadioActivity extends Activity {
                     if(swiping)return true;
                 } else if(a==android.view.MotionEvent.ACTION_UP && swiping) {
                     float x=e.getX()-downX;
-                    if(Math.abs(x)>50*dp){
-                        int next=GsmSwitch.step(network.set,shownPage(),x<0?1:-1,bare);
-                        if(next!=shownPage())setPanel(network.set,next);
-                    }
+                    if(Math.abs(x)>50*dp)turnPage(x<0?1:-1);
                     swiping=false;
                     return true;
                 }
@@ -195,7 +193,11 @@ public final class RadioActivity extends Activity {
         graph.opened=item->{ if(item instanceof LteSignal)showSignal((LteSignal)item); };
         graph.screenAudit=()->liveSession==null?null:liveSession.screenAudit;
         sc.addView(graph,new FrameLayout.LayoutParams(-1,-2));
-        normalPage.addView(sc,new LinearLayout.LayoutParams(-1,0,1));
+        FrameLayout middle=new FrameLayout(this);
+        middle.addView(sc,new FrameLayout.LayoutParams(-1,-1));
+        map=new MapPage(this,files,version());map.setVisibility(View.GONE);
+        middle.addView(map,new FrameLayout.LayoutParams(-1,-1));
+        normalPage.addView(middle,new LinearLayout.LayoutParams(-1,0,1));
         // Nothing above the page: the controls are in the panel behind ☰, in one line with the dots.
         LinearLayout foot=new LinearLayout(this);foot.setBaselineAligned(false);
         int high=(int)(36*dp);
@@ -203,6 +205,16 @@ public final class RadioActivity extends Activity {
         foot.addView(menuButton,new LinearLayout.LayoutParams((int)(64*dp),high));
         expertDots=footer("",12);
         expertDots.setOnClickListener(v->chooseRadioPanel());
+        // The map takes the sideways moves for itself: from it the pages are turned on the dots.
+        expertDots.setOnTouchListener(new View.OnTouchListener() {
+            private float from;
+            @Override public boolean onTouch(View v,android.view.MotionEvent e) {
+                if(e.getActionMasked()==android.view.MotionEvent.ACTION_DOWN)from=e.getX();
+                if(e.getActionMasked()!=android.view.MotionEvent.ACTION_UP||Math.abs(e.getX()-from)<40*dp)return false;
+                v.setPressed(false);turnPage(e.getX()<from?1:-1);
+                return true;
+            }
+        });
         foot.addView(expertDots,new LinearLayout.LayoutParams(0,high,1));
         simButton=footer("SIM 1",12);simButton.setFontFeatureSettings("tnum");simButton.setMaxLines(2);
         simButton.setOnClickListener(v->pickSim(1-shownSim));
@@ -215,6 +227,28 @@ public final class RadioActivity extends Activity {
         nrPanel=Math.max(0,Math.min(ExpertNr.TITLES.length-1,getPreferences(0).getInt("nrPanel",0)));
         int saved=getPreferences(0).getInt("radioPanel",0);
         setRadioPanel(Math.max(-2,Math.min(ExpertLte.TITLES.length-1,saved)));
+        showMap(getPreferences(0).getBoolean("map",false));
+    }
+
+    private MapPage map;
+    private boolean mapShown;
+    private String version() {
+        try { return getPackageManager().getPackageInfo(getPackageName(),0).versionName; } catch(PackageManager.NameNotFoundException e) { return "0"; }
+    }
+    /** The map is the last page of every set; the page under it stays chosen. */
+    private void showMap(boolean on) {
+        mapShown=on;
+        getPreferences(0).edit().putBoolean("map",on).apply();
+        map.setVisibility(on?View.VISIBLE:View.GONE);
+        graphScroll.setVisibility(on?View.INVISIBLE:View.VISIBLE);
+        if(on&&resumed)refreshGraph(); // Not while the screen is still being built.
+        dots(network.set,shownPage());
+    }
+    private void turnPage(int way) {
+        if(mapShown) { if(way<0)showMap(false);return; }
+        int page=shownPage(),next=GsmSwitch.step(network.set,page,way,bare);
+        if(next!=page)setPanel(network.set,next);
+        else if(way>0)showMap(true);
     }
 
     private TextView footer(String text,int size) {
@@ -365,6 +399,9 @@ public final class RadioActivity extends Activity {
         }
         pageBoxes[GsmSwitch.NR]=pageBox(box);
         layoutPages();
+        heading(box,"Заезд, площадки и сектора",dp);
+        mapTile=chip("Карта");mapTile.setOnClickListener(v->{panel.dismiss();showMap(true);});
+        tiles(box,new TextView[]{mapTile},(int)(38*dp),gap);
         heading(box,"Файлы и сервис",dp);
         String[] names={"Режим разработчика","Тест скорости · Яндекс","Сохранить журнал (.jsonl)","Сохранить сырой поток (.bin.gz)","Сохранить трек GPS (.kml / .csv)","Google Диск · отправить вручную","Облако · режим и очередь","Диагностика DSP · 20 с","Словарь модема (MDDB)","Выход · остановить модем"};
         TextView[] service=new TextView[names.length];
@@ -387,9 +424,10 @@ public final class RadioActivity extends Activity {
 
     private void showPanel() {
         int page=shownPage();
-        for(int i=0;i<screenTiles.length;i++)mark(screenTiles[i],network.set==GsmSwitch.LTE&&i==page+2);
-        for(int i=0;i<gsmTiles.length;i++)mark(gsmTiles[i],network.set==GsmSwitch.GSM&&i==page);
-        for(int i=0;i<nrTiles.length;i++)mark(nrTiles[i],network.set==GsmSwitch.NR&&i==page);
+        for(int i=0;i<screenTiles.length;i++)mark(screenTiles[i],!mapShown&&network.set==GsmSwitch.LTE&&i==page+2);
+        for(int i=0;i<gsmTiles.length;i++)mark(gsmTiles[i],!mapShown&&network.set==GsmSwitch.GSM&&i==page);
+        for(int i=0;i<nrTiles.length;i++)mark(nrTiles[i],!mapShown&&network.set==GsmSwitch.NR&&i==page);
+        mark(mapTile,mapShown);
         refreshGraph();
         panel.show();
     }
@@ -450,8 +488,9 @@ public final class RadioActivity extends Activity {
             if(!(page<lte?GsmSwitch.open(GsmSwitch.LTE,page,bare):page<gsm?GsmSwitch.open(GsmSwitch.GSM,page-lte,bare):GsmSwitch.open(GsmSwitch.NR,page-gsm,bare)))continue;
             shown.add(names[i]);pages.add(page);
         }
+        shown.add("Карта · заезд и площадки");
         new android.app.AlertDialog.Builder(this).setTitle("Экран Radio Lab")
-            .setSingleChoiceItems(shown.toArray(new String[0]),pages.indexOf(shownPage()+first),(d,w)->{pickPage(pages.get(w));d.dismiss();})
+            .setSingleChoiceItems(shown.toArray(new String[0]),mapShown?shown.size()-1:pages.indexOf(shownPage()+first),(d,w)->{if(w==pages.size())showMap(true);else pickPage(pages.get(w));d.dismiss();})
             .setNegativeButton("Закрыть",null).show();
     }
 
@@ -497,6 +536,7 @@ public final class RadioActivity extends Activity {
     private void pickPage(int page) {
         int gsm=ExpertLte.TITLES.length,nr=gsm+ExpertGsm.TITLES.length,set=page<gsm?GsmSwitch.LTE:page<nr?GsmSwitch.GSM:GsmSwitch.NR;
         network.pages(set);
+        if(mapShown)showMap(false);
         setPanel(set,set==GsmSwitch.LTE?page:page-(set==GsmSwitch.GSM?gsm:nr));
     }
 
@@ -518,12 +558,14 @@ public final class RadioActivity extends Activity {
         graph.showCarriers(page==-1);
         graph.showExpert(page,GsmSwitch.LTE);
         graphScroll.scrollTo(0,0);
-        if(page<0) {
-            expertDots.setText(page==-1?"Несущие ▾":"Обзор ▾");expertDots.setContentDescription("Выбрать экран");
-        } else dots(GsmSwitch.LTE,page);
+        dots(GsmSwitch.LTE,page);
     }
 
     private void dots(int set,int page) {
+        if(page<0&&!mapShown) {
+            expertDots.setText(page==-1?"Несущие ▾":"Обзор ▾");expertDots.setContentDescription("Выбрать экран");
+            return;
+        }
         String[] titles=GsmSwitch.titles(set);
         android.text.SpannableStringBuilder s=new android.text.SpannableStringBuilder();
         int open=0,place=0;
@@ -534,10 +576,13 @@ public final class RadioActivity extends Activity {
             if(open>1)s.append(" ");
             int at=s.length();
             s.append("●");
-            s.setSpan(new android.text.style.ForegroundColorSpan(i==page?0xff13c5dd:0xff505050),at,s.length(),0);
+            s.setSpan(new android.text.style.ForegroundColorSpan(i==page&&!mapShown?0xff13c5dd:0xff505050),at,s.length(),0);
         }
+        s.append(mapShown?" ◆ Карта":" ◆");
+        s.setSpan(new android.text.style.ForegroundColorSpan(mapShown?0xff13c5dd:0xff505050),s.toString().indexOf('◆'),s.length(),0);
+        open++;if(mapShown)place=open;
         expertDots.setText(s);
-        expertDots.setContentDescription(titles[page]+": "+place+" из "+open+". Выбрать экран");
+        expertDots.setContentDescription((mapShown?"Карта":titles[page])+": "+place+" из "+open+". Выбрать экран");
     }
 
     private void note(String text) { Toast.makeText(this,text,Toast.LENGTH_LONG).show(); }
@@ -694,7 +739,8 @@ public final class RadioActivity extends Activity {
             if(network.slot!=shownSim)selectSim(network.slot);
             if(network.set!=before)showPages();
         }
-        graph.show(snap,hint,displaySource);
+        map.update(snap,shownSim,androidRadio.place());
+        if(!mapShown)graph.show(snap,hint,displaySource);
     }
     /** Shows which emdlogger filter is installed and offers the full one or the stock one back. */
     private void modemFilter(){
@@ -984,6 +1030,7 @@ public final class RadioActivity extends Activity {
         if(leavingDialog!=null)leavingDialog.dismiss();
         ui.removeCallbacks(graphTick);
         if(androidRadio!=null)androidRadio.release();
+        if(map!=null)map.close();
         clearSpeedTestBack();
         if(speedTest!=null)speedTest.releaseWebView();
         if(liveSession!=null)liveSession.requestStop("activity_destroyed");
@@ -1084,6 +1131,7 @@ public final class RadioActivity extends Activity {
         super.onActivityResult(code,result,intent);
         if(cloud.result(code,result,intent))return;
         if(result!=RESULT_OK || intent==null || intent.getData()==null)return;
+        if(map.result(code,intent.getData()))return;
         if(code==TRACE){importTrace(intent.getData());return;}
         if(code==SAVE_PARTS){saveParts(intent.getData());return;}
         if(code!=SAVE && code!=SAVE_RAW && code!=SAVE_KML && code!=SAVE_CSV)return;

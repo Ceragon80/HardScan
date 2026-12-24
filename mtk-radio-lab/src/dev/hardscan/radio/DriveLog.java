@@ -1,0 +1,258 @@
+package dev.hardscan.radio;
+
+import java.io.*;
+import java.nio.charset.StandardCharsets;
+import java.util.*;
+
+/**
+ * Points of the drive for the map: a place and what the screen showed there, for each SIM. Written to a file of the
+ * app at once, so nothing is lost with the process. No subscriber identities.
+ */
+final class DriveLog {
+    static final int NONE=RadioState.NONE;
+    static final class Point {
+        long timeMs;int slot;double lat,lon;float acc=-1,speed=-1;
+        String tech="",band="";
+        int channel=NONE,pci=NONE,area=NONE;long cell=-1;
+        final double[] v=new double[COUNT];
+        Point() { Arrays.fill(v,Double.NaN); }
+        String cellName() {
+            return cell<0?channel==NONE?"":channel+"/"+(pci==NONE?"?":tech.equals("2G")?Integer.toString(pci,8):""+pci):tech.equals("LTE")?(cell>>8)+"-"+(cell&255):""+cell;
+        }
+    }
+    static final int LEVEL=0,QUALITY=1,SINR=2,DL=3,UL=4,CQI=5,RANK=6,MCS=7,CARRIERS=8,DISTANCE=9,COUNT=10;
+    /** Colours by a value; after them the ones by a name. */
+    static final int BAND=10,CHANNEL=11,PCI=12,CELL=13,TECH=14;
+    static final String[] TITLES={"Уровень · RSRP / RxLev","Качество · RSRQ","SINR / C/I","Скорость DL","Скорость UL","CQI","Rank (MIMO)","MCS DL","Число несущих","Расстояние по TA",
+        "Диапазон","Канал · EARFCN / ARFCN","PCI / BSIC","Сота","Стандарт"};
+    static final String[] SHORT={"Уровень","RSRQ","SINR","DL","UL","CQI","Rank","MCS","Несущие","TA, м","Диапазон","Канал","PCI","Сота","Стандарт"};
+    private static final String[] UNITS={" дБм"," дБ"," дБ"," Мбит/с"," Мбит/с","","",""," "," м"};
+    /** From the best to the worst: at least this; the last colour is for what is below. */
+    private static final double[][] STEPS={{-80,-90,-100,-110},{-10,-12,-15,-18},{20,13,5,0},{100,50,20,5},{30,15,5,1},{12,9,6,3},{4,3,2,1},{24,17,10,5},{4,3,2,1},null};
+    static final int[] COLORS={0xff18c418,0xff9be01e,0xfff5e02a,0xffff9020,0xfff03030};
+    private static final int[] NAMES={0xff29b6f6,0xffffa726,0xffab47bc,0xff66bb6a,0xffef5350,0xffffee58,0xff26a69a,0xffec407a,0xff8d6e63,0xff7e57c2,0xffd4e157,0xff78909c};
+    static final int EMPTY=0xff8a8a8a;
+    static final double LTE_TA=AndroidLteTa.METERS_PER_UNIT,GSM_TA=553.5;
+
+    private List<Point> points=new ArrayList<>();
+    private final Point[] last=new Point[2];
+    static final int LIMIT=60000;
+    List<Point> points() { return points; }
+    void clear() { points=new ArrayList<>();last[0]=last[1]=null; }
+    void before(List<Point> old) { old=new ArrayList<>(old);old.addAll(points);points=old; }
+
+    static Point of(RadioState.Sim s,int slot,long timeMs,double lat,double lon) {
+        if(s.empty())return null;
+        Point p=new Point();
+        p.slot=slot;p.timeMs=timeMs;p.lat=lat;p.lon=lon;p.tech=s.tech;
+        p.channel=s.earfcn;p.pci=s.pci;
+        if(s.gsm()) {
+            GsmView g=s.gsm;
+            if(g!=null&&g.bcch>=0) { p.channel=g.bcch;p.pci=g.bsic>=0?g.bsic:NONE; }
+            if(g!=null&&g.cid>=0) { p.cell=g.cid;if(g.lac>=0)p.area=g.lac; }
+            else identity(p,s.cell,"LAC (\\d+) · CID (\\d+)",2,1);
+            put(p,LEVEL,g!=null&&!Double.isNaN(g.rxlev)?g.rxlev:value(s.rxlev));
+            put(p,SINR,value(s.ci));
+            p.band=ExpertGsm.bandClass(p.channel).replace("M","");
+            if(!p.band.matches("\\d+"))p.band="";else p.band="GSM"+p.band;
+            double ta=g!=null&&g.ta>=0?g.ta:first(s.ta);put(p,DISTANCE,ta*GSM_TA);
+        } else {
+            if(s.lte()) {
+                if(s.eci>0)p.cell=s.eci;
+                p.area=s.tac;
+                if(s.band!=NONE)p.band="B"+s.band;
+                put(p,DISTANCE,first(s.ta)*LTE_TA);
+                put(p,CQI,s.cqi==255?Double.NaN:value(s.cqi));put(p,RANK,value(s.ri));put(p,MCS,value(s.mcsDl));
+                int n=0;for(RadioState.Carrier c:s.carriers)if(c.active)n++;
+                if(n>0)put(p,CARRIERS,n);
+            } else if(s.nr()) {
+                RadioState.NrCell c=s.nr;
+                if(c!=null) {
+                    if(c.nci>=0)p.cell=c.nci;p.area=c.tac;
+                    if(p.channel==NONE)p.channel=c.arfcn;if(p.pci==NONE)p.pci=c.pci;
+                    if(c.band!=NONE)p.band="n"+c.band;
+                } else identity(p,s.cell,"NCI (\\d+) · TAC (\\d+)",1,2);
+            } else identity(p,s.cell,"LAC (\\d+) · CID (\\d+)",2,1);
+            // The floor of the scale: the cell was not measured.
+            if(s.rsrp!=NONE&&s.rsrp>-140&&s.rsrp<0) { put(p,LEVEL,s.rsrp);put(p,QUALITY,value(s.rsrq));put(p,SINR,Math.abs(value(s.sinr))==255?Double.NaN:value(s.sinr)); }
+        }
+        if(s.dlMbps>=0)put(p,DL,s.dlMbps);
+        if(s.ulMbps>=0)put(p,UL,s.ulMbps);
+        return p;
+    }
+    private static void put(Point p,int i,double v) { p.v[i]=v; }
+    private static double value(int v) { return v==NONE?Double.NaN:v; }
+    private static double first(String ta) {
+        java.util.regex.Matcher m=java.util.regex.Pattern.compile("(\\d+)").matcher(ta==null?"":ta);
+        return m.find()?Integer.parseInt(m.group(1)):Double.NaN;
+    }
+    private static void identity(Point p,String text,String form,int cell,int area) {
+        java.util.regex.Matcher m=java.util.regex.Pattern.compile(form).matcher(text==null?"":text);
+        if(m.find()) { p.cell=Long.parseLong(m.group(cell));p.area=Integer.parseInt(m.group(area)); }
+    }
+
+    /** Keeps a point per second on the move; standing still in one cell, one every 10 s. True when it was kept. */
+    boolean add(Point p) {
+        Point o=last[p.slot];
+        if(points.size()>=LIMIT)return false;
+        if(o!=null&&p.timeMs-o.timeMs<10000&&p.timeMs>=o.timeMs&&MapGeo.metres(o.lat,o.lon,p.lat,p.lon)<5
+            &&o.tech.equals(p.tech)&&o.channel==p.channel&&o.pci==p.pci&&o.cell==p.cell)return false;
+        last[p.slot]=p;points.add(p);
+        return true;
+    }
+
+    static String name(Point p,int metric) {
+        switch(metric) {
+            case BAND:return p.band;
+            case CHANNEL:return p.channel==NONE?"":""+p.channel;
+            case PCI:return p.pci==NONE?"":p.tech.equals("2G")?"BSIC "+Integer.toString(p.pci,8):""+p.pci;
+            case CELL:return p.cellName();
+            case TECH:return p.tech;
+            default:return "";
+        }
+    }
+    static boolean named(int metric) { return metric>=COUNT; }
+    static String text(Point p,int metric) {
+        if(named(metric)) { String n=name(p,metric);return n.isEmpty()?"—":n; }
+        double v=p.v[metric];
+        return Double.isNaN(v)?"—":String.format(Locale.ROOT,metric==DL||metric==UL?"%.1f%s":"%.0f%s",v,UNITS[metric]).trim();
+    }
+    static int step(double v,int metric) {
+        if(metric==DISTANCE)return v<500?0:v<1000?1:v<2000?2:v<5000?3:4;
+        double[] s=STEPS[metric];
+        for(int i=0;i<s.length;i++)if(v>=s[i])return i;
+        return s.length;
+    }
+    /** Names get their colours in the order they were met, so the first twelve differ. */
+    static final class Palette {
+        private final Map<String,Integer> seen=new LinkedHashMap<>();
+        private final int metric;
+        Palette(int metric) { this.metric=metric; }
+        int color(Point p) {
+            if(!named(metric)) { double v=p.v[metric];return Double.isNaN(v)?EMPTY:COLORS[step(v,metric)]; }
+            String n=name(p,metric);
+            if(n.isEmpty())return EMPTY;
+            Integer c=seen.get(n);
+            if(c==null)seen.put(n,c=NAMES[seen.size()%NAMES.length]);
+            return c;
+        }
+        LinkedHashMap<String,Integer> legend() {
+            LinkedHashMap<String,Integer> l=new LinkedHashMap<>();
+            if(named(metric)) { l.putAll(seen);return l; }
+            if(metric==DISTANCE) { String[] t={"< 500 м","< 1 км","< 2 км","< 5 км","≥ 5 км"};for(int i=0;i<5;i++)l.put(t[i],COLORS[i]);return l; }
+            double[] s=STEPS[metric];
+            for(int i=0;i<s.length;i++)l.put("≥ "+(int)s[i],COLORS[i]);
+            if(metric!=RANK&&metric!=CARRIERS)l.put("< "+(int)s[s.length-1],COLORS[s.length]);
+            return l;
+        }
+    }
+
+    static String describe(Point p) {
+        StringBuilder b=new StringBuilder(new java.text.SimpleDateFormat("dd.MM.yyyy HH:mm:ss",Locale.ROOT).format(new Date(p.timeMs)));
+        b.append("\nSIM ").append(p.slot+1).append(" · ").append(p.tech);
+        if(!p.band.isEmpty())b.append(" · ").append(p.band);
+        if(p.channel!=NONE)b.append(p.tech.equals("2G")?"\nARFCN ":"\nКанал ").append(p.channel);
+        if(p.pci!=NONE)b.append(p.tech.equals("2G")?" · ":" · PCI ").append(name(p,PCI));
+        if(p.cell>=0)b.append("\nСота ").append(p.cellName());
+        if(p.area!=NONE)b.append(p.tech.equals("2G")||p.tech.equals("3G")?" · LAC ":" · TAC ").append(p.area);
+        for(int i=0;i<COUNT;i++)if(!Double.isNaN(p.v[i]))b.append('\n').append(TITLES[i]).append(": ").append(text(p,i));
+        if(p.speed>=0)b.append(String.format(Locale.ROOT,"\nДвижение %.0f км/ч",p.speed*3.6));
+        return b.toString();
+    }
+
+    // ---------- file ----------
+    static final String HEADER="time_ms,sim,tech,band,lat,lon,acc_m,speed_kmh,channel,pci_bsic,cell,tac_lac,level_dbm,rsrq_db,sinr_db,dl_mbps,ul_mbps,cqi,rank,mcs_dl,carriers,ta_m";
+    static String line(Point p) {
+        StringBuilder b=new StringBuilder();
+        b.append(p.timeMs).append(',').append(p.slot+1).append(',').append(p.tech).append(',').append(p.band)
+            .append(String.format(Locale.ROOT,",%.6f,%.6f,",p.lat,p.lon)).append(p.acc<0?"":String.format(Locale.ROOT,"%.0f",p.acc)).append(',')
+            .append(p.speed<0?"":String.format(Locale.ROOT,"%.1f",p.speed*3.6)).append(',').append(p.channel==NONE?"":p.channel+"").append(',')
+            .append(p.pci==NONE?"":p.pci+"").append(',').append(p.cell<0?"":p.cell+"").append(',').append(p.area==NONE?"":p.area+"");
+        for(double v:p.v)b.append(',').append(Double.isNaN(v)?"":String.format(Locale.ROOT,"%.1f",v));
+        return b.toString();
+    }
+    /** null for a line cut by the end of the process. */
+    static Point parse(String line) {
+        String[] f=line.split(",",-1);
+        if(f.length!=12+COUNT)return null;
+        try {
+            Point p=new Point();
+            p.timeMs=Long.parseLong(f[0]);p.slot=Integer.parseInt(f[1])-1;p.tech=f[2];p.band=f[3];
+            p.lat=Double.parseDouble(f[4]);p.lon=Double.parseDouble(f[5]);
+            if(!f[6].isEmpty())p.acc=Float.parseFloat(f[6]);
+            if(!f[7].isEmpty())p.speed=Float.parseFloat(f[7])/3.6f;
+            p.channel=f[8].isEmpty()?NONE:Integer.parseInt(f[8]);p.pci=f[9].isEmpty()?NONE:Integer.parseInt(f[9]);
+            p.cell=f[10].isEmpty()?-1:Long.parseLong(f[10]);p.area=f[11].isEmpty()?NONE:Integer.parseInt(f[11]);
+            for(int i=0;i<COUNT;i++)if(!f[12+i].isEmpty())p.v[i]=Double.parseDouble(f[12+i]);
+            return p.slot==0||p.slot==1?p:null;
+        } catch(NumberFormatException e) { return null; }
+    }
+    static List<Point> load(File f) throws IOException {
+        List<Point> l=new ArrayList<>();
+        if(!f.isFile())return l;
+        try(BufferedReader r=new BufferedReader(new InputStreamReader(new FileInputStream(f),StandardCharsets.UTF_8))) {
+            for(String s;(s=r.readLine())!=null&&l.size()<LIMIT;) { Point p=parse(s);if(p!=null)l.add(p); }
+        }
+        return l;
+    }
+    static void append(File f,List<Point> add) throws IOException {
+        boolean fresh=!f.isFile();
+        // A leading line break heals a line cut by the end of the process.
+        try(Writer w=new OutputStreamWriter(new FileOutputStream(f,true),StandardCharsets.UTF_8)) {
+            StringBuilder b=new StringBuilder(fresh?HEADER:"");
+            for(Point p:add)b.append('\n').append(line(p));
+            w.write(b.toString());
+        }
+    }
+
+    // ---------- Google Earth and Google My Maps ----------
+    /** Features of one import into Google My Maps, with a margin under its limit of 2000. */
+    static final int MY_MAPS=1900;
+    static List<Point> thin(List<Point> all,int most) {
+        if(all.size()<=most)return all;
+        List<Point> l=new ArrayList<>(most);
+        for(int i=0;i<most;i++)l.add(all.get((int)((long)i*(all.size()-1)/Math.max(1,most-1))));
+        return l;
+    }
+    static void kml(Writer w,List<Point> points,List<SiteBase.Sector> sectors,int metric,int most) throws IOException {
+        if(most>0) {
+            sectors=sectors.subList(0,Math.min(sectors.size(),most/4));
+            points=thin(points,most-sectors.size());
+        }
+        Palette palette=new Palette(metric);
+        Map<Integer,StringBuilder> folders=new LinkedHashMap<>();
+        for(Point p:points) {
+            int c=palette.color(p);
+            StringBuilder b=folders.computeIfAbsent(c,k->new StringBuilder());
+            b.append("<Placemark><name>").append(xml(text(p,metric))).append("</name><styleUrl>#c").append(hex(c)).append("</styleUrl><description>")
+                .append(xml(describe(p))).append("</description><Point><coordinates>").append(String.format(Locale.ROOT,"%.6f,%.6f",p.lon,p.lat)).append("</coordinates></Point></Placemark>\n");
+        }
+        w.write("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<kml xmlns=\"http://www.opengis.net/kml/2.2\"><Document><name>MTK Radio Lab · "+xml(TITLES[metric])+"</name>\n");
+        for(int c:folders.keySet())w.write("<Style id=\"c"+hex(c)+"\"><IconStyle><color>"+abgr(c,255)+"</color><scale>0.6</scale><Icon><href>http://maps.google.com/mapfiles/kml/shapes/shaded_dot.png</href></Icon></IconStyle><LabelStyle><scale>0</scale></LabelStyle></Style>\n");
+        w.write("<Style id=\"s\"><LineStyle><color>ffddc513</color><width>2</width></LineStyle><PolyStyle><color>66ddc513</color></PolyStyle></Style>\n");
+        Map<Integer,String> legend=new HashMap<>();
+        for(Map.Entry<String,Integer> e:palette.legend().entrySet())legend.merge(e.getValue(),e.getKey(),(a,b)->a+", "+b);
+        for(Map.Entry<Integer,StringBuilder> e:folders.entrySet())
+            w.write("<Folder><name>"+xml(legend.getOrDefault(e.getKey(),"нет данных"))+"</name>\n"+e.getValue()+"</Folder>\n");
+        if(!sectors.isEmpty()) {
+            w.write("<Folder><name>Площадки и сектора</name>\n");
+            for(SiteBase.Sector s:sectors) {
+                w.write("<Placemark><name>"+xml(MapDraw.title(s))+"</name><styleUrl>#s</styleUrl><description>"+xml(MapDraw.describe(s))+"</description>");
+                if(Double.isNaN(s.azimuth))w.write(String.format(Locale.ROOT,"<Point><coordinates>%.6f,%.6f</coordinates></Point>",s.lon,s.lat));
+                else {
+                    w.write("<Polygon><outerBoundaryIs><LinearRing><coordinates>");
+                    double half=MapDraw.beam(s)/2;
+                    w.write(String.format(Locale.ROOT,"%.6f,%.6f ",s.lon,s.lat));
+                    for(int i=0;i<=6;i++) { double[] q=MapGeo.away(s.lat,s.lon,s.azimuth-half+half*i/3,200);w.write(String.format(Locale.ROOT,"%.6f,%.6f ",q[1],q[0])); }
+                    w.write(String.format(Locale.ROOT,"%.6f,%.6f</coordinates></LinearRing></outerBoundaryIs></Polygon>",s.lon,s.lat));
+                }
+                w.write("</Placemark>\n");
+            }
+            w.write("</Folder>\n");
+        }
+        w.write("</Document></kml>\n");
+    }
+    private static String hex(int c) { return String.format("%06x",c&0xffffff); }
+    private static String abgr(int c,int a) { return String.format("%02x%02x%02x%02x",a,c&255,c>>8&255,c>>16&255); }
+    static String xml(String s) { return s.replaceAll("[\\x00-\\x08\\x0b\\x0c\\x0e-\\x1f]","").replace("&","&amp;").replace("<","&lt;").replace(">","&gt;"); }
+}

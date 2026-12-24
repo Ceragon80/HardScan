@@ -421,6 +421,9 @@ final class AndroidRadio {
             l.getAccuracy(), l.hasSpeed() ? l.getSpeed() * 3.6 : 0.0);
     }
 
+    /** The last place for the map; may be old. */
+    android.location.Location place() { return fix; }
+
     private volatile android.location.Location fix;
     private boolean gpsOn;
     private final android.location.LocationListener gps = l -> {
