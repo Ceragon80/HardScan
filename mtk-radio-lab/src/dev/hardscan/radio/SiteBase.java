@@ -24,7 +24,7 @@ final class SiteBase {
         long cell=-1;
         /** eNB of LTE, also when the local cell is not given; −1 unknown. */
         long enb=-1;
-        /** Switched off by the word of the table: it stays on the map and is no guess for the serving cell. */
+        /** Switched off by the word of the table: a passing fault, so it is only marked and otherwise treated as any other. */
         boolean off;
         String key() { return site+"|"+tech+"|"+channel+"|"+pci+"|"+cell+"|"+azimuth+"|"+lat+"|"+lon+"|"+name; }
     }
@@ -95,7 +95,7 @@ final class SiteBase {
         }
         // A sector with another number is another cell, however near it is.
         if(pci!=NONE&&channel!=NONE&&!Double.isNaN(lat)) {
-            Sector s=nearest(codes.get(tech+pci),lat,lon,FAR,x->!x.off&&x.channel==channel&&(cell<0||x.cell<0)&&(cell<0||!"LTE".equals(tech)||x.enb<0||x.enb==cell>>8));
+            Sector s=nearest(codes.get(tech+pci),lat,lon,FAR,x->x.channel==channel&&(cell<0||x.cell<0)&&(cell<0||!"LTE".equals(tech)||x.enb<0||x.enb==cell>>8));
             if(s!=null)return match(s,false,"2G".equals(tech)?"по ARFCN и BSIC, ближайшая":"3G".equals(tech)?"по UARFCN и PSC, ближайшая":"по каналу и PCI, ближайшая",lat,lon);
         }
         if(cell>=0&&"LTE".equals(tech)) {

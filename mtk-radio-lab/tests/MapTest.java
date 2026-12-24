@@ -49,7 +49,7 @@ public final class MapTest {
         check(in.removed==3&&in.sectors.size()==3&&in.skipped==0,"dismantled "+in.removed+" "+in.sectors.size());
         check(!in.sectors.get(0).off&&in.sectors.get(1).off&&!in.sectors.get(2).off,"switched off");
         SiteBase off=new SiteBase();off.set(in.sectors.subList(1,2));
-        check(off.find("LTE",-1,SiteBase.NONE,1300,303,55,37)==null&&off.find("LTE",1001*256+3,SiteBase.NONE,1300,303,55,37)!=null,"a switched off sector is no guess");
+        check(off.find("LTE",-1,SiteBase.NONE,1300,303,55,37)!=null&&off.find("LTE",1001*256+3,SiteBase.NONE,1300,303,55,37)!=null,"a switched off sector is found as any other");
         File f=File.createTempFile("sites",".csv");off.save(f);check(SiteBase.parse(java.nio.file.Files.readAllBytes(f.toPath())).sectors.get(0).off,"status is kept");f.delete();
         near(SiteBase.degrees("55°30'36\""),55.51,1e-9,"degrees");near(SiteBase.degrees("37° 15,0' в.д."),37.25,1e-9,"минуты");
         check(Double.isNaN(SiteBase.degrees("нет")),"no degrees");
