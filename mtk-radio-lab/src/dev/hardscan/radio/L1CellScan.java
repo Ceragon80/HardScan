@@ -42,6 +42,7 @@ final class L1CellScan {
     final EmLteScan em = new EmLteScan();
     final EmGsmScan emGsm = new EmGsmScan();
     final EmUmtsScan emUmts = new EmUmtsScan();
+    final EmAsked emAsked = new EmAsked();
     final LteL1Stream dsp = new LteL1Stream();
     /** EARFCN and PCI the modulation counters of a SIM belong to. */
     final long[] modulationCell = {-1, -1};
@@ -115,7 +116,7 @@ final class L1CellScan {
                 else blocks++;
                 emBlock = stream == 0 && header0 == 0x10 && blockLeft > 0
                     && head32(8) == ((int)blockLeft ^ head32(4) ^ 0x10efcaac);
-                if (stream == 0 && !emBlock) { em.breakFrame(); emGsm.breakFrame(); emUmts.breakFrame(); emNet.breakFrame(); emVolte.breakFrame(); }
+                if (stream == 0 && !emBlock) { em.breakFrame(); emGsm.breakFrame(); emUmts.breakFrame(); emAsked.breakFrame(); emNet.breakFrame(); emVolte.breakFrame(); }
             }
             return;
         }
@@ -124,7 +125,7 @@ final class L1CellScan {
             if (stream == 0) {
                 host.accept(c, nowMs);
                 icdNative.accept(c, nowMs);
-                if (emBlock) { em.accept(c, nowMs, icd); emGsm.accept(c, nowMs); emUmts.accept(c, nowMs); emNet.accept(c, nowMs); emVolte.accept(c, nowMs, sip.slot); }
+                if (emBlock) { em.accept(c, nowMs, icd); emGsm.accept(c, nowMs); emUmts.accept(c, nowMs); emAsked.accept(c, nowMs); emNet.accept(c, nowMs); emVolte.accept(c, nowMs, sip.slot); }
                 record(c, nowMs, sink);
                 sip.slot = mipc.volteCall(1) ? 1 : mipc.volteCall(0) ? 0 : mipc.callActive(1) != mipc.callActive(0) ? (mipc.callActive(1) ? 1 : 0) : sip.slot;
                 sip.accept(c, nowMs);

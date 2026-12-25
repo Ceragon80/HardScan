@@ -1,5 +1,9 @@
-# MTK Radio Lab 2.77 · Radio Lab 2
+# MTK Radio Lab 2.78 · Radio Lab 2
 Тестовый регистратор LTE/NR для Android 11+. Пакет `dev.hardscan.radio.lab2`.
+
+## 2.78 · Запрос скрытых данных (опыт)
+
+Разобрано, как данные запрашивают у модема. Новый пункт «Фильтр модема» → «Ещё…» просит сообщения, которых нет в обычном потоке: CQI и BLER 3G, время кадра 4G, джиттер VoLTE. По умолчанию выключен. Подробно: [docs/em-request-278.md](docs/em-request-278.md).
 
 ## 2.77 · Frame Timing, SINR соседей, iBLER
 

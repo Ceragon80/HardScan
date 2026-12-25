@@ -136,3 +136,50 @@ with tempfile.TemporaryDirectory() as tmp:
         assert node.lstat().st_ino==original and os.readlink(node)=="/dev/pts/98765"
         for conn in (control,stop_peer,f1,f2): conn.close()
         print(scenario,commands,"original inode restored")
+
+    # The request for EM messages: asked on the AT socket, taken back at the end and when the worker is killed.
+    for scenario in ("asked", "refused", "killed", "absent"):
+        pathlib.Path("atci").unlink(missing_ok=True)
+        server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM); said = []; faults = []
+        if scenario != "absent": server.bind("atci"); server.listen(2)
+        def modem():
+            try:
+                conn, _ = server.accept(); conn.settimeout(10); data = b""
+                while True:
+                    part = conn.recv(256)
+                    if not part: return
+                    data += part
+                    while b"\r" in data:
+                        line, data = data.split(b"\r", 1); line = line.decode(); said.append(line)
+                        if line == "AT+EINFO?": conn.sendall(b"AT+EINFO?\r\r\n+EINFO: 2\r\n\r\nOK\r\n")
+                        elif scenario == "refused" and ",178," in line: conn.sendall(b"\r\nERROR\r\n")
+                        else:
+                            conn.sendall(b"\r\nO"); time.sleep(0.02); conn.sendall(b"K\r\n")
+                            if line == "AT+EINFO=10,178,0": conn.sendall(b"+ENWINFO: 178,01\r\n+ENWINFO: 178,02\r\n")
+            except BaseException as error: faults.append(error)
+        if scenario != "absent": at = threading.Thread(target=modem); at.start()
+        control, f1 = socket.socketpair(); stop_peer, f2 = socket.socketpair()
+        control.settimeout(11); stop_peer.settimeout(11)
+        proc = subprocess.Popen(["./probe", "0", "-", "0", "174,178"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            pass_fds=(f1.fileno(), f2.fileno()), env={**os.environ, "TEST_CTRL_FD": str(f1.fileno()), "TEST_STOP_FD": str(f2.fileno())})
+        worker = int(proc.stderr.readline().decode().strip().split("=")[1])
+        assert control.recv(64) == b"getstatus\0"; control.sendall(b"getstatus,idle\0")
+        assert control.recv(64) == b"deep_start,1\0"; control.sendall(b"deep_start,1,1\0")
+        with node.open("wb", buffering=0) as slave: slave.write(b"data")
+        assert select.select([proc.stdout], [], [], 6)[0]
+        time.sleep(0.6)
+        if scenario != "absent": assert said == ["AT+EINFO?", "AT+EINFO=10,174,0", "AT+EINFO=10,178,0"], said
+        if scenario == "killed": os.kill(worker, signal.SIGKILL)
+        else: proc.stdin.close()
+        assert stop_peer.recv(64) == b"deep_pause\0"; stop_peer.sendall(b"deep_pause,1\0")
+        assert proc.wait(timeout=14) == (3 if scenario == "killed" else 0), scenario
+        diagnostics = proc.stderr.read().decode()
+        if scenario == "absent": assert "em_request_error=socket" in diagnostics, diagnostics
+        else:
+            at.join(10); assert not at.is_alive() and not faults, faults
+            back = ["AT+EINFO=10,174,1"] + ([] if scenario == "refused" else ["AT+EINFO=10,178,1"]) + ["AT+EINFO=2"]
+            assert said[3:] == back, (scenario, said)
+            assert ("refused=178" if scenario == "refused" else "lines=178:2,") in diagnostics, diagnostics
+        assert node.lstat().st_ino == original
+        for conn in (control, stop_peer, f1, f2, server): conn.close()
+        print("em", scenario, said[-1:])

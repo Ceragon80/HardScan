@@ -32,6 +32,12 @@
 #define ALT WORK "/swap"
 #define JOURNAL WORK "/identity"
 #define CONTROL_TIMEOUT 2000
+#ifdef HOST_TEST
+#define ATCI "./atci"
+#else
+#define ATCI "/dev/socket/adb_atci_socket"
+#endif
+#define ATCI_SERVICE "atcid-daemon-u"
 static volatile sig_atomic_t cancelled;
 static void cancel(int sig){(void)sig;cancelled=1;}
 static void status(const char *text){fprintf(stderr,"%s\n",text);fflush(stderr);}
@@ -372,10 +378,105 @@ static int capture(int master){
     free(ring);
     return rc?rc:bytes?0:2;
 }
+/* Optional argv[4]: numbers of EM messages, comma separated (#MSG_EM_ID_MAPPING of the modem's layout). A child asks the
+   modem for them the way the engineering menu does, AT+EINFO=<flag|8>,<number>,0 on the AT socket NSG uses too, and takes
+   it back with ,1 when the pipe from the worker ends: at the normal end and also when the worker was killed. */
+#define EM_MAX 24
+static int emType[EM_MAX],emOn[EM_MAX],emCount;static unsigned emLines[EM_MAX];
+static char atLine[4096];static size_t atFill;
+static void emParse(const char *s){
+    while(*s&&emCount<EM_MAX){
+        char *e;long v=strtol(s,&e,10);
+        if(e==s||v<0||v>1029||(*e&&*e!=',')){emCount=0;return;}
+        emType[emCount++]=(int)v;s=*e?e+1:e;
+    }
+}
+/* Reads what came: 1 OK, -1 an error, 0 nothing final before the time is over; +EINFO goes to flag. */
+static int atRead(int fd,int ms,int *flag,int quitFd){
+    long long until=now()+ms;
+    for(;;){
+        long long left=until-now();if(left<=0)return 0;
+        struct pollfd p[2]={{.fd=fd,.events=POLLIN},{.fd=quitFd,.events=POLLIN}};
+        int r=poll(p,quitFd<0?1:2,(int)left);
+        if(r<0&&errno!=EINTR)return -1;
+        if(r<=0)continue;
+        if(quitFd>=0&&p[1].revents)return 2;
+        if(!p[0].revents)continue;
+        char b[1024];ssize_t n=read(fd,b,sizeof(b));
+        if(n<0&&(errno==EINTR||errno==EAGAIN))continue;
+        if(n<=0)return -1;
+        int final=0;
+        for(ssize_t i=0;i<n;i++){
+            if(b[i]!='\r'&&b[i]!='\n'){if(b[i]&&atFill<sizeof(atLine)-1)atLine[atFill++]=b[i];continue;}
+            atLine[atFill]=0;atFill=0;
+            if(!strcmp(atLine,"OK"))final=1;
+            else if(strstr(atLine,"ERROR")==atLine||!strncmp(atLine,"+CME",4))final=-1;
+            else if(!strncmp(atLine,"+EINFO:",7)&&flag)*flag=atoi(atLine+7);
+            else if(!strncmp(atLine,"+ENWINFO:",9)){int t=atoi(atLine+9);for(int k=0;k<emCount;k++)if(emType[k]==t)emLines[k]++;}
+        }
+        if(final&&quitFd<0)return final;
+    }
+}
+static int atSend(int fd,const char *command,int ms,int *flag){
+    char b[64];int n=snprintf(b,sizeof(b),"%s\r",command);
+    if(write(fd,b,(size_t)n)!=n)return -1;
+    return atRead(fd,ms,flag,-1);
+}
+static int atOpen(void){
+    int fd=socket(AF_UNIX,SOCK_STREAM|SOCK_CLOEXEC,0);if(fd<0)return -1;
+    struct sockaddr_un a={.sun_family=AF_UNIX};strcpy(a.sun_path,ATCI);
+    if(connect(fd,(struct sockaddr*)&a,sizeof(a))){close(fd);return -1;}
+    return fd;
+}
+static void emList(char *out,size_t size,int wanted){
+    size_t n=0;out[0]=0;
+    for(int k=0;k<emCount&&n<size;k++)if(emOn[k]==wanted)n+=(size_t)snprintf(out+n,size-n,n?",%d":"%d",emType[k]);
+}
+static void emRequest(int quit){
+    int started=0,flag=-1,fd=atOpen();
+#ifndef HOST_TEST
+    if(fd<0){
+        char state[PROP_VALUE_MAX]={0};__system_property_get("init.svc." ATCI_SERVICE,state);
+        if(strcmp(state,"running")){__system_property_set("ctl.start",ATCI_SERVICE);started=1;}
+        for(int i=0;i<10&&fd<0;i++){usleep(200000);fd=atOpen();}
+    }
+#endif
+    char command[64],on[160],off[160];
+    if(fd<0)fprintf(stderr,"em_request_error=socket:%d\n",errno);
+    else if(atSend(fd,"AT+EINFO?",2000,&flag)!=1||flag<0)fprintf(stderr,"em_request_error=no_answer\n");
+    else{
+        struct pollfd p={.fd=quit,.events=POLLIN};
+        for(int k=0;k<emCount&&poll(&p,1,0)==0;k++){
+            snprintf(command,sizeof(command),"AT+EINFO=%d,%d,0",flag|8,emType[k]);
+            /* Without an answer it may still have been taken: it is given back too. */
+            int r=atSend(fd,command,1000,NULL);emOn[k]=r==1?1:r==0?2:-1;
+        }
+        emList(on,sizeof(on),1);emList(off,sizeof(off),-1);
+        fprintf(stderr,"em_request flag=%d on=%s refused=%s\n",flag,on,off);fflush(stderr);
+        int came;while((came=atRead(fd,60000,NULL,quit))==0){}
+        /* The socket may be lost earlier; the modem is told at the end of the capture all the same. */
+        if(came<0){close(fd);while(poll(&p,1,-1)<0&&errno==EINTR){}fd=atOpen();}
+        int back=0,all=0;long long until=now()+4000;
+        atFill=0;
+        for(int k=0;fd>=0&&k<emCount&&now()<until;k++)if(emOn[k]>0){
+            all++;snprintf(command,sizeof(command),"AT+EINFO=%d,%d,1",flag|8,emType[k]);if(atSend(fd,command,500,NULL)==1)back++;
+        }
+        if(fd>=0&&!(flag&8)){snprintf(command,sizeof(command),"AT+EINFO=%d",flag);atSend(fd,command,500,NULL);}
+        fprintf(stderr,"em_request_end back=%d/%d lines=",back,all);
+        for(int k=0;k<emCount;k++)if(emLines[k])fprintf(stderr,"%d:%u,",emType[k],emLines[k]);
+        fputc('\n',stderr);
+    }
+    if(fd>=0)close(fd);
+#ifndef HOST_TEST
+    if(started)__system_property_set("ctl.stop",ATCI_SERVICE);
+#endif
+    (void)started;fflush(stderr);
+}
 int main(int argc,char **argv){
     if(argc>1){long v=strtol(argv[1],NULL,10);if(v==0||(v>=10&&v<=3600))captureMs=v*1000LL;}
     if(argc>2&&argv[2][0]=='/')injectPath=argv[2];
     if(argc>3)appPid=atoi(argv[3]);
+    if(argc>4)emParse(argv[4]);
     signal(SIGPIPE,SIG_IGN);signal(SIGTERM,cancel);signal(SIGINT,cancel);
 #ifndef HOST_TEST
     char platform[PROP_VALUE_MAX]={0};__system_property_get("ro.board.platform",platform);
@@ -408,7 +509,7 @@ int main(int argc,char **argv){
     int sock=connect_logger(0);if(sock<0){perror("connect_logger");return 2;}
     char reply[256]={0};int master=-1,slave=-1,attempted=0,rc=2;char name[128];
     if(request(sock,"getstatus",reply,sizeof(reply))){status("status_unconfirmed");goto finish;}
-    struct stat stock;
+    struct stat stock;pid_t em=-1;int emPipe[2]={-1,-1};
     const struct stat *expected=NULL;
 #ifdef HOST_TEST
     if(!idle(reply)){status("idle_state_unconfirmed");goto finish;}
@@ -439,8 +540,20 @@ int main(int argc,char **argv){
     attempted=1;
     if(request(sock,"deep_start,1",reply,sizeof(reply))||strcmp(reply,"deep_start,1,1")){status("start_unconfirmed");goto finish;}
     if(fcntl(1,F_SETFL,fcntl(1,F_GETFL)|O_NONBLOCK)<0)goto finish;
-    status("capture_started");rc=capture(master);
+    status("capture_started");
+    if(emCount&&pipe2(emPipe,O_CLOEXEC)==0){
+        em=fork();
+        if(em==0){
+            close(emPipe[1]);close(lock);close(sock);close(master);close(slave);
+            int null=open("/dev/null",O_RDWR);if(null>=0){dup2(null,STDIN_FILENO);dup2(null,STDOUT_FILENO);}
+            signal(SIGTERM,SIG_IGN);signal(SIGINT,SIG_IGN);
+            emRequest(emPipe[0]);_exit(0);
+        }
+        close(emPipe[0]);
+    }
+    rc=capture(master);
 finish:
+    if(emPipe[1]>=0)close(emPipe[1]);
     close(sock);
     if(attempted){
         // Use a fresh connection: a delayed start acknowledgement must not be read as a pause response.
@@ -451,5 +564,6 @@ finish:
     if(recover()){status("recovery_conflict");rc=3;}
     if(master>=0)close(master);
     if(slave>=0)close(slave);
+    if(em>0)for(int i=0;i<50&&waitpid(em,NULL,WNOHANG)==0;i++)usleep(100000);
     close(lock);return rc;
 }

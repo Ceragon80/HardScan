@@ -808,9 +808,11 @@ public final class RadioActivity extends Activity {
         new android.app.AlertDialog.Builder(this).setTitle("Фильтр модема")
             .setItems(new String[]{"Диагностика",(on?"Выключить":"Включить")+" ICD+ (данные как у NSG) в замерах",
                     (verbose?"Выключить":"Включить")+" подробный журнал emdlogger",
-                    "Сохранить раскладку кадров модема"},(d,w)->{
+                    "Сохранить раскладку кадров модема",
+                    (sp.getBoolean(EmAsked.PREF,false)?"Выключить":"Включить")+" запрос скрытых данных (опыт)"},(d,w)->{
                 if(w==0){diagnose();return;}
                 if(w==3){saveLayout();return;}
+                if(w==4){askEm(sp);return;}
                 if(w==2){
                     sp.edit().putBoolean(ModemFilter.EMD_VERBOSE,!verbose).apply();
                     state.setText("Перезапуск emdlogger…");
@@ -826,6 +828,21 @@ public final class RadioActivity extends Activity {
                     :"ICD+ включён: в начале замера модему отправляются команды ICD пресета Default, как это делает NSG (TA, RACH, мощность, модуляция, RLC/PDCP). "
                     +"Поток станет больше. Набор в модеме сохраняется до перезагрузки телефона.");
             }).show();
+    }
+    /** Off by default: unlike everything else here it is a command to the modem, tried so far only on paper. */
+    private void askEm(android.content.SharedPreferences sp){
+        if(sp.getBoolean(EmAsked.PREF,false)){
+            sp.edit().putBoolean(EmAsked.PREF,false).apply();
+            state.setText("Запрос скрытых данных выключен");
+            return;
+        }
+        new android.app.AlertDialog.Builder(this).setTitle("Запрос скрытых данных")
+            .setMessage("Часть данных модем отдаёт только по запросу: CQI и BLER в 3G, время кадра в 4G, джиттер VoLTE. "
+                +"В начале замера программа попросит их той же командой, что и инженерное меню MediaTek (AT+EINFO), а в конце отменит запрос.\n\n"
+                +"Это опыт: на вашем телефоне ещё не проверено. Если связь начнёт пропадать, выключите этот пункт и перезагрузите телефон.\n\n"
+                +"На экранах пока ничего не прибавится: ответы пишутся в журнал, чтобы проверить их смысл.")
+            .setPositiveButton("Включить",(d,w)->{sp.edit().putBoolean(EmAsked.PREF,true).apply();state.setText("Запрос скрытых данных включён для следующих замеров");})
+            .setNegativeButton("Отмена",null).show();
     }
     /** Snapshot of the logging set-up for comparing with NSG: run it while NSG is recording. */
     private void diagnose(){

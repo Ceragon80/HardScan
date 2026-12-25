@@ -28,7 +28,24 @@ public final class EmNetTest {
     }
     private static String log(IcdNative n) throws Exception { StringWriter w=new StringWriter();n.flush(w,"t");return w.toString(); }
 
+    /** Messages that come only when asked: found among other bytes, the first ones written to the log. */
+    private static void asked() throws Exception {
+        java.nio.ByteBuffer b=java.nio.ByteBuffer.allocate(84).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+        b.put(0,(byte)0x13).putShort(1,(short)84).putShort(8,(short)0x11).putInt(16,101).putInt(20,16624).putInt(24,32).putInt(56,174).putShort(70,(short)21);
+        EmAsked x=new EmAsked();
+        check("нет".equals(x.summary()),"nothing asked");
+        for(int c:new int[]{0x13,7,0x13,84})x.accept(c,1);
+        for(byte c:b.array())x.accept(c&255,1000);
+        b.putInt(20,16735);for(byte c:b.array())x.accept(c&255,1500);
+        b.putInt(20,16624).putShort(70,(short)22);for(byte c:b.array())x.accept(c&255,2000);
+        java.io.StringWriter w=new java.io.StringWriter();x.flush(w,"t");
+        String[] rows=w.toString().split("\n");
+        check("{16624=2}".equals(x.summary())&&rows.length==2,"count "+x.summary());
+        check(rows[0].startsWith("{\"source\":\"t.em_asked\",\"id\":16624,\"module\":17,\"n\":1,\"from56\":\"ae000000")&&rows[1].contains("1600"),"row "+rows[0]);
+        check("24,174,176,178,194,195,503,504,935,940,975".equals(EmAsked.argument()),"numbers "+EmAsked.argument());
+    }
     public static void main(String[] args) throws Exception {
+        asked();
         IcdNative icd=new IcdNative(null);
         EmNetScan s=new EmNetScan(icd);
         check(s.net(0).equivalent==null&&s.net(0).voice==null,"nothing before the first frame");

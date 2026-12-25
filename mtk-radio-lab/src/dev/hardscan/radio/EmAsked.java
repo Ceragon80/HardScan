@@ -1,0 +1,74 @@
+package dev.hardscan.radio;
+
+import java.io.IOException;
+import java.io.Writer;
+import java.util.Map;
+import java.util.TreeMap;
+
+/**
+ * EM messages the modem sends only when asked with AT+EINFO (native/session.c). Nothing of them is on the screens yet: their
+ * first frames go to the log as they came, so that the meaning of the fields can be checked against known values.
+ */
+final class EmAsked {
+    static final String PREF = "emRequest";
+    /** Message, its number in AT+EINFO (#MSG_EM_ID_MAPPING), what it holds. Counters only: none has numbers of the subscriber. */
+    private static final Object[][] LIST = {
+        {16498, 24, "2G: успешность процедур"},
+        {16624, 174, "3G: BLER HS-DSCH, CQI"}, {16626, 176, "3G: ACK E-DCH"}, {16628, 178, "3G: сводка HSPA"},
+        {16653, 194, "3G: MAC E-DCH"}, {16654, 195, "3G: MAC HS-DSCH"},
+        {16574, 503, "3G: соты HSPA"}, {16575, 504, "3G: BLER транспортных каналов"},
+        {16750, 935, "4G: время кадра"}, {16755, 940, "4G: Timing Advance"},
+        {16837, 975, "VoLTE: потери, джиттер, задержка"},
+    };
+    private static final int HEAD = 28, MAX = 640, KEEP = 40;
+
+    static String argument() {
+        StringBuilder b = new StringBuilder();
+        for (Object[] m : LIST) b.append(b.length() == 0 ? "" : ",").append(m[1]);
+        return b.toString();
+    }
+
+    private final byte[] frame = new byte[MAX];
+    private int pos;
+    private final Map<Integer, Integer> count = new TreeMap<>();
+    private final StringBuilder pending = new StringBuilder();
+
+    void breakFrame() { pos = 0; }
+
+    void accept(int c, long nowMs) {
+        if (pos == 0 && c != 0x13) return;
+        frame[pos++] = (byte) c;
+        if (pos == HEAD && !known()) {
+            // The true head may begin inside the false one.
+            byte[] rest = java.util.Arrays.copyOfRange(frame, 1, HEAD);
+            pos = 0;
+            for (byte b : rest) accept(b & 255, nowMs);
+        } else if (pos > HEAD && pos == size()) { done(nowMs); pos = 0; }
+    }
+
+    private int size() { return (frame[1] & 255) | (frame[2] & 255) << 8; }
+    private int u32(int o) { return (frame[o] & 255) | (frame[o + 1] & 255) << 8 | (frame[o + 2] & 255) << 16 | (frame[o + 3] & 255) << 24; }
+    private boolean known() {
+        if (size() < 60 || size() > MAX || u32(16) != 101 || u32(24) != size() - 52) return false;
+        for (Object[] m : LIST) if ((Integer) m[0] == u32(20)) return true;
+        return false;
+    }
+
+    private void done(long nowMs) {
+        int id = u32(20), n = count.merge(id, 1, Integer::sum);
+        if (n > KEEP) return;
+        pending.append("{\"source\":\"%SRC%.em_asked\",\"id\":").append(id).append(",\"module\":").append((frame[8] & 255) | (frame[9] & 255) << 8)
+            .append(",\"n\":").append(n).append(",\"from56\":\"");
+        for (int i = 56; i < size(); i++) pending.append(Character.forDigit(frame[i] >> 4 & 15, 16)).append(Character.forDigit(frame[i] & 15, 16));
+        pending.append("\",\"elapsedMs\":").append(nowMs).append("}\n");
+    }
+
+    /** What came, for the report of the session. */
+    String summary() { return count.isEmpty() ? "нет" : count.toString(); }
+
+    void flush(Writer out, String source) throws IOException {
+        if (pending.length() == 0) return;
+        out.write(pending.toString().replace("%SRC%", source));
+        pending.setLength(0);
+    }
+}
