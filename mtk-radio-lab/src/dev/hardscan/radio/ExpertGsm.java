@@ -92,7 +92,8 @@ final class ExpertGsm {
         }
         line("APN",c==null?null:c.apn);line("IP Address",c==null?null:c.ip);
         for(int i=0;i<names.length;i++)line(names[i],v[i]);
-        note(c==null?"Пакетный контекст 2G не открыт: во время звонка и в LTE его нет":"Согласованные с сетью параметры NSAPI 5");
+        note(c==null?g.access.slots[0]!=null||g.access.slots[1]!=null?"Контекст открыт до начала замера: сеть сообщает его параметры один раз"
+            :"Пакетный контекст 2G не открыт: во время звонка и в LTE его нет":"Согласованные с сетью параметры NSAPI 5");
     }
     private static String known(int v) { return v>0?Integer.toString(v):NA; }
     private static String pick(int v,String... names) { return v>=1&&v<=names.length?names[v-1]:NA; }

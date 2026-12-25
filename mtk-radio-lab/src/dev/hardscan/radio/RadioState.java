@@ -298,6 +298,18 @@ final class RadioState {
             m.slot = slot;
             m.data = slot == dataSlot;
             cells.icd.fill(m, slot, nowMs);
+            // IP traffic is counted alike in every network: without any LTE cell it does not make the SIM an LTE one.
+            boolean callHere = cells.gsmIdle.inCall() && cells.gsm.slot == slot;
+            if (m.lte() && m.pcellMs == 0 && m.earfcn == NONE && m.rsrp == NONE) {
+                String other = otherNetwork(callHere, cells.rat.rat(slot), cells.mipc.registeredAct(slot));
+                if (other != null) {
+                    m = s.sims[slot] = new Sim();
+                    m.slot = slot;
+                    m.data = slot == dataSlot;
+                    if (!other.equals("3G")) m.tech = other;   // the 3G page is built from its own frames below
+                    cells.icd.rates(m, slot, nowMs);
+                }
+            }
             if (m.rsrp == NONE && (m.tech == null || m.lte())) {
                 // 0x415f comes about once a second while connected; the serving cell of 0x59ff/0x5bed fills the gaps.
                 NeighborScan.Cell sc = cells.meas.servingCell(slot, nowMs);
@@ -323,7 +335,6 @@ final class RadioState {
                 m.data = slot == dataSlot;
                 m.tech = "2G";
             }
-            boolean callHere = cells.gsmIdle.inCall() && cells.gsm.slot == slot;
             if (!callHere && cells.gsmIdle.active(slot, nowMs) && cells.gsmIdle.lastMs(slot) >= cells.gsm.lastMs()) cells.gsmIdle.fill(m, slot, nowMs);
             else {
                 cells.gsm.fill(m, slot, nowMs);
@@ -392,11 +403,16 @@ final class RadioState {
         return s;
     }
 
+    /** "2G" or "3G" when the modem says the SIM is there, null when nothing contradicts LTE. */
+    static String otherNetwork(boolean gsmCall, int rat, int act) {
+        return gsmCall || MipcScan.gsm(act) ? "2G" : MipcScan.umts(act) ? "3G" : rat == 0 ? "2G" : null;
+    }
+
     /** The SIM in 3G, when its engineering frames are the newest of all networks; else the same SIM as before. */
     private static Sim umts(Snap s, Sim m, L1CellScan cells, int slot, long nowMs, boolean gsmCall) {
         EmUmtsScan.Cell c = cells.emUmts.serving(slot, nowMs);
         int act = cells.mipc.registeredAct(slot);
-        if (c == null) { if (!m.empty() || act < 8 || act >= 0x1000) return m; }
+        if (c == null) { if (!m.empty() || !MipcScan.umts(act)) return m; }
         else if (m.lte()) {
             NeighborScan.Cell sc = cells.meas.servingCell(slot, nowMs);
             if (Math.max(m.pcellMs, sc == null ? 0 : sc.ms) >= c.at) return m;

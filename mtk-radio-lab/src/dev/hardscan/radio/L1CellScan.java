@@ -192,7 +192,7 @@ final class L1CellScan {
                 mipc.pagingTick(0, icd.pagingTick(0));
                 mipc.pagingTick(1, icd.pagingTick(1));
                 int a0 = mipc.registeredAct(0), a1 = mipc.registeredAct(1);
-                boolean g0 = a0 >= 1 && a0 <= 4, g1 = a1 >= 1 && a1 <= 4;
+                boolean g0 = MipcScan.gsm(a0), g1 = MipcScan.gsm(a1);
                 // Dedicated-mode RR runs on one address (0x111) whichever SIM uses it. When MIPC does not single out
                 // the SIM in GSM, take the SIM whose CCCH carried the last immediate assignment (all sessions in
                 // five recordings; LU reject cause 11 on МТС 2G in 1796845121824 was SIM1, not SIM2).
@@ -208,6 +208,7 @@ final class L1CellScan {
                 gsmIdle.record(rec, recLength, nowMs);
                 rat.update(mipc, gsmIdle, icd, ota, nowMs);
                 if (gsm.decoded != before) mipc.gsmSeen(gsm.slot);
+                for (int i = 0; i < 2; i++) if (emUmts.cell[i] != null && nowMs - emUmts.cell[i].at <= 1500) mipc.umtsSeen(i);
             }
         }
     }

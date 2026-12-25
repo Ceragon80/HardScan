@@ -9,6 +9,8 @@ final class UmtsView {
     EmUmtsScan.Broadcast broadcast;
     EmUmtsScan.Antennas antennas;
     String rrc;
+    /** The voice codec at work; its frame names no SIM, so a call of the other SIM hides it. */
+    EmGsmScan.Speech speech;
     UmtsRrc.State messages=new UmtsRrc.State();
     List<UmtsRrc.Session> sessions=Collections.emptyList();
     List<LteSignal> signals=Collections.emptyList();
@@ -18,6 +20,8 @@ final class UmtsView {
         v.cell=cells.emUmts.serving(slot,now);
         v.broadcast=cells.emUmts.broadcast(slot);
         if(v.cell!=null&&v.cell.dch)v.antennas=cells.emUmts.antennas(slot,now);
+        EmGsmScan.Speech codec=cells.emGsm.speech;
+        if(v.cell!=null&&v.cell.dch&&codec!=null&&now-codec.at<=EmGsmScan.FRESH_MS&&!cells.mipc.calling(1-slot))v.speech=codec;
         v.messages=cells.ota.umts.state(slot);
         v.rrc=cells.emUmts.state(slot);
         if(v.rrc==null&&v.cell!=null&&v.cell.dch)v.rrc="CELL_DCH"; // The code comes on a change only.

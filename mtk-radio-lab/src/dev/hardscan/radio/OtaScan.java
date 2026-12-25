@@ -405,8 +405,8 @@ final class OtaScan {
                 if (name.equals("Ciphering Mode Command") || name.equals("Assignment Command") || name.equals("GPRS Suspension Request"))
                     eventText = "2G " + name + ": " + g[1];
                 switch (name) {
-                    case "Channel Request": gsmAccess.channelRequest(slot, g[1], nowMs); break;
-                    case "Immediate Assignment": gsmAccess.immediateAssignment(slot, g[1], nowMs, g[0]); break;
+                    case "Channel Request": gsmAccess.tick = tick; gsmAccess.channelRequest(slot, g[1], nowMs); break;
+                    case "Immediate Assignment": gsmAccess.tick = tick; gsmAccess.immediateAssignment(slot, g[1], nowMs, g[0]); break;
                     case "Ciphering Mode Command": gsmAccess.cipher(slot, g[1]); break;
                     case "Assignment Command": gsmAccess.assignment(slot, g[1], nowMs); break;
                     case "GPRS Suspension Request": gsmAccess.suspension(slot, g[1]); break;

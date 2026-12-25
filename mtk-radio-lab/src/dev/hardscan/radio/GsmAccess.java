@@ -14,7 +14,7 @@ final class GsmAccess implements GsmIdleScan.Llc {
     private static final class Slot {
         String start; long startMs = -1;
         String cause; long reqMs = -1, lastReqMs = -1; int requests;
-        String ia, iaFields; long iaMs = -1;
+        String ia, iaFields; long iaMs = -1, reqTick = -1, iaTick = -1;
         String cipher, suspend;
         String assign; long assignMs = -1;
         long releaseMs = -1;
@@ -46,7 +46,7 @@ final class GsmAccess implements GsmIdleScan.Llc {
         }
         // A new attempt: > 3 s after the last request, or the last one was already answered
         if (x.lastReqMs < 0 || nowMs - x.lastReqMs > 3000 || x.iaMs >= x.lastReqMs) {
-            x.reqMs = nowMs; x.requests = 0; x.cause = cause;
+            x.reqMs = nowMs; x.reqTick = tick; x.iaTick = -1; x.requests = 0; x.cause = cause;
             x.ia = null; x.iaMs = -1; x.cipher = null; x.assign = null; x.assignMs = -1; x.suspend = null; x.releaseMs = -1;
         }
         x.requests++;
@@ -56,7 +56,7 @@ final class GsmAccess implements GsmIdleScan.Llc {
     synchronized void immediateAssignment(int slot, String text, long nowMs, String fields) {
         Slot x = s[slot];
         if (text.startsWith("TBF")) { x.pktIa = text; x.pktIaMs = nowMs; }
-        else { x.ia = text; x.iaMs = nowMs; x.iaFields = fields; }
+        else { x.ia = text; x.iaMs = nowMs; x.iaTick = tick; x.iaFields = fields; }
     }
     synchronized void cipher(int slot, String text) { s[slot].cipher = text; }
     synchronized void suspension(int slot, String text) { s[slot].suspend = text; }
@@ -70,6 +70,12 @@ final class GsmAccess implements GsmIdleScan.Llc {
     }
     public synchronized void number(int slot, int sapi, int n, long nowMs) { s[slot].tbf.number(sapi, n, nowMs); }
     public synchronized void delivered(int slot, int blocks, long nowMs) { s[slot].tbf.delivered(blocks, nowMs); }
+    /** Modem clock at the message, 15625 a second; the phone reads many messages at once, so its own clock gives 0 ms. */
+    long tick = -1;
+    private static int delay(Slot x) {
+        if (x.reqMs < 0 || x.iaMs < x.reqMs) return -1;
+        return (int) (x.reqTick >= 0 && x.iaTick >= x.reqTick ? Math.round((x.iaTick - x.reqTick) / 15.625) : x.iaMs - x.reqMs);
+    }
     public synchronized void block(int slot, int octets, long nowMs) { s[slot].tbf.block(octets, nowMs); }
 
     /** RLC/MAC control block (MAC header 1 octet, message type in octet 2): JSON fields for the log row, or null. */
@@ -155,7 +161,7 @@ final class GsmAccess implements GsmIdleScan.Llc {
         Shown v = new Shown();
         v.cause = x.cause; v.requests = x.requests; v.cipher = x.cipher; v.assignment = x.iaFields;
         if (x.ia == null) v.assignment = null;
-        if (x.iaMs >= x.reqMs && x.reqMs >= 0) v.delayMs = (int) (x.iaMs - x.reqMs);
+        v.delayMs = delay(x);
         v.released = x.releaseMs >= 0 && x.releaseMs >= x.reqMs;
         if (x.packetMs >= 0 && nowMs - x.packetMs <= WINDOW_MS) {
             v.gmskBep = x.gmskBep; v.gmskCv = x.gmskCv; v.pskBep = x.pskBep; v.pskCv = x.pskCv;
@@ -184,7 +190,7 @@ final class GsmAccess implements GsmIdleScan.Llc {
         if (x.reqMs >= 0) {
             t.append("  Доступ: ").append(x.start != null && x.startMs >= 0 && Math.abs(x.reqMs - x.startMs) < 3000 ? x.start + " · " : "")
                 .append(x.cause).append(" · запросов канала ").append(x.requests).append('\n');
-            if (x.ia != null) t.append(String.format(Locale.ROOT, "  Назначение через %d мс: %s%n", Math.max(0, x.iaMs - x.reqMs), x.ia));
+            if (x.ia != null) t.append(String.format(Locale.ROOT, "  Назначение через %d мс: %s%n", Math.max(0, delay(x)), x.ia));
             if (x.suspend != null) t.append("  ").append(x.suspend).append('\n');
             if (x.cipher != null) t.append("  Шифрование ").append(x.cipher).append('\n');
             if (x.assign != null) {

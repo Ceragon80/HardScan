@@ -165,7 +165,9 @@ final class ExpertUmts {
         grid(44,"Power Ctrl Alg.",text(m.algorithm),"TPC Step Size",text(m.step));
         grid(44,"SF UL",text(m.sfUl),"SF DL",text(m.sfDl),"HSPA",m.hsdpa?m.hsupa?"HSDPA + HSUPA":"HSDPA":m.hsupa?"HSUPA":NA);
         grid(44,"RSCP Tx-ант. / 2-я",a==null?NA:a.rscp[0]+" / "+(a.rscp[1]==NONE?"-":a.rscp[1])+" dBm","RSSI Tx-ант. / 2-я",a==null?NA:a.rssi[0]+" / "+a.rssi[1]+" dBm");
-        grid(44,"Speech Codec DL/UL",NA,"TrCH BLER DL",NA);
+        EmGsmScan.Speech s=u.speech;
+        grid(44,"Speech Codec DL",s==null?NA:EmGsmScan.codec(s.dl),"Speech Codec UL",s==null?NA:EmGsmScan.codec(s.ul));
+        grid(44,"TrCH BLER DL",NA);
         if(!dch)note("Сейчас нет выделенного канала 3G");
     }
 

@@ -195,10 +195,13 @@ final class EmGsmScan {
         pending.append("{\"source\":\"%SRC%.em_speech\",\"elapsedMs\":").append(now).append(",\"ul\":").append(v.ul).append(",\"dl\":").append(v.dl).append("}\n");
     }
     static final String[] WB={"6.60","8.85","12.65","14.25","15.85","18.25","19.85","23.05","23.85"};
-    /** Codes 0x20… are the AMR-WB modes in the order of TS 26.201: checked in a call whose assignment allowed three of them. */
+    /** Codes 3…10, the AMR modes from the fastest: 3 came with "br=12.20" of the modem itself. */
+    static final String[] NB={"12.20","10.20","7.95","7.40","6.70","5.90","5.15","4.75"};
+    /** Codes 0x20… are the AMR-WB modes in the order of TS 26.201: checked in a call whose assignment allowed three of them.
+     *  The AMR order is the other way round: with 12.2, 7.40, 5.90 and 4.75 assigned (1798171785089) exactly 3, 6, 8 and 10
+     *  came, always one step of that list at a time, and the DSP names them modes 7, 4, 2 and 0 of TS 26.101. */
     static String codec(int code) {
-        // In 1798030486622 the assignment allowed 7.40, 5.90 and 4.75 only, and exactly these three codes followed.
-        if(code==6||code==8||code==10)return "AMR/"+(code==6?"4.75":code==8?"5.90":"7.40")+" kbps";
+        if(code>=3&&code<3+NB.length)return "AMR/"+NB[code-3]+" kbps";
         return code>=0x20&&code<0x20+WB.length?"AMR-WB/"+WB[code-0x20]+" kbps":ExpertLte.NA;
     }
 

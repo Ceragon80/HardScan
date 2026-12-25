@@ -36,7 +36,9 @@ final class GsmIdleScan {
     private long lastMrCount;
     private int baWithoutMr;
 
-    /** In a call: a measurement report arrived since the last few BA lists (a release can be missing from the log). */
+    /** In a call: a measurement report or the L1 report of the dedicated channel came since the last few BA lists (a
+     *  release can be missing from the log). After the handover of 1798171785089 the trace held no more measurement
+     *  reports for the 26 s left of the call, while the L1 reports went on to its end. */
     boolean inCall() { return dedicated && baWithoutMr < 3; }
     private final Sim[] sims = { new Sim(), new Sim() };
 
@@ -98,6 +100,8 @@ final class GsmIdleScan {
     }
 
     private final int[] rlcCount = new int[2];
+    /** SIM of the last block count: the blocks themselves bear 0x11c for either SIM (SIM2 in 1798171785089). */
+    private int rlcSlot = -1;
     private void downFrame(byte[] r, int len, int slot, long nowMs) {
         int octets = u16(r, 40);
         llc.frame(slot, false, u16(r, 36) | u16(r, 38) << 16, octets, nowMs);
@@ -116,7 +120,7 @@ final class GsmIdleScan {
         int octets = len - 16, rlc = u16(r, 14);
         if (llc == null || octets < 20 || octets > 74 || u16(r, 10) != 0x11c0 || u16(r, 12) != 0 || rlc < 0x11c || rlc > 0x11d) return;
         if (u16(r, 8) != 0x1c && u16(r, 8) != 0x1d) return;
-        int slot = rlc - 0x11c;
+        int slot = rlcSlot >= 0 ? rlcSlot : rlc - 0x11c;
         llc.block(slot, octets, nowMs);
         if (rlcCount[slot] > 0) row(slot, "gsm_rlc_dl", ",\"blocks\":" + rlcCount[slot] + ",\"octets\":" + octets, nowMs);
         rlcCount[slot] = 0;
@@ -131,7 +135,7 @@ final class GsmIdleScan {
             downFrame(r, len, dst - 0x122, nowMs);
         // 0x113 → RLC 0x11c, body of 14: @38 blocks in order, @40 number of the first one modulo 588.
         else if (msg == 0x182e && (dst == 0x11c || dst == 0x11d) && src >= 0x113 && src <= 0x114 && len >= 46 && u16(r, 34) == 14 && llc != null) {
-            if (u16(r, 40) < 588 && u16(r, 38) > 0 && u16(r, 38) <= 588) { rlcCount[dst - 0x11c] = u16(r, 38); llc.delivered(dst - 0x11c, u16(r, 38), nowMs); }
+            if (u16(r, 40) < 588 && u16(r, 38) > 0 && u16(r, 38) <= 588) { rlcSlot = dst - 0x11c; rlcCount[rlcSlot] = u16(r, 38); llc.delivered(dst - 0x11c, u16(r, 38), nowMs); }
         } else if (msg == 0x12a8 && (src == 0x122 || src == 0x123) && dst >= 0x113 && dst <= 0x114 && len >= 58 && u16(r, 34) == 24 && llc != null)
             llc.frame(src - 0x122, true, u16(r, 36) | u16(r, 38) << 16, u16(r, 56), nowMs);
         if (dst != 0x111 && dst != 0x112) return;
@@ -148,6 +152,7 @@ final class GsmIdleScan {
             s.l1Q = r[b + 20] & 255;
             s.l1S = r[b + 30] & 255;
             s.l1Ms = nowMs;
+            baWithoutMr = 0;   // this report comes twice a second only on a dedicated channel
             decoded++;
             row(slot, "gsm_l1_dedicated", ",\"rxlevFullDbm\":" + ((short) u16(r, b + 4)) / 4.0 + ",\"rxlevSubDbm\":" + ((short) u16(r, b + 6)) / 4.0
                 + ",\"rxqualFull\":" + (r[b + 8] & 255) + ",\"ciDb\":" + s.l1Ci + ",\"txMaxDbm\":" + s.l1MaxDbm

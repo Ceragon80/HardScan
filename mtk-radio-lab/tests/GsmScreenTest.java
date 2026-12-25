@@ -23,6 +23,29 @@ public final class GsmScreenTest {
         return f;
     }
 
+    private static byte[] l1(int msg,int size) { byte[] r=new byte[32+size];put(r,8,0x19,2);put(r,10,0x111,2);put(r,14,msg,2);return r; }
+    /** The BA list goes on in a call; without measurement reports in the trace the L1 report has to keep the call open. */
+    private static void longCall() {
+        GsmIdleScan g=new L1CellScan().gsmIdle;
+        g.dedicated=true;g.mrCount=1;
+        byte[] ba=l1(0x1520,136),own=l1(0x1524,32);ba[32+5]=1;put(ba,32+8,77,2);put(ba,32+72,-300,2);own[32+21]=1;own[32+24]=20;
+        for(int i=0;i<8;i++) { g.record(ba,ba.length,1000+500*i);g.record(own,own.length,1100+500*i); }
+        check(g.inCall(),"the dedicated channel is alive without measurement reports");
+        for(int i=0;i<4;i++)g.record(ba,ba.length,6000+500*i);
+        check(!g.inCall(),"a release missing from the log");
+    }
+    private static void domains() {
+        check("2G".equals(RadioState.otherNetwork(true,1,4096))&&"2G".equals(RadioState.otherNetwork(false,0,2))&&"3G".equals(RadioState.otherNetwork(false,-1,96))
+            &&RadioState.otherNetwork(false,1,4096)==null&&RadioState.otherNetwork(false,-1,-1)==null,"IP traffic alone is not LTE");
+        check(MipcScan.gsm(1)&&MipcScan.gsm(2)&&!MipcScan.gsm(4)&&MipcScan.umts(4)&&MipcScan.umts(96)&&!MipcScan.umts(4096)&&!MipcScan.umts(-1),"4 is UMTS");
+        MipcScan.CallState c=new MipcScan.CallState();c.mode=0;
+        check("CS".equals(MipcScan.domain(c)),"network unknown");
+        c.net=3;check("CS 3G".equals(MipcScan.domain(c)),"a call made in 3G is no fallback");
+        c.net=2;c.lte=true;check("CSFB → 2G".equals(MipcScan.domain(c)),"from LTE to 2G");
+        c.net=3;check("CSFB → 3G".equals(MipcScan.domain(c)),"from LTE to 3G");
+        c.mode=20;check("VoLTE".equals(MipcScan.domain(c)),"VoLTE");
+    }
+
     private static void frames() throws Exception {
         EmGsmScan s=new EmGsmScan();
         for(int c:new int[]{0x13,0x13,0x05,0xb0,0x03})s.accept(c,1); // Noise before a frame.
@@ -60,7 +83,8 @@ public final class GsmScreenTest {
         check(s.select[0].crh==6&&s.select[0].accessMin==5&&s.select[0].neci,"cell selection");
         b=frame(16847,1147,630,64);b[60]=0x21;b[61]=0x22;feed(s,b,7000);
         check("AMR-WB/8.85 kbps".equals(EmGsmScan.codec(s.speech.ul))&&"AMR-WB/12.65 kbps".equals(EmGsmScan.codec(s.speech.dl)),"codec");
-        check(ExpertLte.NA.equals(EmGsmScan.codec(5))&&"AMR/5.90 kbps".equals(EmGsmScan.codec(8)),"an unproven code has no name");
+        check(ExpertLte.NA.equals(EmGsmScan.codec(2))&&"AMR/5.90 kbps".equals(EmGsmScan.codec(8)),"an unproven code has no name");
+        check("AMR/12.20 kbps".equals(EmGsmScan.codec(3))&&"AMR/7.40 kbps".equals(EmGsmScan.codec(6))&&"AMR/4.75 kbps".equals(EmGsmScan.codec(10)),"AMR from the fastest mode down");
         b=frame(16546,307,58,504);b[60]=1;b[70]=0x21;b[71]=10;b[72]=1;b[73]=2;b[74]=3;
         String apn="\u0004test\u0003lab";for(int i=0;i<apn.length();i++)b[94+i]=(byte)apn.charAt(i);
         b[396]=4;b[397]=3;b[398]=9;b[399]=2;b[400]=31;b[401]=3;b[402]=2;b[409]=16;
@@ -242,6 +266,11 @@ public final class GsmScreenTest {
         frame(g,510,0x11,1500);frame(g,511,0x12,1510);frame(g,0,0x2b,1520);frame(g,0,0x13,1530);frame(g,3,0x14,1540);frame(g,200,0x15,1550);
         check(Math.abs(a.shown(0,1600).llcLost-40)<.01,"two of five numbers, dummies and restarts aside "+a.shown(0,1600).llcLost);
         check(Double.isNaN(a.shown(0,20000).rlcDlKbps)&&a.shown(0,20000).dlCoding==null&&Double.isNaN(a.shown(0,20000).llcLost),"old values go");
+        byte[] two=ilm(0x114,0x11d,0x182e,46);put(two,34,14);put(two,38,5);put(two,40,17);g.record(two,46,1600);
+        byte[] b=ilm(0x1c,0x11c0,0x11c,16+68);b[5]=2;g.block(b,b.length,1600);
+        check("MCS-8".equals(a.shown(1,1700).dlCoding)&&Math.abs(a.shown(1,1700).rlcDlKbps-340*8/2000.0)<.01,"the blocks of SIM2 bear the address of SIM1");
+        a.tick=1000;a.channelRequest(1,"test",2000);a.tick=1000+3125;a.immediateAssignment(1,"SDCCH",2000,"");
+        check(a.shown(1,2100).delayMs==200,"delay by the modem clock "+a.shown(1,2100).delayMs);
         RadioState.Snap s=snap("2G",false,"LTE",false);s.nowMs=9000;s.sims[0].gsm.access=v;
         String page=paint(s,2).all.toString();
         check(page.contains("CS Used|MCS-8|")&&page.contains("RLC Thpt|4.0 Kbps|"),"downlink column "+page);

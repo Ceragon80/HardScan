@@ -150,10 +150,7 @@ final class ExpertLteEvents {
             EmGsmScan.Speech speech=cells.emGsm.speech;
             if(call&&speech!=null&&EmVolteScan.fresh(speech.at,now)) {
                 String used=EmGsmScan.codec(i==0?speech.dl:speech.ul);
-                // 3 came with "codec=AMR;sr=8k;br=12.20" of the modem and with 32-byte frames in both calls.
-                int code=i==0?speech.dl:speech.ul;
-                if(code==3)r[11+i]="AMR/12.20";
-                else if(!NA.equals(used))r[11+i]=used.replace(" kbps","");
+                if(!NA.equals(used))r[11+i]=used.replace(" kbps","");
             }
             if(v.kbps[i]>=0)r[13+i]=aged(String.format(java.util.Locale.ROOT,"%.1f Kbps",v.kbps[i]),v.rateAt[i],now);
         }

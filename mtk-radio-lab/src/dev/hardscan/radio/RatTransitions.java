@@ -44,7 +44,7 @@ final class RatTransitions {
         this.ota = ota;
         for (int slot = 0; slot < 2; slot++) {
             int a = mipc.registeredAct(slot);
-            int reg = a >= 1 && a <= 4 ? 0 : a == 0x1000 || a == 0x2000 ? 1 : -1;
+            int reg = MipcScan.gsm(a) ? 0 : a == 0x1000 || a == 0x2000 ? 1 : -1;
             // MIPC may keep the old RAT while the SIM is elsewhere (SIM2 in 1796847398830: 2G camp on 585 for 37 s,
             // MIPC LTE "searching"). A new 2G camp or new LTE RRC activity is the RAT too.
             int now = reg;

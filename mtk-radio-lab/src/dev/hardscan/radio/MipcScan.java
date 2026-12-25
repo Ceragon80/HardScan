@@ -80,7 +80,9 @@ final class MipcScan {
 
     /** One call from creation (0x82 outgoing, 0 incoming) to its end (0x85), times in modem ms from creation. */
     static final class CallState {
-        boolean incoming, gsm;
+        boolean incoming, lte;
+        /** The network of a circuit call: 2, 3 or 0 while unknown; lte = the SIM was in LTE when the call began. */
+        int net;
         int mode = -1, cause = -1;
         long startTick, proceeding = -1, alerting = -1, connect = -1, disconnect = -1, gsmMs = -1, pagingMs = -1;
         int channelChanges;
@@ -89,13 +91,21 @@ final class MipcScan {
     /** GSM radio resource messages seen for this SIM (GsmRrScan): a CS call in progress then runs on GSM, also when
      *  MIPC registration reads 0 / "нет" during the call (1796837839202). */
     void gsmSeen(int slot) {
-        if (cs[slot] != null) cs[slot].gsm = true;
+        if (cs[slot] != null) cs[slot].net = 2;
     }
+
+    /** Engineering frames of this SIM's 3G cell are arriving. */
+    void umtsSeen(int slot) {
+        if (cs[slot] != null && cs[slot].net == 0) cs[slot].net = 3;
+    }
+
+    /** Any call of this SIM exists. */
+    boolean calling(int slot) { return cs[slot] != null; }
 
     /** A call of this SIM is being set up or in progress (any domain; mode not known before ALERTING). */
     boolean callActive(int slot) {
         CallState c = cs[slot];
-        return c != null && !c.gsm && c.mode != 0;
+        return c != null && c.net == 0 && c.mode != 0;
     }
 
     /** A VoLTE call (mode 20) of this SIM is set up or in progress. */
@@ -129,10 +139,16 @@ final class MipcScan {
         // 0x2000: reported for an LTE cell (same TAC and ECI as the earlier LTE report), probably LTE with CA.
         if (a == 0x2000) return "LTE-CA?";
         if (a > 0x2000) return "NR?" + a;
-        if (a >= 8) return "UMTS";
-        if (a >= 1) return a == 1 ? "GSM" : a == 2 ? "GPRS" : "EDGE";
+        if (a >= 8) return "HSPA";
+        if (a >= 4) return "UMTS";
+        if (a >= 1) return a == 1 ? "GSM" : a == 2 ? "GPRS" : "2G";
         return "нет";
     }
+
+    /** Bits of the access technology: 1 and 2 always came with a GSM level, 4, 24 and 96 (HSPA) never did, and in
+     *  1798171607200 4 and 96 alternated on a 3G cell the whole time. */
+    static boolean gsm(int act) { return act >= 1 && act <= 3; }
+    static boolean umts(int act) { return act >= 4 && act < 0x1000; }
 
     /** MIPC_NW_GET_REGISTER_STATE_CNF: tag 0x100 (38 bytes) u8 state | u8 | char[8] PLMN | char[8] PLMN |
      *  u32 LAC/TAC | u32 LAC/TAC | u32 cell id | u32 cell id | u32; tag 0x103 u32 access technology.
@@ -175,9 +191,9 @@ final class MipcScan {
         regLac[slot] = lac;
         regCid[slot] = cid;
         CallState cur = cs[slot];
-        if (cur != null && act >= 1 && act <= 4) {
-            cur.gsm = true;
-            if (cur.gsmMs < 0 && tick >= cur.startTick && cur.startTick >= 0) cur.gsmMs = Math.round((tick - cur.startTick) / 15.625);
+        if (cur != null && (gsm(act) || umts(act))) {
+            cur.net = gsm(act) ? 2 : 3;
+            if (cur.lte && cur.gsmMs < 0 && tick >= cur.startTick && cur.startTick >= 0) cur.gsmMs = Math.round((tick - cur.startTick) / 15.625);
         }
         // Back on LTE after a CSFB call: time from the call's end in modem ms.
         if ((act == 0x1000 || act == 0x2000) && lastCsfbEnd[slot] >= 0 && tick >= lastCsfbEnd[slot]) {
@@ -236,7 +252,8 @@ final class MipcScan {
             c = cs[slot] = new CallState();
             c.incoming = event == 0;
             c.startTick = tick;
-            c.gsm = regAct[slot] >= 1 && regAct[slot] <= 4;
+            c.net = gsm(regAct[slot]) ? 2 : umts(regAct[slot]) ? 3 : 0;
+            c.lte = regAct[slot] == 0x1000 || regAct[slot] == 0x2000;
             // Incoming call: time from the RRC setup for paging in LTE (ICD 0x1d809 cause 0x0c) to the call setup.
             if (c.incoming && paging[slot] >= 0 && tick >= paging[slot] && tick - paging[slot] < 15 * 15625)
                 c.pagingMs = Math.round((tick - paging[slot]) / 15.625);
@@ -250,7 +267,7 @@ final class MipcScan {
             // A new traffic channel during the conversation: in the CSFB call of 1796832728635 it came with the
             // GSM cell changing from 740/BSIC 58 to 743/BSIC 32 (CellInfo), i.e. a GSM handover.
             c.channelChanges++;
-            events.add(nowMs, slot, "2G: новый канал в разговоре (хэндовер GSM?)");
+            events.add(nowMs, slot, c.net == 3 ? "3G: новый канал в разговоре" : "2G: новый канал в разговоре (хэндовер GSM?)");
         }
         if (event == 3 && c.proceeding < 0) c.proceeding = t;
         else if (event == 2 && c.alerting < 0) { c.alerting = t; events.add(nowMs, slot, "гудки"); }
@@ -264,10 +281,10 @@ final class MipcScan {
         }
     }
 
-    /** Domain of a call: VoLTE by its mode; a CS call is CSFB when the SIM was registered on GSM during the call. */
-    private static String domain(CallState c) {
+    /** Domain of a call: VoLTE by its mode; a CS call is CSFB only when it began in LTE. */
+    static String domain(CallState c) {
         if (c.mode == 20 || c.mode == 21) return callMode(c.mode);
-        return c.gsm ? "CSFB → 2G" : "CS";
+        return c.net == 0 ? "CS" : (c.lte ? "CSFB → " : "CS ") + c.net + "G";
     }
 
     private void callReport(int slot, CallState c, long nowMs, boolean ended) {
@@ -284,7 +301,7 @@ final class MipcScan {
         if (c.gsmMs >= 0) row.append(",\"gsmRegisteredMs\":").append(c.gsmMs);
         if (c.pagingMs >= 0) row.append(",\"pagingToSetupMs\":").append(c.pagingMs);
         if (c.channelChanges > 0) row.append(",\"channelChangesInCall\":").append(c.channelChanges);
-        if (c.gsm && c.mode != 20 && c.mode != 21) lastCsfbEnd[slot] = tick;
+        if (c.lte && c.net != 0 && c.mode != 20 && c.mode != 21) lastCsfbEnd[slot] = tick;
         if (c.cause > 0) row.append(",\"cause\":").append(c.cause).append(",\"causeName\":\"").append(causeName(c.cause)).append('"');
         row.append(",\"ended\":").append(ended);
         pending.append(row).append(",\"elapsedMs\":").append(nowMs).append("}\n");
@@ -295,7 +312,7 @@ final class MipcScan {
     private static String callText(CallState c, boolean ended) {
         StringBuilder t = new StringBuilder(domain(c)).append(c.incoming ? " входящий" : " исходящий");
         if (c.pagingMs >= 0) t.append(" · вызов из сети в LTE за ").append(sec(c.pagingMs)).append(" до SETUP");
-        if (c.gsmMs >= 0) t.append(" · в 2G через ").append(sec(c.gsmMs));
+        if (c.gsmMs >= 0) t.append(" · в ").append(c.net).append("G через ").append(sec(c.gsmMs));
         if (c.alerting >= 0) t.append(" · гудки ").append(sec(c.alerting));
         if (c.connect >= 0) t.append(" · ответ ").append(sec(c.connect));
         if (c.connect >= 0 && c.disconnect >= c.connect) t.append(" · разговор ").append(sec(c.disconnect - c.connect));
@@ -335,7 +352,7 @@ final class MipcScan {
     void overview(StringBuilder t, int slot, long nowMs) {
         Signal s = signal[slot];
         boolean reg = regMs[slot] > 0 && nowMs - regMs[slot] <= FRESH_MS * 5;
-        boolean gsm = regAct[slot] >= 1 && regAct[slot] <= 4;
+        boolean gsm = gsm(regAct[slot]);
         if (reg && gsm) {
             t.append(String.format(Locale.ROOT, "  %s %s-%s LAC %d CID %d", act(regAct[slot]), regPlmn[slot].length() >= 5 ? regPlmn[slot].substring(0, 3) : regPlmn[slot],
                 regPlmn[slot].length() >= 5 ? regPlmn[slot].substring(3) : "", regLac[slot], regCid[slot]));
