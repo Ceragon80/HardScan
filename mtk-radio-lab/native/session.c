@@ -472,16 +472,99 @@ static void emRequest(int quit){
 #endif
     (void)started;fflush(stderr);
 }
+/* Which SIM the AT service speaks for: a slot from 0, unset for the first. */
+#ifdef HOST_TEST
+static void simGet(char *v){FILE *f=fopen("atci.sim","r");v[0]=0;if(f){if(!fgets(v,8,f))v[0]=0;fclose(f);}}
+static void simSet(const char *v){FILE *f=fopen("atci.sim","w");if(f){fputs(v,f);fclose(f);}}
+#else
+#define ATCI_SIM "persist.vendor.service.atci.sim"
+static void simGet(char *v){v[0]=0;__system_property_get(ATCI_SIM,v);}
+static void simSet(const char *v){__system_property_set(ATCI_SIM,v);usleep(100000);}
+#endif
+/* One command and its answer to out, without the final line. 1 OK, 0 refused, -1 no answer in time or the socket is lost. */
+static int atAsk(int fd,const char *command,int ms,char *out,size_t size){
+    size_t n=strlen(command),fill=0,line=0;out[0]=0;
+    char b[512];
+    if(n+2>sizeof(b))return -1;
+    snprintf(b,sizeof(b),"%s\r",command);
+    if(write(fd,b,n+1)!=(ssize_t)n+1)return -1;
+    long long until=now()+ms;
+    for(;;){
+        int left=(int)(until-now());struct pollfd p={.fd=fd,.events=POLLIN};
+        if(left<=0)return -1;
+        int ready=poll(&p,1,left);
+        if(ready<0&&errno!=EINTR)return -1;
+        if(ready<=0)continue;
+        ssize_t got=read(fd,b,sizeof(b));
+        if(got<0&&(errno==EINTR||errno==EAGAIN))continue;
+        if(got<=0)return -1;
+        for(ssize_t i=0;i<=got;i++){
+            int end=i==got||b[i]=='\r'||b[i]=='\n'||!b[i];
+            if(!end){if(fill+2<size)out[fill++]=b[i];continue;}
+            out[fill]=0;
+            const char *t=out+line;
+            int ok=!strcmp(t,"OK"),bad=!strcmp(t,"ERROR")||(i<got&&(!strncmp(t,"+CME ERROR",10)||!strncmp(t,"+CMS ERROR",10)));
+            if(ok){out[line]=0;return 1;}
+            if(bad)return 0;
+            if(i==got)break;
+            if(!strncmp(t,"AT",2)||!*t)fill=line; /* the echo, an empty line */
+            else{out[fill++]='\n';line=fill;}
+        }
+    }
+}
+/* "at <slot> <MCCMNC of the SIM> <command>…": the answers go to stdout. Nothing is sent if another SIM answers. */
+static int atMode(int argc,char **argv){
+    if(argc<5||strspn(argv[2],"01")!=1||argv[2][1]){puts("error=arguments");return 2;}
+    char before[128];static char reply[8192];
+    simGet(before);
+    int turned=strcmp(before[0]?before:"0",argv[2])!=0,started=0,rc=0,fd;
+    if(turned)simSet(argv[2]);
+    fd=atOpen();
+#ifndef HOST_TEST
+    if(fd<0){
+        char state[PROP_VALUE_MAX]={0};__system_property_get("init.svc." ATCI_SERVICE,state);
+        if(strcmp(state,"running")){__system_property_set("ctl.start",ATCI_SERVICE);started=1;}
+        for(int i=0;i<15&&fd<0;i++){usleep(200000);fd=atOpen();}
+    }
+#endif
+    if(fd<0){printf("error=socket %d\n",errno);rc=3;}
+    else{
+        /* The answer is the number of the subscriber: compared here, never printed. */
+        int r=atAsk(fd,"AT+CIMI",5000,reply,sizeof(reply));
+        const char *imsi=reply+strcspn(reply,"0123456789");
+        size_t n=strlen(argv[3]);
+        if(r<0){puts("error=no_answer");rc=3;}
+        else if(r==0||strlen(imsi)<10||n<5||strncmp(imsi,argv[3],n)){puts("error=other_sim");rc=4;}
+        memset(reply,0,sizeof(reply));
+        for(int i=4;i<argc&&!rc;i++){
+            printf("> %s\n",argv[i]);
+            r=atAsk(fd,argv[i],12000,reply,sizeof(reply));
+            if(r>=0)printf("%s%s= %s\n",reply,r==0?"\n":"",r?"OK":"ERROR");
+            else{puts("error=no_answer");rc=3;} /* a late answer would be taken for the next one */
+        }
+        close(fd);
+    }
+#ifndef HOST_TEST
+    if(started)__system_property_set("ctl.stop",ATCI_SERVICE);
+#endif
+    (void)started;
+    if(turned)simSet(before[0]?before:"0");
+    fflush(stdout);return rc;
+}
 int main(int argc,char **argv){
+    int at=argc>1&&!strcmp(argv[1],"at");
+    if(!at){
     if(argc>1){long v=strtol(argv[1],NULL,10);if(v==0||(v>=10&&v<=3600))captureMs=v*1000LL;}
     if(argc>2&&argv[2][0]=='/')injectPath=argv[2];
     if(argc>3)appPid=atoi(argv[3]);
     if(argc>4)emParse(argv[4]);
+    }
     signal(SIGPIPE,SIG_IGN);signal(SIGTERM,cancel);signal(SIGINT,cancel);
 #ifndef HOST_TEST
     char platform[PROP_VALUE_MAX]={0};__system_property_get("ro.board.platform",platform);
     if(geteuid()!=0||strcmp(platform,"mt6897")){status("requires_root_mt6897");return 2;}
 #endif
+    if(at)return atMode(argc,argv);
     if(mkdir(WORK,0700)&&errno!=EEXIST){perror("workdir");return 2;}
     int lock=open(WORK,O_RDONLY|O_DIRECTORY|O_NOFOLLOW|O_CLOEXEC);struct stat st;
     if(lock<0||fstat(lock,&st)||st.st_uid!=geteuid()||(st.st_mode&077)||flock(lock,LOCK_EX|LOCK_NB)){status("session_locked_or_unavailable");return 2;}

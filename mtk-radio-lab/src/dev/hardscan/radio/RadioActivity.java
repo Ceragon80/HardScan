@@ -140,7 +140,7 @@ public final class RadioActivity extends Activity {
     private final TextView[] pageHeads=new TextView[GsmSwitch.SETS];
     /** Sets now in the panel, a bit each. */
     private int offered=-1;
-    private TextView mapTile;
+    private TextView mapTile,lockTile;
     private final TextView[] connectTiles=new TextView[2];
     /** Modem data on the screen, not only a running capture. */
     /** The modem is not connected: only the pages and fields Android can fill. */
@@ -433,6 +433,9 @@ public final class RadioActivity extends Activity {
         mapTile=chip("Карта");mapTile.setOnClickListener(v->{panel.dismiss();showMap(true);});
         TextView sites=chip("Импорт сот 2G/3G/4G");sites.setOnClickListener(v->{panel.dismiss();map.importSites();});
         tiles(box,new TextView[]{mapTile,sites},(int)(38*dp),gap);
+        heading(box,"Блокировка сети, диапазона, частоты и соты",dp);
+        lockTile=chip("Блокировки модема");lockTile.setOnClickListener(v->{panel.dismiss();new LockPage(this,getPreferences(0).getInt("displaySlot",0)==1?1:0).show();});
+        LinearLayout.LayoutParams lockSize=new LinearLayout.LayoutParams(-1,(int)(38*dp));lockSize.topMargin=gap;box.addView(lockTile,lockSize);
         heading(box,"Файлы и сервис",dp);
         String[] names={"Режим разработчика","Тест скорости · Яндекс","Сохранить журнал (.jsonl)","Сохранить сырой поток (.bin.gz)","Сохранить трек GPS (.kml / .csv)","Google Диск · отправить вручную","Облако · режим и очередь","Диагностика DSP · 20 с","Словарь модема (MDDB)","Выход · остановить модем"};
         TextView[] service=new TextView[names.length];
@@ -458,6 +461,8 @@ public final class RadioActivity extends Activity {
         for(int set=0;set<pageTiles.length;set++)for(int i=0;i<pageTiles[set].length;i++)
             mark(pageTiles[set][i],!mapShown&&network.set==set&&i+GsmSwitch.first(set)==page);
         mark(mapTile,mapShown);
+        String locks=LockPage.active(this);
+        lockTile.setText(locks.isEmpty()?"Блокировки модема":"Включено: "+locks);outline(lockTile,locks.isEmpty()?RadioGraph.TEXT:0xffffb74d,true);
         refreshGraph();
         panel.show();
     }

@@ -216,6 +216,8 @@ final class LiveSession {
                     log.write(new JSONObject().put("source","mtk.live.icd_plus").put("file",f==null?"нет блоков ICD":f.getName()).put("bytes",f==null?0:f.length()).toString()+"\n");
                 }
                 log.write(new JSONObject().put("source","mtk.live.last_process_end").put("reasons",ProcessEnd.lastRuns(context)).toString()+"\n");
+                // Measurements under a lock read differently: it is told in the log.
+                log.write(new JSONObject().put("source","mtk.live.modem_locks").put("active",LockPage.active(context)).toString()+"\n");
                 boolean asksEm=context.getSharedPreferences(ModemFilter.PREFS,0).getBoolean(EmAsked.PREF,false);
                 String command="exec '"+executable+"' 0"+(icdArg.isEmpty()?" -":icdArg)+" "+android.os.Process.myPid()
                     +(asksEm?" "+EmAsked.argument():"");

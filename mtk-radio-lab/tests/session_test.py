@@ -183,3 +183,32 @@ with tempfile.TemporaryDirectory() as tmp:
         assert node.lstat().st_ino == original
         for conn in (control, stop_peer, f1, f2, server): conn.close()
         print("em", scenario, said[-1:])
+
+    # AT mode: the asked SIM, its check, answers in pieces, a refusal, silence.
+    for scenario in ("ask", "other_sim", "silent"):
+        pathlib.Path("atci").unlink(missing_ok=True); pathlib.Path("atci.sim").unlink(missing_ok=True)
+        server = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM); server.bind("atci"); server.listen(1); said = []; faults = []
+        def modem():
+            try:
+                conn, _ = server.accept(); conn.settimeout(20); data = b""; slots.append(pathlib.Path("atci.sim").read_text())
+                while part := conn.recv(256):
+                    data += part
+                    while b"\r" in data:
+                        line, data = data.split(b"\r", 1); line = line.decode(); said.append(line)
+                        if line == "AT+CIMI":
+                            if scenario == "silent": continue
+                            conn.sendall(b"AT+CIMI\r\r\n001010000000001\r\n\r\nOK\r\n")
+                        elif line == "AT+ERAT?": conn.sendall(b"\r\n+ERAT: 7,0,2"); time.sleep(0.05); conn.sendall(b"2,128\r\n\r\nO"); time.sleep(0.05); conn.sendall(b"K")
+                        elif line == "AT+ECASW?": conn.sendall(b"\r\n+CME ERROR: 100\r\n")
+                        else: conn.sendall(b"\r\nOK\r\n")
+            except BaseException as error: faults.append(error)
+        slots = []; at = threading.Thread(target=modem); at.start()
+        out = subprocess.run(["./probe", "at", "1", "00102" if scenario == "other_sim" else "00101", "AT+ERAT?", "AT+ECASW?", 'AT+X="0A"'],
+            capture_output=True, text=True, timeout=15)
+        at.join(5); assert not at.is_alive() and not faults, faults
+        assert slots == ["1"] and pathlib.Path("atci.sim").read_text() == "0", slots
+        assert "00101000" not in out.stdout + out.stderr
+        if scenario == "ask":
+            assert out.returncode == 0 and out.stdout == "> AT+ERAT?\n+ERAT: 7,0,22,128\n= OK\n> AT+ECASW?\n+CME ERROR: 100\n= ERROR\n> AT+X=\"0A\"\n= OK\n", out.stdout
+        else: assert said == ["AT+CIMI"] and "error=" + ("other_sim" if scenario == "other_sim" else "no_answer") in out.stdout, (said, out.stdout)
+        server.close(); print("at", scenario)
