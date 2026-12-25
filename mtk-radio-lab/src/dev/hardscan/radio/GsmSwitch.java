@@ -21,21 +21,19 @@ final class GsmSwitch {
 
     static String[] titles(int set) { return set==GSM?ExpertGsm.TITLES:set==NR?ExpertNr.TITLES:set==NSA?ExpertNr.NSA_TITLES:set==UMTS?ExpertUmts.TITLES:ExpertLte.TITLES; }
 
-    static String title(int set,int page) { return page==-2?"Обзор":page==-1?"Несущие":titles(set)[page]; }
+    static String title(int set,int page) { return titles(set)[page]; }
 
-    /** Is there anything on this page? Without the modem only the pages Android can fill; −2 is the overview, −1 the carriers. */
+    /** Is there anything on this page? Without the modem only the pages Android can fill. */
     static boolean open(int set,int page,boolean androidOnly) {
-        if(!androidOnly||set==LTE&&page==-2)return true;
+        if(!androidOnly)return true;
         for(int x:set==GSM?ExpertGsm.ANDROID:set==NR?ExpertNr.ANDROID:set==NSA?ExpertNr.NSA_ANDROID:set==UMTS?ExpertUmts.ANDROID:ExpertLte.ANDROID)if(x==page)return true;
         return false;
     }
     /** The page to show for the wanted one; the wish itself is kept for the return of the modem. */
-    static int fit(int set,int page,boolean androidOnly) { return open(set,page,androidOnly)?page:set==LTE&&page<0?-2:0; }
-    /** Before the numbered LTE pages stand the overview (−2) and the carriers (−1). */
-    static int first(int set) { return set==LTE?-2:0; }
+    static int fit(int set,int page,boolean androidOnly) { return page>=0&&open(set,page,androidOnly)?page:0; }
     /** The next page to the side that has something, or this one at the edge. */
     static int step(int set,int page,int way,boolean androidOnly) {
-        for(int i=page+way;i>=first(set)&&i<titles(set).length;i+=way)if(open(set,i,androidOnly))return i;
+        for(int i=page+way;i>=0&&i<titles(set).length;i+=way)if(open(set,i,androidOnly))return i;
         return page;
     }
 

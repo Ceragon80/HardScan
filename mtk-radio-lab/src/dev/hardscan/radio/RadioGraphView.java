@@ -22,7 +22,6 @@ final class RadioGraphView extends View implements GraphPainter {
     private RadioState.Snap snap;
     private String hint;
     private int slot;
-    private boolean carriers;
     private int expert=-1;
     /** Which set of pages: GsmSwitch.LTE, GSM, UMTS or NR. */
     private int set;
@@ -117,14 +116,7 @@ final class RadioGraphView extends View implements GraphPainter {
 
     private float page(float width,float screen) {
         return expert>=0&&set==GsmSwitch.UMTS?ExpertUmts.draw(this,snap,slot,expert,width,density,screen):expert>=0&&(set==GsmSwitch.NR||set==GsmSwitch.NSA)?ExpertNr.draw(this,snap,overview,slot,set==GsmSwitch.NSA,expert,width,density,screen):expert>=0&&set==GsmSwitch.GSM?ExpertGsm.draw(this,snap,slot,expert,width,density,screen):expert>=0?ExpertLte.draw(this,snap,overview,slot,expert,width,density,screen)
-            :RadioGraph.draw(this,snap,width,density,hint,slot,carriers,overview);
-    }
-
-    void showCarriers(boolean on) {
-        if (on != carriers) resetScroll = true;
-        carriers = on;
-        requestLayout();
-        invalidate();
+            :RadioGraph.draw(this,snap,width,density,hint,slot,false,overview);
     }
 
     void selectSlot(int slot) {
@@ -188,11 +180,11 @@ final class RadioGraphView extends View implements GraphPainter {
     private void writeScreen(ScreenAudit audit) {
         try {
             RadioState.Sim sim=snap.sims[slot];
-            JSONObject meta=new JSONObject().put("sim",slot+1).put("pane",expert>=0?set==GsmSwitch.UMTS?"umts_"+ExpertUmts.KEYS[expert]:set==GsmSwitch.NR?"nr_"+ExpertNr.KEYS[expert]:set==GsmSwitch.NSA?"nsa_"+ExpertNr.NSA_KEYS[expert]:set==GsmSwitch.GSM?"gsm_"+ExpertGsm.KEYS[expert]:"lte_"+ExpertLte.KEYS[expert]:carriers?"carriers":"overview")
+            JSONObject meta=new JSONObject().put("sim",slot+1).put("pane",expert>=0?set==GsmSwitch.UMTS?"umts_"+ExpertUmts.KEYS[expert]:set==GsmSwitch.NR?"nr_"+ExpertNr.KEYS[expert]:set==GsmSwitch.NSA?"nsa_"+ExpertNr.NSA_KEYS[expert]:set==GsmSwitch.GSM?"gsm_"+ExpertGsm.KEYS[expert]:"lte_"+ExpertLte.KEYS[expert]:"overview")
                 .put("source",source).put("values",displayed);
             if(sim.earfcn>=0) meta.put("earfcn",sim.earfcn);
             if(sim.pci>=0) meta.put("pci",sim.pci);
-            if(expert==7&&set==GsmSwitch.LTE || expert<0&&!carriers) {
+            if(expert==7&&set==GsmSwitch.LTE || expert<0) {
                 JSONObject ta=displayed.optJSONObject("ta_em");
                 String shown=ta==null?"—":ta.optString("shown","—");
                 String reason=!snap.fromModem?"not_modem":!sim.empty()&&!sim.lte()?"not_lte"

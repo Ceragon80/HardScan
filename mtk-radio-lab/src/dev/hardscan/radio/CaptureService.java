@@ -55,7 +55,7 @@ public final class CaptureService extends Service {
             .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), PendingIntent.FLAG_IMMUTABLE);
         Notification n = new Notification.Builder(this, CHANNEL)
             .setSmallIcon(android.R.drawable.stat_sys_download)
-            .setContentTitle("Radio Lab · модем подключён")
+            .setContentTitle("Радиолаб · модем подключён")
             .setContentText("Захват и запись идут до отключения, экран можно закрыть")
             .setContentIntent(open)
             .setOngoing(true)

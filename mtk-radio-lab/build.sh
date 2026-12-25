@@ -6,7 +6,7 @@ out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
 mkdir -p dist
 # Resolve the Play services AAR resources and manifests in an isolated Android project.
-cp -R src assets "$out/"
+cp -R src assets res "$out/"
 cp cloud.gradle "$out/build.gradle"
 sed 's/ package="dev.hardscan.radio.lab2"//' AndroidManifest.xml > "$out/AndroidManifest.xml"
 cat > "$out/settings.gradle" <<'SETTINGS'

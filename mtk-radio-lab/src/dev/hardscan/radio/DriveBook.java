@@ -34,7 +34,7 @@ final class DriveBook {
     int size() { return pages.size(); }
     void draw(int i,Paper p) {
         p.rect(0,0,WIDE,HIGH,0,0xffffffff);
-        p.text("MTK Radio Lab "+version+" · отчёт по заезду",L,HIGH-22,8,false,DIM,GraphPainter.LEFT);
+        p.text("Радиолаб "+version+" · отчёт по заезду",L,HIGH-22,8,false,DIM,GraphPainter.LEFT);
         p.text("стр. "+(i+1)+" из "+pages.size(),R,HIGH-22,8,false,DIM,GraphPainter.RIGHT);
         pages.get(i).draw(p);
     }

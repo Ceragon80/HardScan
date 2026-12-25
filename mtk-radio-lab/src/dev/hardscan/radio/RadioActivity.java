@@ -78,7 +78,7 @@ public final class RadioActivity extends Activity {
         radioPage.addView(page,new LinearLayout.LayoutParams(-1,-1));
         buildNormalPage();
         int p=(int)(16*getResources().getDisplayMetrics().density);page.setPadding(p,p,p,p);
-        TextView title=label(page,"MTK Radio Lab",25);title.setTypeface(null,Typeface.BOLD);
+        TextView title=label(page,"Радиолаб",25);title.setTypeface(null,Typeface.BOLD);
         Button normalView=new Button(this);normalView.setText("Обычный вид (графика) · выйти из режима разработчика");normalView.setAllCaps(false);page.addView(normalView);
         normalView.setOnClickListener(v->setDevMode(false));
         root=new CheckBox(this);root.setText("Root · несущие и диагностика модема");root.setChecked(true);page.addView(root);
@@ -147,7 +147,7 @@ public final class RadioActivity extends Activity {
     private android.app.Dialog panel;
     private int shownSim;
     private ScrollView graphScroll;
-    private int radioPanel; // -2 overview, -1 carriers, 0..11 LTE expert
+    private int radioPanel; // the last LTE page
     private final int[] panels=new int[GsmSwitch.SETS]; // the last page of each set but LTE
     private static final String[] PANEL_KEYS={"radioPanel","gsmPanel","nr5gPanel","umtsPanel","nsaPanel"};
     private final GsmSwitch network=new GsmSwitch();
@@ -211,7 +211,7 @@ public final class RadioActivity extends Activity {
         network.slot=shownSim;
         for(int set=1;set<panels.length;set++)panels[set]=Math.max(0,Math.min(GsmSwitch.titles(set).length-1,getPreferences(0).getInt(PANEL_KEYS[set],0)));
         int saved=getPreferences(0).getInt("radioPanel",0);
-        setRadioPanel(Math.max(-2,Math.min(ExpertLte.TITLES.length-1,saved)));
+        setRadioPanel(Math.max(0,Math.min(ExpertLte.TITLES.length-1,saved)));
         showMap(getPreferences(0).getBoolean("map",false));
     }
 
@@ -241,11 +241,10 @@ public final class RadioActivity extends Activity {
     private View besidePage(int way) {
         int set=network.set,page=shownPage(),last=GsmSwitch.titles(set).length;
         if(goTo!=null)besideTo=goTo;
-        else if(mapShown)besideTo=way>0?GsmSwitch.step(set,GsmSwitch.first(set)-1,1,bare):GsmSwitch.step(set,last,-1,bare);
+        else if(mapShown)besideTo=way>0?GsmSwitch.step(set,-1,1,bare):GsmSwitch.step(set,last,-1,bare);
         else { besideTo=GsmSwitch.step(set,page,way,bare);if(besideTo==page)besideTo=MAP; }
         if(besideTo==MAP) { map.setVisibility(View.VISIBLE);return map; }
         side.selectSlot(shownSim);
-        side.showCarriers(set==GsmSwitch.LTE&&besideTo==-1);
         side.showExpert(besideTo,set);
         if(shownSnap!=null)side.show(shownSnap,shownHint,shownSource);
         sideScroll.scrollTo(0,0);sideScroll.setVisibility(View.VISIBLE);
@@ -395,6 +394,8 @@ public final class RadioActivity extends Activity {
             service[i]=chip(names[i]);service[i].setOnClickListener(v->{panel.dismiss();service(action);});
         }
         tiles(box,service,(int)(38*dp),gap);
+        TextView about=chip("О приложении");about.setOnClickListener(v->{panel.dismiss();About.show(this,version());});
+        LinearLayout.LayoutParams aboutSize=new LinearLayout.LayoutParams(-1,(int)(38*dp));aboutSize.topMargin=gap;box.addView(about,aboutSize);
         ScrollView scroll=new ScrollView(this);scroll.addView(box);
         panel=new android.app.Dialog(this,android.R.style.Theme_Material_Dialog_NoActionBar);
         panel.setContentView(scroll);
@@ -463,7 +464,7 @@ public final class RadioActivity extends Activity {
         int at=-1;
         for(int set=0;set<GsmSwitch.SETS;set++) {
             if(!network.offers(set))continue;
-            for(int i=GsmSwitch.first(set);i<GsmSwitch.titles(set).length;i++) {
+            for(int i=0;i<GsmSwitch.titles(set).length;i++) {
                 if(!GsmSwitch.open(set,i,bare))continue;
                 if(set==network.set&&i==shownPage())at=pages.size();
                 shown.add(GsmSwitch.title(set,i));pages.add(new int[]{set,i});
@@ -471,7 +472,7 @@ public final class RadioActivity extends Activity {
         }
         final int now=mapShown?shown.size():at;
         shown.add("Карта · заезд и площадки");
-        new android.app.AlertDialog.Builder(this).setTitle("Экран Radio Lab")
+        new android.app.AlertDialog.Builder(this).setTitle("Экран")
             .setSingleChoiceItems(shown.toArray(new String[0]),now,(d,w)->{if(w==pages.size())showMap(true);else pickPage(pages.get(w)[0],pages.get(w)[1]);d.dismiss();})
             .setNegativeButton("Закрыть",null).show();
     }
@@ -540,7 +541,6 @@ public final class RadioActivity extends Activity {
         panels[set]=page;
         getPreferences(0).edit().putInt(PANEL_KEYS[set],page).apply();
         page=shownPage();
-        graph.showCarriers(false);
         graph.showExpert(page,set);
         graphScroll.scrollTo(0,0);
         dots(set,page);
@@ -550,7 +550,6 @@ public final class RadioActivity extends Activity {
         radioPanel=page;
         getPreferences(0).edit().putInt("radioPanel",page).apply();
         page=GsmSwitch.fit(GsmSwitch.LTE,page,bare);
-        graph.showCarriers(page==-1);
         graph.showExpert(page,GsmSwitch.LTE);
         graphScroll.scrollTo(0,0);
         dots(GsmSwitch.LTE,page);
@@ -560,7 +559,7 @@ public final class RadioActivity extends Activity {
         String[] titles=GsmSwitch.titles(set);
         java.util.List<String> names=new java.util.ArrayList<>();
         dotPages.clear();
-        for(int i=GsmSwitch.first(set);i<titles.length;i++) {
+        for(int i=0;i<titles.length;i++) {
             if(!GsmSwitch.open(set,i,bare))continue;
             dotPages.add(i);names.add(GsmSwitch.title(set,i));
         }
@@ -575,7 +574,7 @@ public final class RadioActivity extends Activity {
         if (busyLog() || selected == null || !selected.isFile() ||
                 !selected.getName().matches("live-[0-9]+\\.jsonl") ||
                 (liveSession != null && liveSession.recording())) {
-            Toast.makeText(this, "Сначала завершите запись LTE в Radio Lab", Toast.LENGTH_LONG).show();
+            Toast.makeText(this, "Сначала завершите запись LTE в Радиолабе", Toast.LENGTH_LONG).show();
             return;
         }
         ReportProvider.choose(this,selected,false);
@@ -729,9 +728,11 @@ public final class RadioActivity extends Activity {
             if(network.set!=before)showPages();
         }
         map.update(snap,shownSim,androidRadio.place());
-        String station=map.station();
+        // An empty SIM: the line of the station says why there is nothing on the page.
+        boolean silent=snap.sims[shownSim].empty();
+        String station=silent?hint:map.station();
         stationLine.setVisibility(station==null?View.GONE:View.VISIBLE);
-        if(station!=null) { if(!station.contentEquals(stationLine.getText()))stationLine.setText(station);stationLine.setTextColor(map.found()?MapDraw.LINE:0xff8a93a0); }
+        if(station!=null) { if(!station.contentEquals(stationLine.getText()))stationLine.setText(station);stationLine.setTextColor(!silent&&map.found()?MapDraw.LINE:0xff8a93a0); }
         shownSnap=snap;shownHint=hint;shownSource=displaySource;
         if(!mapShown)graph.show(snap,hint,displaySource);
     }

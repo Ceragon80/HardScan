@@ -1,0 +1,10 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <!-- Laboratory flask with a radio wave in it; the neck is an antenna. -->
+    <path android:fillColor="#66FFFFFF" android:pathData="M42.5,63 C46,58.5 50,58.5 54,63 S62,67.5 65.5,63 L71.6,73.6 C72.7,75.6 71.5,79 69.3,79 H38.7 C36.5,79 35.3,75.6 36.4,73.6 Z"/>
+    <path android:strokeColor="#FFFFFFFF" android:strokeWidth="3.4" android:strokeLineCap="round" android:strokeLineJoin="round" android:pathData="M49,43 V51 L35.2,73.4 C33.4,76.6 35.4,79.5 38.8,79.5 H69.2 C72.6,79.5 74.6,76.6 72.8,73.4 L59,51 V43 M46,43 H62"/>
+    <path android:fillColor="#FFFFFFFF" android:pathData="M54,29.2 a3.3,3.3 0 1,0 0.01,0 Z"/>
+    <path android:strokeColor="#FFFFFFFF" android:strokeWidth="3" android:strokeLineCap="round" android:pathData="M47.6,27.6 A8.6,8.6 0 0,0 47.6,37.4 M60.4,27.6 A8.6,8.6 0 0,1 60.4,37.4"/>
+    <path android:strokeColor="#99FFFFFF" android:strokeWidth="3" android:strokeLineCap="round" android:pathData="M41.8,24 A14.6,14.6 0 0,0 41.8,41 M66.2,24 A14.6,14.6 0 0,1 66.2,41"/>
+    <path android:fillColor="#FFFFFFFF" android:pathData="M47.5,68.6 a2.1,2.1 0 1,0 0.01,0 Z M58.6,70.6 a1.6,1.6 0 1,0 0.01,0 Z"/>
+</vector>

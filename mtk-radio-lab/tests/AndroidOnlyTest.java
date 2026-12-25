@@ -42,6 +42,25 @@ public final class AndroidOnlyTest {
         return s;
     }
 
+    private static String page(RadioState.Snap s,int n) { Page p=new Page();ExpertLte.draw(p,s,null,0,n,320,1,640);return String.join("|",p.texts); }
+    /** What only the overview had is on the numbered pages now. */
+    private static void moved() {
+        RadioState.Snap s=snap(lte(false),gsm());s.androidOnly=false;s.gps="GPS 1.0, 2.0";
+        RadioState.Sim m=s.sims[0];
+        m.android=false;m.registration="001 01";m.registrationUntil=s.nowMs+1;
+        m.broadcast=java.util.Arrays.asList("001-01","001-02");m.broadcastUntil=s.nowMs+1;
+        m.bsr=new IcdScan.Bsr(s.nowMs,1,0,false,1<<22|5<<16);m.rlcUl="Новые 10 Б\nЗа 100 мс";
+        m.txDbm=7;m.handovers=3;m.releases=2;
+        if(s.metadata[0]!=null) { s.metadata[0].roam="роуминг";s.metadata[0].service="нет сети"; }
+        else { m.roam="роуминг";m.service="нет сети"; }
+        String c=page(s,8);
+        for(String v:new String[]{"001 01 (MIPC)","001 01, 001 02","роуминг","нет сети","GPS 1.0, 2.0"})check(c.contains(v),v+" in "+c);
+        check(page(s,7).contains("7 dBm"),"PHR power");
+        check(page(s,1).contains("3 / 2"),"handovers");
+        String t=page(s,9);
+        check(t.contains("1: 5 · короткий")&&t.contains("Новые 10 Б"),"BSR "+t);
+    }
+
     public static void main(String[] args) {
         for(int full=0;full<2;full++) {
             RadioState.Snap s=snap(lte(full==1),gsm());
@@ -73,9 +92,10 @@ public final class AndroidOnlyTest {
         check(all.texts.contains("APN")&&all.empty(),"the full page is as it was");
 
         check(GsmSwitch.fit(GsmSwitch.LTE,13,true)==0&&GsmSwitch.fit(GsmSwitch.LTE,13,false)==13,"hidden page");
-        check(GsmSwitch.fit(GsmSwitch.LTE,-1,true)==-2&&GsmSwitch.fit(GsmSwitch.LTE,-2,true)==-2,"overview");
+        check(GsmSwitch.fit(GsmSwitch.LTE,-1,true)==0&&GsmSwitch.fit(GsmSwitch.LTE,-2,false)==0,"a page of the old numbering");
         check(GsmSwitch.step(GsmSwitch.LTE,0,1,true)==7&&GsmSwitch.step(GsmSwitch.LTE,7,-1,true)==0&&GsmSwitch.step(GsmSwitch.LTE,9,1,true)==16&&GsmSwitch.step(GsmSwitch.LTE,16,1,true)==16,"swipe over hidden pages");
-        check(GsmSwitch.step(GsmSwitch.LTE,0,1,false)==1&&GsmSwitch.step(GsmSwitch.LTE,0,-1,false)==-1&&GsmSwitch.step(GsmSwitch.LTE,-2,-1,false)==-2&&GsmSwitch.step(GsmSwitch.LTE,0,-1,true)==-2&&GsmSwitch.step(GsmSwitch.GSM,0,-1,false)==0,"swipe with the modem");
+        check(GsmSwitch.step(GsmSwitch.LTE,0,1,false)==1&&GsmSwitch.step(GsmSwitch.LTE,0,-1,false)==0&&GsmSwitch.step(GsmSwitch.LTE,-1,1,true)==0&&GsmSwitch.step(GsmSwitch.GSM,0,-1,false)==0,"swipe with the modem");
+        moved();
         System.out.println("AndroidOnlyTest OK");
     }
 }

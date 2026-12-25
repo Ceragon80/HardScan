@@ -248,7 +248,7 @@ final class DriveLog {
             b.append("<Placemark><name>").append(xml(text(p,metric))).append("</name><styleUrl>#c").append(hex(c)).append("</styleUrl><description>")
                 .append(xml(describe(p))).append("</description><Point><coordinates>").append(String.format(Locale.ROOT,"%.6f,%.6f",p.lon,p.lat)).append("</coordinates></Point></Placemark>\n");
         }
-        w.write("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<kml xmlns=\"http://www.opengis.net/kml/2.2\"><Document><name>MTK Radio Lab · "+xml(TITLES[metric])+"</name>\n");
+        w.write("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<kml xmlns=\"http://www.opengis.net/kml/2.2\"><Document><name>Радиолаб · "+xml(TITLES[metric])+"</name>\n");
         for(int c:folders.keySet())w.write("<Style id=\"c"+hex(c)+"\"><IconStyle><color>"+abgr(c,255)+"</color><scale>0.6</scale><Icon><href>http://maps.google.com/mapfiles/kml/shapes/shaded_dot.png</href></Icon></IconStyle><LabelStyle><scale>0</scale></LabelStyle></Style>\n");
         w.write("<Style id=\"s\"><LineStyle><color>ffddc513</color><width>2</width></LineStyle><PolyStyle><color>66ddc513</color></PolyStyle></Style>\n");
         Map<Integer,String> legend=new HashMap<>();

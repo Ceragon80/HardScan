@@ -273,7 +273,7 @@ final class DriveReport {
 
     void xlsx(OutputStream out) throws IOException {
         List<Object[]> top=new ArrayList<>();
-        top.add(new Object[]{"Отчёт по заезду","MTK Radio Lab"});for(String[] r:summary())top.add(r);
+        top.add(new Object[]{"Отчёт по заезду","Радиолаб"});for(String[] r:summary())top.add(r);
         for(String n:notes)top.add(new Object[]{"Вывод",n});
         top.add(new Object[]{"Уровни","По точкам трека с GPS. Слабый: RSRP ниже −115, RSCP ниже −105, RxLev ниже −100 дБм"});
         top.add(new Object[]{"Процедуры","Сота — та, что была за секунду до конца процедуры. RRC Reconfiguration не входит. «Без ответа» — ответа нет в потоке модема"});

@@ -914,6 +914,9 @@ final class ExpertLte {
         String android=a!=null&&a.lte()&&a.earfcn>=0&&a.earfcn==s.earfcn&&a.pci>=0&&a.pci==s.pci?
             timed(val(a.ta!=null?a.ta:a.lastTa),a.ta!=null?a.taAt:a.lastTaAt):NA;
         row("Timing Advance · Android",android);
+        EmLteScan.Sample lost=snap==null?null:snap.unassignedEmTa;
+        if(lost!=null)row("EM MAC · SIM не определена",lost.ta+" · "+lost.earfcn+" / "+lost.pci);
+        if(valid(s.txDbm))row("Tx по PHR",s.txDbm+" dBm");
         cellTable();
         otherNetworks();
     }
@@ -1028,6 +1031,7 @@ final class ExpertLte {
                 row("Запрещённые сети",n.forbidden.isEmpty()?"нет":n.forbidden);
             }
         }
+        network();
         IcdNative.Radio r=s.icdRadio;
         if(r!=null&&r.tauPeriod>0)row("Период TAU (T3412)",r.tauPeriod%60==0?r.tauPeriod/60+" мин":r.tauPeriod+" с");
         int[] g=r==null?null:r.paging;
@@ -1035,6 +1039,23 @@ final class ExpertLte {
             row("Цикл пейджинга",g[1]*10+" мс · nB "+NB[g[2]]);
             row("Момент пейджинга","кадр "+g[3]+" из "+g[1]+", подкадр "+g[4]);
         }
+    }
+    /** Registration, roaming, the networks of SIB1 and the place; a row exists only with its value. */
+    private void network() {
+        String code=s.android?s.networkCode==null?null:s.networkCode+" (Android)"
+            :s.registration!=null&&now<=s.registrationUntil?s.registration+" (MIPC)":meta!=null&&meta.networkCode!=null?meta.networkCode+" (Android)":null;
+        if(code!=null)row("Регистрация",code);
+        RadioState.Sim phone=meta==null?s:meta;
+        if(phone.service!=null)row("Статус сети",phone.service);
+        if(phone.roam!=null)row("Роуминг",phone.roam);
+        if(phone.homeNetwork!=null)row("Домашняя / текущая сеть",phone.homeNetwork);
+        if(s.broadcast!=null&&!s.android&&now<=s.broadcastUntil) {
+            StringBuilder b=new StringBuilder();
+            for(Object v:s.broadcast)b.append(b.length()>0?", ":"").append(v.toString().replace('-',' '));
+            if(b.length()>0)row("PLMN соты · SIB1",b.toString());
+        }
+        if(s.extra!=null)note(s.extra);
+        if(snap!=null&&snap.gps!=null)row("Место",snap.gps);
     }
     /** How long the RRC timers really ran: the answer of the network, the handover, the search for a cell. */
     private void rrcTimers() {
@@ -1169,6 +1190,18 @@ final class ExpertLte {
         if(grant!=null&&grant.at>=s.displaySince&&now-grant.at<=RadioState.STREAM_TIMEOUT&&grant.granted>0)
             row("Гранты UL: использовано",timed(share(100.0*grant.used/grant.granted)+" из "+grant.granted+" Б",grant.at));
         if(grant!=null&&grant.pending>=0&&grant.at>=s.displaySince&&now-grant.at<=RadioState.STREAM_TIMEOUT)row("Очередь на передачу UL",timed(bytes(grant.pending),grant.at));
+        if(grant!=null&&grant.at>=s.displaySince&&now>=grant.at&&now-grant.at<=RadioState.STREAM_TIMEOUT) {
+            row("Грантов UL за 100 мс",timed(Integer.toString(grant.grants),grant.at));
+            row("BSR доп. / об. / пер. / отм.",timed(grant.paddingBsr+" / "+grant.normalBsr+" / "+grant.periodicBsr+" / "+grant.cancelledBsr,grant.at));
+        }
+        IcdScan.Bsr report=s.bsr;
+        if(report!=null&&report.at>=s.displaySince&&now>=report.at&&now-report.at<=RadioState.STREAM_TIMEOUT) {
+            StringBuilder groups=new StringBuilder();
+            for(int g=0;g<4;g++)if(report.type==0||report.lcg==g)groups.append(groups.length()>0?" · ":"").append(g).append(": ").append(report.index(g));
+            String v=timed(groups+" · "+report.label(),report.at);
+            row("Очередь UL (BSR), индекс LCG",v);p.observation("bsr_lcg",v,y-8*d);
+        }
+        if(s.rlcUl!=null)for(String line:s.rlcUl.split("\n"))row("RLC UL · SIM",line);
         for(int i:cols) {
             IcdNative.Cc c=icd(i);
             if(c!=null&&c.dlTbs!=RadioState.NONE&&c.dlAt>=s.displaySince)row("Размер блока DL, средний"+(i==0?"":" · SCell "+i),recent(bytes(c.dlTbs),c.dlAt));
@@ -1439,6 +1472,7 @@ final class ExpertLte {
             row("Доступы: успешно / всего",n[1]+" / "+n[0]);
             row("Преамбул отправлено / ответов RAR",n[2]+" / "+n[3]);
         }
+        if(!s.android&&s.earfcn>=0)row("Хэндоверов / освобождений за запись",s.handovers+" / "+s.releases);
         if(s.mobility==null||s.mobility.isEmpty())return;
         legend("Мобильность · успешно / попыток · накоплено модемом");
         for(java.util.Map.Entry<Integer,int[]> e:s.mobility.entrySet()) {

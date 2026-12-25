@@ -247,7 +247,7 @@ public final class UmtsTest {
                 w.pages(set);same(w.set,k,net[k]+" by hand "+set);
             }
         }
-        for(int set=0;set<GsmSwitch.SETS;set++)for(int page=GsmSwitch.first(set);page<GsmSwitch.titles(set).length;page++) {
+        for(int set=0;set<GsmSwitch.SETS;set++)for(int page=0;page<GsmSwitch.titles(set).length;page++) {
             check(!GsmSwitch.title(set,page).isEmpty(),"title");
             for(int way=-1;way<2;way+=2) { int to=GsmSwitch.step(set,page,way,true);check(to==page||GsmSwitch.open(set,to,true),"closed page"); }
         }

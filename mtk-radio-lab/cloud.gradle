@@ -13,6 +13,7 @@ android {
         manifest.srcFile 'AndroidManifest.xml'
         java.srcDirs = ['src']
         assets.srcDirs = ['assets']
+        res.srcDirs = ['res']
         jniLibs.srcDirs = ['lib']
     }
     packaging.jniLibs {

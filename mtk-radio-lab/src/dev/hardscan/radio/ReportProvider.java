@@ -101,7 +101,7 @@ public final class ReportProvider extends ContentProvider {
                 singles.getButton(-3).setOnClickListener(v->launch(a,new File[]{files[1]}));
                 return;
             }
-            try {a.startActivity(Intent.createChooser(send,"Передать файл Radio Lab"));}
+            try {a.startActivity(Intent.createChooser(send,"Передать файл Радиолаб"));}
             catch(ActivityNotFoundException | SecurityException failed){
                 Toast.makeText(a,"Нет приложения для отправки",Toast.LENGTH_LONG).show();
             }
