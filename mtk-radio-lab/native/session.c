@@ -517,7 +517,7 @@ static int atAsk(int fd,const char *command,int ms,char *out,size_t size){
 /* "at <slot> <MCCMNC of the SIM> <command>…": the answers go to stdout. Nothing is sent if another SIM answers. */
 static int atMode(int argc,char **argv){
     if(argc<5||strspn(argv[2],"01")!=1||argv[2][1]){puts("error=arguments");return 2;}
-    char before[128];static char reply[8192];
+    char before[128];static char reply[65536]; /* the list of all commands is long */
     simGet(before);
     int turned=strcmp(before[0]?before:"0",argv[2])!=0,started=0,rc=0,fd;
     if(turned)simSet(argv[2]);

@@ -280,10 +280,46 @@ final class LockPage {
     }
     private static String where(int[] c) { return c == null ? "" : ModemLock.cellNow(c[0], c[1], c[2], c[3]); }
 
-    private List<ModemLock.Reply> exchange(int sim, String operator, String[] error, String... commands) throws java.io.IOException {
+    /** All the reading commands of ModemProbe on this SIM; the answers to the screen and to Download. */
+    private void probe() {
+        if (busy) return;
+        busy = true; said = "Опрашиваю модем…"; draw();
+        int sim = slot;
+        String operator = operator(sim), place = now;
+        new Thread(() -> {
+            String text, where;
+            try {
+                if (operator == null) throw new java.io.IOException("SIM " + (sim + 1) + " не найдена или нет разрешения «Телефон»");
+                String got = ModemProbe.run(part -> ModemFilter.su(command(sim, operator, part.toArray(new String[0])), 110, 200000),
+                    (done, all) -> tell("Опрашиваю модем: " + done + " из " + all + ". Блокировки и настройки не меняются"));
+                text = "SIM " + (sim + 1) + " · " + place + "\n" + got;
+                String name = "modem-probe-" + System.currentTimeMillis() + "-sim" + (sim + 1) + ".txt";
+                java.io.File file = new java.io.File(activity.getCacheDir(), name);
+                try (java.io.Writer w = new java.io.OutputStreamWriter(new java.io.FileOutputStream(file), java.nio.charset.StandardCharsets.UTF_8)) { w.write(text); }
+                where = ModemFilter.su("cp '" + file.getAbsolutePath() + "' /sdcard/Download/" + name + " && echo saved", 20, 2000).contains("saved") ? "Сохранено: Download/" + name : "Файл не сохранён, скопируйте текст";
+                file.delete();
+            } catch (Exception e) { text = null; where = "Опрос модема: " + e.getMessage(); }
+            String shown = text, line = where;
+            activity.runOnUiThread(() -> {
+                busy = false; said = line;
+                if (!dialog.isShowing()) return;
+                draw();
+                if (shown == null) return;
+                AlertDialog d = new AlertDialog.Builder(activity).setTitle("Ответы модема").setMessage(line + "\n\n" + shown).setPositiveButton("Закрыть", null).show();
+                TextView m = d.findViewById(android.R.id.message);
+                if (m != null) { m.setTextIsSelectable(true); m.setTextSize(12); }
+            });
+        }, "modem-probe").start();
+    }
+
+    private String command(int sim, String operator, String... commands) {
         StringBuilder c = new StringBuilder("exec '").append(activity.getApplicationInfo().nativeLibraryDir).append("/libmtkcapture.so' at ").append(sim).append(' ').append(operator);
         for (String s : commands) c.append(" '").append(s).append('\'');
-        String out = ModemFilter.su(c.toString(), 75, 16384);
+        return c.toString();
+    }
+
+    private List<ModemLock.Reply> exchange(int sim, String operator, String[] error, String... commands) throws java.io.IOException {
+        String out = ModemFilter.su(command(sim, operator, commands), 75, 16384);
         note("SIM" + (sim + 1) + "\n" + out);
         return ModemLock.replies(out, error);
     }
@@ -417,6 +453,7 @@ final class LockPage {
             return ModemLock.free(ModemLock.kept(prefs.getString("before" + slot, null)), now);
         }, "")));
         row(3, chip("Обновить", false, v -> send()), chip("Журнал команд", false, v -> history()), chip("Команды других программ", false, v -> spy()));
+        row(1, chip("Опрос модема: только чтение, ответы в файл", false, v -> probe()));
         row(1, chip("Закрыть", false, v -> dialog.dismiss()));
     }
 
