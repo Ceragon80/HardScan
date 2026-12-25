@@ -453,7 +453,7 @@ final class LockPage {
     private void heard() {
         if (heardBox == null || busy) return;
         heardBox.removeAllViews();
-        List<ModemLock.Heard> all = ModemLock.heard(RadioState.latest, slot, told, System.currentTimeMillis());
+        List<ModemLock.Heard> all = ModemLock.heard(RadioState.latest, slot, told, android.os.SystemClock.elapsedRealtime());
         TextView t = new TextView(activity);
         t.setText(all.isEmpty() ? "Пока не слышно ни одной" : "Нажмите на соту, чтобы заблокировать"
             + (prefs.getString("active" + slot, "").isEmpty() ? "" : ". При блокировке видно не всё: для полного списка снимите её"));
