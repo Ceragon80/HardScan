@@ -1093,7 +1093,6 @@ final class ExpertLte {
         }
         if(r.service!=null) {
             int[] v=r.service;
-            row("Голос в LTE, настройка",new String[]{"только 2G/3G (CS)","лучше 2G/3G, затем VoLTE","лучше VoLTE, затем 2G/3G","только VoLTE"}[v[3]]);
             row("Режим телефона",new String[]{"PS mode 2","CS/PS mode 1","CS/PS mode 2","PS mode 1","—"}[v[0]]+(v[2]==0?" · голос важнее":" · данные важнее"));
             row("SMS",v[1]==1?"через IMS":"через сигнализацию (NAS)");
             row("5G в SIB2, по модему",v[4]==1?"сота обещает":"признака нет");
@@ -1373,6 +1372,7 @@ final class ExpertLte {
     static float faults(GraphPainter p,RadioState.Snap snap,int slot,float w,float d,float y) { return FaultLog.draw(p,snap==null?null:snap.faults.get(slot),w,d,y); }
     static float flow(GraphPainter p,RadioState.Snap snap,int slot,float w,float d,float y) {
         if(snap!=null)y=NrCheck.draw(p,snap.nrCheck[slot],w,d,y);
+        if(snap!=null&&snap.expertEvents!=null)y=CallPath.draw(p,snap.expertEvents.fallback[slot],w,d,y);
         return SignalFlow.draw(p,snap==null||snap.expertEvents==null?null:snap.expertEvents.flow(slot),w,d,y);
     }
     private void legendAt(String text,float at) { text(text,8*d,at,10,false,DIM,GraphPainter.LEFT,w-16*d); }

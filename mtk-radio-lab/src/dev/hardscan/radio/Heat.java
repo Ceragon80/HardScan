@@ -53,7 +53,7 @@ final class Heat {
         if(s.contains("cpu"))return CPU;
         if(s.contains("gpu"))return GPU;
         if(s.matches("md\\d.*|.*modem.*|mdm.*"))return MODEM;
-        if(s.matches(".*(lte|nr|rf)_?pa.*|.*(^|[_-])pa([_-]|\\d|$).*"))return AMPLIFIER;
+        if(s.matches(".*(lte|nr|md|rf)_?pa.*|.*(^|[_-])pa([_-]|\\d|$).*"))return AMPLIFIER;
         if(s.matches(".*(skin|shell|board|quiet).*|ap_ntc.*"))return CASE;
         return -1;
     }

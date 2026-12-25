@@ -23,8 +23,8 @@ public final class HeatTest {
     public static void main(String[] args) {
         check(Heat.zone("cpu-big-core0 61234").celsius==61.234&&Heat.zone("battery 31").celsius==31,"units");
         for(String bad:new String[]{"","x","x ","tsx -274000","idle 0","x 9999999","x y"})check(Heat.zone(bad)==null,"broken: "+bad);
-        String[] names={"cpu-big-core0","gpu1","md2","nrpa_ntc","ap_ntc","battery","apu","pmic6363_vio18","ltepa_ntc","soc_max"};
-        int[] kinds={0,1,2,3,4,-1,-1,-1,3,-1};
+        String[] names={"cpu-big-core0","gpu1","md2","nrpa_ntc","ap_ntc","battery","apu","pmic6363_vio18","ltepa_ntc","soc_max","mtktsbtsnrpa","mtktsbtsmdpa","quiet_therm","md1","cpu-dsu2","pmic6368-vpa"};
+        int[] kinds={0,1,2,3,4,-1,-1,-1,3,-1,3,3,4,2,0,-1};
         for(int i=0;i<names.length;i++)check(Heat.kind(names[i])==kinds[i],names[i]+" "+Heat.kind(names[i]));
 
         Heat.reset();

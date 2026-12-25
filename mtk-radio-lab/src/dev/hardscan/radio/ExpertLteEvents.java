@@ -15,6 +15,8 @@ final class ExpertLteEvents {
     private final String[][][] sessions = new String[2][3][7];
     private final List<List<LteSignal>> signaling;
     private final SignalFlow.View[] flow = new SignalFlow.View[2];
+    /** Calls that left LTE, newest first. */
+    @SuppressWarnings("unchecked") final List<CallPath.Call>[] fallback = new List[2];
     private final List<List<LteEvents.Event>> events;
     /** VoLTE page: see volte(). */
     private final String[][] volte=new String[2][17];
@@ -35,7 +37,7 @@ final class ExpertLteEvents {
         ulPorts=cells==null?0:cells.ota.expertUlPorts();
         since=cells==null?0:cells.icd.screenSince;
         for(int slot=0;slot<2&&cells!=null;slot++) { mac[slot]=cells.em.mac(slot);counters[slot]=cells.counters.sim(slot).copy(); }
-        if (cells != null) for (int i = 0; i < 2; i++) flow[i] = cells.ota.flow.view(i);
+        if (cells != null) for (int i = 0; i < 2; i++) { flow[i] = cells.ota.flow.view(i); fallback[i] = cells.calls.view(i); }
         signaling = cells==null ? java.util.Arrays.asList(Collections.emptyList(), Collections.emptyList())
             : java.util.Arrays.asList(Collections.unmodifiableList(cells.ota.expertSignal(0)),
             Collections.unmodifiableList(cells.ota.expertSignal(1)));

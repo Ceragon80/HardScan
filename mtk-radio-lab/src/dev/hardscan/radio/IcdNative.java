@@ -121,7 +121,7 @@ final class IcdNative {
         /** Receive paths of a carrier, 0x701a: RSRP, RSSI, SINR and RSRQ of Rx0 … Rx3, dB; NONE = path is off. */
         final int[][][] paths = new int[3][][];
         final long[] pathsAt = new long[3];
-        /** 0x770f: UE mode, SMS, usage, voice, SIB2 offers 5G, 5G leg connected. */
+        /** 0x770f: UE mode, SMS, usage, voice (reads «IMS only» on a phone that goes to 2G for its calls: not shown), SIB2 offers 5G, 5G leg connected. */
         int[] service;
         /** 0x7619: report of overheating asked for and sent, LTE, then NSA. */
         int[] overheating;
@@ -291,6 +291,11 @@ final class IcdNative {
             case 0x7106: if (v == 1 && n >= 4) near3g(slot, body, end, nowMs); break;
             case 0x7109: if (v == 2 && n >= 820) near5g(slot, b, nowMs); break;
             case 0x701a: if (v == 1 && n >= 36) paths(slot, b, nowMs); break;
+            case 0x770a: if (v == 1 && n >= 154 && calls != null) {
+                // Bytes 4–84 hold the number of the other side: they are never read.
+                int domain = rec[b + 87] & 255, tried = rec[b + 91] & 255;
+                calls.domain(slot, domain, tried, u16(b + 113));
+            } break;
             case 0x770f: if (v == 1 && n >= 10) service(slot, b, nowMs); break;
             case 0x7619: if (v == 1 && n >= 5) {
                 int[] o = new int[4];
@@ -501,6 +506,7 @@ final class IcdNative {
 
     /** For the list of events; null in tests of the records alone. */
     LteEvents events;
+    CallPath calls;
     /** SIM that asked for a connection last, by the modem's clock. */
     private int connecting = -1, victim = -1;
     private long connectingMs, takenFrom;

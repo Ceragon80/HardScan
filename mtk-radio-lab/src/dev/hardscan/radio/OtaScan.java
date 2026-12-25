@@ -31,7 +31,15 @@ final class OtaScan {
     final SignalFlow flow = new SignalFlow();
     /** Clock of the modem before the message, −1 without it. */
     long tick = -1;
-    private void flow(int slot, String net, String name, String cause, long nowMs) { flow.message(slot, net, name, tick >= 0 ? tick / IcdScan.TICKS_PER_MS : nowMs, cause, nowMs); }
+    CallPath calls;
+    private String flowExtra;
+    private void flow(int slot, String net, String name, String cause, long nowMs) {
+        double ms = tick >= 0 ? tick / IcdScan.TICKS_PER_MS : nowMs;
+        flow.message(slot, net, name, ms, cause, nowMs);
+        // The answer to the wish to leave LTE comes in another layer.
+        if (net.equals("4G") && (name.equals("RRC Connection Release") || name.equals("Mobility From EUTRA Command"))) flow.message(slot, "EPS", "CS Fallback", ms, null, nowMs);
+        if (calls != null && slot >= 0 && slot < 2) calls.message(slot, net, name, flowExtra, ms, nowMs);
+    }
     @SuppressWarnings("unchecked")
     private final ArrayDeque<LteSignal>[] expertGsmSignal = new ArrayDeque[]{new ArrayDeque<>(), new ArrayDeque<>()};
     @SuppressWarnings("unchecked")
@@ -511,6 +519,7 @@ final class OtaScan {
         if (cause != null) { extra += ",\"cause\":\"" + cause + "\""; eventText = name + ": " + cause; }
         if (eventText != null && events != null) events.add(nowMs, slot, eventText);
         if (events != null && (lte && expertRrcModule(module) || type == 0x321 && expertNasModule(module))) events.lte.message(nowMs, slot, name, cause);
+        flowExtra = extra;
         if (lte && expertRrcModule(module)) {
             flow(slot, "4G", name, cause != null ? cause : eventText, nowMs);
             // The network answers a Service Request with bearers, not with a message of its own.
@@ -832,6 +841,7 @@ final class OtaScan {
 
     void flush(Writer out, String prefix) throws IOException {
         pending.append(flow.journal());
+        if (calls != null) pending.append(calls.journal());
         if (pending.length() == 0) return;
         out.write(pending.toString().replace("%SRC%", prefix));
         pending.setLength(0);

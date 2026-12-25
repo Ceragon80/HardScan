@@ -133,12 +133,19 @@ final class MipcScan {
         return n + " (" + plmn + ")";
     }
 
+    CallPath calls;
+
+    /** LTE, LTE with CA, LTE with a 5G leg. */
+    static boolean lte(int act) { return act == 0x1000 || act == 0x2000 || act == 0x4000; }
+
     /** Access technology bits of MIPC (as in SIGNAL "act"): 1/2/4 GSM, GPRS, EDGE; 8.. UMTS family; 0x1000 LTE. */
     static String act(int a) {
         if (a == 0x1000) return "LTE";
         // 0x2000: reported for an LTE cell (same TAC and ECI as the earlier LTE report), probably LTE with CA.
         if (a == 0x2000) return "LTE-CA?";
-        if (a > 0x2000) return "NR?" + a;
+        // 0x4000: TAC and ECI of the anchor, and it comes with the 5G leg.
+        if (a == 0x4000) return "LTE+5G";
+        if (a > 0x4000) return "NR?" + a;
         if (a >= 8) return "HSPA";
         if (a >= 4) return "UMTS";
         if (a >= 1) return a == 1 ? "GSM" : a == 2 ? "GPRS" : "2G";
@@ -176,7 +183,7 @@ final class MipcScan {
         StringBuilder row = new StringBuilder("{\"source\":\"%SRC%.mipc_registration\",\"sim\":").append(slot + 1)
             .append(",\"msg\":\"MIPC_NW_GET_REGISTER_STATE_CNF\",\"state\":").append(state).append(",\"act\":").append(act)
             .append(",\"rat\":\"").append(a).append("\",\"plmn\":\"").append(plmn).append('"');
-        boolean lte = act == 0x1000 || act == 0x2000;
+        boolean lte = lte(act);
         if (lac > 0 && lac != 0xffffffffL) row.append(lte ? ",\"tac\":" : ",\"lac\":").append(lac);
         if (cid > 0 && cid != 0xffffffffL) row.append(lte ? ",\"eci\":" : ",\"cid\":").append(cid);
         regText[slot] = String.format(Locale.ROOT, "%s %s %s %d %s %d", a, operator(plmn), lte ? "TAC" : "LAC", lac, lte ? "ECI" : "CID", cid);
@@ -196,7 +203,7 @@ final class MipcScan {
             if (cur.lte && cur.gsmMs < 0 && tick >= cur.startTick && cur.startTick >= 0) cur.gsmMs = Math.round((tick - cur.startTick) / 15.625);
         }
         // Back on LTE after a CSFB call: time from the call's end in modem ms.
-        if ((act == 0x1000 || act == 0x2000) && lastCsfbEnd[slot] >= 0 && tick >= lastCsfbEnd[slot]) {
+        if (lte(act) && lastCsfbEnd[slot] >= 0 && tick >= lastCsfbEnd[slot]) {
             long back = Math.round((tick - lastCsfbEnd[slot]) / 15.625);
             if (back < 60000) {
                 pending.append("{\"source\":\"%SRC%.csfb_return\",\"sim\":").append(slot + 1).append(",\"lteAfterCallEndMs\":").append(back)
@@ -241,6 +248,7 @@ final class MipcScan {
         if (!since.isEmpty()) pending.append(",\"sinceStartMs\":").append(since);
         pending.append(",\"elapsedMs\":").append(nowMs).append("}\n");
         callTrack(slot, event, mode, cause, nowMs);
+        if (calls != null && slot >= 0 && slot < 2) calls.call(slot, event, cause, tick >= 0 ? tick / 15.625 : nowMs, nowMs);
         callText[slot] = (mode >= 0 ? callMode(mode) + " · " : "") + name + (cause > 0 ? " (причина " + cause + ")" : "") + (since.isEmpty() ? "" : ", " + since + " мс от начала");
         callMs[slot] = nowMs;
         if (event == 0x85 || event == 0x81) callStart[slot] = -1;
@@ -253,7 +261,7 @@ final class MipcScan {
             c.incoming = event == 0;
             c.startTick = tick;
             c.net = gsm(regAct[slot]) ? 2 : umts(regAct[slot]) ? 3 : 0;
-            c.lte = regAct[slot] == 0x1000 || regAct[slot] == 0x2000;
+            c.lte = lte(regAct[slot]);
             // Incoming call: time from the RRC setup for paging in LTE (ICD 0x1d809 cause 0x0c) to the call setup.
             if (c.incoming && paging[slot] >= 0 && tick >= paging[slot] && tick - paging[slot] < 15 * 15625)
                 c.pagingMs = Math.round((tick - paging[slot]) / 15.625);

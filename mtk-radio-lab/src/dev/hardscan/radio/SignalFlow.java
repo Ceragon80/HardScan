@@ -30,6 +30,7 @@ final class SignalFlow {
         new Kind("EPS","Attach",16000,"Attach Request","Attach Accept","Attach Reject"),
         new Kind("EPS","TAU",16000,"TAU Request","TAU Accept","TAU Reject"),
         new Kind("EPS","Service Request",6000,"Service Request","Radio Bearers","Service Reject"),
+        new Kind("EPS","CSFB",12000,"Extended Service Request","CS Fallback","Service Reject"),
         new Kind("EPS","Authentication",7000,"Authentication Request","Authentication Response","Authentication Failure|Authentication Reject"),
         new Kind("EPS","Security Mode (NAS)",7000,"Security Mode Command","Security Mode Complete","Security Mode Reject"),
         new Kind("EPS","PDN Connectivity",9000,"PDN Connectivity Request","Activate Default EPS Bearer Request","PDN Connectivity Reject"),

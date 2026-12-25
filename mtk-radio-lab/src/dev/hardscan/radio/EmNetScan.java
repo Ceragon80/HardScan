@@ -81,6 +81,8 @@ final class EmNetScan {
         }
         return t.toString();
     }
+    /** Does the network of this SIM let it speak over LTE? null = not told. */
+    synchronized Boolean voice(int slot) { return net[slot].voice; }
     private void ims(int slot,long now) {
         int voice=u8(66),emergency=u8(69),state=u8(70),rat=u8(71);
         if(voice>1||emergency>1)return;

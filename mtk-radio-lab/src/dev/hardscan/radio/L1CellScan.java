@@ -62,9 +62,13 @@ final class L1CellScan {
     { ota.gsmIdle = gsmIdle; gsm.calls = ota::gsmCall; gsmIdle.llc = ota.gsmAccess; }
     final NrCheck nrCheck = new NrCheck(events);
     { ota.nrCheck = nrCheck; }
+    /** Calls that left LTE. */
+    final CallPath calls = new CallPath();
+    { ota.calls = mipc.calls = calls; calls.leg = (slot, now) -> icdNative.nr.view(slot, now).active || mipc.registeredAct(slot) == 0x4000; icdNative.calls = calls; }
     final RatTransitions rat = new RatTransitions(events);
     final SipScan sip = new SipScan(events);
     final EmNetScan emNet = new EmNetScan(icdNative);
+    { calls.allowed = emNet::voice; }
     final EmVolteScan emVolte = new EmVolteScan(events);
     final ModemCounters counters = new ModemCounters();
     private final Map<Long, Cell> cells = new HashMap<>();
