@@ -8,8 +8,8 @@ final class ExpertLte {
     static final String NA="n/a";
     static final String[] TITLES={"LTE Cell Graphing","LTE RACH Analysis","EUTRA Sessions","LTE MIMO",
         "LTE CA Matrix UL","LTE MIMO Spatial","LTE CA Matrix DL","LTE Cell Table",
-        "LTE Cell Configurations","LTE Data Metrics","LTE Dedicated Mode","Signaling","Events","VxLTE Analysis","Signaling Analysis","Failure Analysis"};
-    static final String[] KEYS={"graph","rach","sessions","mimo","ca_ul","spatial","ca_dl","cells","config","data","dedicated","signaling","events","volte","flow","faults"};
+        "LTE Cell Configurations","LTE Data Metrics","LTE Dedicated Mode","Signaling","Events","VxLTE Analysis","Signaling Analysis","Failure Analysis",Heat.TITLE};
+    static final String[] KEYS={"graph","rach","sessions","mimo","ca_ul","spatial","ca_dl","cells","config","data","dedicated","signaling","events","volte","flow","faults",Heat.KEY};
     static final int BG=0xff131313, CARD=0xff414141, DIM=0xff9a9a9a, TEXT=0xffe1e1e1, GRID=0xff343434;
     private static final int BLUE=0xff249dcc, RED=0xffe34d51, AMBER=0xffffbc41, VIOLET=0xffab6cd0, GREEN=0xff88b324;
     private final GraphPainter p;
@@ -25,7 +25,7 @@ final class ExpertLte {
     private final boolean bare;
     private float y;
     /** The pages Android has something for. */
-    static final int[] ANDROID={0,7,8,9};
+    static final int[] ANDROID={0,7,8,9,16};
 
     static float draw(GraphPainter p,RadioState.Snap snap,OverviewHistory history,int slot,int page,float width,float density) {
         return draw(p,snap,history,slot,page,width,density,0);
@@ -82,6 +82,7 @@ final class ExpertLte {
             case 13: volte(); break;
             case 14: y=flow(p,snap,slot,w,d,y); break;
             case 15: y=faults(p,snap,slot,w,d,y); break;
+            case 16: y=Heat.draw(p,snap,slot,w,d,screen,y); break;
             default: throw new IllegalArgumentException("page");
         }
         return y+14*d;
@@ -933,6 +934,7 @@ final class ExpertLte {
     /** For the pages of a 5G leg: the LTE cells, the matrix and the sessions of its anchor; they return the new y. */
     static float anchorCells(GraphPainter p,RadioState.Snap snap,OverviewHistory history,int slot,float w,float d,float y) { ExpertLte e=new ExpertLte(p,snap,history,slot,w,d);e.y=y;e.cellTable();return e.y; }
     static float anchorMatrix(GraphPainter p,RadioState.Snap snap,OverviewHistory history,int slot,float w,float d,float y) { ExpertLte e=new ExpertLte(p,snap,history,slot,w,d);e.y=y;e.matrix(false);return e.y; }
+    static float anchorVoice(GraphPainter p,RadioState.Snap snap,OverviewHistory history,int slot,float w,float d,float screen,float y) { ExpertLte e=new ExpertLte(p,snap,history,slot,w,d);e.screen=screen;e.y=y;e.volte();return e.y; }
     static float anchorSessions(GraphPainter p,RadioState.Snap snap,OverviewHistory history,int slot,float w,float d,float y) { ExpertLte e=new ExpertLte(p,snap,history,slot,w,d);e.y=y;e.sessions();return e.y; }
     /** The anchor in the words of the matrix. */
     static final class Anchor { String plmn,tac,cellId,band,cell,width,sinr,rsrp,bler,blerUl,mimo,rank,rb,mcs,cqi,mod,phy,mac,macUl,use64,use256,enb;double dl=-1,ul=-1;int layers=RadioState.NONE; }

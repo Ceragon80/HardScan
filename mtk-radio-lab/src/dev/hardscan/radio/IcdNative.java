@@ -80,7 +80,7 @@ final class IcdNative {
         long handoverAt;
         private long handoverFrom;
         /** Antenna the phone transmits with, from 1, and the levels it compares, dBm. */
-        int txAntenna = NONE;
+        int txAntenna = NONE, txMoves;
         int[] txLevels;
         long txAt;
         /** Algorithms of SRB1; header compression by EPS bearer: 0 off, 1 both ways, 2 uplink only, and its first profile. */
@@ -1001,6 +1001,7 @@ final class IcdNative {
             any |= level[i] != NONE;
         }
         Radio x = radio[slot];
+        if (x.txAntenna != NONE && x.txAntenna != at) x.txMoves++;
         x.txAntenna = at;
         x.txAt = nowMs;
         x.txLevels = any ? level : null;

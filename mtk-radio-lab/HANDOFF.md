@@ -5,6 +5,10 @@
 Версия 1.99: [источники и поля LTE RACH](docs/lte-199-rach.md).
 Версия 1.98: [RB, PMI0 и раздельный RSRQ](docs/lte-198.md).
 
+## 2.83 · Антенны и температура
+
+`Heat` / `HeatReader`, источники и что проверить по первой записи: [docs/heat-283.md](docs/heat-283.md). **Дальше:** имена `zones` из журнала `android.thermal`; вызов VoLTE при 5G NSA.
+
 ## 2.82 · Сверка 5G под нагрузкой
 
 `RadioState.split` отделяет LTE от 5G (`Sim.lteMbps`; `dlMbps` при NSA — сумма), `NrNative.use` считает занятость полосы, `NrDetail` отбрасывает старые буферы 0x90d9. Числа сверки: [docs/nr-detail-281.md](docs/nr-detail-281.md). **Дальше:** запись SA, n78, агрегации 5G.

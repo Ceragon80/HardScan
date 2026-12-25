@@ -1,0 +1,211 @@
+package dev.hardscan.radio;
+
+import java.util.*;
+
+/**
+ * Temperatures of the phone and its antennas, one page for every network. The processor comes from the thermal zones of
+ * the kernel (root), the radio part from the modem, the battery and the throttling from Android. The zones are told
+ * apart by their names alone, so all of them are listed too.
+ */
+final class Heat {
+    static final String TITLE="Antennas & Temperature",KEY="heat";
+    static final int CPU=0,GPU=1,MODEM=2,AMPLIFIER=3,CASE=4,KINDS=5;
+    private static final int NONE=RadioState.NONE,PERIOD=3000,OLD=15000,KEEP=300000;
+    private static final String[] THROTTLE={"нет","лёгкое","умеренное","сильное","критическое","аварийное","выключение"};
+    private static final String[] NAMES={"Процессор","Графика","Модем (чип)","Усилители","Плата / корпус"};
+
+    static final class Zone {
+        final String name;final double celsius;
+        Zone(String name,double celsius) { this.name=name;this.celsius=celsius; }
+    }
+    static final class View {
+        long nowMs;
+        /** Hottest zone of each kind; NaN when there is none. */
+        final double[] top=new double[KINDS];
+        /** Radio part by the modem: LTE and 5G, with the time of the reading. */
+        final int[] rf={NONE,NONE};final long[] rfAt=new long[2];
+        double battery=Double.NaN,cpuMost=Double.NaN;
+        int throttle=-1,rfMost=NONE;
+        List<Zone> zones=Collections.emptyList();
+        /** Processor, radio part of LTE and of 5G, battery. */
+        final List<RadioState.Point> history=new ArrayList<>();
+        View() { Arrays.fill(top,Double.NaN); }
+        boolean fresh(int i) { return rf[i]!=NONE&&nowMs-rfAt[i]<=OLD; }
+    }
+
+    private static List<Zone> zones=Collections.emptyList();
+    private static long zonesAt=-1,phoneAt=-1,pointAt=-1;
+    private static double battery=Double.NaN,cpuMost=Double.NaN;
+    private static int throttle=-1,rfMost=NONE;
+    private static final int[] rf={NONE,NONE};
+    private static final long[] rfAt=new long[2];
+    private static final List<RadioState.Point> points=new ArrayList<>();
+    private Heat() {}
+
+    static synchronized void reset() {
+        zones=Collections.emptyList();zonesAt=phoneAt=pointAt=-1;battery=cpuMost=Double.NaN;throttle=-1;rfMost=NONE;
+        Arrays.fill(rf,NONE);points.clear();
+    }
+
+    /** −1 for a zone of another part. */
+    static int kind(String name) {
+        String s=name.toLowerCase(Locale.ROOT);
+        if(s.contains("cpu"))return CPU;
+        if(s.contains("gpu"))return GPU;
+        if(s.matches("md\\d.*|.*modem.*|mdm.*"))return MODEM;
+        if(s.matches(".*(lte|nr|rf)_?pa.*|.*(^|[_-])pa([_-]|\\d|$).*"))return AMPLIFIER;
+        if(s.matches(".*(skin|shell|board|quiet).*|ap_ntc.*"))return CASE;
+        return -1;
+    }
+    /** "name value": thousandths of a degree, or whole degrees in some drivers. Null for an idle or broken sensor. */
+    static Zone zone(String line) {
+        int cut=line.lastIndexOf(' ');
+        if(cut<=0||!line.substring(cut+1).matches("-?\\d{1,7}"))return null;
+        int raw=Integer.parseInt(line.substring(cut+1));
+        double v=Math.abs(raw)>=1000?raw/1000.:raw;
+        return raw==0||v< -30||v>150?null:new Zone(line.substring(0,cut).trim(),v);
+    }
+    static double top(List<Zone> all,int kind) {
+        double v=Double.NaN;
+        for(Zone z:all)if(kind(z.name)==kind&&!(z.celsius<=v))v=z.celsius;
+        return v;
+    }
+
+    static synchronized void zones(List<Zone> all,long now) {
+        zones=all;zonesAt=now;
+        double cpu=top(all,CPU);
+        if(!Double.isNaN(cpu)&&!(cpu<=cpuMost))cpuMost=cpu;
+        point(now);
+    }
+    static synchronized void radio(int which,int celsius,long at) {
+        if(celsius==NONE||at<rfAt[which]&&rfAt[which]-at<KEEP)return;
+        rf[which]=celsius;rfAt[which]=at;
+        if(rfMost==NONE||celsius>rfMost)rfMost=celsius;
+        point(at);
+    }
+    static synchronized void phone(double celsius,int status,long now) { battery=celsius;throttle=status;phoneAt=now;point(now); }
+
+    private static double cpu(long now) { return zonesAt>=0&&Math.abs(now-zonesAt)<=OLD?top(zones,CPU):Double.NaN; }
+    private static void point(long now) {
+        if(now<pointAt)points.clear();
+        else if(pointAt>=0&&now-pointAt<PERIOD)return;
+        pointAt=now;
+        RadioState.Point p=new RadioState.Point();
+        p.ms=now;p.leg[0]=cpu(now);
+        for(int i=0;i<2;i++)if(rf[i]!=NONE&&now-rfAt[i]<=OLD)p.leg[1+i]=rf[i];
+        if(phoneAt>=0&&now-phoneAt<=OLD)p.leg[3]=battery;
+        points.add(p);
+        while(points.size()>1&&now-points.get(0).ms>KEEP)points.remove(0);
+    }
+
+    static synchronized View view(long now) {
+        View v=new View();
+        v.nowMs=now;
+        if(zonesAt>=0&&now-zonesAt<=OLD) { v.zones=zones;for(int i=0;i<KINDS;i++)v.top[i]=top(zones,i); }
+        for(int i=0;i<2;i++)if(rf[i]!=NONE&&now-rfAt[i]<=KEEP) { v.rf[i]=rf[i];v.rfAt[i]=rfAt[i]; }
+        if(phoneAt>=0&&now-phoneAt<=OLD) { v.battery=battery;v.throttle=throttle; }
+        v.cpuMost=cpuMost;v.rfMost=rfMost;v.history.addAll(points);
+        return v;
+    }
+
+    // ---------- drawing ----------
+    /** Limits only of the colours, they are not limits of the maker. */
+    private static final int[] WARM_CHIP={65,80,95},WARM_RF={55,70,85},WARM_BODY={40,45,50};
+    private static int color(double v,int[] at) { return v<at[0]?ExpertLte.GOOD:v<at[1]?ExpertLte.FAIR:v<at[2]?ExpertLte.WEAK:ExpertLte.BAD; }
+    private static String degrees(double v) { return Math.round(v)+" °C"; }
+
+    private static float title(GraphPainter p,String name,float w,float d,float y) {
+        ExpertLte.text(p,d,name,w/2,y+24*d,17,false,ExpertLte.TEXT,GraphPainter.CENTER,w-12*d);
+        return y+32*d;
+    }
+    private static float bar(GraphPainter p,String name,double part,String value,int color,float w,float d,float y) {
+        ExpertLte.text(p,d,name,8*d,y+16*d,13,false,ExpertLte.DIM,GraphPainter.LEFT,.36f*w-12*d);
+        ExpertLte.bar(p,d,.37f*w,y+3*d,.36f*w,17*d,(float)Math.max(0,Math.min(1,part)),color);
+        ExpertLte.text(p,d,value,w-8*d,y+16*d,14,false,ExpertLte.TEXT,GraphPainter.RIGHT,.25f*w);
+        return y+25*d;
+    }
+    private static float heat(GraphPainter p,String name,double v,String note,int[] warm,float w,float d,float y) {
+        return Double.isNaN(v)?y:bar(p,name,(v-20)/80,degrees(v)+note,color(v,warm),w,d,y);
+    }
+    private static float line(GraphPainter p,String name,String value,int color,float w,float d,float y) {
+        ExpertLte.text(p,d,name,8*d,y+15*d,13,false,ExpertLte.DIM,GraphPainter.LEFT,.55f*w);
+        ExpertLte.text(p,d,value,w-8*d,y+15*d,14,false,color,GraphPainter.RIGHT,.4f*w);
+        return y+22*d;
+    }
+    private static float antenna(GraphPainter p,String name,int rsrp,boolean sends,String power,float w,float d,float y) {
+        return bar(p,name+(sends?" · Tx":""),(rsrp+130)/70.,rsrp+" dBm"+power,rsrp>=-90?ExpertLte.GOOD:rsrp>=-100?ExpertLte.FAIR:rsrp>=-110?ExpertLte.WEAK:ExpertLte.BAD,w,d,y);
+    }
+
+    /** Only what is known takes a place. */
+    static float draw(GraphPainter p,RadioState.Snap snap,int slot,float w,float d,float screen,float y) {
+        if(snap==null)return y;
+        IcdNative.Radio r=snap.sims[slot].icdRadio;
+        NrNative.View five=snap.nrNative[slot];
+        if(snap.sims[slot].lte()&&r!=null&&r.txAntenna!=NONE&&r.txLevels!=null&&snap.nowMs-r.txAt<=30000) {
+            y=title(p,"Антенны LTE",w,d,y);
+            int best=NONE,worst=NONE;
+            for(int i=0;i<r.txLevels.length;i++) {
+                int v=r.txLevels[i];
+                if(v==NONE)continue;
+                y=antenna(p,"Антенна "+(i+1),v,i+1==r.txAntenna,"",w,d,y);
+                if(best==NONE||v>best)best=v;
+                if(worst==NONE||v<worst)worst=v;
+            }
+            if(best!=worst)y=line(p,"Разница антенн",best-worst+" dB",best-worst>=12?ExpertLte.WEAK:ExpertLte.TEXT,w,d,y);
+            y=line(p,"Смен антенны передачи",Integer.toString(r.txMoves),ExpertLte.TEXT,w,d,y);
+        }
+        if(five!=null&&five.active&&five.detail!=null&&five.detail.antennas.length>0) {
+            y=title(p,"Антенны 5G",w,d,y);
+            for(NrDetail.Ant a:five.detail.antennas)
+                y=antenna(p,"Антенна "+a.index,a.rsrp,a.power!=NONE&&a.power>-50,"",w,d,y);
+            for(NrDetail.Ant a:five.detail.antennas)
+                if(a.power!=NONE&&a.power>-50)y=line(p,"Мощность, антенна "+a.index,a.power+" dBm",ExpertLte.TEXT,w,d,y);
+        }
+        View h=snap.heat;
+        if(h==null)return y;
+        y=title(p,"Температура",w,d,y);
+        y=heat(p,NAMES[CPU],h.top[CPU],"",WARM_CHIP,w,d,y);
+        for(int i=0;i<2;i++)if(h.rf[i]!=NONE)
+            y=heat(p,i==0?"Радиочасть LTE":"Радиочасть 5G",h.rf[i],h.fresh(i)?"":" ↺"+(h.nowMs-h.rfAt[i])/1000+" с",WARM_RF,w,d,y);
+        for(int k=GPU;k<KINDS;k++)y=heat(p,NAMES[k],h.top[k],"",k==CASE?WARM_BODY:k==AMPLIFIER?WARM_RF:WARM_CHIP,w,d,y);
+        y=heat(p,"Батарея",h.battery,"",WARM_BODY,w,d,y);
+        if(h.throttle>=0&&h.throttle<THROTTLE.length)
+            y=line(p,"Замедление от нагрева",THROTTLE[h.throttle],h.throttle==0?ExpertLte.GOOD:h.throttle<3?ExpertLte.WEAK:ExpertLte.BAD,w,d,y);
+        if(!Double.isNaN(h.cpuMost))y=line(p,"Максимум процессора",degrees(h.cpuMost),ExpertLte.TEXT,w,d,y);
+        if(h.rfMost!=NONE)y=line(p,"Максимум радиочасти",degrees(h.rfMost),ExpertLte.TEXT,w,d,y);
+        if(h.history.size()>1) {
+            RadioState.Snap own=new RadioState.Snap();
+            own.nowMs=h.nowMs;own.androidOnly=true;own.history[slot].addAll(h.history);
+            double[] scale={20,100};
+            y=ExpertLte.plot(p,own,slot,w,d,y+230*d,y,new String[]{"Процессор","Радио LTE","Радио 5G","Батарея"},
+                new int[]{0xffe34d51,0xff249dcc,0xffab6cd0,0xffffbc41},new double[][]{scale,scale,scale,scale},new double[]{40,60,80},(q,k)->q.leg[k]);
+        }
+        if(!h.zones.isEmpty()) {
+            y=title(p,"Все датчики",w,d,y);
+            for(int i=0;i<h.zones.size();i++) {
+                Zone z=h.zones.get(i);
+                float left=i%2*w/2;
+                ExpertLte.text(p,d,z.name,left+8*d,y+12*d,11,false,ExpertLte.DIM,GraphPainter.LEFT,w/2-60*d);
+                ExpertLte.text(p,d,String.format(Locale.ROOT,"%.1f",z.celsius),left+w/2-10*d,y+12*d,11,false,ExpertLte.TEXT,GraphPainter.RIGHT,40*d);
+                if(i%2==1||i==h.zones.size()-1)y+=17*d;
+            }
+        }
+        return y;
+    }
+
+    // ---------- journal ----------
+    /** All the zones once in ten lines: they are many. */
+    static String json(View v,boolean all) {
+        StringBuilder b=new StringBuilder("{\"source\":\"android.thermal\"");
+        String[] names={"cpu","gpu","modem","pa","board"};
+        for(int i=0;i<KINDS;i++)if(!Double.isNaN(v.top[i]))b.append(",\"").append(names[i]).append("\":").append(v.top[i]);
+        if(!Double.isNaN(v.battery))b.append(",\"battery\":").append(v.battery);
+        if(v.throttle>=0)b.append(",\"throttling\":").append(v.throttle);
+        if(all) {
+            b.append(",\"zones\":[");
+            for(int i=0;i<v.zones.size();i++)b.append(i>0?",":"").append("[\"").append(v.zones.get(i).name.replaceAll("[^A-Za-z0-9_.,: -]","")).append("\",").append(v.zones.get(i).celsius).append(']');
+            b.append(']');
+        }
+        return b.append(",\"elapsedMs\":").append(v.nowMs).append("}\n").toString();
+    }
+}

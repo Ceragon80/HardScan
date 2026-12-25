@@ -242,6 +242,7 @@ final class LiveSession {
                 AndroidGsmCell gsmCell=new AndroidGsmCell(context);
                 AndroidPoller android=new AndroidPoller(new AndroidLteTa(context),gsmCell,new AndroidDataCell(context),bandwidth);
                 android.start();
+                heat=new HeatReader(context);heat.start();
                 LiveTrack gps=track=new LiveTrack(context);
                 try(RegistryLteBandwidth registry=new RegistryLteBandwidth()){
                     while(true){
@@ -275,7 +276,7 @@ final class LiveSession {
                             if(stopRequestedBy!=null)break;
                         }
                     }
-                }finally{android.finish();gps.stop();}
+                }finally{android.finish();gps.stop();heat.finish();}
                 android.drain(log);
                 synchronized(report){report.append("gps_points=").append(gps.points.size()).append('\n');
                     report.append("android_poller_slowest_ms=").append(android.slowestMs).append('\n').append("capture_service=").append(CaptureService.state).append('\n');}
@@ -344,6 +345,7 @@ final class LiveSession {
         return error;
     }
 
+    private HeatReader heat;
     private volatile boolean silent;
     /** Of the reader: a jump means that the app stood still or the modem was silent. */
     private long lastSeenMs;
@@ -380,7 +382,7 @@ final class LiveSession {
         AndroidLteBandwidth.Sample[] loggedBandwidth={null};
         reader.live(raw,SystemClock::elapsedRealtime,(bytes,fields,last,changes,carriers,averageMcs,carrierMcs,ulReport,primary,cellConfig,servingIdentity,secondary)->{
             speedTestEvents.writeTo(log);
-            android.drain(log);
+            android.drain(log);heat.drain(log);
             selectDataPs(reader,android.dataSlot,log);
             long elapsedMs=SystemClock.elapsedRealtime();
             gps.drain(reader.cells,reader.dataPs,elapsedMs,log);

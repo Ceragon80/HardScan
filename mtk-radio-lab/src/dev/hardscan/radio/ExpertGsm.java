@@ -6,10 +6,10 @@ import java.util.Locale;
 final class ExpertGsm {
     private static final String NA=ExpertLte.NA;
     static final String[] TITLES={"GSM Cell Graphing","GPRS PDP Context Info","GPRS Data Metrics","GSM RACH Analysis",
-        "GSM Cell Table","GSM Cell Configurations","GSM Dedicated Mode","GSM Signaling","Events","Signaling Analysis","Failure Analysis"};
-    static final String[] KEYS={"graph","pdp","data","rach","cells","config","dedicated","signaling","events","flow","faults"};
+        "GSM Cell Table","GSM Cell Configurations","GSM Dedicated Mode","GSM Signaling","Events","Signaling Analysis","Failure Analysis",Heat.TITLE};
+    static final String[] KEYS={"graph","pdp","data","rach","cells","config","dedicated","signaling","events","flow","faults",Heat.KEY};
     /** The pages Android has something for. */
-    static final int[] ANDROID={0,4};
+    static final int[] ANDROID={0,4,11};
     private static final int DIM=ExpertLte.DIM,TEXT=ExpertLte.TEXT,GRID=ExpertLte.GRID;
     private static final int STRONG=0xff1f9e3e,GOOD=ExpertLte.GOOD,FAIR=ExpertLte.FAIR,WEAK=ExpertLte.WEAK,BAD=ExpertLte.BAD;
     private static final int[] LINES={0xffab6cd0,0xffff9c32,0xff88b324,0xffe34d51};
@@ -65,6 +65,7 @@ final class ExpertGsm {
             case 8: y=ExpertLte.events(p,snap,slot,w,d,screen,y);break;
             case 9: y=ExpertLte.flow(p,snap,slot,w,d,y);break;
             case 10: y=ExpertLte.faults(p,snap,slot,w,d,y);break;
+            case 11: y=Heat.draw(p,snap,slot,w,d,screen,y);break;
             default: throw new IllegalArgumentException("page");
         }
         return y+14*d;

@@ -310,6 +310,8 @@ final class RadioState {
         /** GPS line of the screen (Android location), or null. */
         String gps;
         ExpertLteEvents expertEvents;
+        /** Temperatures of the phone, or null. */
+        Heat.View heat;
         /** Cards of failures of each SIM, newest first. */
         List<List<FaultLog.Fault>> faults = java.util.Arrays.asList(java.util.Collections.emptyList(), java.util.Collections.emptyList());
         @SuppressWarnings("unchecked")
@@ -454,6 +456,7 @@ final class RadioState {
             s.history[slot].addAll(h);
             List<Point> five = nrModemHist[slot];
             split(cells, m, s.nrNative[slot], slot, nowMs);
+            if (s.nrNative[slot] != null && s.nrNative[slot].detail != null) Heat.radio(1, s.nrNative[slot].detail.temperature, nowMs);
             Point q = second ? Point.of(s.nrNative[slot], m, nowMs) : null;
             if (q != null) { five.add(q); while (five.size() > HISTORY) five.remove(0); }
             s.nrHistory[slot].addAll(five);
@@ -538,6 +541,7 @@ final class RadioState {
             m.icdBearer = cells.icdNative.bearers(slot);
             m.timers = cells.icdNative.timers(slot, m.earfcn, m.pci);
             m.icdRadio = cells.icdNative.radio(slot);
+            if (m.icdRadio.temperature != NONE) Heat.radio(0, m.icdRadio.temperature, m.icdRadio.temperatureAt);
             m.rohc = cells.icdNative.rohc(slot);
             m.features = cells.icdNative.features(slot, m.earfcn, m.pci, nowMs);
             m.mobility = cells.icdNative.mobility(slot);

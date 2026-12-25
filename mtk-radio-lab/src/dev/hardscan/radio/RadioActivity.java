@@ -760,6 +760,8 @@ public final class RadioActivity extends Activity {
         long now=SystemClock.elapsedRealtime();
         RadioState.Snap snap=RadioState.merge(modem,android,androidRadio.dataSlot,now);
         snap.androidOnly=!running;
+        if(!running)HeatReader.phone(getApplicationContext());
+        snap.heat=Heat.view(now);
         setBare(!running);
         modemShown=snap.fromModem;
         simLabel();
