@@ -358,6 +358,51 @@ final class ModemLock {
         boolean locked(State s) { return s != null && Boolean.TRUE.equals(allowed(s, network, channel, code)); }
     }
 
+    /** What the modem answers to AT+ECELL: the cell it is on and its 4G neighbours, 15 fields each, the level in quarters of a dB. */
+    static List<Heard> cells(String answer) {
+        List<Heard> out = new ArrayList<>();
+        if (answer == null) return out;
+        String[] f = answer.trim().split(",", -1);
+        if ((f.length - 1) % 15 != 0 || !f[0].trim().equals(String.valueOf((f.length - 1) / 15))) return out;
+        for (int at = 1; at < f.length; at += 15) {
+            if (!f[at].equals("7")) continue; // Only 4G was compared with the screen.
+            try { add(out, LTE, Integer.parseInt(f[at + 14]), Integer.parseInt(f[at + 5]), Math.round(Integer.parseInt(f[at + 8]) / 4f), 2); }
+            catch (NumberFormatException e) { /* Not measured. */ }
+        }
+        return out;
+    }
+
+    private static final int LOUDER = 6, FAINT = -115;
+    /** Why the phone may not take this cell, null when nothing speaks against it. */
+    static String doubt(List<Heard> all, State s, int network, int channel, int code) {
+        if (code < 0 || network != LTE && network != NR) return null;
+        Heard own = null, loud = null;
+        for (Heard h : all) {
+            if (h.network != network || h.channel != channel || h.code < 0 || h.level == RadioState.NONE) continue;
+            if (h.code == code) own = h; else if (loud == null || h.level > loud.level) loud = h;
+        }
+        // Under a lock the phone hears only what it is let to.
+        if (own == null) return s != null && s.cell() || all.isEmpty() ? null : "Телефон сейчас не слышит PCI " + code + " на частоте " + channel;
+        if (loud != null && loud.level - own.level >= LOUDER) return "На этой же частоте PCI " + loud.code + " сильнее на " + (loud.level - own.level) + " дБ (" + loud.level + " против " + own.level + " дБм) и глушит PCI " + code;
+        return own.level <= FAINT ? "Сота слышна слабо: " + own.level + " дБм" : null;
+    }
+
+    private static final String[] STAT = {"не ищет сеть", "зарегистрирован", "ищет сеть", "сеть отказала", "нет сигнала", "зарегистрирован в роуминге"};
+    /** Why there is no network after a lock: what the modem hears of the cell, its registration, the last refusal. */
+    static String lost(State s, List<Heard> cells, String registration, String refusal) {
+        List<String> l = new ArrayList<>();
+        if (s != null && s.cell() && s.lock.length > 3 && s.lock[1] == ACT[LTE]) {
+            int code = s.lock.length > 4 && s.lock[4] >= 0 && s.lock[4] <= 503 ? s.lock[4] : -1;
+            Heard own = null;
+            for (Heard h : cells) if (h.channel == s.lock[3] && (code < 0 || h.code == code)) { own = h; break; }
+            l.add(own == null ? "модем не называет заданную соту среди слышимых" : "модем слышит заданную: PCI " + own.code + (own.level < 0 && own.level > -200 ? ", " + own.level + " дБм" : ""));
+        }
+        String[] r = registration == null ? new String[0] : registration.trim().split(",");
+        if (r.length > 1 && r[1].trim().matches("[0-5]")) l.add("4G: " + STAT[Integer.parseInt(r[1].trim())]);
+        if (refusal != null && refusal.trim().matches("[1-9]\\d*(,.*)?")) l.add("код последнего отказа " + refusal.trim().split(",")[0]);
+        return String.join(" · ", l);
+    }
+
     /** What the modem measures on this SIM and what Android tells of it, each cell once: the modem first, it is fresher. */
     static List<Heard> heard(RadioState.Snap snap, int slot, List<Heard> android, long nowMs) {
         List<Heard> out = new ArrayList<>();

@@ -17,8 +17,8 @@ public final class ModemLockTest {
     private static List<String> first(List<String[]> l) { List<String> o = new java.util.ArrayList<>(); for (String[] s : l) o.add(s[0]); return o; }
     /** The calls of ITelephony as RadioTool finds them, with a parameter it does not know. */
     public static final class Phone {
-        boolean on = true; int fail; String said = "";
-        public boolean isRadioOnForSubscriberWithFeature(int sub, String who, String feature) { check(sub == 4 && who != null, "caller"); return on; }
+        boolean on = true; int fail, lag; String said = "";
+        public boolean isRadioOnForSubscriberWithFeature(int sub, String who, String feature) { check(sub == 4 && who != null, "caller"); return on || lag-- > 0; }
         public boolean setRadioForSubscriber(int sub, boolean v) {
             said += v ? "on " : "off ";
             if (v && fail-- > 0) throw new IllegalStateException("busy");
@@ -108,9 +108,26 @@ public final class ModemLockTest {
         held.lock = new int[]{1, 7, 0, 1300, 77, 3};
         check(ModemLock.heard(s, 1, phone, 6000).get(0).locked(held) && !ModemLock.heard(s, 1, phone, 6000).get(3).locked(held), "the held cell is marked");
 
+        String near = "3,7,\"000000001\",\"0001\",1,1,77,37,27,-416,-26,11,8,,0,1300,7,\"00FFFFFFF\",\"FFFF\",,,78,46,18,-478,-44,,10,,,1300,7,\"00FFFFFFF\",\"FFFF\",,,5,29,21,-448,-38,,5,,,100";
+        List<ModemLock.Heard> cells = ModemLock.cells(near);
+        check(cells.size() == 3 && cells.get(0).code == 77 && cells.get(0).level == -104 && cells.get(2).channel == 100 && cells.get(2).level == -112, "ECELL " + cells.size());
+        check(ModemLock.cells(near.substring(2)).isEmpty() && ModemLock.cells("0").isEmpty() && ModemLock.cells(null).isEmpty(), "ECELL of another shape");
+        check(ModemLock.doubt(cells, open, ModemLock.LTE, 1300, 78).startsWith("На этой же частоте PCI 77 сильнее на 15 дБ") || ModemLock.doubt(cells, open, ModemLock.LTE, 1300, 78).startsWith("На этой же частоте PCI 77 сильнее на 16 дБ"), ModemLock.doubt(cells, open, ModemLock.LTE, 1300, 78));
+        check(ModemLock.doubt(cells, open, ModemLock.LTE, 1300, 77) == null && ModemLock.doubt(cells, open, ModemLock.LTE, 1300, -1) == null && ModemLock.doubt(cells, open, ModemLock.LTE, 1300, 9).contains("не слышит PCI 9")
+            && ModemLock.doubt(cells, held, ModemLock.LTE, 1300, 9) == null, "doubts");
+        check(ModemLock.doubt(java.util.Arrays.asList(new ModemLock.Heard(2, 100, 5, -119, 2)), open, ModemLock.LTE, 100, 5).equals("Сота слышна слабо: -119 дБм"), "faint");
+        check(ModemLock.lost(held, cells, "0,2", "0").equals("модем слышит заданную: PCI 77, -104 дБм · 4G: ищет сеть") && ModemLock.lost(held, new java.util.ArrayList<>(), "0,3", "15").equals("модем не называет заданную соту среди слышимых · 4G: сеть отказала · код последнего отказа 15")
+            && ModemLock.lost(open, cells, null, null).isEmpty(), ModemLock.lost(held, cells, "0,2", "0"));
+
         Phone p = new Phone(); RadioTool.phone = p;
         RadioTool.restart(4);
         check(p.on && p.said.equals("off on "), "restarted " + p.said);
+        java.io.PrintStream screen = System.out; java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+        System.setOut(new java.io.PrintStream(out));
+        p.lag = 45; RadioTool.restart(4); // Over 10 s, as in 2G.
+        RadioTool.offTries = 2; p.lag = 5; RadioTool.restart(4); p.lag = 0;
+        System.setOut(screen);
+        check(out.toString().split("\\s+")[0].equals("result=true") && out.toString().trim().endsWith("result=false") && p.on, "a slow radio is waited for: " + out);
         p.said = ""; p.fail = 2; RadioTool.restart(4);
         check(p.on && p.said.equals("off on on on "), "asked again until it is on: " + p.said);
         check(RadioTool.read(4).equals("3:7:3250,1300"), RadioTool.read(4));

@@ -61,8 +61,10 @@ public final class RadioTool {
         try { return Boolean.TRUE.equals(call("isRadioOnForSubscriberWithFeature", sub)); }
         catch (NoSuchMethodException e) { return Boolean.TRUE.equals(call("isRadioOnForSubscriber", sub)); }
     }
-    private static boolean await(int sub, boolean want) throws Exception {
-        for (int i = 0; i < 40; i++) { if (on(sub) == want) return true; Thread.sleep(250); }
+    /** Android first lets the data and the voice over IMS go and only then turns the radio off: in 2G that takes over 10 s. */
+    static int offTries = 160;
+    private static boolean await(int sub, boolean want, int tries) throws Exception {
+        for (int i = 0; i < tries; i++) { if (on(sub) == want) return true; Thread.sleep(250); }
         return false;
     }
 
@@ -72,11 +74,11 @@ public final class RadioTool {
         boolean off = false, back = false;
         try {
             call("setRadioForSubscriber", sub, false);
-            off = await(sub, false);
+            off = await(sub, false, offTries);
             Thread.sleep(2000);
         } finally {
             for (int i = 0; i < 3 && !back; i++) {
-                try { call("setRadioForSubscriber", sub, true); back = await(sub, true); }
+                try { call("setRadioForSubscriber", sub, true); back = await(sub, true, 40); }
                 catch (Exception e) { Thread.sleep(500); }
             }
         }
