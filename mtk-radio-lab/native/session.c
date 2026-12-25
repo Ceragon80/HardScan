@@ -508,8 +508,9 @@ int main(int argc,char **argv){
     }
     int sock=connect_logger(0);if(sock<0){perror("connect_logger");return 2;}
     char reply[256]={0};int master=-1,slave=-1,attempted=0,rc=2;char name[128];
+    pid_t em=-1;int emPipe[2]={-1,-1};
     if(request(sock,"getstatus",reply,sizeof(reply))){status("status_unconfirmed");goto finish;}
-    struct stat stock;pid_t em=-1;int emPipe[2]={-1,-1};
+    struct stat stock;
     const struct stat *expected=NULL;
 #ifdef HOST_TEST
     if(!idle(reply)){status("idle_state_unconfirmed");goto finish;}
