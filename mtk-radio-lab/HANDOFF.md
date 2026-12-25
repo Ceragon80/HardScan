@@ -5,6 +5,12 @@
 Версия 1.99: [источники и поля LTE RACH](docs/lte-199-rach.md).
 Версия 1.98: [RB, PMI0 и раздельный RSRQ](docs/lte-198.md).
 
+## 2.75 · Правила сети в 3G
+
+Из MEASUREMENT CONTROL, SIB11 (`0x3f6`) и настройки каналов: события измерений, соседи 3G/2G, CQI, HSUPA, цель BLER, сжатый режим. Подробно и чем проверено: [docs/umts-275.md](docs/umts-275.md).
+
+Код: `UmtsMeas`, `UmtsRrc.message`, `ExpertUmts.measurements`; схема `tools/umts_rrc_schema.py`; тест `UmtsTest.orders`. На телефоне не проверено.
+
 ## 2.74 · Счётчики HSPA недоступны пассивно
 
 Проверено по трём записям 3G: сообщения EM с CQI/BLER/HARQ HS-DSCH (16628, 16624, 16654, 16575, 16653) приходят в поток только ссылками в лог-записях, без тела — 0 настоящих кадров против 62 у 16571. Их выдаёт лишь активная подписка к `md_monitor` (как у NSG). Подробно и таблица: [docs/hspa-stream-274.md](docs/hspa-stream-274.md). Правок в приложении нет.

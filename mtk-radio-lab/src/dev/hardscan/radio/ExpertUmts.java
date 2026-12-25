@@ -118,9 +118,12 @@ final class ExpertUmts {
         grid(44,"Configured",dch?m.hsdpa?"Yes":"No":NA,"HARQ Processes",text(m.harq),"64QAM",m.hsdpa?m.qam64?"On":"Off":NA);
         grid(44,"MAC",text(m.mac),"CQI",NA,"Codes Used",NA);
         grid(44,"Act. Block Size",NA,"Req. Block Size",NA,"Blocks Fail/Success",NA);
+        grid(44,"CQI Feedback Cycle",text(m.cqiCycle),"CQI Power Offset",text(m.cqiPower));
+        grid(44,"HS-SCCH",text(m.scch),"ΔACK / ΔNACK / ΔCQI",text(m.deltas));
         section("HSUPA Info.");
         grid(44,"Configured",dch?m.hsupa?"Yes":"No":NA,"TTI",text(m.tti),"Max Codes",text(m.codes));
         grid(44,"Initial Grant Index",text(m.grant),"Avg. Grant Index",NA,"Happy Rate",NA);
+        grid(44,"Happy Bit Delay",text(m.happy),"E-TFCI Table",text(m.etfci),"16QAM UL",m.qam16Ul?"On":m.etfci!=null?"Off":NA);
         note(dch?"Настройки — из сообщений RRC; счётчики блоков модем не прислал":"HSPA работает в CELL_DCH");
     }
 
@@ -152,9 +155,44 @@ final class ExpertUmts {
         grid(44,"q-QualMin",b==null?NA:b.qualMin+" dB","q-RxLevMin",b==null?NA:b.rxLevMin+" dBm");
         boolean idle=c!=null&&!c.dch&&b!=null;
         grid(44,"Squal",idle?one(b.squal," dB"):NA,"Srxlev",idle?one(b.srxlev," dB"):NA);
-        grid(44,"RAC",c==null?NA:number(c.rac),"URA",b==null?NA:number(b.ura),"Neighbours",m.listed>0?""+m.listed:NA);
+        grid(44,"RAC",c==null?NA:number(c.rac),"URA",b==null?NA:number(b.ura),"Neighbours",m.meas.same.whole?""+m.meas.same.list.size():m.meas.sib.whole?""+m.meas.sib.list.size():NA);
         grid(44,"RNC / CellID",c==null||c.cid<0?NA:(c.cid>>16)+" / "+(c.cid&65535),"UTRAN Cell ID",c==null||c.cid<0?NA:""+c.cid);
         if(b==null)note("Пороги и CPICH модем сообщает вне CELL_DCH");
+        measurements();
+    }
+
+    /** Orders of the network to measure and report: they decide on the active set and on leaving 3G. */
+    private void measurements() {
+        UmtsMeas x=m.meas;
+        if(!x.rules.isEmpty()) {
+            section("События измерений");
+            for(UmtsMeas.Rule r:x.rules.values()) {
+                y+=4*d;
+                wide(UmtsMeas.kind(r),r.every==null?"":"каждые "+r.every+" с",DIM);
+                for(java.util.Map.Entry<String,String> e:r.events.entrySet())wide(e.getKey()+" · "+UmtsMeas.words(e.getKey()),e.getValue(),TEXT);
+            }
+        } else if(snap!=null&&!snap.androidOnly)note(c!=null&&c.dch?"События измерений сеть задала до начала записи":"События измерений сеть задаёт в CELL_DCH");
+        UmtsMeas.Cells own=x.same.list.isEmpty()?x.sib:x.same;
+        neighbours("Соседи 3G, своя частота · PSC",own,own.list.values());
+        java.util.TreeMap<String,java.util.List<String>> by=new java.util.TreeMap<>();
+        for(String v:x.other.list.values()) { String[] a=v.split(" ");by.computeIfAbsent(a[0],k->new java.util.ArrayList<>()).add(a[1]); }
+        for(java.util.Map.Entry<String,java.util.List<String>> e:by.entrySet())neighbours("Соседи 3G, UARFCN "+e.getKey()+" · PSC",x.other,e.getValue());
+        neighbours("Соседи 2G · ARFCN / BSIC",x.gsm,x.gsm.list.values());
+    }
+    private void wide(String name,String v,int color) {
+        text(name,8*d,y+15*d,13,DIM,GraphPainter.LEFT,.42f*w);
+        if(p.measure(v,13*d,false)>.54f*w) { y+=18*d;text(v,20*d,y+15*d,13,color,GraphPainter.LEFT,w-28*d); } // On a line of its own.
+        else text(v,.45f*w,y+15*d,13,color,GraphPainter.LEFT,.54f*w);
+        y+=20*d;
+    }
+    private void neighbours(String name,UmtsMeas.Cells c,java.util.Collection<String> all) {
+        if(all.isEmpty())return;
+        section(name+" ("+(c.whole?"":"не все, ")+all.size()+")");
+        StringBuilder b=new StringBuilder();int n=0,per=name.contains("BSIC")?5:9;
+        for(String v:all) {
+            b.append(b.length()==0?"":", ").append(v);
+            if(++n%per==0||n==all.size()) { text(b.toString(),8*d,y+14*d,13,TEXT,GraphPainter.LEFT,w-16*d);y+=18*d;b.setLength(0); }
+        }
     }
 
     private void dedicated() {
@@ -168,7 +206,8 @@ final class ExpertUmts {
         grid(44,"RSCP Tx-ант. / 2-я",a==null?NA:a.rscp[0]+" / "+(a.rscp[1]==NONE?"-":a.rscp[1])+" dBm","RSSI Tx-ант. / 2-я",a==null?NA:a.rssi[0]+" / "+a.rssi[1]+" dBm");
         EmGsmScan.Speech s=u.speech;
         grid(44,"Speech Codec DL",s==null?NA:EmGsmScan.codec(s.dl),"Speech Codec UL",s==null?NA:EmGsmScan.codec(s.ul));
-        grid(44,"TrCH BLER DL",NA);
+        grid(44,"TrCH BLER DL",NA,"BLER Target",text(m.bler),"Max TxPower",metric(m.maxTx," dBm"));
+        if(m.meas.gapsText()!=null)line("Compressed Mode",m.meas.gapsText());
         if(!dch)note("Сейчас нет выделенного канала 3G");
     }
 

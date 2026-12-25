@@ -20,7 +20,7 @@ public final class UmtsTest {
 
     public static void main(String[] args) throws Exception {
         RrcTree.umts=new RrcTree(new FileInputStream("assets/umts_rrc.bin"));
-        frames();noise();rrc();channel();sessions();record();merge();switching();pages();dataMode();
+        frames();noise();rrc();channel();sessions();record();merge();switching();pages();dataMode();orders();
         System.out.println("UmtsTest OK");
     }
 
@@ -190,6 +190,33 @@ public final class UmtsTest {
     }
 
     private static RadioState.Snap snap(String a,String b) { RadioState.Snap s=new RadioState.Snap();s.sims[0].tech=a;s.sims[1].tech=b;return s; }
+    /** Orders to measure; the bytes are of another encoder (pycrate), the cells are invented. */
+    private static void orders() {
+        String setup="208003b8140205d0882d4a210d3006062a02702ecac144300180aa18834120",modify="2080310c80209842c9",remove="208048",gsm="20810a00c00c9c4b10832a131904580b2361a0",sib="019006008654410f20";
+        UmtsRrc u=new UmtsRrc();
+        same(message(u,UmtsRrc.DL_DCCH,modify),"сот в сообщении: 1","a change of an unknown rule");
+        check(!u.state(0).meas.same.whole&&u.state(0).meas.rules.isEmpty(),"the list is known in part");
+        same(message(u,UmtsRrc.DL_DCCH,setup),"№1 · 1a R 3.5 дБ · H 1 дБ · 320 мс; 1b R 6 дБ · 640 мс; 1f < −17 дБ · 1280 мс · сот в сообщении: 3","setup");
+        UmtsMeas m=u.state(0).meas;
+        same(m.same.list.toString(),"{0=11, 1=22, 5=33}","cells");check(m.same.whole,"whole list");
+        same(message(u,UmtsRrc.DL_DCCH,modify),"№1 изменено · сот в сообщении: 1","modify");
+        m=u.state(0).meas;
+        same(m.same.list.toString(),"{0=11, 5=33, 6=44}","one out, one in");same(m.rules.get(1).events.size(),3,"the events stay");
+        same(UmtsMeas.kind(m.rules.get(1)),"Своя частота · Ec/N0","kind");
+        same(message(u,UmtsRrc.DL_DCCH,gsm),"№3 · 3a 3G < −104 дБм, 2G > −93 дБм · H 2 дБ · 100 мс","2G");
+        same(u.state(0).meas.gsm.list.toString(),"{0=600 / 34, 1=611 / 50}","2G cells");
+        same(message(u,UmtsRrc.DL_DCCH,remove),"№1 снято","release");same(u.state(0).meas.rules.keySet().toString(),"[3]","left");
+        same(u.state(1).meas.rules.size(),0,"other SIM");
+        same(message(u,UmtsRrc.DL_DCCH,TO_FACH),"→ CELL_FACH","state");
+        check(u.state(0).meas.rules.isEmpty()&&u.state(0).meas.gsm.list.isEmpty(),"no orders without the channel");
+        same(message(u,UmtsRrc.SIB11,sib),"соседей 3G: 2","SIB11");same(u.state(0).meas.sib.list.toString(),"{0=50, 2=60}","SIB11 cells");
+        same(UmtsRrc.name(UmtsRrc.SIB11,hex(sib)),"SIB11","name");
+        UmtsMeas g=new UmtsMeas();
+        g.gaps("a\n  tgpsi: 1\n  tgps-Status\n    deactivate: NULL\n  tgmp: fdd-Measurement\n  tgpsi: 2\n  tgps-Status\n    deactivate: NULL\n  tgmp: gsm-CarrierRSSIMeasurement\n");
+        same(g.gapsText(),"настроен, выключен","gaps");
+        g.gaps("  tgpsi: 2\n  tgps-Status\n    activate\n      tgcfn: 5\n");same(g.gapsText(),"включён: 2G RSSI","gaps at work");
+    }
+
     private static void signal(MipcScan m,int act,long at) {
         ByteBuffer b=ByteBuffer.allocate(104).order(ByteOrder.LITTLE_ENDIAN);
         b.putInt(16,8).putInt(20,64).position(32);b.put("ttyCMIPC".getBytes());
@@ -255,6 +282,9 @@ public final class UmtsTest {
         has(paint(s,1),"test.lab","10.0.0.1","Active");has(paint(s,2),"OriginatingInteractiveCall","-9.5 dB");
         has(paint(s,5),"CELL_DCH","10700 / 9750","2140 MHz","-78 dBm","17 dBm","-104 dBm","200","-95.0","1a · PSC 100");
         has(paint(s,6),"33 dBm","118.0 dB","-115 dBm","258");has(paint(s,7),"11 dBm","13 dB","-84 / -88 dBm");has(paint(s,8),"UMTS","Measurement Report");
+        for(String h:new String[]{"208003b8140205d0882d4a210d3006062a02702ecac144300180aa18834120","20810a00c00c9c4b10832a131904580b2361a0"}) { q=trace(UmtsRrc.DL_DCCH,0xb1,hex(h));c.ota.record(q,q.length,1300); }
+        s=state(c,2500);s.fromModem=true;
+        has(paint(s,6),"1a · добавить соту","R 3.5 дБ · H 1 дБ · 320 мс","3a · уход в 2G","11, 22, 33","600 / 34, 611 / 50","Neighbours|3");
         // Without the modem: what Android knows, and no dashes in the place of the rest.
         RadioState.Snap a=snap("3G","LTE");a.androidOnly=true;
         a.sims[0].earfcn=10700;a.sims[0].pci=100;a.sims[0].rsrp=-85;

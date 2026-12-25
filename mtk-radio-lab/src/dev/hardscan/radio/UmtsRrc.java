@@ -11,13 +11,13 @@ import java.util.TreeMap;
  * message, the settings from the text tree of the message (assets/umts_rrc.bin). Identities stay out of the journal.
  */
 final class UmtsRrc {
-    static final int DL_CCCH=0x386,DL_DCCH=0x387,UL_CCCH=0x38c,UL_DCCH=0x38d,MIB=0x3e8,PCCH=0x3f2;
+    static final int DL_CCCH=0x386,DL_DCCH=0x387,UL_CCCH=0x38c,UL_DCCH=0x38d,MIB=0x3e8,PCCH=0x3f2,SIB11=0x3f6;
     private static final int KEEP=200;
 
-    static boolean accepts(int type) { return type==DL_CCCH||type==DL_DCCH||type==UL_CCCH||type==UL_DCCH||type==MIB||type==PCCH; }
+    static boolean accepts(int type) { return type==DL_CCCH||type==DL_DCCH||type==UL_CCCH||type==UL_DCCH||type==MIB||type==PCCH||type==SIB11; }
     static boolean uplink(int type) { return type==UL_CCCH||type==UL_DCCH; }
     static String channel(int type) {
-        return type==DL_CCCH?"DL-CCCH":type==DL_DCCH?"DL-DCCH":type==UL_CCCH?"UL-CCCH":type==UL_DCCH?"UL-DCCH":type==MIB?"BCCH":"PCCH";
+        return type==DL_CCCH?"DL-CCCH":type==DL_DCCH?"DL-DCCH":type==UL_CCCH?"UL-CCCH":type==UL_DCCH?"UL-DCCH":type==MIB||type==SIB11?"BCCH":"PCCH";
     }
     private static final String[] DD={"Active Set Update","Assistance Data Delivery","Cell Change Order From UTRAN","Cell Update Confirm","Counter Check",
         "Downlink Direct Transfer","Handover From UTRAN Command GSM","Handover From UTRAN Command CDMA2000","Measurement Control","Paging Type 2",
@@ -40,6 +40,7 @@ final class UmtsRrc {
     static String name(int type,byte[] b) {
         if(type==MIB)return "Master Information Block";
         if(type==PCCH)return "Paging Type 1";
+        if(type==SIB11)return "SIB11";
         String[] names=type==DL_DCCH?DD:type==UL_DCCH?UD:type==DL_CCCH?DC:UC;
         int bits=type==DL_CCCH?3:type==UL_CCCH?2:5,at=1;
         if(b.length>0&&(b[0]&128)!=0)at+=36; // Integrity check and its sequence number.
@@ -57,11 +58,14 @@ final class UmtsRrc {
     static final class State implements Cloneable {
         /** Of the last message that ordered a state. */
         String rrc,cause,cellUpdate,release,sfUl,sfDl,algorithm,step,tti,codes,harq,mac,grant,report;
-        boolean hsdpa,hsupa,qam64;
+        /** Set by the messages for HSPA and the dedicated channel. */
+        String cqiCycle,cqiPower,deltas,scch,happy,bler,etfci;
+        boolean hsdpa,hsupa,qam64,qam16Ul;
         double accessEcno=Double.NaN,reportRscp=Double.NaN,reportEcno=Double.NaN;
-        int listed;
-        State copy() { try { return (State)clone(); } catch(CloneNotSupportedException e) { throw new AssertionError(e); } }
-        void channel() { sfUl=sfDl=algorithm=step=tti=codes=harq=mac=grant=null;hsdpa=hsupa=qam64=false;listed=0; }
+        int maxTx=RadioState.NONE;
+        UmtsMeas meas=new UmtsMeas();
+        State copy() { try { State s=(State)clone();s.meas=meas.copy();return s; } catch(CloneNotSupportedException e) { throw new AssertionError(e); } }
+        void channel() { sfUl=sfDl=algorithm=step=tti=codes=harq=mac=grant=cqiCycle=cqiPower=deltas=scch=happy=bler=etfci=null;hsdpa=hsupa=qam64=qam16Ul=false;maxTx=RadioState.NONE;meas.clear(); }
     }
     private final State[] state={new State(),new State()};
     @SuppressWarnings("unchecked")
@@ -77,7 +81,9 @@ final class UmtsRrc {
     /** The short line of the message for the list, null without one. */
     synchronized String message(int slot,int type,String name,String tree) {
         State s=state[slot];
+        if(type==MIB)s.meas.sib.clear(); // Read first on a new cell.
         if(tree==null||type==MIB||type==PCCH)return null;
+        if(type==SIB11) { s.meas.sib11(tree);int n=s.meas.sib.list.size();return n>0?"соседей 3G: "+n:null; }
         String detail=null;
         if(type==UL_CCCH) {
             double e=ecno(find(tree,"cpich-Ec-N0"));
@@ -100,9 +106,11 @@ final class UmtsRrc {
         }
         if(name.equals("Measurement Control")) {
             int n=count(tree,"primaryScramblingCode: ");
-            if(n>0)s.listed=n;
-            return n>0?"сот в списке: "+n:null;
+            String rule=s.meas.control(tree);
+            return n==0?rule:(rule==null?"":rule+" · ")+"сот в сообщении: "+n;
         }
+        s.meas.gaps(tree);
+        Integer tx=number(find(tree,"maxAllowedUL-TX-Power"));if(tx!=null)s.maxTx=tx;
         String to=find(tree,"rrc-StateIndicator");
         if(to==null)return null;
         s.rrc=to.replace('-','_').toUpperCase(Locale.ROOT);
@@ -121,6 +129,16 @@ final class UmtsRrc {
         v=match(tree,"\\be-dch[^\\n]*\\n(?:[^\\n]*\\n){0,6}?\\s*tti: tti(\\d+)");if(v!=null)s.tti=v+" ms";
         v=find(tree,"maxChannelisationCodes");if(v!=null)s.codes=v.replace("-and-"," + ").replaceAll("sf(\\d+)x(\\d+)","$2×SF$1").replace("sf","SF");
         v=match(tree,"servingGrant\\s+value: (\\d+)");if(v!=null)s.grant=v;
+        v=find(tree,"feedback-cycle");if(v!=null)s.cqiCycle=v.replace("fc","")+" ms";
+        Integer x=signed(find(tree,"measurementPowerOffset"));if(x!=null)s.cqiPower=RadioState.mhz(x/2.)+" dB";
+        String hs=UmtsMeas.block(tree,"measurement-feedback-Info"),ul=UmtsMeas.block(tree,"ul-DPCH-PowerControlInfo");
+        String ack=ul==null?null:find(ul,"deltaACK"),nack=ul==null?null:find(ul,"deltaNACK"),cqi=hs==null?null:find(hs,"deltaCQI");
+        if(ack!=null&&nack!=null&&cqi!=null)s.deltas=ack+" / "+nack+" / "+cqi;
+        v=match(tree,"hS-SCCHChannelisationCodeInfo: (\\d+)");if(v!=null)s.scch=v;
+        v=find(tree,"happyBit-DelayCondition");if(v!=null)s.happy=v.replace("ms","")+" ms";
+        v=find(tree,"e-TFCI-TableIndex");if(v!=null)s.etfci=v;
+        if(tree.contains("ul-16QAM-Settings"))s.qam16Ul=true;
+        v=target(tree);if(v!=null)s.bler=v;
         return "→ "+s.rrc+(s.hsdpa?" · HSDPA":"")+(s.hsupa?" · HSUPA":"");
     }
 
@@ -128,13 +146,23 @@ final class UmtsRrc {
     synchronized String json(int slot) {
         State s=state[slot];
         StringBuilder b=new StringBuilder();
-        String[] all={"rrc",s.rrc,"establishment",s.cause,"cellUpdate",s.cellUpdate,"release",s.release,"sfUl",s.sfUl,"sfDl",s.sfDl,"harq",s.harq,"mac",s.mac,"edchTti",s.tti,"grant",s.grant};
+        String[] all={"rrc",s.rrc,"establishment",s.cause,"cellUpdate",s.cellUpdate,"release",s.release,"sfUl",s.sfUl,"sfDl",s.sfDl,"harq",s.harq,"mac",s.mac,"edchTti",s.tti,"grant",s.grant,"cqiCycle",s.cqiCycle,"cqiPower",s.cqiPower,"blerTarget",s.bler,"compressed",s.meas.gapsText()};
         for(int i=0;i<all.length;i+=2)if(all[i+1]!=null)b.append(",\"").append(all[i]).append("\":\"").append(all[i+1]).append('"');
         return b.append(",\"hsdpa\":").append(s.hsdpa).append(",\"hsupa\":").append(s.hsupa).toString();
     }
 
-    private static String event(String tree) { return match(tree,"\\be([1-7][a-j])(?::|\\s)"); }
+    private static String event(String tree) { return match(tree,"\\be(?:vent)?([1-7][a-j])(?::|\\s|$)"); }
     private static double ecno(String v) { Integer n=number(v);return n==null||n>49?Double.NaN:n/2.-24.5; }
+    /** Error rate the phone holds on the channels by asking for power: 10·log10 of it in tenths; several channels may differ. */
+    private static String target(String tree) {
+        java.util.TreeSet<Integer> all=new java.util.TreeSet<>();
+        java.util.regex.Matcher m=java.util.regex.Pattern.compile("bler-QualityValue: (-?\\d{1,2})\\b").matcher(tree);
+        while(m.find())all.add(-Integer.parseInt(m.group(1)));
+        StringBuilder b=new StringBuilder();
+        for(int v:all)b.append(b.length()==0?"":" / ").append(new java.math.BigDecimal(100*Math.pow(10,-v/10.)).round(new java.math.MathContext(1)).stripTrailingZeros().toPlainString()).append(" %");
+        return b.length()==0?null:b.toString();
+    }
+    private static Integer signed(String v) { return v!=null&&v.matches("-?\\d{1,6}")?Integer.valueOf(v):null; }
     private static Integer number(String v) { return v!=null&&v.matches("\\d{1,6}")?Integer.valueOf(v):null; }
     private static int count(String s,String what) { int n=0;for(int i=-1;(i=s.indexOf(what,i+1))>=0;)n++;return n; }
     /** Value of the first field of this very name. */
