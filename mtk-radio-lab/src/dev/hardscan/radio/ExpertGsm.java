@@ -6,10 +6,10 @@ import java.util.Locale;
 final class ExpertGsm {
     private static final String NA=ExpertLte.NA;
     static final String[] TITLES={"GSM Cell Graphing","GPRS PDP Context Info","GPRS Data Metrics","GSM RACH Analysis",
-        "GSM Cell Table","GSM Cell Configurations","GSM Dedicated Mode","GSM Signaling","Events","Signaling Analysis","Failure Analysis",Heat.TITLE};
-    static final String[] KEYS={"graph","pdp","data","rach","cells","config","dedicated","signaling","events","flow","faults",Heat.KEY};
+        "GSM Cell Table","GSM Cell Configurations","GSM Dedicated Mode","GSM Signaling","Events","Signaling Analysis","Failure Analysis",LinkCheck.TITLE,Heat.TITLE};
+    static final String[] KEYS={"graph","pdp","data","rach","cells","config","dedicated","signaling","events","flow","faults",LinkCheck.KEY,Heat.KEY};
     /** The pages Android has something for. */
-    static final int[] ANDROID={0,4,11};
+    static final int[] ANDROID={0,4,11,12};
     private static final int DIM=ExpertLte.DIM,TEXT=ExpertLte.TEXT,GRID=ExpertLte.GRID;
     private static final int STRONG=0xff1f9e3e,GOOD=ExpertLte.GOOD,FAIR=ExpertLte.FAIR,WEAK=ExpertLte.WEAK,BAD=ExpertLte.BAD;
     private static final int[] LINES={0xffab6cd0,0xffff9c32,0xff88b324,0xffe34d51};
@@ -65,13 +65,15 @@ final class ExpertGsm {
             case 8: y=ExpertLte.events(p,snap,slot,w,d,screen,y);break;
             case 9: y=ExpertLte.flow(p,snap,slot,w,d,y);break;
             case 10: y=ExpertLte.faults(p,snap,slot,w,d,y);break;
-            case 11: y=Heat.draw(p,snap,slot,w,d,screen,y);break;
+            case 11: y=LinkCheck.draw(p,snap,slot,w,d,y);break;
+            case 12: y=Heat.draw(p,snap,slot,w,d,screen,y);break;
             default: throw new IllegalArgumentException("page");
         }
         return y+14*d;
     }
 
     private void chart() {
+        y=LinkCheck.strip(p,snap,slot,false,w,d,y);
         // RxQual and the power grow downwards, as in NSG: the power is drawn with the opposite sign.
         double[][] scale={{-120,20},{-22.5,30},{0,7},{-59.6,14.6}};
         y=ExpertLte.plot(p,snap,slot,w,d,screen,y,new String[]{"RxLev","Carrier C/I","RxQual","TxPower"},LINES,scale,new double[]{0,-20,-40,-60,-80,-100},

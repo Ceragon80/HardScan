@@ -31,7 +31,7 @@ final class IcdNative {
         final int[] ulShare = new int[4];
         long ulAt, pucchAt, mcsAt, pcmaxAt;
         /** PDSCH: mean RB, layers of the last block, mode, blocks and failures, per codeword last MCS and modulation. */
-        int dlRb = NONE, dlLayers = NONE, tm = NONE, dlBlocks, dlFailed;
+        int dlRb = NONE, dlLayers = NONE, tm = NONE, dlBlocks, dlFailed, dlGrants;
         final int[] mcs = {NONE, NONE}, mod = {NONE, NONE}, dlShare = new int[4];
         long dlAt;
         int cqi0 = NONE, cqi1 = NONE, ri = NONE;
@@ -685,6 +685,7 @@ final class IcdNative {
             c.dlLayers = s.dlLayers;
             if (s.tm != NONE) c.tm = s.tm;
             c.dlBlocks = s.dlBlocks;
+            c.dlGrants = s.dlGrants;
             c.dlFailed = s.dlFailed;
             c.dlTbs = Math.round((float) s.dlBytes / s.dlBlocks);
             c.dlAt = nowMs;

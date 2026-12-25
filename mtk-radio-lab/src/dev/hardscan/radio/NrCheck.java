@@ -176,7 +176,7 @@ final class NrCheck {
         if(v.code!=SA)y=line(p,w,d,y,"Сота LTE обещает 5G (SIB2)",v.promised==1?"да":v.promised==0?"нет":"SIB2 ещё не принят",ExpertLte.DIM);
         return y+4*d;
     }
-    private static float line(GraphPainter p,float w,float d,float y,String name,String value,int mark) {
+    static float line(GraphPainter p,float w,float d,float y,String name,String value,int mark) {
         p.rect(8*d,y+7*d,12*d,y+11*d,2*d,mark);
         ExpertLte.text(p,d,name,17*d,y+13*d,11,false,ExpertLte.DIM,GraphPainter.LEFT,.42f*w-19*d);
         ExpertLte.text(p,d,value,.43f*w,y+13*d,12,false,ExpertLte.TEXT,GraphPainter.LEFT,.57f*w-6*d);

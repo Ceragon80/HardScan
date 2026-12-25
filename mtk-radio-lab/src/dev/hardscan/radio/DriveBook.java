@@ -27,7 +27,7 @@ final class DriveBook {
         this.s=s;this.r=r;this.points=points;this.sites=sites;this.ruler=ruler;this.version=version;
         view();
         first();
-        if(!s.empty()) { compare();maps();if(charted())pages.add(this::charts);zones(); }
+        if(!s.empty()) { compare();bands();maps();if(charted())pages.add(this::charts);zones(); }
         faults();cells();
         pages.add(this::method);
     }
@@ -203,6 +203,36 @@ final class DriveBook {
             }
         });
     }
+    /** Every band the phone was on, and what spoiled it. */
+    private void bands() {
+        List<Object[]> all=s.bandRows();
+        if(all.size()<2)return;
+        pages.add(p->{
+            title(p,"Диапазоны");
+            List<String[]> rows=new ArrayList<>();
+            for(Object[] b:all.subList(1,Math.min(all.size(),36)))rows.add(new String[]{"SIM "+b[0],b[1]+" "+b[2],show(b[4]," %"),show(b[6],""),show(b[7],""),show(b[8],""),show(b[9],"")+" / "+show(b[10],""),show(b[12]," %"),""+b[13]});
+            float y=table(p,TOP,8.5f,15,new float[]{.7f,1.25f,.85f,1,1.05f,.8f,1.4f,.9f,2.05f},new String[]{"SIM","Диапазон","Время","Уровень","Худшие","SINR","DL ср. / макс.","Слабый","Чаще всего мешает"},rows,null,2)+22;
+            for(DriveStats.Sim x:sims()) {
+                double sum=0;for(double k:x.link)sum+=k;
+                if(sum<=0||y>END-34)continue;
+                p.text("Что мешало · "+x.name()+", % времени",L,y,9.5f,true,INK,GraphPainter.LEFT);
+                float at=L;y+=5;
+                for(int i=0;i<x.link.length;i++) {
+                    float n=(float)(W*x.link[i]/sum);if(n<=0)continue;
+                    p.rect(at,y,at+n,y+15,0,LinkCheck.COLORS[i]);
+                    String t=LinkCheck.SHORT[i]+" "+num(100*x.link[i]/sum,0," %");
+                    if(p.measure(t,8,false)<n-4)p.text(t,at+n/2,y+10.5f,8,false,0xff101010,GraphPainter.CENTER);
+                    at+=n;
+                }
+                y+=31;
+            }
+            float at=L;
+            for(int i=0;i<LinkCheck.CODES;i++) { p.rect(at,y-7,at+7,y,0,LinkCheck.COLORS[i]);p.text(LinkCheck.SHORT[i],at+9,y,7.5f,false,INK,GraphPainter.LEFT);at+=p.measure(LinkCheck.SHORT[i],7.5f,false)+17; }
+            p.text("Уровень, дБм: 4G и 5G — RSRP, 3G — RSCP, 2G — RxLev; «Худшие» — ниже него 5 % времени. SINR, дБ: 3G — Ec/N0, 2G — C/I.",L,y+16,8,false,DIM,GraphPainter.LEFT);
+            p.text("Причины — оценка по порогам программы.",L,y+28,8,false,DIM,GraphPainter.LEFT);
+        });
+    }
+    private static String show(Object v,String unit) { return v instanceof Double&&Double.isNaN((Double)v)?"—":v+unit; }
     private interface Value { String of(DriveStats.Sim x); }
     private static void row(List<String[]> rows,List<DriveStats.Sim> l,String name,Value v) {
         String[] q=new String[l.size()+1];q[0]=name;boolean any=false;
@@ -255,8 +285,8 @@ final class DriveBook {
         if(!s.pairs.isEmpty())all.add(new Object[]{"Кто лучше: "+s.sims[0].name()+" или "+s.sims[1].name(),map(DriveLog.BEST,MapDraw.BOTH)});
         MapDraw bad=map(DriveLog.TECH,MapDraw.BOTH);bad.showFaults=true;bad.zones=s.zones.subList(0,Math.min(s.zones.size(),ZONES));
         all.add(new Object[]{"Сбои и плохие участки (номера — из таблицы участков)",bad});
-        int[][] metrics={{DriveLog.LEVEL},{DriveLog.SINR},{DriveLog.DL},{DriveLog.BAND},{DriveLog.FIVE}};
-        String[] names={"Уровень сигнала","SINR / C/I","Скорость DL","Диапазон","5G: настоящая или нет"};
+        int[][] metrics={{DriveLog.LEVEL},{DriveLog.SINR},{DriveLog.DL},{DriveLog.LIMIT_BY},{DriveLog.BAND},{DriveLog.FIVE}};
+        String[] names={"Уровень сигнала","SINR / C/I","Скорость DL","Что мешает связи","Диапазон","5G: настоящая или нет"};
         for(int i=0;i<names.length;i++) {
             if(all.size()%2==1&&has(0,metrics[i][0])&&has(1,metrics[i][0]))all.add(null); // The two SIMs stand on one page.
             for(DriveStats.Sim x:sims())if(has(x.slot,metrics[i][0]))all.add(new Object[]{names[i]+" · "+x.name(),map(metrics[i][0],x.slot)});

@@ -12,13 +12,13 @@ import java.util.Locale;
 final class ExpertNr {
     private static final String NA=ExpertLte.NA;
     static final String[] TITLES={"NR Cell Graphing","NR Access Channel","NR Sessions","NR Dedicated Mode","NR CA Matrix DL","NR CA Matrix UL","NR Cell Table","NR Data Metrics","NR Link Details",
-        "NR Cell Configurations","NR Signaling","Events","Signaling Analysis","Failure Analysis",Heat.TITLE};
-    static final String[] KEYS={"graph","rach","sessions","dedicated","ca_dl","ca_ul","cells","data","details","config","signaling","events","flow","faults",Heat.KEY};
+        "NR Cell Configurations","NR Signaling","Events","Signaling Analysis","Failure Analysis",LinkCheck.TITLE,Heat.TITLE};
+    static final String[] KEYS={"graph","rach","sessions","dedicated","ca_dl","ca_ul","cells","data","details","config","signaling","events","flow","faults",LinkCheck.KEY,Heat.KEY};
     static final String[] NSA_TITLES={"NSA Cell Graphing","NSA Access Channel","NSA Sessions","NSA Dedicated Mode","EUTRA CA Matrix","NSA CA Matrix DL","NSA CA Matrix UL","NSA Dual Connectivity",
-        "NSA Cell Table","NSA Data Metrics","NSA Link Details","NSA Cell Configurations","Signaling","Events","Signaling Analysis","Failure Analysis","VxLTE Analysis",Heat.TITLE};
-    static final String[] NSA_KEYS={"graph","rach","sessions","dedicated","eutra","ca_dl","ca_ul","dual","cells","data","details","config","signaling","events","flow","faults","volte",Heat.KEY};
+        "NSA Cell Table","NSA Data Metrics","NSA Link Details","NSA Cell Configurations","Signaling","Events","Signaling Analysis","Failure Analysis","VxLTE Analysis",LinkCheck.TITLE,Heat.TITLE};
+    static final String[] NSA_KEYS={"graph","rach","sessions","dedicated","eutra","ca_dl","ca_ul","dual","cells","data","details","config","signaling","events","flow","faults","volte",LinkCheck.KEY,Heat.KEY};
     /** The pages Android has something for. */
-    static final int[] ANDROID={0,6,9,14},NSA_ANDROID={0,8,11,17};
+    static final int[] ANDROID={0,6,9,14,15},NSA_ANDROID={0,8,11,17,18};
     private static final int DIM=ExpertLte.DIM,TEXT=ExpertLte.TEXT,GRID=ExpertLte.GRID,NONE=RadioState.NONE;
     private static final int[] LINES={0xff249dcc,0xffab6cd0,0xffffbc41};
     private static final RadioState.NrCell NO_CELL=new RadioState.NrCell();
@@ -76,7 +76,7 @@ final class ExpertNr {
         else grid(40,"PLMN",network,"Band",name,"TAC",number(c.tac!=NONE?c.tac:s==null?NONE:s.tac),"NCI",nci(s));
         y+=10*d;
         title(title);
-        if(nsa?!v.active&&!c.known():!c.known()&&m.empty()&&page<TITLES.length-5)
+        if(nsa?!v.active&&!c.known():!c.known()&&m.empty()&&page<TITLES.length-6)
             note(nsa?"Сейчас сота 5G снята: телефон только в LTE":"Сейчас SIM не в сети 5G");
         switch(key) {
             case "graph": chart();break;
@@ -97,6 +97,7 @@ final class ExpertNr {
             case "faults": y=ExpertLte.faults(p,snap,slot,w,d,y);break;
             // The voice of NSA goes through LTE.
             case "volte": y=ExpertLte.anchorVoice(p,snap,history,slot,w,d,screen,y);break;
+            case LinkCheck.KEY: y=LinkCheck.draw(p,snap,slot,w,d,y);break;
             case Heat.KEY: y=Heat.draw(p,snap,slot,w,d,screen,y);break;
             default: throw new IllegalArgumentException("page");
         }
@@ -113,6 +114,7 @@ final class ExpertNr {
         return own;
     }
     private void chart() {
+        y=LinkCheck.strip(p,snap,slot,true,w,d,y);
         if(snap==null||!v.known) {
             y=ExpertLte.plot(p,points(),slot,w,d,screen,y,new String[]{"SS-RSRP","SS-RSRQ","SS-SINR"},LINES,new double[][]{{-140,-40},{-43,20},{-23,40}},
                 new double[]{-60,-80,-100,-120},(q,k)->q.nr[k]);

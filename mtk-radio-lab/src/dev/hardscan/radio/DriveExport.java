@@ -16,7 +16,7 @@ final class DriveExport {
         stats=new DriveStats(points,procs,faults,base);
         report=new DriveReport(points,procs,faults,base);
         List<String> n=new ArrayList<>();for(DriveStats.Note x:stats.notes)n.add(x.text);
-        report.notes=n;
+        report.notes=n;report.bands=stats.bandRows();
     }
     void csv(Writer w) throws IOException { w.write(DriveLog.HEADER+"\n");for(DriveLog.Point x:points)w.write(DriveLog.line(x)+"\n"); }
     void kml(Writer w,int metric,int most) throws IOException { DriveLog.kml(w,points,base.near(points,5000),faults,metric,most); }

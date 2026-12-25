@@ -53,6 +53,9 @@ final class DriveStats {
         final Series dl=new Series(),ul=new Series();
         /** Seconds by the answer of NrCheck. */
         final double[] five=new double[NrCheck.CODES];
+        /** Seconds by the answer of LinkCheck; the measures of each band. */
+        final double[] link=new double[LinkCheck.CODES];
+        final LinkedHashMap<String,Band> byBand=new LinkedHashMap<>();
         final Set<String> cells=new HashSet<>();
         int changes,returns;
         final int[] faults=new int[FaultLog.KINDS.length];
@@ -66,6 +69,26 @@ final class DriveStats {
         /** Without a value on a way too short to speak of it. */
         double perTen() { return metres<1000?Double.NaN:broken()*10000/metres; }
     }
+    /** One band of one network on the way. */
+    static final class Band {
+        final String tech,name;double seconds,weak,metres;final Series level=new Series(),sinr=new Series(),dl=new Series(),ul=new Series();
+        final double[] link=new double[LinkCheck.CODES];
+        Band(String tech,String name) { this.tech=tech;this.name=name; }
+        /** The answer that spoiled the most of the time; "" when it was under a twentieth. */
+        String trouble() { double all=0;int k=-1;for(int i=0;i<link.length;i++) { all+=link[i];if(i>=LinkCheck.LEVEL&&link[i]>0&&(k<0||link[i]>link[k]))k=i; }return k<0||link[k]<.05*all?"":LinkCheck.SHORT[k]+f(" %.0f %%",100*link[k]/all); }
+    }
+    /** The head and a row for each band of both SIMs, the most of the time first; numbers as numbers. */
+    List<Object[]> bandRows() {
+        List<Object[]> l=new ArrayList<>();
+        l.add(new Object[]{"SIM","Стандарт","Диапазон","Время, с","Доля времени, %","Путь, м","Уровень средний, дБм","Уровень худших 5 %, дБм","SINR / C/I / Ec/N0 средний, дБ","DL средняя, Мбит/с","DL макс., Мбит/с","UL макс., Мбит/с","Слабый сигнал, %","Чаще всего мешает"});
+        for(Sim s:sims) {
+            List<Band> b=new ArrayList<>(s.byBand.values());b.sort((x,y)->Double.compare(y.seconds,x.seconds));
+            for(Band x:b)l.add(new Object[]{s.slot+1,net(x.tech),x.name,Math.round(x.seconds),tenth(100*x.seconds/Math.max(1,s.seconds)),Math.round(x.metres),tenth(x.level.mean()),tenth(x.level.part(.05)),tenth(x.sinr.mean()),
+                tenth(x.dl.mean()),tenth(x.dl.empty()?Double.NaN:x.dl.most()),tenth(x.ul.empty()?Double.NaN:x.ul.most()),tenth(100*x.weak/Math.max(1,x.seconds)),x.trouble()});
+        }
+        return l;
+    }
+    private static Double tenth(double v) { return Double.isNaN(v)?v:Math.round(v*10)/10.; }
     /** A place both SIMs were measured at: 0 the first is better, 1 the second, 2 alike. */
     static final class Pair { double lat,lon,seconds,diff=Double.NaN;int win;long timeMs; }
 
@@ -132,6 +155,13 @@ final class DriveStats {
             if(!Double.isNaN(p.v[DriveLog.LEVEL])) { s.known+=t;if(weak(p))s.weak+=t; }
             if(noisy(p))s.noisy+=t;
             if(p.five>=0&&p.five<NrCheck.CODES)s.five[p.five]+=t;
+            if(p.link>=0&&p.link<LinkCheck.CODES)s.link[p.link]+=t;
+            if(!p.band.isEmpty()) {
+                Band b=s.byBand.computeIfAbsent(p.tech+p.band,k->new Band(p.tech,p.band));
+                b.seconds+=t;b.metres+=metres(p,n);if(weak(p))b.weak+=t;if(p.link>=0&&p.link<LinkCheck.CODES)b.link[p.link]+=t;
+                b.level.add(p.v[DriveLog.LEVEL],t);b.sinr.add(p.v[p.tech.equals("3G")?DriveLog.QUALITY:DriveLog.SINR],t);
+                if(p.v[DriveLog.DL]>=.1)b.dl.add(p.v[DriveLog.DL],t);if(p.v[DriveLog.UL]>=.1)b.ul.add(p.v[DriveLog.UL],t);
+            }
             s.level.computeIfAbsent(p.tech,k->new Series()).add(p.v[DriveLog.LEVEL],t);
             s.sinr.computeIfAbsent(p.tech,k->new Series()).add(p.v[DriveLog.SINR],t);
             s.quality.computeIfAbsent(p.tech,k->new Series()).add(p.v[DriveLog.QUALITY],t);
@@ -297,6 +327,8 @@ final class DriveStats {
             int h=s.handovers+s.handoversLost;
             if(h>=5) { double ok=100.*s.handovers/h;note(ok>=98?0:ok>=95?2:3,n+f("удачных хэндоверов %.1f %% (%d из %d).",ok,s.handovers,h)); }
             if(s.returns>=3&&s.returns>=.15*s.changes)note(2,n+f("частые возвраты на прежнюю соту: %d из %d смен за 10 с и меньше. Проверить гистерезис и время срабатывания.",s.returns,s.changes));
+            String link=LinkCheck.conclusion(s.link);
+            if(link!=null)note(LinkCheck.weight(s.link),n+link);
             String five=NrCheck.conclusion(s.five);
             if(five!=null)note(NrCheck.weight(s.five),n+five);
             if(s.dl.time>=20)note(1,n+f("скорость DL при передаче: средняя %.1f, в 90 %% времени не ниже %.1f, наибольшая %.1f Мбит/с.",s.dl.mean(),s.dl.part(.1),s.dl.most()));

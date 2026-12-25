@@ -1,0 +1,97 @@
+package dev.hardscan.radio;
+
+import java.util.*;
+
+/** What holds the connection back, in each network; the bands since the start; the same on the way of a drive. */
+public final class LinkCheckTest {
+    private static final int NONE=RadioState.NONE;
+    private static void check(boolean ok,String message) { if(!ok)throw new AssertionError(message); }
+    private static RadioState.Sim lte(int rsrp,int sinr,int phr) {
+        RadioState.Sim m=new RadioState.Sim();m.tech="LTE";m.earfcn=1300;m.pci=301;m.band=3;m.bwMHz=20;m.rsrp=rsrp;m.rsrq=-10;m.sinr=sinr;m.phr=phr;m.dlMbps=m.lteMbps[0]=30;m.ulMbps=m.lteMbps[1]=2;return m;
+    }
+    private static RadioState.Snap snap(RadioState.Sim m,long now) { RadioState.Snap s=new RadioState.Snap();s.nowMs=now;s.fromModem=true;s.sims[0]=m;s.sims[1]=new RadioState.Sim();return s; }
+    private static int code(RadioState.Sim m) { return LinkCheck.of(snap(m,1000),0).code; }
+    private static String text(LinkCheck.View v) { StringBuilder b=new StringBuilder();for(Object o:v.rows)if(o instanceof LinkCheck.Row) { LinkCheck.Row r=(LinkCheck.Row)o;b.append(r.name).append('=').append(r.value).append(';'); }return b.toString(); }
+    private static RadioState.Neighbour near(String label,int level) { RadioState.Neighbour n=new RadioState.Neighbour();n.label=label;n.level=level;return n; }
+
+    private static void lte() {
+        check(code(lte(-85,20,20))==LinkCheck.GOOD&&code(lte(-105,20,20))==LinkCheck.FAIR,"good and fair");
+        check(code(lte(-119,-4,-3))==LinkCheck.LEVEL,"the level comes before its consequences");
+        check(code(lte(-85,1,20))==LinkCheck.NOISE&&code(lte(-85,20,-2))==LinkCheck.POWER,"noise, power");
+        check(code(lte(-85,255,NONE))==LinkCheck.GOOD&&code(lte(-140,255,NONE))==LinkCheck.UNKNOWN,"no value is no answer");
+        RadioState.Sim m=lte(-85,14,20);m.blerDl=40;check(code(m)==LinkCheck.ERRORS,"repeats");
+        m=lte(-90,14,20);m.neighbours.add(near("1300/302",-88));m.neighbours.add(near("3250/303",-70));
+        LinkCheck.View v=LinkCheck.of(snap(m,1000),0);
+        check(v.code==LinkCheck.OVERLAP&&text(v).contains("Отрыв от соседа=-2 дБ;"),"only the same frequency disturbs "+text(v));
+        m=lte(-90,14,20);m.icd=new IcdNative.Cc[]{new IcdNative.Cc()};IcdNative.Cc c=m.icd[0];
+        c.pci=301;c.dlAt=c.dlRateAt=c.cfiAt=900;c.dlGrants=500;c.dlRb=50;c.dlRate=20000000;c.cfi[0]=500;c.cfi[2]=500;
+        String t=text(LinkCheck.of(snap(m,1000),0));
+        check(t.contains("Ресурс PCell нам=25 %")&&t.contains("При всей полосе PCell=около 80 Мбит/с")&&t.contains("=2.0 из 3 символов"),t);
+        check(!text(LinkCheck.of(snap(m,9000),0)).contains("Ресурс PCell"),"an old second is not now");
+        c.pci=5;check(!text(LinkCheck.of(snap(m,1000),0)).contains("Ресурс PCell"),"of another cell");
+    }
+    private static void others() {
+        RadioState.Sim g=new RadioState.Sim();g.tech="2G";g.earfcn=77;GsmView q=g.gsm=new GsmView();q.rxlev=-90;q.ci=20;q.bcch=77;q.txDbm=33;
+        LinkCheck.View v=LinkCheck.of(snap(g,1000),0);
+        check(v.code==LinkCheck.POWER&&text(v).contains("33 дБм из 33"),"2G at its most "+text(v));
+        q.rxlev=-70;q.txDbm=33;check(code(g)==LinkCheck.GOOD,"at its most near the station");q.ci=6;check(code(g)==LinkCheck.NOISE,"2G noise");q.ci=20;q.qSub=6;q.qFull=1;check(code(g)==LinkCheck.GOOD,"Full without a pause");q.dtx=true;check(code(g)==LinkCheck.NOISE,"Sub in a pause");
+        q.qSub=0;q.rxlev=-90;q.cells=new ArrayList<>();EmGsmScan.Cell n=new EmGsmScan.Cell();n.arfcn=80;n.dbm=-75;q.cells.add(n);check(code(g)==LinkCheck.OVERLAP,"a late change of the cell");
+
+        RadioState.Sim u=new RadioState.Sim();u.tech="3G";u.earfcn=10700;u.pci=12;UmtsView w=u.umts=new UmtsView();EmUmtsScan.Cell c=w.cell=new EmUmtsScan.Cell();
+        c.uarfcn=10700;c.psc=12;c.rscp=-80;c.ecno=-5;c.dch=true;
+        EmUmtsScan.Near a=new EmUmtsScan.Near();a.uarfcn=10700;a.psc=12;a.rscp=-80;a.active=true;c.cells.add(a);
+        EmUmtsScan.Near b=new EmUmtsScan.Near();b.uarfcn=10700;b.psc=13;b.rscp=-79;b.active=true;c.cells.add(b);
+        check(code(u)==LinkCheck.GOOD&&text(LinkCheck.of(snap(u,1000),0)).contains("2 · мягкий хэндовер"),"cells of the set help");
+        b.active=false;check(code(u)==LinkCheck.OVERLAP,"outside of the set it disturbs");
+        c.ecno=-16;check(code(u)==LinkCheck.NOISE,"3G noise");c.rscp=-110;check(code(u)==LinkCheck.LEVEL,"3G level");
+
+        RadioState.Snap s=snap(lte(-85,20,20),1000);NrNative.View r=s.nrNative[0]=new NrNative.View();r.active=r.nsa=r.known=true;r.cc[0]=new NrNative.Cc();
+        r.cc[0].arfcn=640000;r.cc[0].rsrp[0]=-84;r.cc[0].sinr[0]=0;r.cc[0].dl[3]=50;r.dl[1]=100000000;
+        v=LinkCheck.five(s,0);check(v.code==LinkCheck.NOISE&&text(v).contains("При всей полосе соты=около 200 Мбит/с"),"5G by itself "+text(v));
+        check(LinkCheck.of(s,0).code==LinkCheck.GOOD,"its anchor apart");
+    }
+    private static void bands() {
+        LinkCheck.reset();RadioState.Snap s=null;
+        for(int i=0;i<10;i++) {
+            RadioState.Sim m=lte(i<5?-80:-120,20,20);
+            RadioState.Carrier c=new RadioState.Carrier();c.active=true;c.index=1;c.channel=3250;c.pci=7;c.rsrp=-95;c.sinr=9;m.carriers.add(c);
+            s=snap(m,1000+1000*i);LinkCheck.collect(s);LinkCheck.collect(s);
+        }
+        List<LinkCheck.Band> l=s.bands[0];
+        check(l.size()==2&&l.get(0).name.equals("B3")&&l.get(0).seconds==10&&l.get(0).meanLevel()==-100&&l.get(0).codes[LinkCheck.LEVEL]==5&&l.get(0).dlMost==30,"the main band, once a second");
+        check(l.get(1).name.equals("B7")&&l.get(1).added==10&&l.get(1).seconds==0&&l.get(1).meanLevel()==-95&&l.get(1).busy==0,"the added one");
+        StringBuilder b=new StringBuilder();
+        GraphPainter p=new GraphPainter() {
+            public void rect(float x,float t,float r,float o,float q,int c) {}
+            public void line(float a,float o,float c,float e,float w,int k) {}
+            public void polyline(float[] xy,int n,float w,int c) {}
+            public void polygon(float[] xy,int n,int c) {}
+            public float text(String t,float x,float y,float size,boolean bold,int color,int align) {
+                float n=measure(t,size,bold),left=align==CENTER?x-n/2:align==RIGHT?x-n:x;check(left>=0&&left+n<=361,"overflow "+t);b.append(t).append('|');return n; }
+            public float measure(String t,float size,boolean bold) { return t.length()*size*.55f; }
+        };
+        ExpertLte.draw(p,s,null,0,ExpertLte.KEYS.length-2,360,1,700);
+        check(b.toString().contains("Слабый уровень")&&b.toString().contains("4G B3|0:10|-100|20|30 / 30|50 %|4G B7|0:10|-95|9|—|—|"),b.toString());
+        b.setLength(0);ExpertLte.draw(p,s,null,0,0,360,1,700);check(b.toString().contains("Слабый уровень · RSRP -120"),"over the chart "+b);
+        LinkCheck.reset();
+    }
+    private static void steady() throws Exception {
+        LinkCheck x=new LinkCheck(null);RadioState.Sim m=lte(-85,20,20);LinkCheck.View good=LinkCheck.of(snap(m,1),0),bad=LinkCheck.of(snap(lte(-85,0,20),1),0);
+        for(int i=0;i<30;i++)x.second(0,m,i<10||i==14?good:bad,1000*i);
+        java.io.StringWriter w=new java.io.StringWriter();x.flush(w,"nsg");
+        check(w.toString().split("\n").length==1&&w.toString().contains("\"code\":3,\"elapsedMs\":20000"),"one event for a lasting change "+w);
+    }
+    private static void drive() {
+        List<DriveLog.Point> l=new ArrayList<>();
+        for(int i=0;i<120;i++) { RadioState.Sim m=lte(-85,i<60?20:0,20);m.link=code(m);l.add(DriveLog.of(m,0,1000L*i,55+i*1e-4,37)); }
+        DriveLog.Point q=DriveLog.parse(DriveLog.line(l.get(100)));
+        check(q.link==LinkCheck.NOISE&&DriveLog.text(q,DriveLog.LIMIT_BY).equals("Помехи")&&DriveLog.describe(q).contains("Что мешает: помехи"),"in the file");
+        String old=DriveLog.line(l.get(100));check(DriveLog.parse(old.substring(0,old.lastIndexOf(','))).link==LinkCheck.UNKNOWN,"an older track");
+        DriveStats s=new DriveStats(l,new ArrayList<>(),new ArrayList<>(),null);
+        List<Object[]> r=s.bandRows();
+        check(r.size()==2&&r.get(1)[2].equals("B3")&&r.get(1)[13].equals("Помехи 50 %"),"bands of the drive "+Arrays.toString(r.get(r.size()-1)));
+        String n="";for(DriveStats.Note x:s.notes)n+=x.text+"\n";
+        check(n.contains("мешали: помехи — 50 %"),n);
+    }
+    public static void main(String[] args) throws Exception { lte();others();bands();steady();drive();System.out.println("LinkCheckTest OK"); }
+}

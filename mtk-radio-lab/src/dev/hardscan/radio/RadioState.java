@@ -107,6 +107,8 @@ final class RadioState {
         NrCell nr;
         /** Answer of NrCheck: does the 5G of the icon work. */
         int five = NrCheck.UNKNOWN;
+        /** Answer of LinkCheck. */
+        int link = LinkCheck.UNKNOWN;
         int slot;
         boolean data, android;
         /** Measured RSRP and RSRQ with quarters of a dB, by EARFCN * 1000 + PCI; null without the modem. */
@@ -297,6 +299,10 @@ final class RadioState {
         /** Levels, grants and rates of 5G from the modem; null without a modem. */
         final NrNative.View[] nrNative = new NrNative.View[2];
         final NrCheck.View[] nrCheck = new NrCheck.View[2];
+        /** What holds the SIM back: its own network and the 5G cell; the bands since the start. Only in the shown state. */
+        final LinkCheck.View[] link = new LinkCheck.View[2], linkFive = new LinkCheck.View[2];
+        @SuppressWarnings("unchecked")
+        final List<LinkCheck.Band>[] bands = new List[2];
         @SuppressWarnings("unchecked")
         final List<Point>[] nrHistory = new List[]{new ArrayList<Point>(), new ArrayList<Point>()};
         EmLteScan.Sample unassignedEmTa;
@@ -339,6 +345,7 @@ final class RadioState {
 
     static synchronized void reset() {
         latest = null;
+        LinkCheck.reset();
         clearUi();
         hist[0].clear();
         hist[1].clear();
@@ -463,7 +470,10 @@ final class RadioState {
             if (second || lastCheck[slot] == null) lastCheck[slot] = cells.nrCheck.second(slot, m, s.nrNative[slot], s.nrModem[slot], nowMs);
             s.nrCheck[slot] = lastCheck[slot]; m.five = lastCheck[slot].code;
         }
-        if (second) lastPointMs = nowMs;
+        if (second) {
+            lastPointMs = nowMs;
+            for (int slot = 0; slot < 2; slot++) cells.linkCheck.second(slot, s.sims[slot], LinkCheck.of(s, slot), nowMs);
+        }
         s.faults = cells.faults.update(s);
         cells.report.collect(s, cells.ota.flow);
         latest = s;
@@ -689,6 +699,7 @@ final class RadioState {
         }
         // The reader keeps the points of the modem also while the screen is closed or another app is open.
         if (s.fromModem) for (int slot = 0; slot < 2; slot++) for (Point p : modem.history[slot]) if (p.ms <= nowMs) s.history[slot].add(p);
+        LinkCheck.collect(s);
         if (s.fromModem) return s;
         boolean second = uiLastMs < 0 || nowMs - uiLastMs >= 900 || nowMs < uiLastMs;
         for (int slot = 0; slot < 2; slot++) {

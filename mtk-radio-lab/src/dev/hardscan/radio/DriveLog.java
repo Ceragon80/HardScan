@@ -18,6 +18,8 @@ final class DriveLog {
         int channel=NONE,pci=NONE,area=NONE;long cell=-1;
         /** Answer of NrCheck; not known in the tracks before 2.80. */
         int five=NrCheck.UNKNOWN;
+        /** Answer of LinkCheck; not known in the tracks before 2.91. */
+        int link=LinkCheck.UNKNOWN;
         final double[] v=new double[COUNT];
         Point() { Arrays.fill(v,Double.NaN); }
         String cellName() {
@@ -31,9 +33,11 @@ final class DriveLog {
     static final int BEST=15;
     /** Is the 5G a working one. */
     static final int FIVE=16;
+    /** What holds the connection back. */
+    static final int LIMIT_BY=17;
     static final String[] TITLES={"Уровень · RSRP / RxLev","Качество · RSRQ","SINR / C/I","Скорость DL","Скорость UL","CQI","Rank (MIMO)","MCS DL","Число несущих","Расстояние по TA",
-        "Диапазон","Канал · EARFCN / ARFCN","PCI / BSIC","Сота","Стандарт","Кто лучше · SIM 1 или SIM 2","5G: настоящая или нет"};
-    static final String[] SHORT={"Уровень","RSRQ","SINR","DL","UL","CQI","Rank","MCS","Несущие","TA, м","Диапазон","Канал","PCI","Сота","Стандарт","Кто лучше","5G"};
+        "Диапазон","Канал · EARFCN / ARFCN","PCI / BSIC","Сота","Стандарт","Кто лучше · SIM 1 или SIM 2","5G: настоящая или нет","Что мешает связи"};
+    static final String[] SHORT={"Уровень","RSRQ","SINR","DL","UL","CQI","Rank","MCS","Несущие","TA, м","Диапазон","Канал","PCI","Сота","Стандарт","Кто лучше","5G","Что мешает"};
     private static final String[] UNITS={" дБм"," дБ"," дБ"," Мбит/с"," Мбит/с","","",""," "," м"};
     /** From the best to the worst: at least this; the last colour is for what is below. */
     private static final double[][] STEPS={{-80,-90,-100,-110},{-10,-12,-15,-18},{20,13,5,0},{100,50,20,5},{30,15,5,1},{12,9,6,3},{4,3,2,1},{24,17,10,5},{4,3,2,1},null};
@@ -61,7 +65,7 @@ final class DriveLog {
         Point p=new Point();
         p.slot=slot;p.timeMs=timeMs;p.lat=lat;p.lon=lon;p.tech=s.tech;
         p.operator=operator(s);
-        p.channel=s.earfcn;p.pci=s.pci;p.five=s.five;
+        p.channel=s.earfcn;p.pci=s.pci;p.five=s.five;p.link=s.link;
         if(s.gsm()) {
             GsmView g=s.gsm;
             if(g!=null&&g.bcch>=0) { p.channel=g.bcch;p.pci=g.bsic>=0?g.bsic:NONE; }
@@ -76,7 +80,8 @@ final class DriveLog {
             if(s.lte()) {
                 if(s.eci>0)p.cell=s.eci;
                 p.area=s.tac;
-                if(s.band!=NONE)p.band="B"+s.band;
+                double[] by=s.band==NONE?RadioState.lteBand(s.earfcn):null;
+                if(s.band!=NONE||by!=null)p.band="B"+(by==null?s.band:(int)by[0]);
                 put(p,DISTANCE,first(s.ta)*LTE_TA);
                 put(p,CQI,s.cqi==255?Double.NaN:value(s.cqi));put(p,RANK,value(s.ri));put(p,MCS,value(s.mcsDl));
                 int n=0;for(RadioState.Carrier c:s.carriers)if(c.active)n++;
@@ -125,6 +130,7 @@ final class DriveLog {
             case CELL:return p.cellName();
             case TECH:return p.tech;
             case FIVE:return p.five<0||p.five>=NrCheck.CODES?"":NrCheck.SHORT[p.five];
+            case LIMIT_BY:return p.link<0||p.link>=LinkCheck.CODES?"":LinkCheck.SHORT[p.link];
             default:return "";
         }
     }
@@ -150,7 +156,7 @@ final class DriveLog {
             String n=name(p,metric);
             if(n.isEmpty())return EMPTY;
             Integer c=seen.get(n);
-            if(c==null)seen.put(n,c=metric==FIVE?NrCheck.COLORS[p.five]:NAMES[seen.size()%NAMES.length]);
+            if(c==null)seen.put(n,c=metric==FIVE?NrCheck.COLORS[p.five]:metric==LIMIT_BY?LinkCheck.COLORS[p.link]:NAMES[seen.size()%NAMES.length]);
             return c;
         }
         LinkedHashMap<String,Integer> legend() {
@@ -174,12 +180,13 @@ final class DriveLog {
         if(p.area!=NONE)b.append(p.tech.equals("2G")||p.tech.equals("3G")?" · LAC ":" · TAC ").append(p.area);
         for(int i=0;i<COUNT;i++)if(!Double.isNaN(p.v[i]))b.append('\n').append(TITLES[i]).append(": ").append(text(p,i));
         if(p.five>0)b.append("\nПроверка 5G: ").append(name(p,FIVE));
+        if(p.link>=0)b.append("\nЧто мешает: ").append(p.link<=LinkCheck.FAIR?"ничего, условия — ":"").append(name(p,LIMIT_BY).toLowerCase(Locale.ROOT));
         if(p.speed>=0)b.append(String.format(Locale.ROOT,"\nДвижение %.0f км/ч",p.speed*3.6));
         return b.toString();
     }
 
     // ---------- file ----------
-    static final String HEADER="time_ms,sim,tech,band,lat,lon,acc_m,speed_kmh,channel,pci_bsic,cell,tac_lac,level_dbm,rsrq_db,sinr_db,dl_mbps,ul_mbps,cqi,rank,mcs_dl,carriers,ta_m,operator,nr_check";
+    static final String HEADER="time_ms,sim,tech,band,lat,lon,acc_m,speed_kmh,channel,pci_bsic,cell,tac_lac,level_dbm,rsrq_db,sinr_db,dl_mbps,ul_mbps,cqi,rank,mcs_dl,carriers,ta_m,operator,nr_check,link_check";
     static String line(Point p) {
         StringBuilder b=new StringBuilder();
         b.append(p.timeMs).append(',').append(p.slot+1).append(',').append(p.tech).append(',').append(p.band)
@@ -187,12 +194,12 @@ final class DriveLog {
             .append(p.speed<0?"":String.format(Locale.ROOT,"%.1f",p.speed*3.6)).append(',').append(p.channel==NONE?"":p.channel+"").append(',')
             .append(p.pci==NONE?"":p.pci+"").append(',').append(p.cell<0?"":p.cell+"").append(',').append(p.area==NONE?"":p.area+"");
         for(double v:p.v)b.append(',').append(Double.isNaN(v)?"":String.format(Locale.ROOT,"%.1f",v));
-        return b.append(',').append(p.operator).append(',').append(p.five<0?"":p.five+"").toString();
+        return b.append(',').append(p.operator).append(',').append(p.five<0?"":p.five+"").append(',').append(p.link<0?"":p.link+"").toString();
     }
     /** null for a line cut by the end of the process. */
     static Point parse(String line) {
         String[] f=line.split(",",-1);
-        if(f.length<12+COUNT||f.length>14+COUNT)return null;
+        if(f.length<12+COUNT||f.length>15+COUNT)return null;
         try {
             Point p=new Point();
             p.timeMs=Long.parseLong(f[0]);p.slot=Integer.parseInt(f[1])-1;p.tech=f[2];p.band=f[3];
@@ -204,6 +211,7 @@ final class DriveLog {
             for(int i=0;i<COUNT;i++)if(!f[12+i].isEmpty())p.v[i]=Double.parseDouble(f[12+i]);
             if(f.length>12+COUNT)p.operator=f[12+COUNT];
             if(f.length>13+COUNT&&!f[13+COUNT].isEmpty())p.five=Integer.parseInt(f[13+COUNT]);
+            if(f.length>14+COUNT&&!f[14+COUNT].isEmpty())p.link=Integer.parseInt(f[14+COUNT]);
             return p.slot==0||p.slot==1?p:null;
         } catch(NumberFormatException e) { return null; }
     }

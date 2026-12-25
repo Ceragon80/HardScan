@@ -6,10 +6,10 @@ import java.util.Locale;
 final class ExpertUmts {
     private static final String NA=ExpertLte.NA;
     static final String[] TITLES={"WCDMA Cell Graphing","UTRA Sessions","WCDMA RACH Analysis","WCDMA Data Metrics","HSPA Data",
-        "WCDMA Cell Table","WCDMA Cell Configurations","WCDMA Dedicated Mode","Signaling","Events","Signaling Analysis","Failure Analysis",Heat.TITLE};
-    static final String[] KEYS={"graph","sessions","rach","data","hspa","cells","config","dedicated","signaling","events","flow","faults",Heat.KEY};
+        "WCDMA Cell Table","WCDMA Cell Configurations","WCDMA Dedicated Mode","Signaling","Events","Signaling Analysis","Failure Analysis",LinkCheck.TITLE,Heat.TITLE};
+    static final String[] KEYS={"graph","sessions","rach","data","hspa","cells","config","dedicated","signaling","events","flow","faults",LinkCheck.KEY,Heat.KEY};
     /** The pages Android has something for. */
-    static final int[] ANDROID={0,5,12};
+    static final int[] ANDROID={0,5,12,13};
     private static final int DIM=ExpertLte.DIM,TEXT=ExpertLte.TEXT,GRID=ExpertLte.GRID,NONE=RadioState.NONE;
     private static final int[] LINES={0xffab6cd0,0xffffbc41,0xffff7f27,0xff9a9a9a,0xffe34d51};
     private final GraphPainter p;
@@ -64,7 +64,8 @@ final class ExpertUmts {
             case 9: y=ExpertLte.events(p,snap,slot,w,d,screen,y);break;
             case 10: y=ExpertLte.flow(p,snap,slot,w,d,y);break;
             case 11: y=ExpertLte.faults(p,snap,slot,w,d,y);break;
-            case 12: y=Heat.draw(p,snap,slot,w,d,screen,y);break;
+            case 12: y=LinkCheck.draw(p,snap,slot,w,d,y);break;
+            case 13: y=Heat.draw(p,snap,slot,w,d,screen,y);break;
             default: throw new IllegalArgumentException("page");
         }
         return y+14*d;
@@ -72,6 +73,7 @@ final class ExpertUmts {
     private int band() { return c!=null&&c.band!=NONE?c.band:UmtsView.band(s.earfcn); }
 
     private void chart() {
+        y=LinkCheck.strip(p,snap,slot,false,w,d,y);
         // The power grows downwards, as in NSG: it is drawn with the opposite sign.
         double[] level={-120,0};
         y=ExpertLte.plot(p,snap,slot,w,d,screen,y,new String[]{"RSSI","RSCP","RSCP Nb0","RSCP Nb1","TxPower"},LINES,

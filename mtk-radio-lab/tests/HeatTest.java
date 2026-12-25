@@ -63,7 +63,7 @@ public final class HeatTest {
         s.heat=Heat.view(now+60000);s.nowMs=now+60000;t=paint(s,0,last);
         check(!t.contains("50 °C")&&!t.contains("67 °C")&&t.contains("53 °C ↺57 с")&&!t.contains("Антенны LTE"),"old readings "+t);
         check(paint(s,2,ExpertNr.NSA_TITLES.length-1).contains("Радиочасть LTE"),"same page in 5G");
-        check(paint(s,2,ExpertNr.NSA_TITLES.length-2).contains("SIP Call ID"),"voice of NSA");
+        check(paint(s,2,ExpertNr.NSA_TITLES.length-3).contains("SIP Call ID"),"voice of NSA");
         for(int[] a:new int[][]{ExpertLte.ANDROID,ExpertNr.ANDROID,ExpertNr.NSA_ANDROID,ExpertUmts.ANDROID,ExpertGsm.ANDROID}) {
             int n=a==ExpertLte.ANDROID?ExpertLte.KEYS.length:a==ExpertNr.ANDROID?ExpertNr.KEYS.length:a==ExpertNr.NSA_ANDROID?ExpertNr.NSA_KEYS.length:a==ExpertUmts.ANDROID?ExpertUmts.KEYS.length:ExpertGsm.KEYS.length;
             check(a[a.length-1]==n-1,"offered without a modem");

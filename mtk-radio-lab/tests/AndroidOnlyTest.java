@@ -93,7 +93,7 @@ public final class AndroidOnlyTest {
 
         check(GsmSwitch.fit(GsmSwitch.LTE,13,true)==0&&GsmSwitch.fit(GsmSwitch.LTE,13,false)==13,"hidden page");
         check(GsmSwitch.fit(GsmSwitch.LTE,-1,true)==0&&GsmSwitch.fit(GsmSwitch.LTE,-2,false)==0,"a page of the old numbering");
-        check(GsmSwitch.step(GsmSwitch.LTE,0,1,true)==7&&GsmSwitch.step(GsmSwitch.LTE,7,-1,true)==0&&GsmSwitch.step(GsmSwitch.LTE,9,1,true)==16&&GsmSwitch.step(GsmSwitch.LTE,16,1,true)==16,"swipe over hidden pages");
+        check(GsmSwitch.step(GsmSwitch.LTE,0,1,true)==7&&GsmSwitch.step(GsmSwitch.LTE,7,-1,true)==0&&GsmSwitch.step(GsmSwitch.LTE,9,1,true)==16&&GsmSwitch.step(GsmSwitch.LTE,16,1,true)==17&&GsmSwitch.step(GsmSwitch.LTE,17,1,true)==17,"swipe over hidden pages");
         check(GsmSwitch.step(GsmSwitch.LTE,0,1,false)==1&&GsmSwitch.step(GsmSwitch.LTE,0,-1,false)==0&&GsmSwitch.step(GsmSwitch.LTE,-1,1,true)==0&&GsmSwitch.step(GsmSwitch.GSM,0,-1,false)==0,"swipe with the modem");
         moved();
         System.out.println("AndroidOnlyTest OK");
