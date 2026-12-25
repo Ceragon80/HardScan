@@ -234,16 +234,26 @@ final class ModemLock {
         return null;
     }
 
-    /** Everything back: what was before the first lock where it is known, else every band and technology of the modem. */
+    /**
+     * Everything open: every network and every band the modem can have. Not what was before the first lock: that may have been
+     * a lock too, of this program or of another. The state before serves only where the modem does not name its bands.
+     */
     static List<String[]> free(State before, State now) {
         List<String[]> out = new ArrayList<>();
         out.add(new String[]{FREE_CELL});
-        int[] rat = before != null ? before.rat : null;
-        out.add(new String[]{rat == null ? rat(22, 128) : rat(rat[0], rat[1])});
-        List<String> bands = before != null && before.bands != null ? before.bands : now.hardware;
+        out.add(new String[]{rat(22, 128)});
+        List<String> bands = now.hardware != null ? now.hardware : before != null ? before.bands : null;
         if (bands != null) out.add(bands.size() < 5 ? new String[]{bands(bands)} : new String[]{bands(bands), bands(bands.subList(0, 4))});
-        if (before != null && before.aggregation != null && !before.aggregation.equals(now.aggregation)) out.add(new String[]{aggregation(before.aggregation)});
+        if (Boolean.FALSE.equals(now.aggregation)) out.add(new String[]{aggregation(true)});
         return out;
+    }
+
+    /** Whether the command of bands lets in any that were closed: the phone looks at those only after its radio has started anew. */
+    static boolean widens(String command, State was) {
+        if (!command.startsWith("AT+EPBSEH=") || was.bands == null) return false;
+        List<String> f = java.util.Arrays.asList(command.substring(11, command.length() - 1).split("\",\"", -1));
+        for (int i = 0; i < Math.min(f.size(), was.bands.size()); i++) if (!bandsOf(i, was.bands.get(i)).containsAll(bandsOf(i, f.get(i)))) return true;
+        return false;
     }
 
     /** Whether the state read back is what the command asked; null when the modem does not tell. */

@@ -60,8 +60,11 @@ public final class ModemLockTest {
 
         ModemLock.State kept = ModemLock.kept(ModemLock.keep(open));
         List<String> back = first(ModemLock.free(kept, held));
-        check(back.toString().equals("[AT+EMMCHLCK=0, AT+ERAT=22,128, AT+EPBSEH=" + HW + ", AT+ECASW=1]"), "back " + back);
+        check(back.toString().equals("[AT+EMMCHLCK=0, AT+ERAT=22,128, AT+EPBSEH=" + HW + "]"), "back " + back);
         check(ModemLock.free(null, held).get(2)[0].equals("AT+EPBSEH=" + HW), "every band when the first state is unknown");
+        List<String> locked = first(ModemLock.free(ModemLock.kept(ModemLock.keep(held)), held));
+        check(locked.get(1).equals("AT+ERAT=22,128") && locked.get(2).equals("AT+EPBSEH=" + HW), "a lock that was there before the first one goes too " + locked);
+        check(ModemLock.widens("AT+EPBSEH=" + HW, held) && !ModemLock.widens(b7, open) && !ModemLock.widens(b7, held) && !ModemLock.widens("AT+ERAT=22,128", held), "wider");
         check(ModemLock.kept(null) == null && ModemLock.keep(new ModemLock.State()).equals(";;"), "nothing kept");
 
         String[] e = new String[1];

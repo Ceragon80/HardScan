@@ -135,6 +135,7 @@ final class LockPage {
                             if (one.ok) {
                                 taken.add(command); answer = null;
                                 restart |= command.equals(ModemLock.FREE_CELL) ? wasCell : command.startsWith("AT+EMMCHLCK=");
+                                restart |= ModemLock.widens(command, s);
                                 reboot |= command.startsWith("AT+ECASW=");
                                 break;
                             }
@@ -147,11 +148,13 @@ final class LockPage {
                         if (answer.equals("result=true")) { prefs.edit().putString("channels" + sim, channels).commit(); restart = true; }
                         else { refused = true; b.append(b.length() == 0 ? "" : "\n").append("Android не поставил частоты: ").append(answer); }
                     }
+                    // Without it the phone stays on the band it was held on.
+                    reboot |= free;
                     if (reboot) {
-                        tell("Перезапускаю модем: агрегация меняется только после этого…");
+                        tell("Перезапускаю модем…");
                         String answer = tool("reboot", sim, null);
                         if (answer.equals("result=true")) { restart = false; Thread.sleep(12000); }
-                        else { restart = true; b.append(b.length() == 0 ? "" : "\n").append("Модем не перезапустился (").append(answer).append("): агрегация изменится после перезагрузки телефона"); }
+                        else { restart = true; b.append(b.length() == 0 ? "" : "\n").append("Модем не перезапустился (").append(answer).append("): перезапускаю только радио. Если старая блокировка ещё действует, перезагрузите телефон"); }
                     }
                     if (restart) {
                         tell("Перезапускаю радио SIM " + (sim + 1) + "…");
@@ -163,7 +166,12 @@ final class LockPage {
                     else { Thread.sleep(700); on = serving(sim, false); }
                     cellText = where(on);
                     s = read(sim, operator);
-                    for (String command : taken) {
+                    // The channel of commands opens some seconds after the modem has started.
+                    for (int i = 0; reboot && s.error != null && i < 5; i++) { Thread.sleep(4000); s = read(sim, operator); }
+                    boolean open = free && !refused && s.error == null;
+                    for (String command : taken) open &= !Boolean.FALSE.equals(ModemLock.holds(command, s));
+                    if (open) b.append(b.length() == 0 ? "" : "\n").append("Все блокировки сняты: модем подтвердил после перезапуска");
+                    else for (String command : taken) {
                         Boolean held = s.error != null ? null : ModemLock.holds(command, s);
                         b.append(b.length() == 0 ? "" : "\n").append(held == null ? "Модем принял, но не сообщает состояние: " : held ? "Готово, модем подтвердил: " : "Модем принял, но держит другое: ").append(command);
                     }
@@ -171,7 +179,7 @@ final class LockPage {
                         Boolean there = on == null ? null : ModemLock.allowed(s, on[0], on[1], on[2]);
                         if (on == null || there != null) b.append(b.length() == 0 ? "" : "\n").append(on == null ? "Сети пока нет: возможно, здесь этой частоты или соты не слышно" : there ? "Проверено: телефон на заданной частоте или соте" : "Внимание: телефон на другой соте, блокировка не действует");
                     }
-                    if (free && !refused && s.error == null) prefs.edit().remove(key).apply();
+                    if (open) prefs.edit().remove(key).apply();
                     result = b.toString();
                 }
                 if (s.error == null) prefs.edit().putString("active" + sim, prefs.contains("before" + sim) ? s.brief(ModemLock.kept(prefs.getString("before" + sim, null))) : s.cell() ? ModemLock.cellText(s.lock) : "").apply();
@@ -289,7 +297,7 @@ final class LockPage {
         new AlertDialog.Builder(activity).setTitle("Блокировка модема")
             .setMessage("Телефон будет искать сеть только там, где вы разрешили. Если её там нет, связи не будет совсем, в том числе входящих и экстренных вызовов. "
                 + "После блокировки частоты или соты программа на несколько секунд выключит и включит радио этой SIM, а при смене агрегации перезапустит модем: иначе он не послушается. Связь и замер в это время прервутся.\n\nБлокировка держится и после закрытия программы, а блокировка сети и диапазонов может пережить перезагрузку. "
-                + "Вернуть всё как было: «Снять все блокировки».\n\nНа вашем телефоне эти команды ещё не проверены.")
+                + "Вернуть всё: «Снять все блокировки» — откроются все сети и диапазоны, модем перезапустится.\n\nНа вашем телефоне эти команды ещё не проверены.")
             .setPositiveButton("Понятно, выполнить", (d, w) -> { prefs.edit().putBoolean("warned2", true).apply(); run(what, plan, channels); })
             .setNegativeButton("Отмена", null).show();
     }
