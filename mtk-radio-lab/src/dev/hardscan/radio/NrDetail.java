@@ -52,6 +52,8 @@ final class NrDetail {
     /** PDCP of the data bearer: reordering ms, legs 0 LTE 1 5G 2 both, main leg, split threshold bytes, SN, cipher, integrity, discard ms. */
     int[] pdcp;
     IcdNative.Event[] rules;
+    /** Ways of the data in use: down | up << 4; 0 LTE, 1 5G, 2 both. */
+    int path=NONE;
     /** Why the leg was last taken away. */
     String released;
     private final TreeMap<Integer,Beam> beams=new TreeMap<>();
@@ -60,11 +62,11 @@ final class NrDetail {
 
     static boolean reads(int code) {
         switch(code) { case 0x9028:case 0x9085:case 0x9590:case 0x90d7:case 0x90d9:case 0x9588:case 0x9013:case 0x9025:case 0x9037:case 0x9616:case 0x9606:case 0x9022:case 0x9033:case 0x9021:
-            case 0x9030:case 0x9101:case 0x90ac:case 0x95d6:case 0x9587:case 0x95aa:case 0x95d4:case 0x961a:case 0x9618:return true;default:return false; }
+            case 0x9030:case 0x9101:case 0x90ac:case 0x95d6:case 0x9587:case 0x95aa:case 0x95d4:case 0x961a:case 0x9618:case 0x95d8:return true;default:return false; }
     }
     /** These come at the change of the connection, before the first measurement of the leg, or count across the legs. */
     static boolean early(int code) {
-        switch(code) { case 0x9606:case 0x9616:case 0x9588:case 0x90d9:case 0x90d7:case 0x90ac:case 0x95d6:case 0x9587:case 0x95aa:case 0x95d4:case 0x961a:case 0x9618:return true;default:return false; }
+        switch(code) { case 0x9606:case 0x9616:case 0x9588:case 0x90d9:case 0x90d7:case 0x90ac:case 0x95d6:case 0x9587:case 0x95aa:case 0x95d4:case 0x961a:case 0x9618:case 0x95d8:return true;default:return false; }
     }
     private static final String[] RELEASE={"перенастройка 5G","смена соты LTE","снятие LTE","восстановление LTE"};
     void read(int code,int v,int bits,NrNative x,int slot,RadioEvents events,long now) {
@@ -220,6 +222,7 @@ final class NrDetail {
                 }
                 rules=l.toArray(new IcdNative.Event[0]);
             } break;
+            case 0x95d8:if(v==2&&bits>=24&&x.n(0,8)<3&&x.n(8,8)<3)path=x.n(8,8)|x.n(0,8)<<4;break;
             case 0x9618:if(v==2&&bits>=16&&x.n(0,8)==0) { int why=x.n(8,8);released=why<RELEASE.length?RELEASE[why]:"#"+why; } break;
             default:
         }
@@ -240,7 +243,7 @@ final class NrDetail {
     void drop() {
         k0=k1=k2=symDl=symUl=grants=again=requests=requestsAgain=waitMean=waitMost=temperature=mpr=ampr=n310=n311=t310=NONE;
         for(int[] a:paths)java.util.Arrays.fill(a,NONE);
-        loop=gain=supply=wave=clock=NONE;filtered=null;mac=rlc=pdcp=null;rules=null;
+        loop=gain=supply=wave=clock=NONE;filtered=null;mac=rlc=pdcp=null;rules=null;path=NONE;
         drxKnown=drx=false;antennas=new Ant[0];beams.clear();from=-1;
     }
     NrDetail copy(long now) {
@@ -258,7 +261,7 @@ final class NrDetail {
         if(now-clockAt<=FRESH)o.clock=clock;
         if(now-filteredAt<=FRESH)o.filtered=filtered;
         System.arraycopy(rlcDl,0,o.rlcDl,0,3);System.arraycopy(order,0,o.order,0,2);
-        o.mac=mac;o.rlc=rlc;o.pdcp=pdcp;o.rules=rules;o.released=released;
+        o.mac=mac;o.rlc=rlc;o.pdcp=pdcp;o.rules=rules;o.path=path;o.released=released;
         o.n310=n310;o.n311=n311;o.t310=t310;o.addMs=addMs;o.expired=expired;
         for(java.util.Map.Entry<Integer,Beam> e:beams.entrySet())if(now-e.getValue().at<=FRESH)o.beams.put(e.getKey(),e.getValue());
         return o;

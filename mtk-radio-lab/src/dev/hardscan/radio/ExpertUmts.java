@@ -108,8 +108,11 @@ final class ExpertUmts {
         row("RLC SDU Thpt",NA,NA);
         row("HS-MAC Thpt",NA,NA);
         y+=8*d;
+        double max=.1;
+        if(snap!=null)for(RadioState.Point q:snap.history[slot])if(q.ms<=snap.nowMs&&q.ms>snap.nowMs-ExpertLte.KEPT*1000L)max=Math.max(max,Math.max(q.dl,q.ul));
+        double[] fit=ExpertLte.speedScale(max),scale={0,fit[1]};
         y=ExpertLte.plot(p,snap,slot,w,d,screen,y,new String[]{"IP DL, Mbps","IP UL, Mbps"},new int[]{0xff249dcc,0xffe34d51},
-            new double[][]{{0,30},{0,30}},new double[]{24,18,12,6},(q,k)->{double v=k==0?q.dl:q.ul;return v<0?Double.NaN:v;});
+            new double[][]{scale,scale},new double[]{fit[0],2*fit[0],3*fit[0],4*fit[0]},(q,k)->{double v=k==0?q.dl:q.ul;return v<0?Double.NaN:v;});
     }
 
     private void hspa() {

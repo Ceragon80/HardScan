@@ -300,10 +300,8 @@ final class ExpertNr {
         grid(41,"RLC DL/UL",pairRate(v.dl[1],v.ul[1]),"PDCP DL/UL",pairRate(v.dl[2],v.ul[2]),"Beam",number(one.beam));
         if(v.known)grid(41,"RLC ReTx UL",part(v.rlcUl[1],v.rlcUl[0]+v.rlcUl[1]),"PDCP Lost DL",part(v.pdcpDl[1],v.pdcpDl[0]+v.pdcpDl[1]));
         double max=.1;
-        if(snap!=null)for(RadioState.Point q:snap.nrHistory[slot])if(q.ms>now-ExpertLte.SPANS[3]*1000L)for(int k=7;k<11;k++)if(q.leg[k]>max)max=q.leg[k];
-        double step=Math.pow(10,Math.floor(Math.log10(max/4))),unit=max/4/step;
-        step*=unit<=1?1:unit<=2?2:unit<=5?5:10;
-        double[] scale={0,Math.max(max*1.05,step*2)},digits={step,2*step,3*step,4*step};
+        if(snap!=null)for(RadioState.Point q:snap.nrHistory[slot])if(q.ms>now-ExpertLte.KEPT*1000L)for(int k=7;k<11;k++)if(q.leg[k]>max)max=q.leg[k];
+        double[] fit=ExpertLte.speedScale(max),scale={0,fit[1]};double step=fit[0];double[] digits={step,2*step,3*step,4*step};
         if(nsa)y=ExpertLte.plot(p,points(),slot,w,d,screen,y,new String[]{"DC Thput DL","DC Thput UL","NR Thput DL","NR Thput UL"},new int[]{RED,CYAN,ORANGE,0xff249dcc},
             new double[][]{scale,scale,scale,scale},digits,(q,k)->q.leg[7+k]);
         else y=ExpertLte.plot(p,points(),slot,w,d,screen,y,new String[]{"NR Thput DL","NR Thput UL"},new int[]{RED,0xff249dcc},new double[][]{scale,scale},digits,(q,k)->q.leg[9+k]);
@@ -356,11 +354,13 @@ final class ExpertNr {
             "Split Threshold",q==null||q[1]!=2?NA:q[3]>=1000000000?"∞":q[3]/1024+" KB");
         grid(42,"Ciphering / Integrity",q==null?NA:"NEA"+q[5]+" / NIA"+q[6],"SR Prohibit / Max",m==null||m[0]==NONE?NA:m[0]+" ms / "+m[1],"TA Timer",m==null||m[7]==NONE?NA:timer(m[7]));
         if(m!=null)grid(42,"BSR Periodic / ReTx",m==null||m[2]==NONE?NA:timer(m[2])+" / "+timer(m[3]),"PHR Periodic / Prohibit",m==null||m[4]==NONE?NA:timer(m[4])+" / "+timer(m[5]),"PHR Change",m==null||m[6]==NONE?NA:m[6]==255?"∞":m[6]+" dB");
+        if(t.path!=NONE)grid(42,"Data Path DL",route(t.path&15),"Data Path UL",route(t.path>>4));
         if(t.rules!=null&&t.rules.length>0) {
             title("Measurement Events");
             for(IcdNative.Event e:t.rules)line(e.name()+" · "+(e.rat==4?"5G ":"4G ")+e.channel,e.text());
         }
     }
+    private static String route(int v) { return v==0?"LTE":v==1?"NR":"NR + LTE"; }
     private static String timer(int v) { return v==65535?"∞":v+" ms"; }
     private static String filtered(NrDetail t,int i,String unit) { return t.filtered==null||Double.isNaN(t.filtered[i])?NA:RadioState.mhz(t.filtered[i])+unit; }
     private void four(int color,String a,String b,String c,String e) {
@@ -466,6 +466,7 @@ final class ExpertNr {
             title("LTE Anchor");
             grid(44,"Cell",lte.cell,"Band/Width",lte.width);
             grid(44,"PLMN",lte.plmn,"TAC",lte.tac,"eNB / Cell",lte.enb);
+            outages();
             return;
         }
         grid(44,"Cell Barred",m.barred==null?NA:m.barred.equals("barred")?"Barred":"Not barred","NCI",nci(s));
@@ -525,6 +526,12 @@ final class ExpertNr {
     }
     private void title(String name) { y+=24*d;text(name,w/2,y,19,TEXT,GraphPainter.CENTER,w-12*d);y+=13*d; }
     private void note(String t) { y+=6*d;text(t,w/2,y+12*d,11,DIM,GraphPainter.CENTER,w-16*d);y+=20*d; }
+    private void outages() {
+        for(int i=0;i<2;i++)if(snap!=null&&snap.sims[i].icdRadio!=null) {
+            String t=snap.sims[i].icdRadio.outage(snap.nowMs);
+            if(t!=null)grid(44,"Без сети · SIM "+(i+1),t);
+        }
+    }
     private void line(String name,String v) {
         text(name,.30f*w,y+16*d,13,DIM,GraphPainter.RIGHT,.28f*w);
         text(text(v),.33f*w,y+16*d,14,TEXT,GraphPainter.LEFT,.65f*w);

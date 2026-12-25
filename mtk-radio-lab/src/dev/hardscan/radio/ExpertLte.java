@@ -1032,6 +1032,10 @@ final class ExpertLte {
             }
         }
         network();
+        for(int i=0;i<2;i++)if(snap!=null&&snap.sims[i].icdRadio!=null) {
+            String t=snap.sims[i].icdRadio.outage(now);
+            if(t!=null)row("Без сети · SIM "+(i+1),t);
+        }
         IcdNative.Radio r=s.icdRadio;
         if(r!=null&&r.tauPeriod>0)row("Период TAU (T3412)",r.tauPeriod%60==0?r.tauPeriod/60+" мин":r.tauPeriod+" с");
         int[] g=r==null?null:r.paging;
@@ -1231,10 +1235,8 @@ final class ExpertLte {
     private void speedChart() {
         y+=6*d;
         double max=.1;
-        if(snap!=null)for(RadioState.Point q:snap.history[slot])if(q.lte&&q.ms>now-SPANS[3]*1000L)max=Math.max(max,Math.max(q.dl,q.ul));
-        double step=Math.pow(10,Math.floor(Math.log10(max/4))),unit=max/4/step;
-        step*=unit<=1?1:unit<=2?2:unit<=5?5:10;
-        double[] scale={0,Math.max(max*1.05,step*2)};
+        if(snap!=null)for(RadioState.Point q:snap.history[slot])if(q.lte&&q.ms>now-KEPT*1000L)max=Math.max(max,Math.max(q.dl,q.ul));
+        double[] fit=speedScale(max),scale={0,fit[1]};double step=fit[0];
         plot(new String[]{"Thput DL","Thput UL"},new int[]{RED,BLUE},new double[][]{scale,scale},new double[]{step,2*step,3*step,4*step},
             (q,k)->!q.lte||(k==0?q.dl:q.ul)<0?Double.NaN:k==0?q.dl:q.ul,220,null);
     }
@@ -1316,9 +1318,9 @@ final class ExpertLte {
         for(int i=0;i<4;i++)p.observation("mod_share_"+(ul?"ul":"dl")+i,vals[i],y-11*d);
     }
     private static final int CYAN=0xff53bfe3,YELLOW=0xffe6cf3f,LEAF=0xff6fbf3a;
-    /** Seconds a chart shows: it fills from the left, then the same width takes a longer time. */
-    static final int[] SPANS={60,120,180,300};
-    static int span(long elapsed) { for(int v:SPANS)if(elapsed<=v*1000L)return v;return SPANS[SPANS.length-1]; }
+    /** Seconds a chart shows, and the time its speed scale is taken from. */
+    static final int SPAN=60,KEPT=300;
+    private int span=SPAN;
     interface Sample { double of(RadioState.Point q,int k); }
     private static double known(int v) { return v==RadioState.NONE?Double.NaN:v; }
 
@@ -1330,7 +1332,7 @@ final class ExpertLte {
         for(int k=0;k<7;k++) {
             scale[k]=k<4?new double[]{-140,-40}:k<6?new double[]{-20,35}:new double[]{-30,26};
             boolean any=false;
-            if(snap!=null)for(RadioState.Point q:snap.history[slot])any|=q.ms<=now&&q.ms>now-SPANS[3]*1000L&&q.rf[k]!=RadioState.NONE;
+            if(snap!=null)for(RadioState.Point q:snap.history[slot])any|=q.ms<=now&&q.ms>=now-SPAN*1000L&&q.rf[k]!=RadioState.NONE;
             if(bare&&!any)continue;
             float x=w/2*(shown%2)+12*d;
             p.rect(x,y+4*d,x+8*d,y+11*d,1*d,colors[k]);
@@ -1342,20 +1344,41 @@ final class ExpertLte {
     }
 
     /**
-     * Chart as in NSG: stepped lines from left to right, a white cursor at the present, digits of the first scale inside.
-     * names: legend in the corner, null when the page has its own; scales: {low, high} of each line.
+     * Stepped lines of the last SPAN seconds. The present is always the right edge and a second always has the same width:
+     * the lines move, the scales do not. names: legend with the present values above, null when the page has its own;
+     * scales: {low, high} of each line, digits of the first one.
      */
     private void plot(String[] names,int[] colors,double[][] scales,double[] digits,Sample v,float least,String note) {
-        float left=8*d,right=w-8*d,top=y+8*d,tail=(note==null?20:38)*d,height=Math.max(least*d,screen-1-top-tail-14*d);
         java.util.ArrayList<RadioState.Point> points=new java.util.ArrayList<>();
-        if(snap!=null)for(RadioState.Point q:snap.history[slot])if(q.ms<=now&&q.ms>now-SPANS[3]*1000L)points.add(q);
-        long start=points.isEmpty()?now:points.get(0).ms;
-        int span=span(now-start);
+        long start=now-span*1000L,join=span>SPAN?20000:RadioState.JOIN_MS;
+        if(snap!=null)for(RadioState.Point q:snap.history[slot])if(q.ms<=now&&q.ms>=start-join)points.add(q);
+        int lines=names==null?scales.length:Math.min(names.length,scales.length);
+        boolean any=false;
+        boolean[] seen=new boolean[lines];double[] last=new double[lines];
+        for(int k=0;k<lines;k++) {
+            last[k]=Double.NaN;
+            for(RadioState.Point q:points) { double x=v.of(q,k);if(!Double.isNaN(x)) { any=seen[k]=true;last[k]=now-q.ms<=join?x:Double.NaN; } }
+        }
+        if(names!=null) {
+            int shown=0;
+            for(int k=0;k<lines;k++) {
+                if(bare&&!seen[k])continue; // Only the lines that are there.
+                float x=w/2*(shown%2)+12*d;
+                p.rect(x,y+5*d,x+9*d,y+12*d,1*d,colors[k]);
+                boolean part=names[k].endsWith("(%)");
+                text((part?names[k].substring(0,names[k].length()-3):names[k])+" · "+(Double.isNaN(last[k])?NA:figure(last[k])+(part?" %":"")),x+13*d,y+12*d,11,false,TEXT,GraphPainter.LEFT,w/2-29*d);
+                if(++shown%2==0)y+=16*d;
+            }
+            if(shown%2==1)y+=16*d;
+        }
+        float left=8*d,right=w-8*d,top=y+8*d,tail=(note==null?20:38)*d,height=Math.max(least*d,screen-1-top-tail-14*d);
         float scale=(right-left)/(span*1000f);
-        for(int i=0;i<=6;i++) {
-            float x=left+(right-left)*i/6;
+        int parts=span>SPAN?span/60:6;
+        for(int i=0;i<=parts;i++) {
+            float x=left+(right-left)*i/parts;
             p.line(x,top,x,top+height,.8f*d,GRID);
-            if(i>0&&i<6)text(Integer.toString(span/6*i),x,top+height+12*d,10,false,DIM,GraphPainter.CENTER,30*d);
+            int back=span/parts*(parts-i);
+            if(i>0)text(back==0?"сейчас":span>SPAN&&back%60==0?"−"+back/60+" мин":"−"+back+" с",i==parts?right:x,top+height+12*d,10,false,DIM,i==parts?GraphPainter.RIGHT:GraphPainter.CENTER,46*d);
         }
         p.line(left,top,right,top,.8f*d,GRID);p.line(left,top+height,right,top+height,.8f*d,GRID);
         double low=scales[0][0],high=scales[0][1];
@@ -1365,47 +1388,41 @@ final class ExpertLte {
             p.line(left,yy,right,yy,.8f*d,GRID);
             text(RadioState.mhz(digit),left+2*d,yy-2*d,10,false,DIM,GraphPainter.LEFT,44*d);
         }
-        boolean any=false;
-        boolean[] seen=new boolean[scales.length];
-        for(int k=0;k<scales.length&&(names==null||k<names.length);k++) {
-            float[] xy=new float[4*points.size()+4];int n=0;long last=-1;
+        for(int k=0;k<lines;k++) {
+            if(!seen[k])continue;
+            float[] xy=new float[4*points.size()+8];int n=0;long at=-1;
             for(RadioState.Point q:points) {
                 double value=v.of(q,k);
                 if(Double.isNaN(value))continue;
                 double lo=scales[k][0],hi=scales[k][1];
-                float x=left+(q.ms-start)*scale,yy=(float)(top+height*(hi-Math.max(lo,Math.min(hi,value)))/(hi-lo));
-                if(last>=0&&q.ms-last>RadioState.JOIN_MS) { p.polyline(xy,n,1.3f*d,colors[k]);n=0; }
-                if(n==0)p.rect(x-d,yy-d,x+d,yy+d,d,colors[k]);
+                float x=Math.max(left,right-(now-q.ms)*scale),yy=(float)(top+height*(hi-Math.max(lo,Math.min(hi,value)))/(hi-lo));
+                if(at>=0&&q.ms-at>join) { p.polyline(xy,n,1.8f*d,colors[k]);n=0; }
+                if(n==0)p.rect(x-d,yy-d,x+d,yy+d,d,colors[k]); // A reading alone is a dot.
                 else { xy[2*n]=x;xy[2*n+1]=xy[2*n-1];n++; }
                 xy[2*n]=x;xy[2*n+1]=yy;n++;
-                last=q.ms;any=seen[k]=true;
+                at=q.ms;
             }
-            if(n>1)p.polyline(xy,n,1.3f*d,colors[k]);
-        }
-        if(!points.isEmpty()) { float x=left+(now-start)*scale;p.line(x,top,x,top+height,1.2f*d,0xffeeeeee); }
-        if(names!=null&&bare) { // Only the lines that are there.
-            int n=0;String[] have=new String[names.length];int[] tint=new int[names.length];
-            for(int k=0;k<names.length;k++)if(seen[k]) { have[n]=names[k];tint[n++]=colors[k]; }
-            names=java.util.Arrays.copyOf(have,n);colors=tint;
-        }
-        if(names!=null&&names.length>0) {
-            float wide=0;
-            for(String name:names)wide=Math.max(wide,p.measure(name,10*d,false));
-            float x=right-wide-16*d;
-            p.rect(x-3*d,top+2*d,right-1*d,top+(6+13*names.length)*d,2*d,0xb0131313);
-            for(int k=0;k<names.length;k++) {
-                float yy=top+(13+13*k)*d;
-                p.rect(x,yy-7*d,x+7*d,yy,1*d,colors[k]);
-                p.text(names[k],x+11*d,yy,10*d,false,TEXT,GraphPainter.LEFT);
-            }
+            // The last reading holds up to the present, or as long as two readings would be joined.
+            if(n>0) { xy[2*n]=right-Math.max(0,now-at-join)*scale;xy[2*n+1]=xy[2*n-1];if(xy[2*n]>=xy[2*n-2])n++; }
+            if(n>1)p.polyline(xy,n,1.8f*d,colors[k]);
         }
         if(!any)text(NA,w/2,top+height/2,17,false,DIM,GraphPainter.CENTER,w-10*d);
         if(note!=null)legendAt(note,top+height+29*d);
         y=top+height+tail;
     }
+    private static String figure(double v) { return String.format(Locale.ROOT,v==Math.rint(v)||Math.abs(v)>=100?"%.0f":"%.1f",v); }
+    /** {step of the grid, top of the scale} for a speed: the top is one of 0.4, 0.8, 2, 4, 8, 20 … and so changes seldom. */
+    static double[] speedScale(double max) {
+        double step=Math.pow(10,Math.floor(Math.log10(Math.max(.1,max)/4))),unit=Math.max(.1,max)/4/step;
+        step*=unit<=1.0001?1:unit<=2?2:unit<=5?5:10;
+        return new double[]{step,4.2*step};
+    }
     /** The same chart and list for the 2G pages; they return the new y. */
     static float plot(GraphPainter p,RadioState.Snap snap,int slot,float w,float d,float screen,float y,String[] names,int[] colors,double[][] scales,double[] digits,Sample v) {
-        ExpertLte e=new ExpertLte(p,snap,null,slot,w,d);e.y=y;e.screen=screen;
+        return plot(p,snap,slot,w,d,screen,y,SPAN,names,colors,scales,digits,v);
+    }
+    static float plot(GraphPainter p,RadioState.Snap snap,int slot,float w,float d,float screen,float y,int seconds,String[] names,int[] colors,double[][] scales,double[] digits,Sample v) {
+        ExpertLte e=new ExpertLte(p,snap,null,slot,w,d);e.y=y;e.screen=screen;e.span=seconds;
         e.plot(names,colors,scales,digits,v,300,null);
         return e.y;
     }

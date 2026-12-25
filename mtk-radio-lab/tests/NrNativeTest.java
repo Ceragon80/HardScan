@@ -131,6 +131,8 @@ public final class NrNativeTest {
         check(d.loop==-48&&d.gain==1&&d.supply==3&&d.wave==1,"the data channel, not the control one");
         check(d.clock==-6400,"clock");check(d.filtered[0]==-86&&d.filtered[1]==-10.5&&d.filtered[2]==12.5,"layer 3");
         check(d.rlcDl[0]==400&&d.rlcDl[1]==4&&d.rlcDl[2]==5&&d.order[0]==1&&d.order[1]==1,"delivery");
+        check(x.view(0,1100).detail.path==RadioState.NONE,"no way of the data yet");
+        b=body(2,24);bits(b,0,8,2);bits(b,8,8,1);give(x,0x95d8,b,1100);check(x.view(0,1100).detail.path==(1|2<<4),"up on both, down on 5G");
         b=body(2,24);bits(b,8,8,1);give(x,0x9618,b,1200);b=body(5,16);bits(b,8,8,39);give(x,0x9602,b,1200);d=x.view(0,1200).detail;
         check(d.released.equals("смена соты LTE")&&d.mac==null&&d.rlc==null&&d.pdcp==null&&d.rules==null&&d.loop==NrNative.NONE&&d.rlcDl[0]==400,"released");
         // Another version or a cut record says nothing.

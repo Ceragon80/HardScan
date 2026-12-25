@@ -93,6 +93,14 @@ final class IcdNative {
         boolean bundling;
         /** RLC of the bearers by number, 1 = DRB1: mode, SN down, SN up, reordering, status prohibit, poll repeat ms, repeats, priority. */
         java.util.TreeMap<Integer, int[]> bearers = new java.util.TreeMap<>();
+        /** Losses of service by the modem since the start: number, whole time and the last one, ms; from when it is out, −1 in service; searches meanwhile. */
+        int outages, searches;
+        long outageMs, outageLast, outageFrom = -1, searchAt;
+        String outage(long nowMs) {
+            if (outages == 0) return null;
+            long all = outageMs + (outageFrom < 0 ? 0 : Math.max(0, nowMs - outageFrom));
+            return (outageFrom >= 0 ? "сейчас · " : "") + outages + " раз · " + String.format(java.util.Locale.ROOT, "%.0f с", all / 1000.) + (searches > 0 ? " · поисков " + searches : "");
+        }
         /** 0x770b: LTE allowed, reason if not, events against VoLTE; 5G core allowed, reason if not; null before it. */
         int[] ability;
         /** Events of the measurement configuration, as the modem holds it. */
@@ -348,6 +356,12 @@ final class IcdNative {
             case 0x7580: if (v == 1 && n >= 4) radio[slot].srPeriod = rec[b] & 255; break;
             case 0x7616: if (v == 2 && n >= 4) events(slot, body, end); break;
             case 0x758e: if (v == 2 && n >= 8) bearers(slot, body, end); break;
+            case 0x7700: if (v == 2 && n >= 4) inService(slot, rec[b] & 255, rec[b + 1] & 255, nowMs); break;
+            case 0x7701: if (v == 2 && n >= 12 && (rec[b + 1] & 255) == 3 && radio[slot].outageFrom >= 0) {
+                // The home network and its equivalents are asked for within milliseconds: one search.
+                if (nowMs - radio[slot].searchAt > 500) radio[slot].searches++;
+                radio[slot].searchAt = nowMs;
+            } break;
             case 0x770b: if (v == 2 && n >= 36) ability(slot, b, nowMs); break;
             case 0x7082: if (v == 1 && n >= 12) delays(slot, body, nowMs); break;
             case 0x7607: if (v == 1 && n >= 24) handover(slot, b, ms, nowMs); break;
@@ -793,6 +807,18 @@ final class IcdNative {
     }
 
     /** 0x770f v1: how the phone is set for voice and SMS, and what the modem holds of 5G. The cell in it is not taken. */
+    /** 0x7700 v2: 0 out of service, 1 in service, 2 no change; the network of it: 1 GSM, 2 WCDMA, 4 LTE, 128 NR. */
+    private void inService(int slot, int event, int rat, long nowMs) {
+        Radio x = radio[slot];
+        String net = rat == 1 ? "2G" : rat == 2 ? "3G" : rat == 4 ? "LTE" : rat == 128 ? "5G" : null;
+        if (event > 1 || net == null || event == 0 == x.outageFrom >= 0) return;
+        if (event == 0) { x.outages++; x.outageFrom = nowMs; }
+        else { x.outageLast = nowMs - x.outageFrom; x.outageMs += x.outageLast; x.outageFrom = -1; }
+        if (events != null) events.add(nowMs, slot, event == 0 ? "Out_Of_Service" : "In_Service", event == 0 ? "потеряна сеть " + net : net + " · без сети " + String.format(java.util.Locale.ROOT, "%.1f с", x.outageLast / 1000.));
+        pending.append("{\"source\":\"%SRC%.ue_in_service\",\"sim\":").append(slot + 1).append(",\"in\":").append(event == 1).append(",\"rat\":").append(rat);
+        if (event == 1) pending.append(",\"outMs\":").append(x.outageLast);
+        pending.append(",\"elapsedMs\":").append(nowMs).append("}\n");
+    }
     private void ability(int slot, int b, long nowMs) {
         long against = u32(b + 7);
         int[] o = {rec[b + 5] & 255, rec[b + 6] & 255, (int) (against & 0xffff), rec[b + 12] & 255, rec[b + 13] & 255};

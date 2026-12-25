@@ -313,6 +313,12 @@ public final class IcdNativeTest {
         feed(x,record(0x758e,1,MS,u),9000);
         check(r.bearers.size()==2&&Arrays.equals(r.bearers.get(2),new int[]{0,5,12,35,15,70,9,7})&&r.bearers.get(3)[0]==1,"data bearers without the signalling");
         feed(x,record(0x758e,1,MS,new byte[]{2,0,0,0,0,0,0,0}),9000);check(r.bearers.isEmpty(),"no connection, no bearers");
+        for(int[] e:new int[][]{{2,4,20000},{0,4,21000},{0,4,21100},{9,9,22000},{9,9,22002},{9,9,25000},{1,4,31000},{1,4,31100}}) {
+            if(e[0]==9) { u=new byte[12];u[0]=2;u[2]=3;u[3]=4;feed(x,record(0x7701,1,MS,u),e[2]); }
+            else { u=new byte[4];u[0]=2;u[1]=(byte)e[0];u[2]=(byte)e[1];feed(x,record(0x7700,1,MS,u),e[2]); }
+            if(e[2]==25000)check("сейчас · 1 раз · 5 с · поисков 2".equals(x.radio(0).outage(26000)),"out of service "+x.radio(0).outage(26000));
+        }
+        check("1 раз · 10 с · поисков 2".equals(x.radio(0).outage(99000))&&x.radio(1).outage(99000)==null,"service is back "+x.radio(0).outage(99000));
         u=new byte[36];u[0]=2;u[6]=1;u[9]=1+2;u[14]=39;feed(x,record(0x770b,1,MS,u),9000);
         check(Arrays.equals(r.ability,new int[]{1,0,0x300,0,39})&&IcdNative.volte(r.ability[2]).equals("сеть не даёт голос в IMS, нет регистрации IMS")&&IcdNative.reason(39).equals("нет поддержки"),"abilities "+Arrays.toString(r.ability));
 

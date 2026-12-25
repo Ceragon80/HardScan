@@ -164,19 +164,21 @@ public final class VolteEventsTest {
     private static Base paint(RadioState.Snap s,int page) { Base p=new Lines();ExpertLte.draw(p,s,null,0,page,320,1,900);return p; }
 
     private static void pages() {
-        check(ExpertLte.span(0)==60&&ExpertLte.span(60000)==60&&ExpertLte.span(60001)==120&&ExpertLte.span(170000)==180&&ExpertLte.span(999999)==300,"the chart is squeezed in steps");
+        check(ExpertLte.speedScale(0)[1]>.1&&ExpertLte.speedScale(81)[1]==ExpertLte.speedScale(199)[1]&&ExpertLte.speedScale(201)[1]>=201,"the speed scale changes seldom");
         RadioState.Snap s=new RadioState.Snap();s.nowMs=100000;s.fromModem=true;
         RadioState.Sim a=s.sims[0];a.tech="LTE";a.earfcn=3250;a.pci=101;a.rsrp=-97;a.rsrq=-10;
         a.levels=new java.util.HashMap<>();a.levels.put(3250101L,new double[]{-97.25,-10.5});
         for(int i=0;i<30;i++) { RadioState.Point q=new RadioState.Point();q.ms=71000+1000*i;q.lte=true;q.rank[1]=i%2==0?100:50;q.load[0]=i;s.history[0].add(q); }
         Base p=paint(s,5);
-        check(p.labels.contains("10")&&p.labels.contains("50")&&p.labels.contains("Rank2 Usage(%)"),"seconds and legend");
+        check(p.labels.contains("−10 с")&&p.labels.contains("сейчас")&&p.labels.contains("Rank2 Usage · 50 %"),"seconds and legend "+p.labels);
         check(p.steps.size()==1,"only the measured line is drawn");
         float[] xy=p.steps.get(0);
         for(int i=2;i<xy.length;i+=2)check(xy[i]>=xy[i-2]&&(xy[i]==xy[i-2]||xy[i+1]==xy[i-1]),"steps go only right or straight up and down");
-        check(xy[0]==8&&xy[xy.length-2]<170,"from the left, half of the minute is free");
-        s.nowMs=200000;
-        check(paint(s,5).labels.contains("150"),"three minutes in the same width");
+        check(Math.abs(xy[0]-165)<2&&xy[xy.length-2]==312,"the present is on the right "+xy[0]+" "+xy[xy.length-2]);
+        s.nowMs=110000;p=paint(s,5);float[] later=p.steps.get(p.steps.size()-1);
+        check(Math.abs(xy[0]-later[0]-10*304/60f)<.1,"ten seconds are always as wide");
+        check(later[later.length-2]<312,"no reading, no line up to the present");
+        s.nowMs=200000;check(paint(s,5).steps.isEmpty(),"older than the window");
         s.nowMs=100000;
         check(paint(s,7).labels.contains("-97.3")||paint(s,7).labels.contains("-97.2"),"tenths in the cell table");
         check(paint(s,5).labels.contains("B07 | 2600"),"band name");
