@@ -45,16 +45,28 @@ final class MapDraw {
     List<DriveStats.Zone> zones=Collections.emptyList();
 
     double world() { return 256*d*Math.pow(2,zoom); }
+    /** The direction that is up, degrees from the north, and how far down the screen the centre is: ahead there is more to see. */
+    double up,down=.5;
+    private double sin,cos=1;
+    void up(double degrees) { up=MapHeading.round(degrees);sin=up==0?0:Math.sin(Math.toRadians(up));cos=up==0?1:Math.cos(Math.toRadians(up)); }
+    float anchor() { return (float)(h*down); }
+    /** Before the turn: the tiles are laid so and turned together. */
     float sx(double x) { return (float)((x-cx)*world()+w/2); }
-    float sy(double y) { return (float)((y-cy)*world()+h/2); }
-    float px(double lon) { return sx(MapGeo.x(lon)); }
-    float py(double lat) { return sy(MapGeo.y(lat)); }
-    void move(float dx,float dy) { cx-=dx/world();cy-=dy/world();clamp(); }
+    float sy(double y) { return (float)((y-cy)*world()+anchor()); }
+    float px(double lat,double lon) { double k=world(),x=(MapGeo.x(lon)-cx)*k;return (float)((up==0?x:x*cos+(MapGeo.y(lat)-cy)*k*sin)+w/2); }
+    float py(double lat,double lon) { double k=world(),y=(MapGeo.y(lat)-cy)*k;return (float)((up==0?y:y*cos-(MapGeo.x(lon)-cx)*k*sin)+anchor()); }
+    void move(float dx,float dy) { cx-=(dx*cos-dy*sin)/world();cy-=(dx*sin+dy*cos)/world();clamp(); }
+    /** Half of the width, and the height over and under the centre, that the turned screen can reach. */
+    double[] reach() {
+        double a=anchor();
+        if(up==0)return new double[]{w/2,a,h-a};
+        double r=Math.hypot(w/2,Math.max(a,h-a));return new double[]{r,r,r};
+    }
     /** The place under the fingers stays there. */
     void zoom(double by,float fx,float fy) {
-        double x=cx+(fx-w/2)/world(),y=cy+(fy-h/2)/world();
+        double a=fx-w/2,b=fy-anchor(),e=a*cos-b*sin,f=a*sin+b*cos,x=cx+e/world(),y=cy+f/world();
         zoom=Math.max(2,Math.min(20,zoom+by));
-        cx=x-(fx-w/2)/world();cy=y-(fy-h/2)/world();clamp();
+        cx=x-e/world();cy=y-f/world();clamp();
     }
     private void clamp() { cx=cx-Math.floor(cx);cy=Math.max(0,Math.min(1,cy)); }
     void centre(double lat,double lon) { cx=MapGeo.x(lon);cy=MapGeo.y(lat); }
@@ -144,7 +156,7 @@ final class MapDraw {
         for(DriveLog.Point q:track) {
             if(!shows(q.slot))continue;
             int c=palette.color(q),s=q.slot,k=shape(q.tech); // before the cut: the colours of names keep their order
-            float x=px(q.lon),y=py(q.lat);
+            float x=px(q.lat,q.lon),y=py(q.lat,q.lon);
             if(side) {
                 if(Float.isNaN(wx[s])) { wx[s]=x;wy[s]=y; }
                 float dx=x-wx[s],dy=y-wy[s],n=(float)Math.hypot(dx,dy);
@@ -164,7 +176,7 @@ final class MapDraw {
         if(paired!=track||pairedSize!=track.size()) { pairs=DriveStats.compare(track);paired=track;pairedSize=track.size(); }
         float r=dotSize()+d,lx=Float.NaN,ly=0;int last=-1;
         for(DriveStats.Pair q:pairs) {
-            float x=px(q.lon),y=py(q.lat);
+            float x=px(q.lat,q.lon),y=py(q.lat,q.lon);
             if(x<-r||y<-r||x>w+r||y>h+r)continue;
             if(Math.hypot(x-lx,y-ly)<r*(q.win==last?2.3f:1.3f))continue;
             dot(p,q.win==0?CIRCLE:q.win==1?SQUARE:DIAMOND,0,x,y,q.win==2?r*.7f:r,q.win==2?ALIKE:SIMS[q.win]);
@@ -177,22 +189,22 @@ final class MapDraw {
     private void zone(GraphPainter p,DriveStats.Zone z) {
         if(!shows(z.slot))return;
         float[] a=new float[2*z.path.size()];int n=0;
-        for(double[] q:z.path) { float x=px(q[1]),y=py(q[0]);if(n>0&&Math.hypot(x-a[2*n-2],y-a[2*n-1])<2*d)continue;a[2*n]=x;a[2*n+1]=y;n++; }
+        for(double[] q:z.path) { float x=px(q[0],q[1]),y=py(q[0],q[1]);if(n>0&&Math.hypot(x-a[2*n-2],y-a[2*n-1])<2*d)continue;a[2*n]=x;a[2*n+1]=y;n++; }
         if(n==1) { float r=7*d;p.rect(a[0]-r,a[1]-r,a[0]+r,a[1]+r,r,DriveStats.ZONE_COLORS[z.kind]); }
         else p.polyline(a,n,7*d,DriveStats.ZONE_COLORS[z.kind]);
     }
     private void badge(GraphPainter p,DriveStats.Zone z) {
         if(!shows(z.slot))return;
         double[] q=z.middle();String s=""+z.number;
-        float x=px(q[1]),y=py(q[0]),n=Math.max(7*d,p.measure(s,11*d,true)/2+4*d);
+        float x=px(q[0],q[1]),y=py(q[0],q[1]),n=Math.max(7*d,p.measure(s,11*d,true)/2+4*d);
         p.rect(x-n-d,y-8*d,x+n+d,y+8*d,8*d,SIMS[z.slot]);p.rect(x-n,y-7*d,x+n,y+7*d,7*d,0xff20242a);
         p.text(s,x,y+4*d,11*d,true,0xffffffff,GraphPainter.CENTER);
     }
 
     float radius() { return (float)Math.max(10,Math.min(46,10+(zoom-11)*7))*d; }
     List<SiteBase.Sector> visible() {
-        double mx=60*d/world(),my=mx;
-        return sites.within(MapGeo.lat(Math.min(1,cy+h/2/world()+my)),MapGeo.lat(Math.max(0,cy-h/2/world()-my)),MapGeo.lon(cx-w/2/world()-mx),MapGeo.lon(cx+w/2/world()+mx));
+        double k=world(),m=60*d;double[] r=reach();
+        return sites.within(MapGeo.lat(Math.min(1,cy+(r[2]+m)/k)),MapGeo.lat(Math.max(0,cy-(r[1]+m)/k)),MapGeo.lon(cx-(r[0]+m)/k),MapGeo.lon(cx+(r[0]+m)/k));
     }
     private void sectors(GraphPainter p) {
         List<SiteBase.Sector> list=visible();
@@ -200,7 +212,7 @@ final class MapDraw {
         boolean wedges=zoom>=11&&list.size()<=1500;
         Set<Long> dots=new HashSet<>();
         for(SiteBase.Sector s:list) {
-            float x=px(s.lon),y=py(s.lat);
+            float x=px(s.lat,s.lon),y=py(s.lat,s.lon);
             if(wedges&&showSectors&&!Double.isNaN(s.azimuth))wedge(p,s,x,y,radius()*scale(s),tint(s.tech),0x50);
             // One mark for all the sites under it.
             if(!dots.add(((long)(x/(3*d))<<32)^(long)(y/(3*d))&0xffffffffL))continue;
@@ -213,7 +225,7 @@ final class MapDraw {
         List<SiteBase.Sector> list=visible();Set<String> named=new HashSet<>();
         if(zoom>=13.5&&list.size()<=400)for(SiteBase.Sector s:list) {
             if(!named.add(s.site+s.lat+s.lon))continue;
-            label(p,s.site,px(s.lon),py(s.lat)+16*d,11,TEXT);
+            label(p,s.site,px(s.lat,s.lon),py(s.lat,s.lon)+16*d,11,TEXT);
         }
     }
     /** Lower bands under the higher ones: all the sectors of one azimuth stay visible. */
@@ -226,7 +238,7 @@ final class MapDraw {
         double half=beam(s)/2;int n=8;
         float[] a=new float[2*(n+3)];a[0]=x;a[1]=y;
         for(int i=0;i<=n;i++) {
-            double t=Math.toRadians(s.azimuth-half+2*half*i/n);
+            double t=Math.toRadians(s.azimuth-half+2*half*i/n-up);
             a[2+2*i]=x+(float)(Math.sin(t)*r);a[3+2*i]=y-(float)(Math.cos(t)*r);
         }
         a[2*(n+2)]=x;a[2*(n+2)+1]=y;
@@ -238,15 +250,15 @@ final class MapDraw {
         if(Double.isNaN(lat))return;
         Now q=now[slot];SiteBase.Match serving=q.serving;
         int line=mode==BOTH?SIMS[slot]:LINE;
-        float x=px(lon),y=py(lat);
+        float x=px(lat,lon),y=py(lat,lon);
         if(mode!=BOTH)for(SiteBase.Match m:q.others) {
-            float a=px(m.sector.lon),b=py(m.sector.lat);
+            float a=px(m.sector.lat,m.sector.lon),b=py(m.sector.lat,m.sector.lon);
             if(!Double.isNaN(m.sector.azimuth))wedge(p,m.sector,a,b,radius()*scale(m.sector),SECOND,0x90);
             if(serving==null||m.sector.lat!=serving.sector.lat||m.sector.lon!=serving.sector.lon)p.line(x,y,a,b,1.5f*d,SECOND);
         }
         if(serving==null)return;
         SiteBase.Sector s=serving.sector;
-        float a=px(s.lon),b=py(s.lat);
+        float a=px(s.lat,s.lon),b=py(s.lat,s.lon);
         if(!serving.siteOnly&&!Double.isNaN(s.azimuth))wedge(p,s,a,b,radius()*1.3f,line,0xb0);
         p.line(x,y,a,b,4.5f*d,0xa0000000);
         p.line(x,y,a,b,2.5f*d,line);
@@ -270,15 +282,22 @@ final class MapDraw {
         p.text(s,x,y+size*d*.3f,size*d,false,color,GraphPainter.CENTER);
     }
 
+    /** The needle of the button: red to the north. */
+    static void compass(GraphPainter p,float x,float y,float d,double up,boolean on) {
+        double t=Math.toRadians(-up),a=Math.sin(t),b=Math.cos(t);float r=12*d,n=4.5f*d;
+        float sx=(float)(b*n),sy=(float)(a*n),tx=(float)(a*r),ty=(float)(-b*r);
+        p.polygon(new float[]{x+tx,y+ty,x+sx,y+sy,x-sx,y-sy},3,0xffff4d4d);
+        p.polygon(new float[]{x-tx,y-ty,x+sx,y+sy,x-sx,y-sy},3,on?LINE:0xffd8dce2);
+    }
     private void me(GraphPainter p) {
         if(Double.isNaN(lat))return;
-        float x=px(lon),y=py(lat);
+        float x=px(lat,lon),y=py(lat,lon);
         if(acc>0) {
             float r=(float)(acc/(40075016.7*Math.cos(Math.toRadians(lat)))*world());
             if(r>9*d&&r<2*Math.max(w,h))p.rect(x-r,y-r,x+r,y+r,r,0x2838a0ff);
         }
         if(!Float.isNaN(heading)) {
-            double t=Math.toRadians(heading);
+            double t=Math.toRadians(heading-up);
             float[] a=new float[6];
             for(int i=0;i<3;i++) { double k=t+(i==0?0:i==1?2.5:-2.5),r=(i==0?18:9)*d;a[2*i]=x+(float)(Math.sin(k)*r);a[2*i+1]=y-(float)(Math.cos(k)*r); }
             p.polygon(a,3,0xffffffff);
@@ -404,7 +423,7 @@ final class MapDraw {
         float r=9*d;
         for(FaultLog.Fault f:faults) {
             if(!shows(f.slot)||Double.isNaN(f.lat))continue;
-            float x=px(f.lon)+side(f),y=py(f.lat);
+            float x=px(f.lat,f.lon)+side(f),y=py(f.lat,f.lon);
             if(x<-r||y<-r||x>w+r||y>h+r)continue;
             int k=FAULTS[f.kind];
             mark(p,k,x,y,r+1.8f*d,0xffffffff);mark(p,k,x,y,r,FaultLog.COLORS[f.kind]);
@@ -418,14 +437,14 @@ final class MapDraw {
     /** Failures under the finger, newest first: at one place there may be several. */
     List<FaultLog.Fault> faultsAt(float x,float y) {
         List<FaultLog.Fault> l=new ArrayList<>();
-        if(showFaults)for(FaultLog.Fault f:faults)if(shows(f.slot)&&Math.hypot(px(f.lon)+side(f)-x,py(f.lat)-y)<18*d)l.add(0,f);
+        if(showFaults)for(FaultLog.Fault f:faults)if(shows(f.slot)&&Math.hypot(px(f.lat,f.lon)+side(f)-x,py(f.lat,f.lon)-y)<18*d)l.add(0,f);
         return l;
     }
     /** Sectors of the site or the points of the track under the finger; null for none. */
     String at(float x,float y) {
         if(showSites) {
             SiteBase.Sector near=null;double best=24*d;
-            for(SiteBase.Sector s:visible()) { double r=Math.hypot(px(s.lon)-x,py(s.lat)-y);if(r<best) { best=r;near=s; } }
+            for(SiteBase.Sector s:visible()) { double r=Math.hypot(px(s.lat,s.lon)-x,py(s.lat,s.lon)-y);if(r<best) { best=r;near=s; } }
             if(near!=null) {
                 StringBuilder b=new StringBuilder(near.site);
                 if(!Double.isNaN(lat))b.append(" · ").append(MapGeo.length(MapGeo.metres(lat,lon,near.lat,near.lon)));
@@ -436,7 +455,7 @@ final class MapDraw {
             }
         }
         DriveLog.Point[] near=new DriveLog.Point[2];double[] best={22*d,22*d};
-        for(DriveLog.Point q:track)if(shows(q.slot)) { double r=Math.hypot(px(q.lon)-x,py(q.lat)-y);if(r<best[q.slot]) { best[q.slot]=r;near[q.slot]=q; } }
+        for(DriveLog.Point q:track)if(shows(q.slot)) { double r=Math.hypot(px(q.lat,q.lon)-x,py(q.lat,q.lon)-y);if(r<best[q.slot]) { best[q.slot]=r;near[q.slot]=q; } }
         if(near[0]!=null&&near[1]!=null)return DriveLog.describe(near[0])+"\n\n"+DriveLog.describe(near[1]);
         return near[0]!=null?DriveLog.describe(near[0]):near[1]!=null?DriveLog.describe(near[1]):null;
     }

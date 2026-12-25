@@ -150,7 +150,7 @@ public final class DriveTest {
         check(said[2].contains("SIM 1 · слева")&&said[2].contains("SIM 2 · справа"),"both");
         check(said[1].contains("3G\n")&&said[1].contains("2G\n")&&!said[0].contains("3G\n"),"shapes of the networks in the legend");check(said[0].contains("Обрыв")&&!said[0].contains("Вызов / IMS")&&said[1].contains("Вызов / IMS"),"failures of the SIM");
         Ink k=new Ink();k.inside=true;view(MapDraw.BOTH,DriveLog.BEST).draw(k);check(k.said.toString().contains("Лучше SIM 1"),"who is better");
-        MapDraw m=view(MapDraw.BOTH,0);DriveLog.Point p=m.track.get(0);String at=m.at(m.px(p.lon),m.py(p.lat));check(at.contains("SIM 1")&&at.contains("SIM 2"),"both under the finger");
+        MapDraw m=view(MapDraw.BOTH,0);DriveLog.Point p=m.track.get(0);String at=m.at(m.px(p.lat,p.lon),m.py(p.lat,p.lon));check(at.contains("SIM 1")&&at.contains("SIM 2"),"both under the finger");
         m.draw(k);check(m.onLegend(20,1300-92-20)&&!m.onLegend(700,20),"legend");
     }
     private static void file() throws Exception {

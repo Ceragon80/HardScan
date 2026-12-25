@@ -5,6 +5,7 @@ import android.app.AlertDialog;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.*;
+import android.hardware.*;
 import android.location.Location;
 import android.net.Uri;
 import android.view.*;
@@ -18,7 +19,7 @@ import java.util.concurrent.ExecutorService;
 final class MapPage extends FrameLayout {
     /** Request codes of the file pickers. */
     static final int IMPORT=20,ADD=21,EARTH=22,MY_MAPS=23,CSV=24,SAMPLE=25,REPORT=26,PDF=27,ARCHIVE=28;
-    private static final String SOURCE="map_source",KEY="map_key_",METRIC="map_metric",MODE="map_mode",LEGEND="map_legend",SITES="map_sites",NAMES="map_names",SECTORS="map_sectors",FAULTS="map_faults",CLEARED="map_cleared",FOLLOW="map_follow",AT="map_at";
+    private static final String TURN="map_turn",SOURCE="map_source",KEY="map_key_",METRIC="map_metric",MODE="map_mode",LEGEND="map_legend",SITES="map_sites",NAMES="map_names",SECTORS="map_sectors",FAULTS="map_faults",CLEARED="map_cleared",FOLLOW="map_follow",AT="map_at";
     private final Activity host;
     private final ExecutorService files;
     private final SharedPreferences prefs;
@@ -34,6 +35,25 @@ final class MapPage extends FrameLayout {
     private int slot;
     private MapSource source;
     private boolean follow,placed,loaded;
+    /** The map lies along the way instead of the north; only while the place is followed. */
+    private boolean ahead;
+    private final MapHeading heading=new MapHeading();
+    private final SensorManager sensors;private final Sensor vector;
+    private float declination;private boolean listening;
+    private final View needle;
+    private final SensorEventListener turned=new SensorEventListener() {
+        private final float[] r=new float[9];
+        @Override public void onAccuracyChanged(Sensor s,int a) {}
+        @Override public void onSensorChanged(SensorEvent e) {
+            try { SensorManager.getRotationMatrixFromVector(r,e.values); }
+            catch(IllegalArgumentException x) { // Some phones give more values than the call takes.
+                SensorManager.getRotationMatrixFromVector(r,Arrays.copyOf(e.values,4));
+            }
+            double a=MapHeading.azimuth(r,host.getWindowManager().getDefaultDisplay().getRotation());
+            heading.compass(Double.isNaN(a)?a:MapHeading.round(a+declination));
+            turn();
+        }
+    };
     /** Failures on the map by their key; the ones without a place near in time are only remembered as seen. */
     private final LinkedHashMap<String,FaultLog.Fault> faults=new LinkedHashMap<>();
     /** Procedures that wait for the file; how many are in it. */
@@ -56,6 +76,10 @@ final class MapPage extends FrameLayout {
         draw.showSites=prefs.getBoolean(SITES,true);draw.showNames=prefs.getBoolean(NAMES,true);draw.showSectors=prefs.getBoolean(SECTORS,true);draw.showFaults=prefs.getBoolean(FAULTS,true);
         draw.faults=faults.values();
         follow=prefs.getBoolean(FOLLOW,true);
+        ahead=prefs.getBoolean(TURN,false);draw.down=ahead?AHEAD:.5;
+        sensors=host.getSystemService(SensorManager.class);
+        Sensor best=sensors==null?null:sensors.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR);
+        vector=best==null&&sensors!=null?sensors.getDefaultSensor(Sensor.TYPE_GEOMAGNETIC_ROTATION_VECTOR):best;
         String[] at=prefs.getString(AT,"").split(" ");
         if(at.length==3)try { draw.cx=Double.parseDouble(at[0]);draw.cy=Double.parseDouble(at[1]);draw.zoom=Double.parseDouble(at[2]);placed=draw.zoom>6; } catch(NumberFormatException e) { /* The whole country is shown. */ }
         sheet=new Sheet();addView(sheet,new LayoutParams(-1,-1));
@@ -70,10 +94,16 @@ final class MapPage extends FrameLayout {
         addView(row,lp);
         // Over the row at the right edge, above the line with the owner of the base.
         LinearLayout side=new LinearLayout(host);side.setOrientation(LinearLayout.VERTICAL);
+        needle=new View(host) {
+            private final CanvasPainter ink=new CanvasPainter();
+            @Override protected void onDraw(Canvas c) { ink.canvas=c;MapDraw.compass(ink,getWidth()/2f,getHeight()/2f,d,draw.up,ahead);ink.canvas=null; }
+        };
+        TextView plate=button(side,"",1,null);side.removeView(plate);
+        needle.setBackground(plate.getBackground());needle.setOnClickListener(v->ahead(!ahead));side.addView(needle,plate.getLayoutParams());
         button(side,"+",1,v->zoom(1)).setContentDescription("Ближе");
         button(side,"−",1,v->zoom(-1)).setContentDescription("Дальше");
         followButton=button(side,"◎",1,v->follow(true));followButton.setContentDescription("К моему месту и следить");
-        lp=new LayoutParams((int)(42*d),(int)(126*d),Gravity.BOTTOM|Gravity.RIGHT);lp.setMargins(0,0,(int)(4*d),(int)(66*d));
+        lp=new LayoutParams((int)(42*d),(int)(168*d),Gravity.BOTTOM|Gravity.RIGHT);lp.setMargins(0,0,(int)(4*d),(int)(66*d));
         addView(side,lp);
         setKeepScreenOn(true);
         source(MapSource.named(prefs.getString(SOURCE,"OSM")));
@@ -110,6 +140,8 @@ final class MapPage extends FrameLayout {
         modeButton.setText(MapDraw.MODES[draw.mode]);modeButton.setTextColor(draw.mode==MapDraw.BOTH?0xfff0f0f0:MapDraw.SIMS[draw.mode]);
         metricButton.setText(DriveLog.SHORT[draw.metric]+" ▾");
         followButton.setTextColor(follow?MapDraw.LINE:0xfff0f0f0);
+        needle.setContentDescription(ahead?"Карта по направлению движения. Нажмите, чтобы север был вверху":"Север вверху. Нажмите, чтобы карта поворачивалась по движению");
+        needle.invalidate();
     }
 
     /** Once a second, also while another page is open: the drive goes on being collected. */
@@ -119,7 +151,10 @@ final class MapPage extends FrameLayout {
         this.slot=slot;
         if(fresh) {
             draw.lat=fix.getLatitude();draw.lon=fix.getLongitude();draw.acc=fix.hasAccuracy()?fix.getAccuracy():-1;
-            draw.heading=fix.hasBearing()&&fix.hasSpeed()&&fix.getSpeed()>1?fix.getBearing():Float.NaN;
+            if(fix.getTime()!=lastFix) {
+                if(fix.hasBearing()&&fix.hasSpeed())heading.course(fix.getBearing(),fix.getSpeed(),fix.getElapsedRealtimeNanos()/1000000);
+                declination=new GeomagneticField((float)draw.lat,(float)draw.lon,(float)fix.getAltitude(),now).getDeclination();
+            }
         } else { draw.lat=draw.lon=Double.NaN; }
         for(int i=0;i<2;i++) {
             DriveLog.Point p=DriveLog.of(snap.sims[i],i,now,draw.lat,draw.lon);
@@ -145,6 +180,7 @@ final class MapPage extends FrameLayout {
         }
         for(int i=0;i<2;i++)draw.locate(i,snap.sims[i]);
         if(getVisibility()!=VISIBLE)return;
+        turn();
         if(fresh&&(follow||!placed)) {
             draw.centre(draw.lat,draw.lon);
             if(!placed) { draw.zoom=14;placed=true; }
@@ -177,7 +213,38 @@ final class MapPage extends FrameLayout {
         tiles.close();
     }
 
-    private void zoom(double by) { draw.zoom(by,draw.w/2,draw.h/2);sheet.invalidate(); }
+    /** The place stands lower then: the way is ahead. */
+    private static final double AHEAD=.66;
+    private void ahead(boolean on) {
+        ahead=on;prefs.edit().putBoolean(TURN,on).apply();draw.down=on?AHEAD:.5;
+        if(on&&!follow)follow(true);
+        if(!Double.isNaN(draw.lat)&&follow)draw.centre(draw.lat,draw.lon);
+        labels();turn();sheet.invalidate();
+        Toast.makeText(host,!on?"Север вверху":Double.isNaN(heading.get(android.os.SystemClock.elapsedRealtime()))?"По направлению: компаса нет, карта повернётся на ходу":"По направлению движения",Toast.LENGTH_SHORT).show();
+    }
+    private long turnedAt;
+    /** Turns the arrow, and the map by a part of the way at a time. A map moved by hand stays as it lies. */
+    private void turn() {
+        long now=android.os.SystemClock.elapsedRealtime();
+        double to=heading.get(now);
+        if(!Double.isNaN(to)&&!(Math.abs(MapHeading.way(draw.heading,to))<2)) { draw.heading=(float)to;if(!ahead)sheet.invalidate(); }
+        if(ahead&&(!follow||Double.isNaN(to)))return;
+        double way=MapHeading.way(draw.up,ahead?to:0);
+        if(way==0||ahead&&Math.abs(way)<1.5||now-turnedAt<50)return;
+        turnedAt=now;
+        draw.up(Math.abs(way)<1.5?draw.up+way:draw.up+way*.3);
+        sheet.invalidate();needle.invalidate();
+        // Without a compass nothing else calls until the next second.
+        postDelayed(this::turn,60);
+    }
+    @Override public void onVisibilityAggregated(boolean visible) {
+        super.onVisibilityAggregated(visible);
+        if(vector==null||visible==listening)return;
+        listening=visible;
+        if(visible)sensors.registerListener(turned,vector,SensorManager.SENSOR_DELAY_UI);else sensors.unregisterListener(turned);
+    }
+
+    private void zoom(double by) { draw.zoom(by,draw.w/2,draw.anchor());sheet.invalidate(); }
     private void follow(boolean on) {
         follow=on;prefs.edit().putBoolean(FOLLOW,on).apply();labels();
         if(!on)return;
@@ -356,7 +423,7 @@ final class MapPage extends FrameLayout {
             super(host);
             pinch=new ScaleGestureDetector(host,new ScaleGestureDetector.SimpleOnScaleGestureListener() {
                 @Override public boolean onScale(ScaleGestureDetector g) {
-                    if(g.getScaleFactor()>0)draw.zoom(Math.log(g.getScaleFactor())/Math.log(2),follow?draw.w/2:g.getFocusX(),follow?draw.h/2:g.getFocusY());
+                    if(g.getScaleFactor()>0)draw.zoom(Math.log(g.getScaleFactor())/Math.log(2),follow?draw.w/2:g.getFocusX(),follow?draw.anchor():g.getFocusY());
                     placed=true;invalidate();return true;
                 }
             });
@@ -404,17 +471,21 @@ final class MapPage extends FrameLayout {
         }
         private void base(Canvas c) {
             int z=source.level(draw.zoom,d),n=1<<z;double world=draw.world(),side=world/n;
-            int x0=(int)Math.floor((draw.cx-draw.w/2/world)*n),x1=(int)Math.floor((draw.cx+draw.w/2/world)*n);
-            int y0=Math.max(0,(int)Math.floor((draw.cy-draw.h/2/world)*n)),y1=Math.min(n-1,(int)Math.floor((draw.cy+draw.h/2/world)*n));
+            double[] r=draw.reach();float mx=draw.w/2,my=draw.anchor();
+            int x0=(int)Math.floor((draw.cx-r[0]/world)*n),x1=(int)Math.floor((draw.cx+r[0]/world)*n);
+            int y0=Math.max(0,(int)Math.floor((draw.cy-r[1]/world)*n)),y1=Math.min(n-1,(int)Math.floor((draw.cy+r[2]/world)*n));
+            float half=(float)side/2;double far=Math.hypot(mx,Math.max(my,draw.h-my))+side*.71;
+            c.save();if(draw.up!=0)c.rotate((float)-draw.up,mx,my);
             List<int[]> want=new ArrayList<>();
             for(int y=y0;y<=y1;y++)for(int x=x0;x<=x1;x++) {
                 int tx=Math.floorMod(x,n);
                 float l=draw.sx((double)x/n),t=draw.sy((double)y/n);
+                if(draw.up!=0&&Math.hypot(l+half-mx,t+half-my)>far)continue; // In a corner of the square, never on the screen.
                 box.set(l,t,l+(float)side+.6f,t+(float)side+.6f);
                 Bitmap b=tiles.ready(z,tx,y);
                 if(b!=null)c.drawBitmap(b,null,box,image);
                 else {
-                    want.add(new int[]{z,tx,y,(int)Math.hypot(l+side/2-draw.w/2,t+side/2-draw.h/2)});
+                    want.add(new int[]{z,tx,y,(int)Math.hypot(l+side/2-mx,t+side/2-my)});
                     // Until it comes, the piece of a coarser tile that is already here.
                     for(int k=1;k<=4&&z-k>=0;k++) {
                         Bitmap up=tiles.ready(z-k,tx>>k,y>>k);
@@ -425,6 +496,7 @@ final class MapPage extends FrameLayout {
                     }
                 }
             }
+            c.restore();
             want.sort((a,b)->Integer.compare(a[3],b[3]));
             tiles.want(want);
         }

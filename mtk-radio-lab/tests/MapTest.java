@@ -101,7 +101,7 @@ public final class MapTest {
         check(s.tech.equals("3G")&&s.cell==9,"sheet named after the standard");
     }
 
-    public static void main(String[] args) throws Exception {stations();report(); geo();files();matching();carriers();drive();text();sources();System.out.println("MapTest OK"); }
+    public static void main(String[] args) throws Exception {stations();report(); geo();files();matching();carriers();turned();drive();text();sources();System.out.println("MapTest OK"); }
 
     private static void geo() {
         near(MapGeo.lat(MapGeo.y(55.5)),55.5,1e-9,"mercator");near(MapGeo.y(0),.5,1e-12,"equator");
@@ -203,6 +203,31 @@ public final class MapTest {
         d.showSites=false;a=marks(d);check(a[0]+a[1]+a[2]==0,"no sites");
         d=new MapDraw();d.w=720;d.h=1280;d.d=2;
         check(String.join("\n",d.lines()).equals("SIM 1 · нет сети\nЖдём координаты GPS"),"empty map");d.locate(0,null);
+    }
+
+    /** The map along the way: what is ahead is up, fingers move it as they see it. */
+    private static void turned() throws Exception {
+        MapDraw d=map();float x=d.px(d.lat,d.lon),y=d.py(d.lat,d.lon);near(x,360,.01,"centre");near(y,640,.01,"centre");
+        double[] east=MapGeo.away(d.lat,d.lon,90,500);float before=d.px(east[0],east[1])-360;
+        d.up(90);near(d.px(east[0],east[1]),360,1,"the east is up");near(640-d.py(east[0],east[1]),before,1,"as far as before");
+        d.down=.66;near(d.py(d.lat,d.lon),1280*.66,.01,"the place stands lower");
+        d.up(37);d.centre(d.lat,d.lon);double[] q=MapGeo.away(d.lat,d.lon,200,300);x=d.px(q[0],q[1]);y=d.py(q[0],q[1]);
+        d.zoom(1,x,y);near(d.px(q[0],q[1]),x,.1,"under the fingers");near(d.py(q[0],q[1]),y,.1,"under the fingers");
+        d.move(40,-25);near(d.px(q[0],q[1]),x+40,.1,"follows the finger");near(d.py(q[0],q[1]),y-25,.1,"follows the finger");
+        d=map();d.up(45);check(marks(d)[1]>0,"sectors of the turned map");
+        for(int i=0;i<360;i+=30) { d.up(i);double[] r=d.reach();check(r[0]>=360&&r[1]>=640,"the corners are covered"); }
+
+        near(MapHeading.way(350,10),20,1e-9,"over the north");near(MapHeading.way(10,350),-20,1e-9,"and back");
+        // Lies with its top to the east; stands with its back to the east.
+        near(MapHeading.azimuth(new float[]{0,1,0,-1,0,0,0,0,1},0),90,1e-3,"flat");
+        near(MapHeading.azimuth(new float[]{0,0,-1,-1,0,0,0,1,0},0),90,1e-3,"in a holder");
+        near(MapHeading.azimuth(new float[]{1,0,0,0,1,0,0,0,1},1),90,1e-3,"on its side");
+        MapHeading h=new MapHeading();check(Double.isNaN(h.get(0)),"nothing known");
+        h.course(80,.5,1000);check(Double.isNaN(h.get(1000)),"too slow for a course");
+        h.compass(40);near(h.get(1000),40,1e-9,"standing: the compass");
+        h.course(90,12,2000);near(h.get(2000),90,1e-9,"moving: the course");near(h.get(20000),90,1e-9,"at the lights it stays");
+        for(int i=0;i<60;i++)h.compass(60);near(h.get(20000),110,.01,"and turns with the phone");
+        near(h.get(2000+MapHeading.STOPPED+1),60,.01,"long after: the compass alone");
     }
 
     private static void drive() throws Exception {
