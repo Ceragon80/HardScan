@@ -37,6 +37,7 @@ final class IcdVoice {
         final double[] kbps = {-1, -1};
         final String[] ssrc = new String[2];
         final long[] rateAt = new long[2];
+        final int[] speech = new int[2];
         int jitter = NONE, payload = NONE;
         double loss = Double.NaN;
         long jitterAt, lossAt;
@@ -51,6 +52,7 @@ final class IcdVoice {
         final Map<Long, Integer> sources = new HashMap<>();
     }
 
+    ImsCall ims;
     private final Call[] call = {new Call(), new Call()};
     private final Flow[][] flow = {{new Flow(), new Flow()}, {new Flow(), new Flow()}};
     private final Flow[] buffer = {new Flow(), new Flow()};
@@ -162,8 +164,10 @@ final class IcdVoice {
         Flow f = flow[slot][way];
         if (f.from < 0 || ms < f.from || ms - f.from > 3000) { f.from = ms; f.packets = f.bytes = f.late = f.dropped = 0; f.sources.clear(); }
         long source = u32(r, b + 19);
+        if (ims != null) ims.packet(slot, way, u16(r, b + 11), u32(r, b + 15), kind, length, ms);
         f.packets++;
         f.bytes += length + 12;
+        if (length > 8) c.speech[way] = length;
         f.sources.merge(source, 1, Integer::sum);
         if (way == 0) { if (status == 1) f.late++; else if (status == 2) f.dropped++; }
         if (kind < TYPE.length) { c.kind[way] = kind; c.kindAt[way] = nowMs; }
@@ -180,6 +184,9 @@ final class IcdVoice {
             .append(",\"elapsedMs\":").append(nowMs).append("}\n");
         f.from = ms; f.packets = f.bytes = f.late = f.dropped = 0; f.sources.clear();
     }
+
+    /** Bytes of a speech frame in the packets of this direction, −1 when there were none lately. */
+    int speech(int slot, int way, long now) { return EmVolteScan.fresh(call[slot].rateAt[way], now) && call[slot].speech[way] > 0 ? call[slot].speech[way] : -1; }
 
     /** "AMR-WB/23.85" when the codec event agrees with the packets of this direction, else the type alone. */
     String codec(int slot, int way, long now) {

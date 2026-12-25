@@ -135,17 +135,11 @@ public final class RadioActivity extends Activity {
     private PageDots expertDots;
     private final java.util.List<Integer> dotPages=new java.util.ArrayList<>();
     private final TextView[] simTabs=new TextView[2];
-    /** Tiles and headings of the panel by the set of pages, see GsmSwitch. */
-    private final TextView[][] pageTiles=new TextView[GsmSwitch.SETS][];
-    private final TextView[] pageHeads=new TextView[GsmSwitch.SETS];
-    /** Sets now in the panel, a bit each. */
-    private int offered=-1;
     private TextView mapTile,lockTile;
     private final TextView[] connectTiles=new TextView[2];
     /** Modem data on the screen, not only a running capture. */
     /** The modem is not connected: only the pages and fields Android can fill. */
     private boolean bare;
-    private LinearLayout[] pageBoxes;
     private boolean modemShown, checkingRoot, noRoot, autoDone;
     /** «Выход» was chosen: nothing connects again until the next start. Static: a rotation meanwhile makes a new activity. */
     private static volatile boolean leaving;
@@ -293,46 +287,17 @@ public final class RadioActivity extends Activity {
         int before=network.set;
         network.choose(slot);
         selectSim(slot);
-        offer();
         if(before!=network.set)showPages();
     }
 
     private int wantedPage() { return network.set==GsmSwitch.LTE?radioPanel:panels[network.set]; }
     private int shownPage() { return GsmSwitch.fit(network.set,wantedPage(),bare); }
     private void showPages() { setPanel(network.set,wantedPage()); }
-    /** Pages without anything to show leave the panel, the dots and the swipe; the page chosen before comes back with the modem. */
+    /** Pages without anything to show leave the dots and the swipe; the page chosen before comes back with the modem. */
     private void setBare(boolean on) {
         if(on==bare)return;
         bare=on;
-        layoutPages();
         showPages();
-    }
-    private void layoutPages() {
-        float dp=getResources().getDisplayMetrics().density;
-        offered=0;
-        for(int set=0;set<pageTiles.length;set++) {
-            LinearLayout box=pageBoxes[set];
-            for(int i=0;i<box.getChildCount();i++)((ViewGroup)box.getChildAt(i)).removeAllViews();
-            box.removeAllViews();
-            boolean on=network.offers(set);
-            pageHeads[set].setVisibility(on?View.VISIBLE:View.GONE);box.setVisibility(on?View.VISIBLE:View.GONE);
-            if(!on)continue;
-            offered|=1<<set;
-            java.util.List<TextView> open=new java.util.ArrayList<>();
-            for(int i=0;i<pageTiles[set].length;i++)if(GsmSwitch.open(set,i+GsmSwitch.first(set),bare))open.add(pageTiles[set][i]);
-            tiles(box,open.toArray(new TextView[0]),(int)(38*dp),(int)(6*dp));
-        }
-    }
-    /** The network has changed: its pages take the place of the others in the panel. */
-    private void offer() {
-        int now=0;
-        for(int set=0;set<pageTiles.length;set++)if(network.offers(set))now|=1<<set;
-        if(now!=offered)layoutPages();
-    }
-    private LinearLayout pageBox(LinearLayout box) {
-        LinearLayout b=new LinearLayout(this);b.setOrientation(LinearLayout.VERTICAL);
-        box.addView(b,new LinearLayout.LayoutParams(-1,-2));
-        return b;
     }
     private void setPanel(int set,int page) { if(set==GsmSwitch.LTE)setRadioPanel(page);else setNetworkPanel(set,page); }
 
@@ -415,22 +380,8 @@ public final class RadioActivity extends Activity {
             connectTiles[i]=chip(on?"Автоматически":"Вручную");connectTiles[i].setOnClickListener(v->setAutomatic(on));
         }
         tiles(box,connectTiles,(int)(38*dp),gap);markConnect();
-        String[] networks={"Экран 4G","Экран 2G","Экран 5G","Экран 3G","Экран 5G NSA"};
-        pageBoxes=new LinearLayout[GsmSwitch.SETS];
-        for(int k=0;k<pageTiles.length;k++) {
-            final int set=k;
-            pageHeads[set]=heading(box,networks[set],dp);
-            pageTiles[set]=new TextView[GsmSwitch.titles(set).length-GsmSwitch.first(set)];
-            for(int i=0;i<pageTiles[set].length;i++) {
-                final int page=i+GsmSwitch.first(set);
-                pageTiles[set][i]=chip(GsmSwitch.title(set,page));
-                pageTiles[set][i].setOnClickListener(v->{panel.dismiss();pickPage(set,page);});
-            }
-            pageBoxes[set]=pageBox(box);
-        }
-        layoutPages();
         heading(box,"Заезд, площадки и сектора",dp);
-        mapTile=chip("Карта");mapTile.setOnClickListener(v->{panel.dismiss();showMap(true);});
+        mapTile=chip("Карта");mapTile.setOnClickListener(v->{panel.dismiss();showMap(!mapShown);});
         TextView sites=chip("Импорт сот 2G/3G/4G");sites.setOnClickListener(v->{panel.dismiss();map.importSites();});
         tiles(box,new TextView[]{mapTile,sites},(int)(38*dp),gap);
         heading(box,"Блокировка сети, диапазона, частоты и соты",dp);
@@ -457,10 +408,7 @@ public final class RadioActivity extends Activity {
     }
 
     private void showPanel() {
-        int page=shownPage();
-        for(int set=0;set<pageTiles.length;set++)for(int i=0;i<pageTiles[set].length;i++)
-            mark(pageTiles[set][i],!mapShown&&network.set==set&&i+GsmSwitch.first(set)==page);
-        mark(mapTile,mapShown);
+        mark(mapTile,mapShown);mapTile.setText(mapShown?"Закрыть карту":"Карта");
         String locks=LockPage.active(this);
         lockTile.setText(locks.isEmpty()?"Блокировки модема":"Включено: "+locks);outline(lockTile,locks.isEmpty()?RadioGraph.TEXT:0xffffb74d,true);
         refreshGraph();
@@ -780,7 +728,6 @@ public final class RadioActivity extends Activity {
             if(network.slot!=shownSim)selectSim(network.slot);
             if(network.set!=before)showPages();
         }
-        offer();
         map.update(snap,shownSim,androidRadio.place());
         String station=map.station();
         stationLine.setVisibility(station==null?View.GONE:View.VISIBLE);

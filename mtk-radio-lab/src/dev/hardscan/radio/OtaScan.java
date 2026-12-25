@@ -777,6 +777,13 @@ final class OtaScan {
     }
 
     /** LTE messages of the SIM, newest first. */
+    /** A message of the IMS goes between those of the radio. */
+    void ims(int slot, LteSignal m) {
+        synchronized (recent) {
+            expertLteSignal[slot].addFirst(m);
+            while (expertLteSignal[slot].size() > SIGNALS) expertLteSignal[slot].removeLast();
+        }
+    }
     java.util.List<LteSignal> expertSignal(int slot) {
         synchronized (recent) { return new java.util.ArrayList<>(expertLteSignal[slot]); }
     }

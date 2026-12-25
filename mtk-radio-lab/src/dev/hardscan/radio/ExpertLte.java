@@ -1561,6 +1561,7 @@ final class ExpertLte {
         y+=6*d;
         grid(new String[]{"MOS","Max Delay","Min Delay"},new String[]{NA,NA,NA},null,42);
         grid(new String[]{"Pitch R.","Pitch D.","MOS Ver."},new String[]{NA,NA,NA},null,42);
+        if(events().ims[slot]!=null)y=ImsCall.draw(p,events().ims[slot],w,d,y);
         voiceBuffer();
         ModemCounters.Sim c=events().counters(slot);
         boolean ended=events().shown(c.callAt);

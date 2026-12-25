@@ -15,6 +15,8 @@ final class ExpertLteEvents {
     private final String[][][] sessions = new String[2][3][7];
     private final List<List<LteSignal>> signaling;
     private final SignalFlow.View[] flow = new SignalFlow.View[2];
+    /** Calls over IMS, newest first. */
+    @SuppressWarnings("unchecked") final List<ImsCall.Call>[] ims = new List[2];
     /** Calls that left LTE, newest first. */
     @SuppressWarnings("unchecked") final List<CallPath.Call>[] fallback = new List[2];
     private final List<List<LteEvents.Event>> events;
@@ -37,7 +39,7 @@ final class ExpertLteEvents {
         ulPorts=cells==null?0:cells.ota.expertUlPorts();
         since=cells==null?0:cells.icd.screenSince;
         for(int slot=0;slot<2&&cells!=null;slot++) { mac[slot]=cells.em.mac(slot);counters[slot]=cells.counters.sim(slot).copy(); }
-        if (cells != null) for (int i = 0; i < 2; i++) { flow[i] = cells.ota.flow.view(i); fallback[i] = cells.calls.view(i); }
+        if (cells != null) for (int i = 0; i < 2; i++) { flow[i] = cells.ota.flow.view(i); fallback[i] = cells.calls.view(i); ims[i] = cells.icdNative.ims.view(i); }
         signaling = cells==null ? java.util.Arrays.asList(Collections.emptyList(), Collections.emptyList())
             : java.util.Arrays.asList(Collections.unmodifiableList(cells.ota.expertSignal(0)),
             Collections.unmodifiableList(cells.ota.expertSignal(1)));
@@ -139,6 +141,12 @@ final class ExpertLteEvents {
         if(mine) { r[0]=sip.callId;r[1]=sip.request;r[2]=sip.response; }
         if(v.callId!=null&&(r[0]==null||v.callAt>=sip.at))r[0]=v.callId;
         if(v.sipAt>0&&(!mine||v.sipAt>sip.at+1000)) { r[1]=v.request;r[2]=answer(v.response); }
+        java.util.List<ImsCall.Call> dialogs=cells.icdNative.ims.view(slot);
+        ImsCall.Call dialog=dialogs.isEmpty()?null:dialogs.get(0);
+        if(dialog!=null&&(!mine||sip.callId==null||sip.callId.equals(dialog.id))) {
+            r[0]=dialog.id;
+            for(ImsCall.Message x:dialog.lines)if(x.code==0)r[1]=x.name();else r[2]=answer(Integer.toString(x.code));
+        }
         boolean call=cells.mipc.volteCall(slot);
         if(call||EmVolteScan.fresh(v.last(),now)) { r[3]="VoLTE";r[4]="Voice"; }
         if(v.latency!=RadioState.NONE)r[5]=aged(v.latency+" ms",v.latencyAt,now);
@@ -165,8 +173,11 @@ final class ExpertLteEvents {
         bearer.snBytes=bits==7?1:2;
         for(int i=0;i<2;i++) {
             int frame=LteVoice.frame(r[11+i],sip.octets);
+            // The packets themselves tell the size of a speech frame of any codec.
+            int seen=cells.icdNative.voice.speech(slot,i,now);
+            if(frame<0)frame=seen;
             if(i==0&&r[7]==null&&frame>0)r[7]=Integer.toString(frame+12);
-            double rate=LteVoice.kbps(bearer,i,frame),head=LteVoice.rohc(bearer,i,frame,sip.header);
+            double rate=LteVoice.kbps(bearer,i,frame),head=LteVoice.rohc(bearer,i,frame,sip.header>0?sip.header:cells.icdNative.ims.header(slot));
             if(r[13+i]==null&&!Double.isNaN(rate))r[13+i]=String.format(java.util.Locale.ROOT,"%.1f Kbps",rate);
             if(!Double.isNaN(head))r[15+i]=String.format(java.util.Locale.ROOT,"%.1f %%",head);
         }

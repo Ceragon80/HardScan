@@ -222,6 +222,9 @@ final class IcdNative {
     private final StringBuilder pending = new StringBuilder();
     private final Known known;
     final IcdVoice voice = new IcdVoice();
+    /** SIP of the calls over IMS. */
+    final ImsCall ims = new ImsCall();
+    { voice.ims = ims; }
     final NrNative nr = new NrNative();
     long records;
 
@@ -344,6 +347,7 @@ final class IcdNative {
             case 0x7607: if (v == 1 && n >= 24) handover(slot, b, ms, nowMs); break;
             case 0x7017: if (v == 2 && n >= 16) antenna(slot, b, body, nowMs); break;
             case 0x758c: if (v == 2 && n >= 8) security(slot, body, end, nowMs); break;
+            case 0x2000: if (v == 2) ims.message(slot, rec, b, n, ms, nowMs, pending); break;
             case 0x2200: case 0x2220: case 0x2222: case 0x2223: case 0x2224: case 0x2225: case 0x2226:
                 voice.record(code, slot, rec, body, n, ms, nowMs, pending); break;
             default:

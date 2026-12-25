@@ -10,6 +10,8 @@ final class LteSignal {
     static final int NAS=0x321;
     /** Call control of a 2G call; not a trace type of the modem. */
     static final int CALL=0x10000;
+    /** A SIP message of IMS; its fields are ready in own. */
+    static final int SIP=0x10001;
     final String name,clock,detail;
     final boolean uplink;
     final int type,earfcn,pci;
@@ -42,7 +44,7 @@ final class LteSignal {
     private boolean nr() { return NrScan.accepts(type); }
 
     /** Tag of an LTE or 5G message as in NSG. */
-    String tag() { if(UmtsRrc.accepts(type))return "UMTS";if(layer()!=null)return layer();return nr()?!NrScan.nas(type)?"NR":type==NrScan.NAS_SM||name.startsWith("PDU")||name.startsWith("5GSM")?"5GSM":"5GMM":type!=NAS?"LTE":esm?"ESM":"EMM"; }
+    String tag() { if(type==SIP)return "SIP";if(UmtsRrc.accepts(type))return "UMTS";if(layer()!=null)return layer();return nr()?!NrScan.nas(type)?"NR":type==NrScan.NAS_SM||name.startsWith("PDU")||name.startsWith("5GSM")?"5GSM":"5GMM":type!=NAS?"LTE":esm?"ESM":"EMM"; }
 
     /** Layer of a GSM message, null for LTE. */
     String layer() {
@@ -54,6 +56,7 @@ final class LteSignal {
     String details(RrcTree tree) {
         StringBuilder t=new StringBuilder(name).append('\n').append(clock).append(uplink?"  ↑ UL":"  ↓ DL").append('\n');
         if(earfcn>=0)t.append("arfcn: ").append(earfcn).append("\npci: ").append(pci).append('\n');
+        if(type==SIP)return t.append("Message Identifier: IMS_SIP\n\n").append(own).toString();
         if(UmtsRrc.accepts(type)) {
             t.append("Message Identifier: OTA_UMTS_").append(UmtsRrc.channel(type).replace('-','_')).append("\nlength: ").append(length).append("\n\n");
             String fields=RrcTree.umts==null?null:RrcTree.umts.text(type,data);

@@ -1,5 +1,12 @@
-# MTK Radio Lab 2.85 · Radio Lab 2
+# MTK Radio Lab 2.86 · Radio Lab 2
 Тестовый регистратор LTE/NR для Android 11+. Пакет `dev.hardscan.radio.lab2`.
+
+## 2.86 · ход звонка VoLTE
+
+- VxLTE Analysis: шаги звонка, весь обмен SIP, кто завершил, потери и джиттер речи по пакетам; заполнены SIP Call ID и RoHC Rate.
+- Сообщения SIP — в списке Signaling, события `IMS_Call_*` — в Events.
+- Список экранов убран из меню.
+- Подробно: `docs/volte-286.md`.
 
 ## 2.85 · звонок с уходом из 5G/LTE в 2G/3G
 
