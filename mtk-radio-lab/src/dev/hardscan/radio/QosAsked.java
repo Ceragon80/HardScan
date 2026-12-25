@@ -15,6 +15,11 @@ final class QosAsked {
     static final class Bearer { int qci; long[] ambr; }
     static final class Told { Bearer data, ims; long at; }
     private static final long FIRST = 12_000_000_000L, PERIOD = 300_000_000_000L;
+    /** The number of a connection changes when it is opened again: after a restart of the data it was 2 and not 0. */
+    private static final String[] ASK = new String[8];
+    static { for (int i = 0; i < ASK.length; i++) ASK[i] = "AT+CGEQOSRDP=" + i; }
+    /** For the journal: whether each SIM answered. */
+    static final java.util.Queue<String> NOTES = new java.util.concurrent.ConcurrentLinkedQueue<>();
     private static final Told[] last = {null, null};
     private static final Object MODEM = new Object();
     private static volatile long begun, asked;
@@ -43,9 +48,7 @@ final class QosAsked {
     /** During a capture, off its thread: soon after the start and every five minutes. */
     static void refresh(Context c) {
         long now = System.nanoTime();
-        // The request of hidden messages holds the same port for the whole capture.
-        if (c == null || now - begun < FIRST || asked != 0 && now - asked < PERIOD || c.getSharedPreferences(ModemFilter.PREFS, 0).getBoolean(EmAsked.PREF, false)
-            || !READING.compareAndSet(false, true)) return;
+        if (c == null || now - begun < FIRST || asked != 0 && now - asked < PERIOD || !READING.compareAndSet(false, true)) return;
         asked = now;
         Thread t = new Thread(() -> {
             try {
@@ -53,8 +56,11 @@ final class QosAsked {
                     String o = operator(c, sim);
                     if (o == null) continue;
                     Told told = null;
-                    try { told = read(ModemLock.replies(send(c, sim, o, 40, 8192, "AT+CGEQOSRDP=0", "AT+CGEQOSRDP=1"), new String[1])); }
-                    catch (IOException | RuntimeException e) { /* Then only what the messages say. */ }
+                    String[] error = new String[1];
+                    try { told = read(ModemLock.replies(send(c, sim, o, 40, 8192, ASK), error)); }
+                    catch (IOException | RuntimeException e) { error[0] = e.getClass().getSimpleName(); }
+                    NOTES.add("\"sim\":" + (sim + 1) + ",\"data\":" + (told != null && told.data != null) + ",\"ims\":" + (told != null && told.ims != null)
+                        + (error[0] == null ? "" : ",\"error\":" + org.json.JSONObject.quote(error[0])));
                     synchronized (last) { last[sim] = told; }
                 }
             } finally { READING.set(false); }

@@ -17,9 +17,7 @@ final class AndroidTold {
     static final class Told {
         /** {name, value} for the pages. */
         final List<String[]> network = new ArrayList<>(), call = new ArrayList<>();
-        /** Shown only when the data connection is on 4G or 5G: from EDGE the estimate stays in Android after the return. */
-        private final List<String[]> capacity = new ArrayList<>();
-        private boolean slow;
+
     }
     private static final String COMMAND = "dumpsys -t 5 telephony.registry | grep -aE '^ *(Phone Id=|mBarringInfo=|mLinkCapacityEstimateList=|mCallQuality=|mPreciseDataConnectionStates=)'";
     private static final long PERIOD = 10_000_000_000L, OLD = 45_000_000_000L;
@@ -37,6 +35,16 @@ final class AndroidTold {
         t.setDaemon(true); t.start();
     }
     static String dump() throws IOException { return ModemFilter.su(COMMAND, 12, 262144); }
+    /** Quality of the call for the journal, null when nothing new was told. */
+    static String callNote() {
+        long read = at;
+        if (read == noted) return null;
+        noted = read;
+        StringBuilder b = new StringBuilder();
+        for (int s = 0; s < 2; s++) if (last[s] != null) for (String[] r : last[s].call) b.append(b.length() == 0 ? "" : "; ").append("SIM").append(s + 1).append(' ').append(r[0]).append(": ").append(r[1]);
+        return b.length() == 0 ? null : b.toString();
+    }
+    private static long noted;
     static Told of(int slot) { return System.nanoTime() - at > OLD ? null : last[slot]; }
 
     static Told[] parse(String text) {
@@ -58,7 +66,6 @@ final class AndroidTold {
                 default:
             }
         }
-        for (Told t : out) if (t != null && !t.slow) t.network.addAll(t.capacity);
         return out;
     }
 
@@ -89,12 +96,13 @@ final class AndroidTold {
             String down = mega(m.group(2)), up = mega(m.group(3));
             if (down == null && up == null) continue;
             String name = m.group(1).equals("0") ? "Оценка канала DL/UL" : m.group(1).equals("1") ? "Оценка канала DL/UL · вторая сеть" : "Оценка канала DL/UL · всего";
-            t.capacity.add(new String[]{name, (down == null ? "–" : down) + " / " + (up == null ? "–" : up) + " Мбит/с"});
+            t.network.add(new String[]{name, (down == null ? "–" : down) + " / " + (up == null ? "–" : up) + " Мбит/с"});
         }
     }
+    /** Below 0.1 Mbit/s is no estimate of 4G: one phone repeated the same 14 / 15 kbit/s on EDGE and on 4G with three carriers. */
     private static String mega(String kbit) {
         long n = kbit.length() > 11 ? -1 : Long.parseLong(kbit);
-        return n <= 0 || n >= Integer.MAX_VALUE ? null : n < 100 ? "<0.1" : n >= 10000 ? "" + Math.round(n / 1000.) : String.format(Locale.ROOT, "%.1f", n / 1000.);
+        return n < 100 || n >= Integer.MAX_VALUE ? null : n >= 10000 ? "" + Math.round(n / 1000.) : String.format(Locale.ROOT, "%.1f", n / 1000.);
     }
 
     private static final String WIDTH = "\\{ maxBitrateKbps=(-?\\d+) guaranteedBitrateKbps=(-?\\d+)\\}";
@@ -109,8 +117,6 @@ final class AndroidTold {
             String apn = links < 0 ? b : b.substring(0, links);
             boolean ims = Pattern.compile("\\bims\\b", Pattern.CASE_INSENSITIVE).matcher(apn).find() && !Pattern.compile("\\bdefault\\b").matcher(apn).find();
             String who = ims ? "IMS" : "данные";
-            Matcher net = Pattern.compile("network type: (\\w+)").matcher(b);
-            if (!ims && b.startsWith("CONNECTED") && net.find() && !net.group(1).matches("LTE.*|NR.*|IWLAN|UNKNOWN")) t.slow = true;
             Matcher q = QOS.matcher(b);
             if (b.startsWith("CONNECTED") && q.find() && Integer.parseInt(q.group(1).length() > 3 ? "0" : q.group(1)) > 0) {
                 StringBuilder s = new StringBuilder(q.group().startsWith("Nr") ? "5QI " : "QCI ").append(q.group(1));

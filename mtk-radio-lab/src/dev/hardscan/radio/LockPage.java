@@ -348,11 +348,12 @@ final class LockPage {
             String text, where;
             try {
                 if (operator == null) throw new java.io.IOException("SIM " + (sim + 1) + " не найдена или нет разрешения «Телефон»");
+                String before = call(sim);
                 String got = ModemProbe.run(part -> QosAsked.send(activity, sim, operator, 110, 200000, part.toArray(new String[0])),
                     (done, all) -> tell("Опрашиваю модем: " + done + " из " + all + ". Блокировки и настройки не меняются"));
                 String android;
                 try { android = String.join("\n", AndroidTold.raw(AndroidTold.dump(), sim)); } catch (java.io.IOException e) { android = e.getMessage(); }
-                text = "SIM " + (sim + 1) + " · " + place + "\n" + got + "\nAndroid:\n" + android + "\n";
+                text = "SIM " + (sim + 1) + " · " + place + "\nЗвонок: " + before + " → " + call(sim) + "\n" + got + "\nAndroid:\n" + android + "\n";
                 String name = "modem-probe-" + System.currentTimeMillis() + "-sim" + (sim + 1) + ".txt";
                 java.io.File file = new java.io.File(activity.getCacheDir(), name);
                 try (java.io.Writer w = new java.io.OutputStreamWriter(new java.io.FileOutputStream(file), java.nio.charset.StandardCharsets.UTF_8)) { w.write(text); }
@@ -378,6 +379,13 @@ final class LockPage {
         return ModemLock.replies(out, error);
     }
 
+    /** Whether the answers were taken during a call, as Android has it. */
+    private String call(int sim) {
+        try {
+            TelephonyManager tm = telephony(sim);
+            return tm == null ? "неизвестно" : tm.getCallState() == TelephonyManager.CALL_STATE_OFFHOOK ? "идёт" : "нет";
+        } catch (RuntimeException e) { return "неизвестно"; }
+    }
     private String operator(int sim) { return QosAsked.operator(activity, sim); }
     private TelephonyManager telephony(int sim) { return QosAsked.telephony(activity, sim); }
 

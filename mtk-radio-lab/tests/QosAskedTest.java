@@ -6,6 +6,8 @@ public final class QosAskedTest {
     public static void main(String[] a) {
         QosAsked.Told t = QosAsked.read(java.util.Arrays.asList(reply(true, "+CGEQOSRDP: 1,5,,,,,64000,32000"), reply(true, "+CGEQOSRDP: 0,9,,,,,150000,50000"), reply(false, null)));
         check(t.data.qci == 9 && t.data.ambr[0] == 150000 && t.data.ambr[1] == 50000 && t.ims.qci == 5 && t.ims.ambr[1] == 32000, "by QCI, not by order");
+        t = QosAsked.read(java.util.Arrays.asList(reply(false, null), reply(true, "+CGEQOSRDP: 1,5,,,,,64000,32000"), reply(true, "+CGEQOSRDP: 2,8,,,,,150000,50000")));
+        check(t.data.qci == 8 && t.ims.qci == 5, "data opened again under another number");
         check(QosAsked.read(java.util.Arrays.asList(reply(false, null), reply(true, "+CGEQOSRDP: 0,0,,,,,0,0"), reply(true, "+CGEQOSRDP: 0,9"))) == null, "nothing told");
         t = QosAsked.read(java.util.Collections.singletonList(reply(true, "+CGEQOSRDP: 0,8")));
         check(t == null, "short");
