@@ -98,6 +98,8 @@ final class IcdNative {
         /** Padding in the MAC data of the last second with traffic, percent; −1 = no traffic yet. */
         final double[] padding = {-1, -1};
         final long[] paddingAt = new long[2];
+        /** Down and up, all carriers without the padding, bit/s. */
+        final long[] net = {-1, -1}, netAt = new long[2];
         private final long[] rateMs = new long[2];
         /** Paging of this SIM, 0x7501: cell as earfcn<<10|pci, cycle in frames, nB code, frame within the cycle, subframe. The frame
          *  comes from the subscriber's number, so it is for the screen only. */
@@ -659,6 +661,7 @@ final class IcdNative {
         long time = ms - x.rateMs[way];
         x.rateMs[way] = ms;
         if (time < 900 || time > 5000) time = 1000;
+        x.net[way] = (all - padding) * 1000 / time; x.netAt[way] = nowMs;
         if (all > 0) { x.padding[way] = 100.0 * padding / all; x.paddingAt[way] = nowMs; }
         long[] bits = new long[CARRIERS];
         boolean[] is = new boolean[CARRIERS];
@@ -678,6 +681,9 @@ final class IcdNative {
         if (all > 0) pending.append("{\"source\":\"%SRC%.lte_icd_mac_rate\",\"sim\":").append(slot + 1).append(",\"uplink\":").append(way == 1).append(",\"bits\":").append(all)
             .append(",\"padding\":").append(padding).append(",\"ms\":").append(time).append(",\"carriers\":").append(Arrays.toString(bits)).append(",\"elapsedMs\":").append(nowMs).append("}\n");
     }
+
+    /** Bits of LTE alone without the padding, bit/s; −1 when the modem has not told for two and a half seconds. */
+    synchronized long net(int slot, int way, long nowMs) { Radio x = radio[slot]; return x.netAt[way] > 0 && nowMs - x.netAt[way] <= 2500 ? x.net[way] : -1; }
 
     /** 0x7606 v1: name, state 0 started, 1 stopped, 2 ran out; u32 time left, ms. */
     private void rrcTimer(int slot, int body, long nowMs) {

@@ -36,6 +36,8 @@ final class NrCheck {
         String path;
         /** Packets sent since the start through 5G and all. */
         long upFive,upAll;
+        /** Part of the 5G band given to the phone, %. */
+        int bandDl=RadioState.NONE,bandUl=RadioState.NONE;
         boolean works() { return code>=PART; }
     }
 
@@ -83,7 +85,7 @@ final class NrCheck {
         // What went before the leg came or left does not speak of it.
         if(leg!=s.leg) { s.leg=leg;s.filled=0; }
         double[] x=s.ring[s.at];
-        x[0]=Math.max(0,lte.dlMbps);x[1]=Math.max(0,lte.ulMbps);
+        x[0]=Math.max(0,lte.lteMbps[0]);x[1]=Math.max(0,lte.lteMbps[1]);
         // RLC, not MAC: three quarters of the MAC bits of an idle 5G leg were padding.
         x[2]=Math.max(0,v.dl[1])/1e6;x[3]=Math.max(0,v.ul[1])/1e6;
         s.at=(s.at+1)%WINDOW;s.filled=Math.min(WINDOW,s.filled+1);
@@ -98,6 +100,7 @@ final class NrCheck {
         o.with=s.with;o.all=s.all;
         o.code=alone?SA:leg?!load?IDLE:five<FEW*all?VIA_LTE:five<HALF*all?PART:MOST:!icon?NO:load?ICON:ICON_IDLE;
         long[] legs=v.detail.legs;o.upFive=legs[1]+legs[2];o.upAll=legs[0]+o.upFive;
+        if(v.primary()!=null) { o.bandDl=v.primary().dl[3];o.bandUl=v.primary().ul[3]; }
         if(v.config!=null) { o.mhz=v.config.dlMhz;o.band=v.config.band; }
         if(leg&&told!=null) {
             NrScan.Cell c=told.scg;
@@ -164,6 +167,7 @@ final class NrCheck {
         if(v.upAll>0)y=line(p,w,d,y,"Пакеты вверх по 5G",v.upFive+" из "+v.upAll+" ("+percent((double)v.upFive/v.upAll)+")",v.upFive*2>=v.upAll?ExpertLte.GOOD:ExpertLte.WEAK);
         if(leg) {
             if(v.mhz!=RadioState.NONE)y=line(p,w,d,y,"Полоса 5G",v.mhz<=20?v.mhz+" МГц: скорость как у несущей LTE":v.mhz+" МГц: шире одной несущей LTE",v.mhz<=20?ExpertLte.WEAK:ExpertLte.GOOD);
+            if(v.bandDl!=RadioState.NONE&&v.bandUl!=RadioState.NONE)y=line(p,w,d,y,"Занято полосы 5G","DL "+v.bandDl+" % · UL "+v.bandUl+" %",ExpertLte.DIM);
             y=line(p,w,d,y,"Частота общая с LTE (DSS)",v.dss==1?"да, ресурс делится с LTE":v.dss==0?"признака в настройках соты нет":"настройки соты ещё не приняты",v.dss==1?ExpertLte.WEAK:v.dss==0?ExpertLte.GOOD:ExpertLte.DIM);
             y=line(p,w,d,y,"Управление",v.code==SA?"своё ядро 5G (SA)":"через LTE (NSA, EN-DC)",ExpertLte.DIM);
             if(v.path!=null)y=line(p,w,d,y,"Путь данных UL",v.path,ExpertLte.DIM);

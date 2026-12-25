@@ -135,7 +135,10 @@ final class RadioState {
         double bwMHz, ulBwMHz;
         // LTE
         int rsrp = NONE, rsrq = NONE, sinr = NONE, rssi = NONE, cqi = NONE, ri = NONE, blerDl = NONE, blerUl = NONE, iblerUl = NONE;
+        /** Of the SIM: with a 5G leg the modem counts both ways here (0x5c241, 0x5c245). */
         double dlMbps = -1, ulMbps = -1;
+        /** Through LTE alone, down and up; −1 unknown. The same as above without a 5G leg. */
+        final double[] lteMbps = {-1, -1};
         // GSM (in a call or idle)
         int rxlev = NONE, rxqual = NONE, ci = NONE, c1 = NONE;
         /** The 2G pages; null while the SIM is not in 2G or the source is Android. */
@@ -214,8 +217,8 @@ final class RadioState {
             p.nr[0]=known(c.rsrp[0]);p.nr[1]=known(c.rsrq);p.nr[2]=known(c.sinr[0]);
             p.leg[0]=known(c.csiRsrp);p.leg[1]=known(c.csiSinr);p.leg[2]=known(c.pusch);
             for(int i=0;i<2;i++) { p.leg[3+i]=NrNative.share(c.dlShare,2+i);p.leg[5+i]=NrNative.share(c.ulShare,2+i); }
-            if(v.dl[0]>=0) { p.leg[9]=v.dl[0]/1e6;p.leg[7]=p.leg[9]+Math.max(0,lte.dlMbps); }
-            if(v.ul[0]>=0) { p.leg[10]=v.ul[0]/1e6;p.leg[8]=p.leg[10]+Math.max(0,lte.ulMbps); }
+            if(v.dl[1]>=0) { p.leg[9]=v.dl[1]/1e6;p.leg[7]=p.leg[9]+Math.max(0,lte.lteMbps[0]); }
+            if(v.ul[1]>=0) { p.leg[10]=v.ul[1]/1e6;p.leg[8]=p.leg[10]+Math.max(0,lte.lteMbps[1]); }
             return p;
         }
         private static double known(int v) { return v==NONE?Double.NaN:v; }
@@ -316,6 +319,17 @@ final class RadioState {
     static volatile Snap latest;
     @SuppressWarnings("unchecked")
     private static final List<Point>[] hist = new List[]{new ArrayList<Point>(), new ArrayList<Point>()};
+    /** What of the speed went through LTE: its own MAC, or the whole less 5G where that is silent. */
+    static void split(L1CellScan cells, Sim m, NrNative.View v, int slot, long nowMs) {
+        double[] all = {m.dlMbps, m.ulMbps};
+        for (int way = 0; way < 2; way++) {
+            m.lteMbps[way] = all[way];
+            if (v == null || !v.active || !v.nsa) continue;
+            long own = cells.icdNative.net(slot, way, nowMs), five = way == 0 ? v.dl[1] : v.ul[1];
+            if (own >= 0) m.lteMbps[way] = own / 1e6;
+            else if (all[way] >= 0) m.lteMbps[way] = Math.max(0, all[way] - Math.max(0, five) / 1e6);
+        }
+    }
     private static long lastPointMs = -1;
     private static final NrCheck.View[] lastCheck = new NrCheck.View[2];
 
@@ -439,6 +453,7 @@ final class RadioState {
             }
             s.history[slot].addAll(h);
             List<Point> five = nrModemHist[slot];
+            split(cells, m, s.nrNative[slot], slot, nowMs);
             Point q = second ? Point.of(s.nrNative[slot], m, nowMs) : null;
             if (q != null) { five.add(q); while (five.size() > HISTORY) five.remove(0); }
             s.nrHistory[slot].addAll(five);

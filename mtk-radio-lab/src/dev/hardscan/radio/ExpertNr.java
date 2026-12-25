@@ -199,7 +199,7 @@ final class ExpertNr {
     private void matrix(boolean ul) {
         NrNative.Cc[] all=carriers();
         head("",all.length>1?all.length+" carrier(s)":"","Downlink","Uplink");
-        double dl=nsa&&snap!=null?sum(lte.dl,mega(v.dl[0])):mega(v.dl[0]),up=nsa&&snap!=null?sum(lte.ul,mega(v.ul[0])):mega(v.ul[0]);
+        double dl=nsa&&snap!=null?sum(lte.dl,mega(v.dl[1])):mega(v.dl[0]),up=nsa&&snap!=null?sum(lte.ul,mega(v.ul[1])):mega(v.ul[0]);
         table(nsa?"DC Thput":"Throughput","",rate(dl),rate(up));
         table("RB","RB",number(one.dlRb),number(one.ulRb));
         String[] names=new String[all.length];
@@ -278,7 +278,8 @@ final class ExpertNr {
     }
 
     private void data() {
-        double nd=mega(v.dl[0]),nu=mega(v.ul[0]);
+        // RLC: the MAC of 5G counts the padding too, and the sum with LTE would not be the speed of the phone.
+        double nd=mega(v.dl[1]),nu=mega(v.ul[1]);
         if(nsa) {
             four(DIM,"U: Mbps","LTE","NR","Total");
             four(TEXT,"Downlink",tenth(lte.dl),tenth(nd),tenth(sum(lte.dl,nd)));

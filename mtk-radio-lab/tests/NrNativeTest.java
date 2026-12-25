@@ -47,6 +47,17 @@ public final class NrNativeTest {
         check(s.contains("\"source\":\"mtk.live.nr_cell\"")&&s.contains("nr_state")&&!s.toLowerCase().contains("rnti"),"log "+s);
     }
 
+    /** With 5G the speed of the SIM is that of both ways. */
+    private static void split() {
+        L1CellScan cells=new L1CellScan();
+        RadioState.Sim m=new RadioState.Sim();m.dlMbps=30;m.ulMbps=5;
+        RadioState.split(cells,m,leg(false,true,0,0),0,1000);check(m.lteMbps[0]==30&&m.lteMbps[1]==5,"LTE only");
+        RadioState.split(cells,m,leg(true,true,18,9),0,1000);check(m.lteMbps[0]==12&&m.lteMbps[1]==0,"less 5G, never below zero "+m.lteMbps[0]);
+        cells.icdNative.radio(0).net[0]=11000000;cells.icdNative.radio(0).netAt[0]=1000;
+        RadioState.split(cells,m,leg(true,true,18,9),0,1500);check(m.lteMbps[0]==11,"its own count goes first");
+        RadioState.split(cells,m,leg(true,true,18,9),0,9000);check(m.lteMbps[0]==12,"an old count is not used");
+    }
+
     private static void details() throws Exception {
         NrNative x=new NrNative();RadioEvents e=new RadioEvents();x.events(e);
         byte[] b=body(4,56);bits(b,0,8,11);bits(b,8,8,3);bits(b,24,32,1000);give(x,0x9606,b,900);
@@ -63,6 +74,9 @@ public final class NrNativeTest {
         give(x,0x9085,body(4,344),3000);
         b=body(4,56+1088);bits(b,0,8,1);bits(b,56+224,32,99);bits(b,56+320,32,1);bits(b,56+928,32,7);bits(b,56+960,32,60);give(x,0x90d7,b,3000);
         b=body(1,24+96*2);bits(b,0,8,2);bits(b,24+9,2,1);bits(b,24+64,16,30);bits(b,120+9,2,0);bits(b,120+64,16,10);give(x,0x90d9,b,3000);
+        // A stale buffer of the modem: too many entries, a bearer nobody named, an unfilled tail.
+        b=body(1,24+96*21);bits(b,0,8,21);bits(b,24+64,16,500);give(x,0x90d9,b,3000);
+        b=body(1,24+96*3);bits(b,0,8,3);bits(b,24+1,8,7);bits(b,24+64,16,500);bits(b,120+80,16,9);bits(b,120+64,16,500);bits(b,216+64,16,500);give(x,0x90d9,b,3000);
         b=body(5,248);bits(b,56,8,1);bits(b,88,8,1);bits(b,104,16,8);bits(b,152,16,10);bits(b,200,16,80);give(x,0x9588,b,3000);
         b=body(5,408);bits(b,24,2,1);
         for(int i=0;i<2;i++) { int o=88+64*i;bits(b,o,8,i==0?14:-128);bits(b,o+16,1,1);bits(b,o+25,7,2-i);bits(b,o+32,16,-95+i); }
@@ -91,7 +105,7 @@ public final class NrNativeTest {
         if(active) { v.dl[0]=99000000;v.dl[1]=(long)(dl*1e6);v.ul[1]=(long)(ul*1e6); }
         return v;
     }
-    private static RadioState.Sim lte(double dl) { RadioState.Sim m=new RadioState.Sim();m.tech="LTE";m.earfcn=1300;m.pci=5;m.dlMbps=dl;m.ulMbps=0;return m; }
+    private static RadioState.Sim lte(double dl) { RadioState.Sim m=new RadioState.Sim();m.tech="LTE";m.earfcn=1300;m.pci=5;m.dlMbps=m.lteMbps[0]=dl;m.ulMbps=m.lteMbps[1]=0;return m; }
     private long now;
     private final RadioEvents events=new RadioEvents();
     private final NrCheck truth=new NrCheck(events);
@@ -125,7 +139,7 @@ public final class NrNativeTest {
         DriveLog.Point q=DriveLog.parse(DriveLog.line(p));check(q.five==NrCheck.MOST&&DriveLog.name(q,DriveLog.FIVE).equals("5G: основные данные"),"in the track");
     }
     public static void main(String[] args) throws Exception {
-        records();details();new NrNativeTest().answers();drive();
+        records();details();split();new NrNativeTest().answers();drive();
         System.out.println("NrNativeTest OK");
     }
 }

@@ -5,6 +5,10 @@
 Версия 1.99: [источники и поля LTE RACH](docs/lte-199-rach.md).
 Версия 1.98: [RB, PMI0 и раздельный RSRQ](docs/lte-198.md).
 
+## 2.82 · Сверка 5G под нагрузкой
+
+`RadioState.split` отделяет LTE от 5G (`Sim.lteMbps`; `dlMbps` при NSA — сумма), `NrNative.use` считает занятость полосы, `NrDetail` отбрасывает старые буферы 0x90d9. Числа сверки: [docs/nr-detail-281.md](docs/nr-detail-281.md). **Дальше:** запись SA, n78, агрегации 5G.
+
 ## 2.81 · Детали линии 5G
 
 `NrDetail` (12 кодов), страница `details` в обоих наборах 5G, строка `nr_cell` дополнена. Раскладки и сверка: [docs/nr-detail-281.md](docs/nr-detail-281.md). На телефоне и под нагрузкой не проверено.

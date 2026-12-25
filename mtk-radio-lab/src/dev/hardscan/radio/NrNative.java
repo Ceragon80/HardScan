@@ -282,14 +282,23 @@ final class NrNative {
     private void downlink(State s, long now) {
         Cc c = carrier(s, n(45, 4));
         if (c == null || n(17, 7) > 100) return;
-        for (int i = 0; i < 4; i++) { int x = n(17 + 7 * i, 7); c.dl[i] = x > 100 ? NONE : x; }
+        // The fourth is the use of the PRBs by the dictionary; under load it read 40 to 124 at random, so grants() counts it.
+        for (int i = 0; i < 3; i++) { int x = n(17 + 7 * i, 7); c.dl[i] = x > 100 ? NONE : x; }
         c.dlKb = u(56, 32); c.dlKb1 = u(88, 32); c.dlGrants = n(216, 16); c.dlAt = now;
     }
     private void uplink(State s, long now) {
         Cc c = carrier(s, n(14, 3));
         if (c == null || n(17, 7) > 100) return;
-        for (int i = 0; i < 4; i++) { int x = n(17 + 7 * i, 7); c.ul[i] = x > 100 ? NONE : x; }
+        for (int i = 0; i < 3; i++) { int x = n(17 + 7 * i, 7); c.ul[i] = x > 100 ? NONE : x; }
         c.ulKb = u(56, 32); c.ulGrants = n(184, 16); c.ulAt = now;
+    }
+
+    /** Share of the resource blocks of a second given to the phone, %. Slots are told for TDD only; in FDD every slot counts. */
+    private static int use(int grants, int rb, int slots, Config g, boolean up) {
+        int all = g == null ? NONE : up ? g.ulRb : g.dlRb;
+        if (all == NONE || all <= 0 || slots == 0 && (g.tdd != null || g.scs == NONE)) return NONE;
+        if (slots == 0) slots = 1000 * g.scs / 15;
+        return (int) Math.min(100, Math.round(100. * grants * rb / slots / all));
     }
 
     /** 0x9028: DCIs of the last second of the cell; the frequency in it is empty, so the carrier is found by its PCI. */
@@ -300,6 +309,8 @@ final class NrNative {
         if (c == null) return;
         int ul = n(24, 13) + n(37, 13), dl = n(56, 13) + n(69, 13);
         c.dlGrants = dl; c.ulGrants = ul; c.grantAt = c.ulGrantAt = now;
+        Config g = s.v.config != null && s.v.config.pci == pci ? s.v.config : null;
+        c.dl[3] = use(dl, n(129, 9), n(216, 13), g, false); c.ul[3] = use(ul, n(120, 9), n(202, 13), g, true);
         c.dlRb = c.dlMcs = c.dlLayers = c.dlMod = c.ulRb = c.ulMcs = c.ulLayers = c.ulMod = NONE;
         if (dl > 0) { c.dlRb = n(129, 9); c.dlMcs = n(104, 5); c.dlLayers = n(111, 2) + 1; c.dlMod = n(97, 2); }
         if (ul > 0) { c.ulRb = n(120, 9); c.ulMcs = n(99, 5); c.ulLayers = n(109, 2) + 1; c.ulMod = Math.min(3, Math.max(0, n(94, 3) - 1)); }

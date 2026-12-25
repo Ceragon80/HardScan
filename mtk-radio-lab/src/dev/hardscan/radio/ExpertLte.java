@@ -947,9 +947,9 @@ final class ExpertLte {
         a.mcs=NA.equals(mcs)&&e.icd(0)!=null&&e.icd(0).mcs[0]>=0?e.or(NA,mcsText(e.icd(0).mcs[0]),e.icd(0).dlAt):mcs;
         IcdNative.Cc c=e.icd(0);
         a.cqi=c==null||c.cqi0==RadioState.NONE?NA:e.recent(Integer.toString(c.cqi0),c.cqiAt);
-        a.mod=e.carrierMod(0,0);a.phy=e.carrierRate(0);a.mac=e.heldRate("DL",e.s.dlMbps);a.macUl=e.heldRate("UL",e.s.ulMbps);
+        a.mod=e.carrierMod(0,0);a.phy=e.carrierRate(0);a.mac=rate(e.s.lteMbps[0]);a.macUl=rate(e.s.lteMbps[1]);
         a.use64=e.modShare(-1,false,LteTbs.QAM16+1);a.use256=e.modShare(-1,false,LteTbs.QAM16+2);
-        a.dl=e.s.dlMbps;a.ul=e.s.ulMbps;
+        a.dl=e.s.lteMbps[0];a.ul=e.s.lteMbps[1];
         int eci=e.eci();a.enb=eci>0?(eci>>8)+" / "+(eci&255):NA;
         return a;
     }

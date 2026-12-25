@@ -23,6 +23,7 @@ final class NrDetail {
     int waitMean=NONE,waitMost=NONE,waitTop;long waitAt,sent,thrown;
     /** Packets sent since the start through LTE, 5G and both. */
     final long[] legs=new long[3];
+    private long bearers;
     /** Sleep. Times in ms, −1 not set. */
     boolean drxKnown,drx;int onMs=-1,on32=-1,inactivity=-1,cycle=-1,shortCycle=-1;
     Ant[] antennas=new Ant[0];long antAt;
@@ -56,7 +57,7 @@ final class NrDetail {
                 if(count<1||count>37||(bits-56)/count<1056)break;
                 int size=(bits-56)/count,most=0,mean=0;
                 for(int i=0;i<count;i++) {
-                    int o=56+i*size;long a=x.u(o+928,32),b=x.u(o+960,32);
+                    int o=56+i*size;if(x.u(o,32)<36)bearers|=1L<<x.n(o,32);long a=x.u(o+928,32),b=x.u(o+960,32);
                     sent+=x.u(o+224,32);thrown+=x.u(o+320,32);
                     if(a<=b&&b<600000&&b>=most) { most=(int)b;mean=(int)a; }
                 }
@@ -64,8 +65,13 @@ final class NrDetail {
             } break;
             case 0x90d9:if(v==1) {
                 int count=x.n(0,8);
-                // Only the uplink is written here.
-                if(count<=20&&24+96*count<=bits)for(int i=0;i<count;i++) { int o=24+96*i,leg=x.n(o+9,2);if(x.n(o,1)==0&&leg<3)legs[leg]+=x.n(o+64,16); }
+                // Only the uplink is written here. Under load some records are a stale buffer: 130 entries where 20 are the most,
+                // or a tail that was never filled. An entry counts only for a bearer the PDCP has just named.
+                if(count<=20&&24+96*count<=bits)for(int i=0;i<count;i++) {
+                    int o=24+96*i,bearer=x.n(o+1,8),leg=x.n(o+9,2);
+                    if(x.n(o+11,21)!=0||x.n(o+80,16)!=0||bearer>35)break;
+                    if(x.n(o,1)==0&&leg<3&&(bearers>>bearer&1)!=0)legs[leg]+=x.n(o+64,16);
+                }
             } break;
             case 0x9588:if(v==5&&bits>=248) {
                 drxKnown=true;drx=x.n(56,8)==1;
