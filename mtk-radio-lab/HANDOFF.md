@@ -5,6 +5,12 @@
 Версия 1.99: [источники и поля LTE RACH](docs/lte-199-rach.md).
 Версия 1.98: [RB, PMI0 и раздельный RSRQ](docs/lte-198.md).
 
+## 2.93 · фиксация доведена до действия
+
+- `RadioTool` — отдельный запуск от root через `app_process` (классы из APK): `restart SUB`, `reboot SLOT`, `channels SUB текст`, `get SUB`. Имя класса и метод `main` не переименовывать и не удалять при включении сжатия кода.
+- `LockPage.run`: команды → частоты Android → перезапуск → ожидание сети → проверка `ModemLock.allowed`. Журнал команд — настройка `history`, пишется и в журнал замера (`mtk.live.modem_locks`, поле `history`).
+- `ModemLock.bands` и `free` возвращают варианты команды: пять полей, затем четыре. Подробно: `docs/modem-lock-279.md`.
+
 ## 2.92 · вторая несущая и 5G в отчёте, счётчики HSPA
 
 - `DriveLog.Leg` и `legs`: несущие рядом с основной, последний столбец трека `legs`; `own` — скорость основной без них. `DriveStats.Band.role`, `Added`, `addedRows`; лист и страница «Вторая несущая и 5G»; метрики карты `FIVE_LEVEL`, `SECOND_LEVEL`.

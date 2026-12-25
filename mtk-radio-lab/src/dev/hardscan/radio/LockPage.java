@@ -45,7 +45,9 @@ final class LockPage {
     private int slot, network = ModemLock.LTE;
     private ModemLock.State state;
     private final Set<Integer> picked = new TreeSet<>();
-    private String channel = "", cell = "", said = "";
+    private String channel = "", cell = "", said = "", now = "";
+    private final String[] many = {"", "", "", ""};
+    private final EditText[] manyFields = new EditText[4];
     private boolean busy;
     private EditText channelField, cellField;
     private static final String FREE_ALL = "Снимаю все блокировки";
@@ -88,11 +90,17 @@ final class LockPage {
     // ---------- the exchange with the modem ----------
     private interface Plan { List<String[]> of(ModemLock.State now); }
 
-    private void send() { run(null, null); }
+    private void send() { run(null, null, null); }
+    private void run(String what, Plan plan) { run(what, plan, null); }
 
-    /** Reads the state, sends the commands of the plan (each in its forms, until one is taken) and reads the state again. */
-    private void run(String what, Plan plan) {
+    /**
+     * Reads the state, sends the commands of the plan (each in its forms, until one is taken), restarts the radio where the
+     * modem needs it to obey, reads the state again and looks at the cell the phone is on. channels: several channels for
+     * Android's own request, "" to free them, null to leave them.
+     */
+    private void run(String what, Plan plan, String channels) {
         if (busy) return;
+        if (plan != null && talking()) { said = "Идёт разговор: блокировку можно менять после него"; draw(); return; }
         busy = true;
         said = plan == null ? "Читаю состояние модема…" : what + "…";
         draw();
@@ -101,16 +109,18 @@ final class LockPage {
         new Thread(() -> {
             String result;
             ModemLock.State s = null;
+            String cellText = null;
             try {
                 if (operator == null) throw new java.io.IOException("SIM " + (sim + 1) + " не найдена или нет разрешения «Телефон»");
                 s = read(sim, operator);
                 if (s.error != null) throw new java.io.IOException(s.error);
-                if (plan == null) result = "";
+                if (plan == null) { result = ""; cellText = where(serving(sim, false)); }
                 else {
                     String key = "before" + sim;
                     boolean free = FREE_ALL.equals(what);
                     // Without it "free all" would not know the way back, so it is kept before the first command.
                     if (!free && !prefs.contains(key)) prefs.edit().putString(key, ModemLock.keep(s)).commit();
+                    boolean wasCell = s.cell(), wasMany = s.channels != null && !s.channels.isEmpty(), restart = false, reboot = false;
                     StringBuilder b = new StringBuilder();
                     List<String> taken = new ArrayList<>();
                     boolean refused = false;
@@ -121,16 +131,44 @@ final class LockPage {
                             List<ModemLock.Reply> r = exchange(sim, operator, error, command);
                             if (error[0] != null) throw new java.io.IOException(error[0]);
                             ModemLock.Reply one = r.get(0);
-                            if (one.ok) { taken.add(command); answer = null; break; }
+                            if (one.ok) {
+                                taken.add(command); answer = null;
+                                restart |= command.equals(ModemLock.FREE_CELL) ? wasCell : command.startsWith("AT+EMMCHLCK=");
+                                reboot |= command.startsWith("AT+ECASW=");
+                                break;
+                            }
                             answer = "Модем отказал: " + command + (one.lines.isEmpty() ? "" : " → " + String.join(" ", one.lines));
                         }
                         if (answer != null) { refused = true; b.append(b.length() == 0 ? "" : "\n").append(answer); }
                     }
-                    Thread.sleep(700);
+                    if (channels != null && (free || !refused) && !(channels.isEmpty() && !wasMany)) {
+                        String answer = tool("channels", sim, channels);
+                        if (answer.equals("result=true")) { prefs.edit().putString("channels" + sim, channels).commit(); restart = true; }
+                        else { refused = true; b.append(b.length() == 0 ? "" : "\n").append("Android не поставил частоты: ").append(answer); }
+                    }
+                    if (reboot) {
+                        tell("Перезапускаю модем: агрегация меняется только после этого…");
+                        String answer = tool("reboot", sim, null);
+                        if (answer.equals("result=true")) { restart = false; Thread.sleep(12000); }
+                        else { restart = true; b.append(b.length() == 0 ? "" : "\n").append("Модем не перезапустился (").append(answer).append("): агрегация изменится после перезагрузки телефона"); }
+                    }
+                    if (restart) {
+                        tell("Перезапускаю радио SIM " + (sim + 1) + "…");
+                        String answer = tool("restart", sim, null);
+                        if (!answer.equals("result=true")) b.append(b.length() == 0 ? "" : "\n").append("Радио не перезапустилось (").append(answer).append("): включите и выключите режим полёта, без этого блокировка может не действовать");
+                    }
+                    int[] on = null;
+                    if (restart || reboot) { tell("Жду сеть…"); on = serving(sim, true); }
+                    else { Thread.sleep(700); on = serving(sim, false); }
+                    cellText = where(on);
                     s = read(sim, operator);
                     for (String command : taken) {
                         Boolean held = s.error != null ? null : ModemLock.holds(command, s);
                         b.append(b.length() == 0 ? "" : "\n").append(held == null ? "Модем принял, но не сообщает состояние: " : held ? "Готово, модем подтвердил: " : "Модем принял, но держит другое: ").append(command);
+                    }
+                    if (s.error == null && !free && (s.cell() || s.channels != null && !s.channels.isEmpty())) {
+                        Boolean there = on == null ? null : ModemLock.allowed(s, on[0], on[1], on[2]);
+                        if (on == null || there != null) b.append(b.length() == 0 ? "" : "\n").append(on == null ? "Сети пока нет: возможно, здесь этой частоты или соты не слышно" : there ? "Проверено: телефон на заданной частоте или соте" : "Внимание: телефон на другой соте, блокировка не действует");
                     }
                     if (free && !refused && s.error == null) prefs.edit().remove(key).apply();
                     result = b.toString();
@@ -138,11 +176,12 @@ final class LockPage {
                 if (s.error == null) prefs.edit().putString("active" + sim, prefs.contains("before" + sim) ? s.brief(ModemLock.kept(prefs.getString("before" + sim, null))) : s.cell() ? ModemLock.cellText(s.lock) : "").apply();
             } catch (Exception e) { result = e.getMessage() == null ? e.toString() : e.getMessage(); }
             ModemLock.State last = s;
-            String text = result;
+            String text = result, cellLine = cellText;
             activity.runOnUiThread(() -> {
                 busy = false;
                 if (last != null && last.error == null) state = last; else if (last != null && state == null) state = last;
                 said = text;
+                if (cellLine != null) now = cellLine;
                 pickNow();
                 if (dialog.isShowing()) draw();
             });
@@ -153,13 +192,78 @@ final class LockPage {
         String[] error = new String[1];
         ModemLock.State s = ModemLock.state(exchange(sim, operator, error, ModemLock.READ));
         s.error = error[0];
+        String kept = prefs.getString("channels" + sim, "");
+        if (s.error == null && !kept.isEmpty()) {
+            // The radio forgets them with a restart of the phone; when it does not tell, what was set last is shown.
+            String answer = tool("get", sim, null);
+            s.channels = answer.startsWith("channels=") ? answer.substring(9) : kept;
+            if (s.channels.isEmpty()) prefs.edit().remove("channels" + sim).apply();
+        }
         return s;
     }
+
+    /** RadioTool as root: its last line. */
+    private String tool(String what, int sim, String text) throws java.io.IOException {
+        SubscriptionInfo info;
+        try { info = activity.getSystemService(SubscriptionManager.class).getActiveSubscriptionInfoForSimSlotIndex(sim); } catch (RuntimeException e) { info = null; }
+        if (info == null) return "SIM не найдена";
+        String out = ModemFilter.su("export CLASSPATH='" + activity.getPackageCodePath() + "'; exec app_process /system/bin " + RadioTool.class.getName() + " " + what + " "
+            + (what.equals("reboot") ? sim : info.getSubscriptionId()) + (text == null ? "" : " '" + text + "'"), 70, 8192);
+        String last = "нет ответа";
+        for (String l : out.split("\n")) if (l.startsWith("result=") || l.startsWith("channels=") || l.startsWith("error=")) last = l.trim();
+        note("SIM" + (sim + 1) + " " + what + (text == null ? "" : " " + text) + ": " + last);
+        return last;
+    }
+
+    /** The commands and the answers, the latest 6000 characters: for the screen and for the log of the next measurement. */
+    private void note(String s) {
+        String all = prefs.getString("history", "") + new java.text.SimpleDateFormat("dd.MM HH:mm:ss ", java.util.Locale.US).format(new java.util.Date()) + s.trim() + "\n";
+        prefs.edit().putString("history", all.length() > 6000 ? all.substring(all.length() - 6000) : all).apply();
+    }
+    static String history(Context c) { return c.getSharedPreferences(PREFS, 0).getString("history", ""); }
+    private void history() {
+        String s = history(activity);
+        AlertDialog d = new AlertDialog.Builder(activity).setTitle("Журнал команд").setMessage(s.isEmpty() ? "Пока пусто" : s).setPositiveButton("Закрыть", null).show();
+        TextView m = d.findViewById(android.R.id.message);
+        if (m != null) { m.setTextIsSelectable(true); m.setTextSize(12); }
+    }
+
+    private void tell(String s) { activity.runOnUiThread(() -> { said = s; if (dialog.isShowing()) draw(); }); }
+
+    private boolean talking() {
+        try { return activity.getSystemService(android.telecom.TelecomManager.class).isInCall(); } catch (RuntimeException e) { return false; }
+    }
+
+    /** Network, channel, code and level of the cell the SIM is on; asked anew, for up to 30 s when the radio is starting. */
+    private int[] serving(int sim, boolean wait) throws InterruptedException {
+        for (long until = System.currentTimeMillis() + (wait ? 30000 : 1); ; Thread.sleep(1500)) {
+            TelephonyManager tm = null;
+            try { tm = telephony(sim); } catch (RuntimeException e) { /* No permission. */ }
+            if (tm != null) {
+                List<CellInfo> fresh = new ArrayList<>();
+                java.util.concurrent.CountDownLatch done = new java.util.concurrent.CountDownLatch(1);
+                try {
+                    tm.requestCellInfoUpdate(Runnable::run, new TelephonyManager.CellInfoCallback() {
+                        @Override public void onCellInfo(List<CellInfo> l) { fresh.addAll(l); done.countDown(); }
+                        @Override public void onError(int code, Throwable e) { done.countDown(); }
+                    });
+                    if (done.await(5, java.util.concurrent.TimeUnit.SECONDS)) for (CellInfo i : fresh) if (i.isRegistered()) for (int net = 0; net < 4; net++) {
+                        int[] id = identity(net, i);
+                        if (id != null && id[0] >= 0 && id[0] != CellInfo.UNAVAILABLE) return new int[]{net, id[0], id[1] == CellInfo.UNAVAILABLE ? -1 : id[1], id[2]};
+                    }
+                } catch (RuntimeException e) { /* Without the permission there are no cells. */ }
+            }
+            if (System.currentTimeMillis() >= until) return null;
+        }
+    }
+    private static String where(int[] c) { return c == null ? "" : ModemLock.cellNow(c[0], c[1], c[2], c[3]); }
 
     private List<ModemLock.Reply> exchange(int sim, String operator, String[] error, String... commands) throws java.io.IOException {
         StringBuilder c = new StringBuilder("exec '").append(activity.getApplicationInfo().nativeLibraryDir).append("/libmtkcapture.so' at ").append(sim).append(' ').append(operator);
         for (String s : commands) c.append(" '").append(s).append('\'');
-        return ModemLock.replies(ModemFilter.su(c.toString(), 75, 16384), error);
+        String out = ModemFilter.su(c.toString(), 75, 16384);
+        note("SIM" + (sim + 1) + "\n" + out);
+        return ModemLock.replies(out, error);
     }
 
     /** MCC and MNC of the SIM itself: the helper checks by them that the right SIM answers. */
@@ -177,14 +281,15 @@ final class LockPage {
     }
 
     /** A change of the modem; the first one explains itself. */
-    private void change(String what, Plan plan) {
+    private void change(String what, Plan plan) { change(what, plan, null); }
+    private void change(String what, Plan plan, String channels) {
         if (busy) return;
-        if (prefs.getBoolean("warned", false)) { run(what, plan); return; }
+        if (prefs.getBoolean("warned2", false)) { run(what, plan, channels); return; }
         new AlertDialog.Builder(activity).setTitle("Блокировка модема")
             .setMessage("Телефон будет искать сеть только там, где вы разрешили. Если её там нет, связи не будет совсем, в том числе входящих и экстренных вызовов. "
-                + "Во время разговора не переключайте: звонок может оборваться.\n\nБлокировка держится и после закрытия программы, а блокировка сети и диапазонов может пережить перезагрузку. "
+                + "После блокировки частоты или соты программа на несколько секунд выключит и включит радио этой SIM, а при смене агрегации перезапустит модем: иначе он не послушается. Связь и замер в это время прервутся.\n\nБлокировка держится и после закрытия программы, а блокировка сети и диапазонов может пережить перезагрузку. "
                 + "Вернуть всё как было: «Снять все блокировки».\n\nНа вашем телефоне эти команды ещё не проверены.")
-            .setPositiveButton("Понятно, выполнить", (d, w) -> { prefs.edit().putBoolean("warned", true).apply(); run(what, plan); })
+            .setPositiveButton("Понятно, выполнить", (d, w) -> { prefs.edit().putBoolean("warned2", true).apply(); run(what, plan, channels); })
             .setNegativeButton("Отмена", null).show();
     }
 
@@ -201,15 +306,17 @@ final class LockPage {
         if (channelField != null) channel = channelField.getText().toString().trim();
         if (cellField != null) cell = cellField.getText().toString().trim();
         channelField = cellField = null;
+        for (int i = 0; i < many.length; i++) if (manyFields[i] != null) { many[i] = manyFields[i].getText().toString().trim(); manyFields[i] = null; }
         box.removeAllViews();
         text("Блокировки модема", 20, RadioGraph.TEXT);
         TextView[] sims = new TextView[2];
         for (int i = 0; i < 2; i++) {
             int n = i;
-            sims[i] = chip("SIM " + (i + 1), slot == i, v -> { if (busy || slot == n) return; slot = n; state = null; send(); });
+            sims[i] = chip("SIM " + (i + 1), slot == i, v -> { if (busy || slot == n) return; slot = n; state = null; now = ""; send(); });
         }
         row(2, sims);
         if (!said.isEmpty()) text(said, 14, HOT);
+        if (!now.isEmpty()) text("Сейчас: " + now, 15, ON);
         if (state != null) text(state.text(), 14, RadioGraph.TEXT);
 
         head("Сеть");
@@ -226,7 +333,7 @@ final class LockPage {
         TextView[] nets = new TextView[tabs];
         for (int i = 0; i < tabs; i++) {
             int n = i;
-            nets[i] = chip(ModemLock.NETWORK[i], network == i, v -> { if (network == n) return; network = n; channelField = cellField = null; channel = cell = ""; pickNow(); draw(); });
+            nets[i] = chip(ModemLock.NETWORK[i], network == i, v -> { if (network == n) return; network = n; channelField = cellField = null; channel = cell = ""; java.util.Arrays.fill(manyFields, null); java.util.Arrays.fill(many, ""); pickNow(); draw(); });
         }
         row(tabs, nets);
         if (state != null && network < state.fields()) {
@@ -235,17 +342,18 @@ final class LockPage {
             for (int b : all) bands.add(chip(ModemLock.title(network, b), picked.contains(b), v -> { if (!picked.remove(b)) picked.add(b); draw(); }));
             row(3, bands.toArray(new TextView[0]));
             int field = network;
-            row(3, chip("Выбрать все", false, v -> { picked.addAll(all); draw(); }), chip("Очистить", false, v -> { picked.clear(); draw(); }),
+            row(3, chip("Все", false, v -> { picked.addAll(all); draw(); }), chip("Наоборот", false, v -> { Set<Integer> r = new TreeSet<>(all); r.removeAll(picked); picked.clear(); picked.addAll(r); draw(); }),
                 chip("Применить", false, v -> {
                     if (picked.isEmpty()) { said = "Выберите хотя бы один диапазон. Чтобы убрать сеть целиком, используйте раздел «Сеть»"; draw(); return; }
                     Set<Integer> wanted = new TreeSet<>(picked);
                     change("Диапазоны " + ModemLock.NETWORK[field], now -> {
                         if (now.bands == null || field >= now.bands.size()) throw new IllegalStateException("Модем не сообщил текущие диапазоны: команда не отправлена");
-                        return one(ModemLock.bands(now.bands, field, wanted));
+                        List<String[]> l = new ArrayList<>(); l.add(ModemLock.bands(now.bands, field, wanted)); return l;
                     });
                 }));
         }
         if (network != ModemLock.NSA) cellLock();
+        if (network == ModemLock.LTE || network == ModemLock.NR) manyLock();
 
         head("Агрегация 4G");
         row(2, chip("Включена", state != null && Boolean.TRUE.equals(state.aggregation), v -> change("Агрегация", now -> one(ModemLock.aggregation(true)))),
@@ -253,11 +361,9 @@ final class LockPage {
 
         head("");
         row(1, chip("Снять все блокировки", false, v -> change(FREE_ALL, now -> {
-            List<String[]> l = new ArrayList<>();
-            for (String c : ModemLock.free(ModemLock.kept(prefs.getString("before" + slot, null)), now)) l.add(new String[]{c});
-            return l;
-        })));
-        row(2, chip("Обновить", false, v -> send()), chip("Команды других программ", false, v -> spy()));
+            return ModemLock.free(ModemLock.kept(prefs.getString("before" + slot, null)), now);
+        }, "")));
+        row(3, chip("Обновить", false, v -> send()), chip("Журнал команд", false, v -> history()), chip("Команды других программ", false, v -> spy()));
         row(1, chip("Закрыть", false, v -> dialog.dismiss()));
     }
 
@@ -273,8 +379,33 @@ final class LockPage {
             int ch = channel.isEmpty() || channel.length() > 7 ? -1 : Integer.parseInt(channel), code = cell.isEmpty() ? -1 : cell.length() > 4 ? 9999 : Integer.parseInt(cell);
             String wrong = ModemLock.wrong(net, ch, code);
             if (wrong != null) { said = wrong; draw(); return; }
-            change("Частота и сота " + ModemLock.NETWORK[net], now -> one(ModemLock.cell(net, ch, code)));
+            change("Частота и сота " + ModemLock.NETWORK[net], now -> one(ModemLock.cell(net, ch, code)), "");
         }), chip("Снять", false, v -> change("Снимаю частоту и соту", now -> one(ModemLock.FREE_CELL))));
+    }
+
+    /** Up to four channels the phone may choose from. */
+    private void manyLock() {
+        int net = network;
+        String name = net == ModemLock.LTE ? "EARFCN " : "NR-ARFCN ";
+        head("Несколько частот " + ModemLock.NETWORK[net] + " сразу");
+        for (int i = 0; i < many.length; i++) manyFields[i] = field(name + (i + 1), many[i]);
+        row(2, manyFields[0], manyFields[1], manyFields[2], manyFields[3]);
+        row(2, chip("Заблокировать", false, v -> {
+            List<Integer> l = new ArrayList<>();
+            for (int i = 0; i < many.length; i++) {
+                many[i] = manyFields[i] == null ? many[i] : manyFields[i].getText().toString().trim();
+                if (many[i].isEmpty()) continue;
+                int n = many[i].length() > 7 ? -1 : Integer.parseInt(many[i]);
+                String wrong = ModemLock.wrong(net, n, -1);
+                if (wrong != null) { said = wrong; draw(); return; }
+                if (!l.contains(n)) l.add(n);
+            }
+            if (l.isEmpty()) { said = "Введите хотя бы одну частоту"; draw(); return; }
+            String text = ModemLock.channels(net, l);
+            if (text == null) { said = "Диапазон одной из частот неизвестен: проверьте номер"; draw(); return; }
+            // One lock at a time: a cell held by the modem would win over the channels.
+            change("Частоты " + ModemLock.NETWORK[net], now -> now.cell() ? one(ModemLock.FREE_CELL) : new ArrayList<>(), text);
+        }), chip("Снять", false, v -> change("Снимаю частоты", now -> new ArrayList<>(), "")));
     }
 
     /** Cells Android reports now, the serving one first. */

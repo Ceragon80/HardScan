@@ -14,7 +14,21 @@ public final class ModemLockTest {
         check(e[0] == null, "no error");
         return s;
     }
-    public static void main(String[] a) {
+    private static List<String> first(List<String[]> l) { List<String> o = new java.util.ArrayList<>(); for (String[] s : l) o.add(s[0]); return o; }
+    /** The calls of ITelephony as RadioTool finds them, with a parameter it does not know. */
+    public static final class Phone {
+        boolean on = true; int fail; String said = "";
+        public boolean isRadioOnForSubscriberWithFeature(int sub, String who, String feature) { check(sub == 4 && who != null, "caller"); return on; }
+        public boolean setRadioForSubscriber(int sub, boolean v) {
+            said += v ? "on " : "off ";
+            if (v && fail-- > 0) throw new IllegalStateException("busy");
+            on = v; return true;
+        }
+        public List<android.telephony.RadioAccessSpecifier> getSystemSelectionChannels(int sub) {
+            return java.util.Arrays.asList(new android.telephony.RadioAccessSpecifier(1, new int[]{3}, null), new android.telephony.RadioAccessSpecifier(3, new int[]{7}, new int[]{3250, 1300}));
+        }
+    }
+    public static void main(String[] a) throws Exception {
         ModemLock.State open = read("+ERAT: 7,0,22,128", HW, "+EMMCHLCK: 0", "+ECASW: 1\n= OK");
         check(open.text().equals("Сеть: 2G+3G+4G+5G\n2G: все диапазоны\n3G: все диапазоны\n4G: все диапазоны\n5G: все диапазоны\nЧастота и сота: не заблокированы\nАгрегация 4G: включена"), open.text());
         Set<Integer> lte = ModemLock.bandsOf(ModemLock.LTE, open.hardware.get(2));
@@ -23,7 +37,7 @@ public final class ModemLockTest {
         check(ModemLock.bandsOf(3, open.hardware.get(3)).toString().equals("[1, 3, 7, 28, 77, 78]"), "nr " + ModemLock.bandsOf(3, open.hardware.get(3)));
         for (int f = 0; f < 4; f++) check(ModemLock.hex(f, ModemLock.bandsOf(f, open.hardware.get(f)), open.hardware.get(f).length()).equals(open.hardware.get(f)), "round trip " + f);
 
-        String b7 = ModemLock.bands(open.bands, ModemLock.LTE, new TreeSet<>(java.util.Arrays.asList(7)));
+        String b7 = ModemLock.bands(open.bands, ModemLock.LTE, new TreeSet<>(java.util.Arrays.asList(7)))[0];
         check(b7.equals("AT+EPBSEH=\"0000009A\",\"00000093\",\"000000400000000000000000\",\"08000045000000000000300000000000\""), b7);
         boolean refused = false;
         try { ModemLock.bands(open.bands, 2, new TreeSet<>()); } catch (IllegalArgumentException e) { refused = true; }
@@ -45,15 +59,42 @@ public final class ModemLockTest {
         check(ModemLock.wrong(ModemLock.LTE, 1300, 504) != null && ModemLock.wrong(ModemLock.LTE, 1300, -1) == null && ModemLock.wrong(ModemLock.GSM, 1024, -1) != null, "limits");
 
         ModemLock.State kept = ModemLock.kept(ModemLock.keep(open));
-        List<String> back = ModemLock.free(kept, held);
+        List<String> back = first(ModemLock.free(kept, held));
         check(back.toString().equals("[AT+EMMCHLCK=0, AT+ERAT=22,128, AT+EPBSEH=" + HW + ", AT+ECASW=1]"), "back " + back);
-        check(ModemLock.free(null, held).get(2).equals("AT+EPBSEH=" + HW), "every band when the first state is unknown");
+        check(ModemLock.free(null, held).get(2)[0].equals("AT+EPBSEH=" + HW), "every band when the first state is unknown");
         check(ModemLock.kept(null) == null && ModemLock.keep(new ModemLock.State()).equals(";;"), "nothing kept");
 
         String[] e = new String[1];
         check(ModemLock.replies("error=other_sim\n", e).isEmpty() && e[0].contains("не за эту SIM"), "other SIM " + e[0]);
         check(ModemLock.title(ModemLock.LTE, 7).equals("B7 / 2600") && ModemLock.title(ModemLock.NR, 78).equals("n78 / 3500") && ModemLock.title(ModemLock.LTE, 14).equals("B14") && ModemLock.title(0, 900).equals("900 МГц"), "titles");
         check(ModemLock.spied("x AT> AT+EMMCHLCK=1,7,0,1300,77,3 [y]\nAT+CIMI\n[AT+ERAT=3,0]\nAT+ERAT=3,0").equals("AT+EMMCHLCK=1,7,0,1300,77,3\nAT+ERAT=3,0"), "spied");
+
+        // Five fields of now, four of what the modem can: the fifth is 5G beside 4G; the command goes with five, then with four.
+        String five = HW + ",\"08000005000000000000300000000000\"";
+        ModemLock.State nsa = read("+ERAT: 7,0,22,128", five, "+EMMCHLCK: 0", "+ECASW: 1\n= OK");
+        check(nsa.fields() == 5 && ModemLock.bandsOf(4, nsa.hardware.get(4)).toString().equals("[1, 3, 7, 28, 77, 78]") && nsa.text().contains("5G NSA: n1, n3, n28, n77, n78"), nsa.text());
+        String[] forms = ModemLock.bands(nsa.bands, ModemLock.LTE, new TreeSet<>(java.util.Arrays.asList(7)));
+        check(forms.length == 2 && forms[0].endsWith(",\"08000005000000000000300000000000\"") && forms[1].equals(b7), "two forms " + forms[1]);
+        check(ModemLock.bands(nsa.bands, ModemLock.NSA, new TreeSet<>(java.util.Arrays.asList(78))).length == 1, "the fifth field cannot be left out");
+
+        String two = ModemLock.channels(ModemLock.LTE, java.util.Arrays.asList(3250, 1300));
+        check("3:3,7:3250,1300".equals(two) && "6:78:640000".equals(ModemLock.channels(ModemLock.NR, java.util.Arrays.asList(640000))) && ModemLock.channels(ModemLock.LTE, java.util.Arrays.asList(250000)) == null, "channels " + two);
+        open.channels = two;
+        check(open.brief(open).equals("4G 3250, 1300") && open.text().contains("Несколько частот: 4G 3250, 1300"), open.text());
+        check(Boolean.TRUE.equals(ModemLock.allowed(open, ModemLock.LTE, 1300, 5)) && Boolean.FALSE.equals(ModemLock.allowed(open, ModemLock.LTE, 130, 5)) && ModemLock.allowed(open, ModemLock.UMTS, 10700, 5) == null, "channels hold");
+        check(Boolean.TRUE.equals(ModemLock.allowed(held, ModemLock.LTE, 1300, 77)) && Boolean.FALSE.equals(ModemLock.allowed(held, ModemLock.LTE, 1300, 78)) && Boolean.FALSE.equals(ModemLock.allowed(held, ModemLock.UMTS, 10700, 77)), "cell holds");
+        held.lock = new int[]{1, 7, 0, 1300, 65535, 3};
+        check(Boolean.TRUE.equals(ModemLock.allowed(held, ModemLock.LTE, 1300, 78)), "any cell of the channel");
+        held.lock = new int[]{1, 11, 0, 640000, 5, 3};
+        check(ModemLock.allowed(held, ModemLock.LTE, 1300, 78) == null, "5G beside 4G is not told");
+        check(ModemLock.cellNow(ModemLock.LTE, 3250, 20, -88).equals("4G B7 · EARFCN 3250 · PCI 20 · -88 дБм"), "now");
+
+        Phone p = new Phone(); RadioTool.phone = p;
+        RadioTool.restart(4);
+        check(p.on && p.said.equals("off on "), "restarted " + p.said);
+        p.said = ""; p.fail = 2; RadioTool.restart(4);
+        check(p.on && p.said.equals("off on on on "), "asked again until it is on: " + p.said);
+        check(RadioTool.read(4).equals("3:7:3250,1300"), RadioTool.read(4));
         System.out.println("ModemLockTest OK");
     }
 }

@@ -33,6 +33,8 @@ final class ModemLock {
         int[] rat, lock;
         List<String> hardware, bands;
         Boolean aggregation;
+        /** Channels held by Android (RadioTool), as in channels(); null when not asked. */
+        String channels;
         /** Why there is no state at all. */
         String error;
 
@@ -49,6 +51,7 @@ final class ModemLock {
             }
             if (fields() == 0) b.append("\nДиапазоны: модем не ответил");
             b.append("\nЧастота и сота: ").append(lock == null ? "модем не ответил" : cell() ? cellText(lock) : "не заблокированы");
+            if (channels != null && !channels.isEmpty()) b.append("\nНесколько частот: ").append(channelsText(channels));
             if (aggregation != null) b.append("\nАгрегация 4G: ").append(aggregation ? "включена" : "выключена");
             return b.toString();
         }
@@ -63,6 +66,7 @@ final class ModemLock {
                 l.add(NETWORK[f] + " " + names(f, now));
             }
             if (cell()) l.add(cellText(lock));
+            if (channels != null && !channels.isEmpty()) l.add(channelsText(channels));
             if (aggregation != null && before != null && before.aggregation != null && !aggregation.equals(before.aggregation)) l.add(aggregation ? "CA вкл." : "без CA");
             return String.join(" · ", l);
         }
@@ -113,6 +117,12 @@ final class ModemLock {
                 int[] n = numbers(l);
                 if (n.length > 0) s.aggregation = n[0] == 1;
             }
+        }
+        // The modem tells five fields of now but only four of what it can: the fifth is taken for 5G beside 4G, any band of 5G.
+        if (s.bands != null && s.hardware != null && s.bands.size() == 5 && s.hardware.size() == 4) {
+            Set<Integer> all = bandsOf(NSA, s.hardware.get(NR));
+            all.addAll(bandsOf(NSA, s.bands.get(NSA)));
+            s.hardware.add(hex(NSA, all, s.bands.get(NSA).length()));
         }
         return s;
     }
@@ -193,12 +203,12 @@ final class ModemLock {
     // ---------- commands ----------
     static String rat(int rat, int preferred) { return "AT+ERAT=" + rat + "," + preferred; }
 
-    /** The other networks keep what the modem has now. */
-    static String bands(List<String> now, int field, Set<Integer> bands) {
+    /** The other networks keep what the modem has now. The forms to try in turn: some modems tell five fields and take four. */
+    static String[] bands(List<String> now, int field, Set<Integer> bands) {
         if (bands.isEmpty()) throw new IllegalArgumentException("no bands");
         List<String> f = new ArrayList<>(now);
         f.set(field, hex(field, bands, now.get(field).length()));
-        return bands(f);
+        return field == NSA || f.size() < 5 ? new String[]{bands(f)} : new String[]{bands(f), bands(f.subList(0, 4))};
     }
     static String bands(List<String> fields) { return "AT+EPBSEH=\"" + String.join("\",\"", fields) + "\""; }
 
@@ -225,14 +235,14 @@ final class ModemLock {
     }
 
     /** Everything back: what was before the first lock where it is known, else every band and technology of the modem. */
-    static List<String> free(State before, State now) {
-        List<String> out = new ArrayList<>();
-        out.add(FREE_CELL);
+    static List<String[]> free(State before, State now) {
+        List<String[]> out = new ArrayList<>();
+        out.add(new String[]{FREE_CELL});
         int[] rat = before != null ? before.rat : null;
-        out.add(rat == null ? rat(22, 128) : rat(rat[0], rat[1]));
+        out.add(new String[]{rat == null ? rat(22, 128) : rat(rat[0], rat[1])});
         List<String> bands = before != null && before.bands != null ? before.bands : now.hardware;
-        if (bands != null) out.add(bands(bands));
-        if (before != null && before.aggregation != null && !before.aggregation.equals(now.aggregation)) out.add(aggregation(before.aggregation));
+        if (bands != null) out.add(bands.size() < 5 ? new String[]{bands(bands)} : new String[]{bands(bands), bands(bands.subList(0, 4))});
+        if (before != null && before.aggregation != null && !before.aggregation.equals(now.aggregation)) out.add(new String[]{aggregation(before.aggregation)});
         return out;
     }
 
@@ -266,6 +276,58 @@ final class ModemLock {
         if (!p[1].isEmpty()) { s.bands = new ArrayList<>(java.util.Arrays.asList(p[1].split(",", -1))); s.hardware = s.bands; }
         if (!p[2].isEmpty()) s.aggregation = p[2].equals("1");
         return s;
+    }
+
+    // ---------- several channels at once: Android's own request to the radio, see RadioTool ----------
+    /** "network:bands:channels" with the network in the numbers of Android; null when a channel is of no known band. */
+    static String channels(int network, List<Integer> channels) {
+        Set<Integer> bands = new TreeSet<>();
+        StringBuilder c = new StringBuilder(), b = new StringBuilder();
+        for (int n : channels) {
+            int band = network == NR ? nrBand(n) : lteBand(n);
+            if (band < 0) return null;
+            bands.add(band);
+            c.append(c.length() == 0 ? "" : ",").append(n);
+        }
+        for (int n : bands) b.append(b.length() == 0 ? "" : ",").append(n);
+        return (network == NR ? 6 : 3) + ":" + b + ":" + c;
+    }
+    static int lteBand(int channel) { double[] b = RadioState.lteBand(channel); return b == null ? -1 : (int) b[0]; }
+    private static final int[][] NR_BANDS = {{1, 422000, 434000}, {3, 361000, 376000}, {5, 173800, 178800}, {7, 524000, 538000}, {8, 185000, 192000}, {20, 158200, 164200},
+        {28, 151600, 160600}, {38, 514000, 524000}, {40, 460000, 480000}, {41, 499200, 537999}, {78, 620000, 653333}, {77, 620000, 680000}, {79, 693334, 733333}};
+    static int nrBand(int channel) { for (int[] b : NR_BANDS) if (channel >= b[1] && channel <= b[2]) return b[0]; return -1; }
+
+    /** "3:7:3250,1300" → "4G 3250, 1300". */
+    static String channelsText(String text) {
+        StringBuilder b = new StringBuilder();
+        for (String part : text.split(";")) {
+            String[] p = part.split(":", -1);
+            if (p.length == 3) b.append(b.length() == 0 ? "" : "; ").append(p[0].equals("6") ? "5G " : p[0].equals("3") ? "4G " : "сеть " + p[0] + " ").append(p[2].replace(",", ", "));
+        }
+        return b.toString();
+    }
+
+    /** Whether the cell the phone is on is one the locks allow; null when they say nothing about its network. */
+    static Boolean allowed(State s, int network, int channel, int code) {
+        if (s.cell()) {
+            // 5G beside 4G: the phone is registered on 4G, and that says nothing about a lock of 5G.
+            if (s.lock[1] == ACT[NR] && network == LTE) return null;
+            if (s.lock[1] != ACT[network] || s.lock[3] != channel) return false;
+            String text = cellText(s.lock);
+            return code < 0 || !text.contains(" PCI ") && !text.contains(" PSC ") || s.lock[4] == code;
+        }
+        if (s.channels == null || s.channels.isEmpty()) return null;
+        for (String part : s.channels.split(";")) {
+            String[] p = part.split(":", -1);
+            if (p.length == 3 && p[0].equals(network == NR ? "6" : network == LTE ? "3" : "")) return ("," + p[2] + ",").contains("," + channel + ",");
+        }
+        return null;
+    }
+
+    static String cellNow(int network, int channel, int code, int level) {
+        int band = network == LTE ? lteBand(channel) : network == NR ? nrBand(channel) : -1;
+        return NETWORK[network] + (band < 0 ? "" : " " + name(network, band)) + " · " + (network == LTE ? "EARFCN " : network == UMTS ? "UARFCN " : "ARFCN ") + channel
+            + (network == GSM || code < 0 ? "" : (network == UMTS ? " · PSC " : " · PCI ") + code) + (level < 0 && level > -200 ? " · " + level + " дБм" : "");
     }
 
     static final String SPY_NAMES = "ERAT|EPBSEH?|EMMCHLCK|ECASW|ECELCK|ENRCABAND|EGRAT|E5GOPT|EGMC";
