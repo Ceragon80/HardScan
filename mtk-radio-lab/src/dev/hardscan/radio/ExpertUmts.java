@@ -108,7 +108,8 @@ final class ExpertUmts {
         row("IP Thpt",rate(s.dlMbps),rate(s.ulMbps));
         row("RLC PDU Thpt",NA,NA);
         row("RLC SDU Thpt",NA,NA);
-        row("HS-MAC Thpt",NA,NA);
+        long now=snap==null?0:snap.nowMs;
+        row("HS-MAC Thpt",u.hspa.down(now)?rate(u.hspa.dl/1e6):NA,u.hspa.up(now)?rate(u.hspa.ul/1e6):NA);
         y+=8*d;
         double max=.1;
         if(snap!=null)for(RadioState.Point q:snap.history[slot])if(q.ms<=snap.nowMs&&q.ms>snap.nowMs-ExpertLte.KEPT*1000L)max=Math.max(max,Math.max(q.dl,q.ul));
@@ -124,13 +125,16 @@ final class ExpertUmts {
         grid(44,"Configured",dch?m.hsdpa?"Yes":"No":NA,"HARQ Processes",text(m.harq),"64QAM",m.hsdpa?m.qam64?"On":"Off":NA);
         grid(44,"MAC",text(m.mac),"CQI",NA,"Codes Used",NA);
         grid(44,"Act. Block Size",NA,"Req. Block Size",NA,"Blocks Fail/Success",NA);
+        long now=snap==null?0:snap.nowMs;EmUmtsScan.Hspa h=u.hspa;boolean down=h.down(now),up=h.up(now);
+        grid(44,"HS-MAC Thpt",down?rate(h.dl/1e6):NA,"Tx / New Blocks",down?h.sent+" / "+h.fresh:NA,"Blocks Retx",down&&h.again()>=0?h.again()+" %":NA);
         grid(44,"CQI Feedback Cycle",text(m.cqiCycle),"CQI Power Offset",text(m.cqiPower));
         grid(44,"HS-SCCH",text(m.scch),"ΔACK / ΔNACK / ΔCQI",text(m.deltas));
         section("HSUPA Info.");
         grid(44,"Configured",dch?m.hsupa?"Yes":"No":NA,"TTI",text(m.tti),"Max Codes",text(m.codes));
         grid(44,"Initial Grant Index",text(m.grant),"Avg. Grant Index",NA,"Happy Rate",NA);
+        grid(44,"E-DCH MAC Thpt",up?rate(h.ul/1e6):NA,"E-DCH Blocks",up?""+h.blocks:NA,"ACK / NACK",up?h.ack+" / "+h.nack:NA);
         grid(44,"Happy Bit Delay",text(m.happy),"E-TFCI Table",text(m.etfci),"16QAM UL",m.qam16Ul?"On":m.etfci!=null?"Off":NA);
-        note(dch?"Настройки — из сообщений RRC; счётчики блоков модем не прислал":"HSPA работает в CELL_DCH");
+        note(dch?h.dlAt>0||h.ulAt>0?"Настройки — из сообщений RRC, счётчики — раз в секунду":"Счётчики блоков — с запросом скрытых данных":"HSPA работает в CELL_DCH");
     }
 
     private void cells(double rscp,double ecno) {

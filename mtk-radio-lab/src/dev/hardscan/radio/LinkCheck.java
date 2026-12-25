@@ -63,7 +63,7 @@ final class LinkCheck {
     static View of(RadioState.Snap s,int slot) {
         RadioState.Sim m=s==null?null:s.sims[slot];
         if(m==null||m.empty())return new View();
-        return m.lte()?lte(m,s.nowMs):m.gsm()?gsm(m):m.umts()?umts(m):new View();
+        return m.lte()?lte(m,s.nowMs):m.gsm()?gsm(m):m.umts()?umts(m,s.nowMs):new View();
     }
     /** The 5G cell of the SIM: the only one in SA, the added one in NSA. */
     static View five(RadioState.Snap s,int slot) {
@@ -164,7 +164,7 @@ final class LinkCheck {
         return l.end();
     }
 
-    private static View umts(RadioState.Sim m) {
+    private static View umts(RadioState.Sim m,long now) {
         Leg l=new Leg();UmtsView u=m.umts;EmUmtsScan.Cell c=u==null?null:u.cell;
         double rscp=c!=null?c.rscp:db(m.rsrp)?m.rsrp:Double.NaN,ecno=c!=null?c.ecno:db(m.rsrq)?m.rsrq:Double.NaN;
         l.v.rows.add("Приём");
@@ -192,6 +192,7 @@ final class LinkCheck {
         if(c!=null&&c.txDbm!=NONE)l.judge(POWER,"Мощность передачи",c.txDbm+" дБм из 24",c.txDbm,15,21);
         if(b!=null&&b.interference!=NONE)l.v.rows.add(new Row("Шум соты (UL)",b.interference+" дБм",b.interference<=-100?0:b.interference<=-95?1:2));
         l.v.rows.add("Данные");
+        if(u!=null&&u.hspa.down(now)&&u.hspa.again()>=0)l.judge(ERRORS,"Повторы HSDPA",u.hspa.again()+" %",u.hspa.again(),20,35);
         if(u!=null&&u.mode!=null)l.info("Режим",u.mode+(u.rrc==null?"":" · "+u.rrc));
         rates(l,m.dlMbps,m.ulMbps);
         return l.end();
@@ -283,14 +284,11 @@ final class LinkCheck {
         if(!m.nr()&&!p.band.isEmpty()) {
             Band b=band(slot,m.tech,p.band);b.seconds++;b.level(p.v[DriveLog.LEVEL],p.v[m.umts()?DriveLog.QUALITY:DriveLog.SINR]);
             if(v.code>=0)b.codes[v.code]++;
-            // With a 5G leg the rate of the SIM is of both.
-            boolean lte=m.lte()&&m.lteMbps[0]>=0;b.rate(lte?m.lteMbps[0]:m.dlMbps,lte?m.lteMbps[1]:m.ulMbps);
-            for(RadioState.Carrier c:m.carriers)if(m.lte()&&c.active&&!c.primary&&c.channel!=NONE) {
-                double[] n=RadioState.lteBand(c.channel);
-                if(n==null)continue;
-                Band a=band(slot,"LTE","B"+(int)n[0]);
-                a.added++;a.level(known(c.rsrp),db(c.sinr)?c.sinr:Double.NaN);
-            }
+            // With a 5G leg the rate of the SIM is of both; that of 4G is of all its carriers.
+            boolean lte=m.lte()&&m.lteMbps[0]>=0;
+            List<DriveLog.Leg> second=new ArrayList<>();for(DriveLog.Leg q:DriveLog.legs(s,slot))if(!q.five())second.add(q);
+            b.rate(DriveLog.own(lte?m.lteMbps[0]:m.dlMbps,second,false),lte?m.lteMbps[1]:m.ulMbps);
+            for(DriveLog.Leg q:second) { Band a=band(slot,"LTE",q.band);a.added++;a.level(q.level,q.sinr);if(q.dl>=0)a.rate(q.dl,0); }
         }
         RadioState.NrCell c=s.nr[slot];NrNative.View n=s.nrNative[slot];
         if(five.code>=0&&c!=null&&c.known()) {

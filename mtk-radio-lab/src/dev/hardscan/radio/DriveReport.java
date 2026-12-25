@@ -192,6 +192,8 @@ final class DriveReport {
     List<String> notes=Collections.emptyList();
     /** DriveStats.bandRows. */
     List<Object[]> bands=Collections.emptyList();
+    /** DriveStats.addedRows. */
+    List<Object[]> added=Collections.emptyList();
     boolean empty() { return cells.isEmpty(); }
     private List<String[]> summary() {
         List<String[]> l=new ArrayList<>();
@@ -218,7 +220,11 @@ final class DriveReport {
         if(!notes.isEmpty()) { t.append("\nГлавное\n");for(String n:notes)t.append("• ").append(n).append('\n'); }
         if(bands.size()>1) {
             t.append("\nДиапазоны\n").append(String.format(Locale.ROOT,"%-4s %-9s %6s %7s %6s %11s  %s%n","SIM","Диап.","Время%","Уров.","SINR","DL ср/макс","Чаще мешает"));
-            for(Object[] b:bands.subList(1,bands.size()))t.append(String.format(Locale.ROOT,"%-4s %-9s %6s %7s %6s %11s  %s%n",b[0],b[1]+" "+b[2],b[4],dash(b[6]),dash(b[8]),dash(b[9])+"/"+dash(b[10]),b[13]).replaceAll("[ ]+\n","\n"));
+            for(Object[] b:bands.subList(1,bands.size()))t.append(String.format(Locale.ROOT,"%-4s %-9s %6s %7s %6s %11s  %s%n",b[0],DriveStats.band(b),b[4],dash(b[6]),dash(b[8]),dash(b[9])+"/"+dash(b[10]),b[13]).replaceAll("[ ]+\n","\n"));
+        }
+        if(added.size()>1) {
+            t.append("\nВторая несущая и 5G · соты\n").append(String.format(Locale.ROOT,"%-4s %-7s %-11s %6s %7s %6s %6s %11s  %s%n","SIM","Диап.","Канал/PCI","Время%","Уров.","Мин.","SINR","DL ср/макс","При соте"));
+            for(Object[] b:added.subList(1,added.size()))t.append(String.format(Locale.ROOT,"%-4s %-7s %-11s %6s %7s %6s %6s %11s  %s%n",b[0],b[1]+" "+b[3],dash(b[4])+"/"+dash(b[5]),b[7],dash(b[9]),dash(b[10]),dash(b[11]),dash(b[12])+"/"+dash(b[13]),b[16]).replaceAll("[ ]+\n","\n"));
         }
         for(int s=0;s<2;s++) {
             boolean head=false;
@@ -285,9 +291,11 @@ final class DriveReport {
         top.add(new Object[]{"Уровни","По точкам трека с GPS. Слабый: RSRP ниже −115, RSCP ниже −105, RxLev ниже −100 дБм"});
         top.add(new Object[]{"Процедуры","Сота — та, что была за секунду до конца процедуры. RRC Reconfiguration не входит. «Без ответа» — ответа нет в потоке модема"});
         top.add(new Object[]{"Оценка сбоя","Предположение программы по порогам, не диагноз модема"});
-        String[] names={"Итог","Соты","Процедуры","Сбои","Диапазоны"};
+        List<String> named=new ArrayList<>(Arrays.asList("Итог","Соты","Процедуры","Сбои"));
         List<List<Object[]>> sheets=new ArrayList<>(Arrays.asList(top,cellRows(),procRows(),faultRows()));
-        if(bands.size()>1)sheets.add(bands);else names=Arrays.copyOf(names,4);
+        if(bands.size()>1) { sheets.add(bands);named.add("Диапазоны"); }
+        if(added.size()>1) { sheets.add(added);named.add("Вторая несущая и 5G"); }
+        String[] names=named.toArray(new String[0]);
         String x="<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n",main="http://schemas.openxmlformats.org/spreadsheetml/2006/main",rel="http://schemas.openxmlformats.org/officeDocument/2006/relationships",
             pack="http://schemas.openxmlformats.org/package/2006/",type="application/vnd.openxmlformats-officedocument.spreadsheetml.";
         StringBuilder types=new StringBuilder(),list=new StringBuilder(),rels=new StringBuilder();

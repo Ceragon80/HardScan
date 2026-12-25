@@ -629,6 +629,14 @@ final class MipcScan {
         return null;
     }
 
+    /** Channel, scrambling code, uplink channel and band of the 3G cell, or null. */
+    int[] umtsServing(int slot, long nowMs) {
+        if (carriersMs[slot] <= 0 || nowMs < carriersMs[slot] || nowMs - carriersMs[slot] > 30000) return null;
+        for (Carrier c : carriers[slot])
+            if (umts(c.rat) && c.status == 1 && UmtsView.band(c.dlChannel) != RadioState.NONE && c.pci >= 0 && c.pci <= 511) return new int[]{c.dlChannel, c.pci, c.ulChannel, c.band};
+        return null;
+    }
+
     /** Time of the last carrier report for this slot (0 = none). */
     long carriersMs(int slot) {
         return carriersMs[slot];

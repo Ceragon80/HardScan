@@ -155,9 +155,9 @@ public final class DriveTest {
     }
     private static void file() throws Exception {
         DriveLog.Point p=way(0,0,-90).get(0);String s=DriveLog.line(p);
-        check(DriveLog.HEADER.split(",").length==s.split(",",-1).length&&s.endsWith(",Первый,,"),"operator in the file");
+        check(DriveLog.HEADER.split(",").length==s.split(",",-1).length&&s.endsWith(",Первый,,,"),"operator in the file");
         check(DriveLog.line(DriveLog.parse(s)).equals(s),"back");
-        DriveLog.Point old=DriveLog.parse(s.substring(0,s.indexOf(",Первый")));check(old.five==NrCheck.UNKNOWN&&DriveLog.parse(s.substring(0,s.length()-2)).operator.equals("Первый"),"files before 2.80");RadioState.Sim m=new RadioState.Sim();m.tech="LTE";m.networkCode="250 01";String code=DriveLog.of(m,0,1,1,1).operator;m.plmn=" А, Б ";check(code.equals("МТС")&&DriveLog.of(m,0,1,1,1).operator.equals("А Б"),"one name "+code);
+        DriveLog.Point old=DriveLog.parse(s.substring(0,s.indexOf(",Первый")));check(old.five==NrCheck.UNKNOWN&&DriveLog.parse(s.substring(0,s.length()-3)).operator.equals("Первый"),"files before 2.80");RadioState.Sim m=new RadioState.Sim();m.tech="LTE";m.networkCode="250 01";String code=DriveLog.of(m,0,1,1,1).operator;m.plmn=" А, Б ";check(code.equals("МТС")&&DriveLog.of(m,0,1,1,1).operator.equals("А Б"),"one name "+code);
         check(old!=null&&old.operator.isEmpty()&&old.v[DriveLog.LEVEL]==-90,"a line before 2.76");
     }
     public static void main(String[] a) throws Exception { compare();zones();sectors();file();modes();book();System.out.println("DriveTest OK"); }

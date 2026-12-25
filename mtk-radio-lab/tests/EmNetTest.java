@@ -42,7 +42,7 @@ public final class EmNetTest {
         String[] rows=w.toString().split("\n");
         check("{16624=2}".equals(x.summary())&&rows.length==2,"count "+x.summary());
         check(rows[0].startsWith("{\"source\":\"t.em_asked\",\"id\":16624,\"module\":17,\"n\":1,\"from56\":\"ae000000")&&rows[1].contains("1600"),"row "+rows[0]);
-        check("24,174,176,178,194,195,503,504,935,940,975".equals(EmAsked.argument()),"numbers "+EmAsked.argument());
+        check("24,174,176,178,194,195,503,504,935,940,975,+0,+5,+6,+8,+51,+58,+950,+70,+75,+500,+201".equals(EmAsked.argument()),"numbers "+EmAsked.argument());
     }
     public static void main(String[] args) throws Exception {
         asked();

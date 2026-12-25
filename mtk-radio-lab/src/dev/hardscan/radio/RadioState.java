@@ -487,7 +487,7 @@ final class RadioState {
 
     /** The SIM in 3G, when its engineering frames are the newest of all networks; else the same SIM as before. */
     private static Sim umts(Snap s, Sim m, L1CellScan cells, int slot, long nowMs, boolean gsmCall) {
-        EmUmtsScan.Cell c = cells.emUmts.serving(slot, nowMs);
+        EmUmtsScan.Cell c = UmtsView.cell(cells, slot, nowMs);
         int act = cells.mipc.registeredAct(slot);
         if (c == null) { if (!m.empty() || !MipcScan.umts(act)) return m; }
         else if (m.lte()) {
@@ -504,7 +504,14 @@ final class RadioState {
         cells.icd.rates(m, slot, nowMs);
         UmtsView v = m.umts = UmtsView.capture(cells, slot, nowMs);
         m.rrc = v.rrc;
-        if (c == null) return m;
+        // The modem's own counters of HSPA: the general rate is silent about 3G on some recordings.
+        if (v.hspa.down(nowMs)) m.dlMbps = Math.max(m.dlMbps, v.hspa.dl / 1e6);
+        if (v.hspa.up(nowMs)) m.ulMbps = Math.max(m.ulMbps, v.hspa.ul / 1e6);
+        if (c == null) {
+            int[] at = cells.mipc.umtsServing(slot, nowMs);
+            if (at != null) { m.earfcn = at[0]; m.pci = at[1]; m.band = UmtsView.band(at[0]); }
+            return m;
+        }
         m.earfcn = c.uarfcn; m.pci = c.psc;
         m.rsrp = (int) Math.round(c.rscp); m.rsrq = (int) Math.round(c.ecno);
         m.rssi = c.rssi; m.txDbm = c.txDbm;
@@ -682,6 +689,12 @@ final class RadioState {
             if (r == null) r = new Sim();
             r.android = !s.fromModem;
             r.slot = slot;
+            // Who the cell is, when the modem did not say it: Android, of the same channel and code only.
+            if (s.fromModem && r.umts() && seen != null && seen.umts() && r.pci != NONE && r.earfcn == seen.earfcn && r.pci == seen.pci) {
+                if (r.cell == null) r.cell = seen.cell;
+                if (r.networkCode == null) r.networkCode = seen.networkCode;
+                if (r.plmn == null) r.plmn = seen.plmn;
+            }
             r.five = s.nrCheck[slot] == null ? NrCheck.UNKNOWN : s.nrCheck[slot].code;
             r.data = slot == s.dataSlot;
             s.sims[slot] = r;

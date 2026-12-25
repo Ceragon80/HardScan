@@ -1387,7 +1387,7 @@ final class ExpertLte {
             if(digit<=low||digit>=high)continue;
             float yy=(float)(top+height*(high-digit)/(high-low));
             p.line(left,yy,right,yy,.8f*d,GRID);
-            text(RadioState.mhz(digit),left+2*d,yy-2*d,10,false,DIM,GraphPainter.LEFT,44*d);
+            text(RadioState.mhz(Math.round(digit*1000)/1000.),left+2*d,yy-2*d,10,false,DIM,GraphPainter.LEFT,44*d);
         }
         for(int k=0;k<lines;k++) {
             if(!seen[k])continue;

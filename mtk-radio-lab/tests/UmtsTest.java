@@ -20,7 +20,7 @@ public final class UmtsTest {
 
     public static void main(String[] args) throws Exception {
         RrcTree.umts=new RrcTree(new FileInputStream("assets/umts_rrc.bin"));
-        frames();noise();rrc();channel();sessions();record();merge();switching();pages();dataMode();orders();
+        frames();noise();rrc();channel();sessions();record();merge();switching();pages();dataMode();orders();asked();
         System.out.println("UmtsTest OK");
     }
 
@@ -51,6 +51,28 @@ public final class UmtsTest {
         return frame(16633,370+slot,96).put(60,(byte)1).putShort(70,(short)11).putShort(82,(short)13).putShort(86,(short)-84).putShort(88,(short)-88).putShort(90,(short)-77).putShort(92,(short)-81);
     }
     private static void feed(EmUmtsScan s,ByteBuffer b,long at) { for(byte x:b.array())s.accept(x&255,at); }
+
+    /** Without the frames of the cell: the channel of the carrier report, the level of the antennas; counters of HSPA. */
+    private static void asked() throws Exception {
+        L1CellScan c=new L1CellScan();
+        ByteBuffer r=ByteBuffer.allocate(105).order(ByteOrder.LITTLE_ENDIAN);
+        r.putInt(16,8).putInt(20,65).position(32);r.put("ttyCMIPC".getBytes());
+        r.putInt(48,0x24541984).put(56,(byte)2).putShort(58,(short)0x4419).putShort(62,(short)41).putShort(64,(short)0x7fe0).putShort(66,(short)37);
+        r.putInt(68,4).put(72,(byte)1).putInt(73,5000).putInt(77,5000).putInt(81,10700).putInt(85,9750).putInt(93,100).putInt(97,1);
+        c.mipc.record(r.array(),105,1000);
+        same(c.mipc.umtsServing(1,2000)[1],100,"carrier report");same(c.mipc.umtsServing(1,40000),null,"an old one");same(c.mipc.umtsServing(0,2000),null,"the other SIM");
+        ByteBuffer a=antenna(1).putShort(62,(short)1).putShort(64,(short)-84).putShort(66,(short)-9).putShort(68,(short)-77);
+        feed(c.emUmts,a,2000);
+        EmUmtsScan.Cell x=c.emUmts.heard(1,10700,100,true,2500);
+        same(x.rscp+"/"+x.ecno+"/"+x.rssi+"/"+x.band,"-84.0/-9.0/-77/1","level by the antennas");same(c.emUmts.heard(1,10700,100,true,13000),null,"too old");
+        ByteBuffer h=frame(16654,187,168).putInt(60,1).putInt(64,39328).putInt(68,52912).putInt(84,40).putInt(92,32);
+        feed(c.emUmts,h,3000);
+        ByteBuffer e=frame(16653,187,1308).putInt(60,1).putInt(76,5256).putInt(96,20).putInt(172,12).putInt(176,16);
+        feed(c.emUmts,e,3000);
+        EmUmtsScan.Hspa v=c.emUmts.hspa(1);
+        same(v.dl+"/"+v.again()+"/"+v.ul+"/"+v.ack+"/"+v.nack,"39328/20/5256/12/16","counters");check(v.down(4000)&&!v.down(7000)&&!c.emUmts.hspa(0).down(4000),"for three seconds, of this SIM");
+        feed(c.emUmts,h.putInt(84,10),5000);same(c.emUmts.hspa(1).again(),-1,"too few");
+    }
 
     private static void frames() throws Exception {
         EmUmtsScan s=new EmUmtsScan();

@@ -86,12 +86,43 @@ public final class LinkCheckTest {
         for(int i=0;i<120;i++) { RadioState.Sim m=lte(-85,i<60?20:0,20);m.link=code(m);l.add(DriveLog.of(m,0,1000L*i,55+i*1e-4,37)); }
         DriveLog.Point q=DriveLog.parse(DriveLog.line(l.get(100)));
         check(q.link==LinkCheck.NOISE&&DriveLog.text(q,DriveLog.LIMIT_BY).equals("Помехи")&&DriveLog.describe(q).contains("Что мешает: помехи"),"in the file");
-        String old=DriveLog.line(l.get(100));check(DriveLog.parse(old.substring(0,old.lastIndexOf(','))).link==LinkCheck.UNKNOWN,"an older track");
+        String old=DriveLog.line(l.get(100));check(DriveLog.parse(old.substring(0,old.lastIndexOf(',',old.lastIndexOf(',')-1))).link==LinkCheck.UNKNOWN,"an older track");
         DriveStats s=new DriveStats(l,new ArrayList<>(),new ArrayList<>(),null);
         List<Object[]> r=s.bandRows();
         check(r.size()==2&&r.get(1)[2].equals("B3")&&r.get(1)[13].equals("Помехи 50 %"),"bands of the drive "+Arrays.toString(r.get(r.size()-1)));
         String n="";for(DriveStats.Note x:s.notes)n+=x.text+"\n";
         check(n.contains("мешали: помехи — 50 %"),n);
     }
-    public static void main(String[] args) throws Exception { lte();others();bands();steady();drive();System.out.println("LinkCheckTest OK"); }
+    /** The second carrier and 5G of NSA in the track and in the report. */
+    private static void legs() throws Exception {
+        List<DriveLog.Point> l=new ArrayList<>();
+        for(int i=0;i<200;i++) {
+            RadioState.Sim m=lte(-85,20,20);m.dlMbps=100;m.lteMbps[0]=40;
+            RadioState.Snap s=snap(m,1000+1000*i);
+            if(i<150) {
+                RadioState.Carrier c=new RadioState.Carrier();c.active=true;c.index=1;c.channel=3250;c.pci=7;c.rsrp=-95;c.sinr=9;m.carriers.add(c);
+                m.icd=new IcdNative.Cc[]{null,new IcdNative.Cc()};m.icd[1].pci=7;m.icd[1].dlRateAt=s.nowMs;m.icd[1].dlRate=15000000;
+            }
+            if(i<100) {
+                NrNative.View r=s.nrNative[0]=new NrNative.View();r.active=r.nsa=r.known=true;r.cc[0]=new NrNative.Cc();r.cc[0].arfcn=640000;r.cc[0].pci=11;r.cc[0].rsrp[0]=i<50?-90:-120;r.cc[0].sinr[0]=15;r.dl[1]=60000000;
+                s.nr[0]=RadioState.NrCell.of(r,null);s.nr[0].band=78;s.linkFive[0]=LinkCheck.five(s,0);
+            }
+            DriveLog.Point p=DriveLog.of(m,0,1000L*i,55+i*1e-4,37);p.legs=DriveLog.legs(s,0);
+            DriveLog.Point q=DriveLog.parse(DriveLog.line(p));check(DriveLog.line(q).equals(DriveLog.line(p))&&q.legs.size()==(i<100?2:i<150?1:0),"kept in the file "+DriveLog.line(p));l.add(q);
+        }
+        check(DriveLog.line(l.get(0)).endsWith(",LTE:B7:3250:7:-95.0:9.0:15.0::;NR:n78:640000:11:-90.0:15.0:60.0::0"),DriveLog.line(l.get(0)));
+        check(DriveLog.value(l.get(0),DriveLog.FIVE_LEVEL)==-90&&DriveLog.value(l.get(0),DriveLog.SECOND_LEVEL)==-95&&Double.isNaN(DriveLog.value(l.get(120),DriveLog.FIVE_LEVEL)),"for the map");
+        DriveExport e=new DriveExport(l,new ArrayList<>(),new ArrayList<>(),new SiteBase());
+        String b="";for(Object[] r:e.stats.bandRows())b+=Arrays.toString(r)+"\n";
+        check(b.contains("[1, 4G, B3, 200, 100.0,")&&b.contains("[1, 4G, B7, 150, 75.0,")&&b.contains(", вторая несущая]")&&b.contains("[1, 5G, n78, 100, 50.0,")&&b.contains(", Слабый уровень 50 %, 5G NSA]"),b);
+        // 100 of the SIM: 60 by 5G and 15 by the second carrier leave 25, later 85 and all of it.
+        check(e.stats.sims[0].byBand.get("LTEB3").dl.part(0)==25&&e.stats.sims[0].byBand.get("LTEB3").dl.most()==100,"the rate of the main carrier alone");
+        check(e.stats.addedRows().size()==3&&e.stats.addedRows().get(1)[5].equals(7),"cells of the carriers");
+        String n="";for(DriveStats.Note x:e.stats.notes)n+=x.text+"\n";check(n.contains("вторая несущая 4G работала 75 % времени, сота 5G добавлена 50 % времени; средняя DL при передаче: 4G B7 — 15.0 Мбит/с, 5G n78 — 60.0 Мбит/с"),n);
+        check(e.report.text().contains("Вторая несущая и 5G · соты")&&e.report.text().contains("5G n78 NSA"),e.report.text());
+        java.io.ByteArrayOutputStream o=new java.io.ByteArrayOutputStream();e.report.xlsx(o);int sheets=0;
+        try(java.util.zip.ZipInputStream z=new java.util.zip.ZipInputStream(new java.io.ByteArrayInputStream(o.toByteArray()))) { for(java.util.zip.ZipEntry q;(q=z.getNextEntry())!=null;)if(q.getName().contains("worksheets/sheet"))sheets++; }
+        check(sheets==6,"sheets "+sheets);
+    }
+    public static void main(String[] args) throws Exception { lte();others();bands();steady();drive();legs();System.out.println("LinkCheckTest OK"); }
 }

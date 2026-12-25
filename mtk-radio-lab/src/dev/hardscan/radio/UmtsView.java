@@ -18,9 +18,21 @@ final class UmtsView {
     List<UmtsRrc.Session> sessions=Collections.emptyList();
     List<LteSignal> signals=Collections.emptyList();
 
+    EmUmtsScan.Hspa hspa=new EmUmtsScan.Hspa();
+    /** The cell by its own frames; without them by the carrier report and the antennas, then without neighbours and identity. */
+    static EmUmtsScan.Cell cell(L1CellScan cells,int slot,long now) {
+        EmUmtsScan.Cell c=cells.emUmts.serving(slot,now);
+        int[] at=c!=null||!MipcScan.umts(cells.mipc.registeredAct(slot))?null:cells.mipc.umtsServing(slot,now);
+        if(at==null)return c;
+        c=cells.emUmts.heard(slot,at[0],at[1],"CELL_DCH".equals(cells.ota.umts.state(slot).rrc),now);
+        if(c!=null&&at[2]>0&&at[2]<=16383)c.uarfcnUl=at[2];
+        return c;
+    }
+
     static UmtsView capture(L1CellScan cells,int slot,long now) {
         UmtsView v=new UmtsView();
-        v.cell=cells.emUmts.serving(slot,now);
+        v.cell=cell(cells,slot,now);
+        v.hspa=cells.emUmts.hspa(slot);
         v.broadcast=cells.emUmts.broadcast(slot);
         if(v.cell!=null&&v.cell.dch)v.antennas=cells.emUmts.antennas(slot,now);
         EmGsmScan.Speech codec=cells.emGsm.speech;

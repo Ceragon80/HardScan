@@ -18,6 +18,11 @@ with tempfile.TemporaryDirectory() as tmp:
     node = pathlib.Path("ttyGS3")
     node.symlink_to("/dev/pts/98765")
     original = node.lstat().st_ino
+    def worker_of(proc):
+        """The worker shares stderr and on a loaded machine may write its own line first."""
+        for line in proc.stderr:
+            if line.startswith(b"worker="): return int(line[7:])
+        raise AssertionError("no worker")
     for scenario in ("numeric", "busy", "normal", "bad_ack", "killed", "delayed_output", "stalled_output", "stop_while_waiting", "overflow", "frozen"):
         blocked = scenario in ("delayed_output", "stalled_output", "stop_while_waiting", "overflow", "frozen")
         payload_sent = threading.Event()
@@ -53,7 +58,7 @@ with tempfile.TemporaryDirectory() as tmp:
                     receive(stream)
                     assert commands[-1] == "deep_start,1"
                     if scenario == "killed":
-                        worker=proc.stderr.readline().decode().strip().split("=")[1]
+                        worker=worker_of(proc)
                         os.kill(int(worker),signal.SIGKILL)
                     else:
                         control.sendall(b"deep_start,1,0\0" if scenario=="bad_ack" else b"deep_start,1,1\0")
@@ -160,15 +165,15 @@ with tempfile.TemporaryDirectory() as tmp:
         if scenario != "absent": at = threading.Thread(target=modem); at.start()
         control, f1 = socket.socketpair(); stop_peer, f2 = socket.socketpair()
         control.settimeout(11); stop_peer.settimeout(11)
-        proc = subprocess.Popen(["./probe", "0", "-", "0", "174,178"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        proc = subprocess.Popen(["./probe", "0", "-", "0", "174,178,+75"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
             pass_fds=(f1.fileno(), f2.fileno()), env={**os.environ, "TEST_CTRL_FD": str(f1.fileno()), "TEST_STOP_FD": str(f2.fileno())})
-        worker = int(proc.stderr.readline().decode().strip().split("=")[1])
+        worker = worker_of(proc)
         assert control.recv(64) == b"getstatus\0"; control.sendall(b"getstatus,idle\0")
         assert control.recv(64) == b"deep_start,1\0"; control.sendall(b"deep_start,1,1\0")
         with node.open("wb", buffering=0) as slave: slave.write(b"data")
         assert select.select([proc.stdout], [], [], 6)[0]
         time.sleep(0.6)
-        if scenario != "absent": assert said == ["AT+EINFO?", "AT+EINFO=10,174,0", "AT+EINFO=10,178,0"], said
+        if scenario != "absent": assert said == ["AT+EINFO?", "AT+EINFO=10,174,0", "AT+EINFO=10,178,0", "AT+EINFO=10,75,0"], said
         if scenario == "killed": os.kill(worker, signal.SIGKILL)
         else: proc.stdin.close()
         assert stop_peer.recv(64) == b"deep_pause\0"; stop_peer.sendall(b"deep_pause,1\0")
@@ -178,7 +183,7 @@ with tempfile.TemporaryDirectory() as tmp:
         else:
             at.join(10); assert not at.is_alive() and not faults, faults
             back = ["AT+EINFO=10,174,1"] + ([] if scenario == "refused" else ["AT+EINFO=10,178,1"]) + ["AT+EINFO=2"]
-            assert said[3:] == back, (scenario, said)
+            assert said[4:] == back, (scenario, said)
             assert ("refused=178" if scenario == "refused" else "lines=178:2,") in diagnostics, diagnostics
         assert node.lstat().st_ino == original
         for conn in (control, stop_peer, f1, f2, server): conn.close()

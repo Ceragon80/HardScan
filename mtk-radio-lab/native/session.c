@@ -380,14 +380,16 @@ static int capture(int master){
 }
 /* Optional argv[4]: numbers of EM messages, comma separated (#MSG_EM_ID_MAPPING of the modem's layout). A child asks the
    modem for them the way the engineering menu does, AT+EINFO=<flag|8>,<number>,0 on the AT socket NSG uses too, and takes
-   it back with ,1 when the pipe from the worker ends: at the normal end and also when the worker was killed. */
-#define EM_MAX 24
-static int emType[EM_MAX],emOn[EM_MAX],emCount;static unsigned emLines[EM_MAX];
+   it back with ,1 when the pipe from the worker ends: at the normal end and also when the worker was killed. A number with a
+   plus sign is a message the modem sends by itself: it is switched on and left so. */
+#define EM_MAX 40
+static int emType[EM_MAX],emOn[EM_MAX],emKeep[EM_MAX],emCount;static unsigned emLines[EM_MAX];
 static char atLine[4096];static size_t atFill;
 static void emParse(const char *s){
     while(*s&&emCount<EM_MAX){
         char *e;long v=strtol(s,&e,10);
         if(e==s||v<0||v>1029||(*e&&*e!=',')){emCount=0;return;}
+        emKeep[emCount]=*s=='+';
         emType[emCount++]=(int)v;s=*e?e+1:e;
     }
 }
@@ -441,7 +443,7 @@ static void emRequest(int quit){
         for(int i=0;i<10&&fd<0;i++){usleep(200000);fd=atOpen();}
     }
 #endif
-    char command[64],on[160],off[160];
+    char command[64],on[240],off[240];
     if(fd<0)fprintf(stderr,"em_request_error=socket:%d\n",errno);
     else if(atSend(fd,"AT+EINFO?",2000,&flag)!=1||flag<0)fprintf(stderr,"em_request_error=no_answer\n");
     else{
@@ -458,7 +460,7 @@ static void emRequest(int quit){
         if(came<0){close(fd);while(poll(&p,1,-1)<0&&errno==EINTR){}fd=atOpen();}
         int back=0,all=0;long long until=now()+4000;
         atFill=0;
-        for(int k=0;fd>=0&&k<emCount&&now()<until;k++)if(emOn[k]>0){
+        for(int k=0;fd>=0&&k<emCount&&now()<until;k++)if(emOn[k]>0&&!emKeep[k]){
             all++;snprintf(command,sizeof(command),"AT+EINFO=%d,%d,1",flag|8,emType[k]);if(atSend(fd,command,500,NULL)==1)back++;
         }
         if(fd>=0&&!(flag&8)){snprintf(command,sizeof(command),"AT+EINFO=%d",flag);atSend(fd,command,500,NULL);}

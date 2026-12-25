@@ -6,8 +6,8 @@ import java.util.Map;
 import java.util.TreeMap;
 
 /**
- * EM messages the modem sends only when asked with AT+EINFO (native/session.c). Nothing of them is on the screens yet: their
- * first frames go to the log as they came, so that the meaning of the fields can be checked against known values.
+ * EM messages the modem sends only when asked with AT+EINFO (native/session.c). Their first frames go to the log as they came,
+ * so that the meaning of the fields can be checked against known values. On the screens are the counters of HSPA: EmUmtsScan.
  */
 final class EmAsked {
     static final String PREF = "emRequest";
@@ -22,9 +22,17 @@ final class EmAsked {
     };
     private static final int HEAD = 28, MAX = 640, KEEP = 40;
 
+    /**
+     * What the modem sends by itself and the 2G and 3G pages live on: 16473, 16478, 16479, 16481, 16512, 16546, 16557, 16562, 16564,
+     * 16571, 16633. On the recording of 25.12.2026 with the request on, the cell frames of 3G were gone. They are asked for too
+     * and, being the modem's own, are not switched off at the end: the plus sign says so to session.c.
+     */
+    private static final int[] OWN = {0, 5, 6, 8, 51, 58, 950, 70, 75, 500, 201};
+
     static String argument() {
         StringBuilder b = new StringBuilder();
         for (Object[] m : LIST) b.append(b.length() == 0 ? "" : ",").append(m[1]);
+        for (int n : OWN) b.append(",+").append(n);
         return b.toString();
     }
 

@@ -10,10 +10,12 @@ import java.util.List;
  * recording of 24.12.2026 against NSG. SIM2 is the source module of SIM1 + 1, as in every other pair of modules; the
  * recording had 3G on SIM1 only.
  * 16571 cells on a dedicated channel (1 s), 16564 serving cell in the other states, 16562 RRC state, 16633 antennas.
+ * 16653 and 16654, counters of HSUPA and HSDPA (1 s), come only when asked: EmAsked. The rate of 16654 is that of Android
+ * in the same second on the recording of 25.12.2026.
  */
 final class EmUmtsScan {
-    private static final int DCH=16571,SERVING=16564,STATE=16562,ANTENNA=16633,NONE=RadioState.NONE;
-    private static final int[][] FRAMES={{DCH,2752},{SERVING,192},{STATE,72},{ANTENNA,96}};
+    private static final int DCH=16571,SERVING=16564,STATE=16562,ANTENNA=16633,UPLINK=16653,DOWNLINK=16654,NONE=RadioState.NONE;
+    private static final int[][] FRAMES={{DCH,2752},{SERVING,192},{STATE,72},{ANTENNA,96},{UPLINK,1308},{DOWNLINK,168}};
     static final long FRESH_MS=10000;
     private final byte[] frame=new byte[2752];
     private int pos,length;
@@ -33,7 +35,19 @@ final class EmUmtsScan {
     /** What the broadcast of the serving cell says; read outside the dedicated state and kept for the cell. */
     static final class Broadcast { int uarfcn,psc,qualMin,rxLevMin,ura=NONE,cpichDbm=NONE,interference=NONE;double srxlev,squal; }
     /** Two receive antennas, the transmit antenna first. */
-    static final class Antennas { long at;int dpcch,headroom;final int[] rscp=new int[2],rssi=new int[2]; }
+    static final class Antennas { long at;int dpcch,headroom,band=NONE,best=NONE,ecno=NONE,carrier=NONE;final int[] rscp=new int[2],rssi=new int[2]; }
+
+    /** Counters of the last second; a rate is of the MAC layer, bit/s. */
+    static final class Hspa implements Cloneable {
+        long dlAt,ulAt;int dl=-1,sent,fresh,ul=-1,blocks,ack,nack;
+        boolean down(long now) { return dlAt>0&&now>=dlAt&&now-dlAt<=3000; }
+        boolean up(long now) { return ulAt>0&&now>=ulAt&&now-ulAt<=3000; }
+        Hspa copy() { try { return (Hspa)clone(); } catch(CloneNotSupportedException e) { throw new AssertionError(e); } }
+        /** Share of the transmissions that were not a new block, %; -1 when too few to speak of it. */
+        int again() { return sent<20||fresh>sent?-1:Math.round(100f*(sent-fresh)/sent); }
+    }
+    private final Hspa[] hspa={new Hspa(),new Hspa()};
+    Hspa hspa(int slot) { return hspa[slot].copy(); }
 
     final Cell[] cell=new Cell[2];
     private final Broadcast[] broadcast=new Broadcast[2];
@@ -42,6 +56,15 @@ final class EmUmtsScan {
     private final long[] cellRow=new long[2],antennaRow=new long[2];
 
     Cell serving(int slot,long now) { Cell c=cell[slot];return c!=null&&now>=c.at&&now-c.at<=FRESH_MS?c:null; }
+    /** The frames of the cell may be missing while those of the antennas come: the best antenna gives the level of the channel the phone is on. */
+    Cell heard(int slot,int uarfcn,int psc,boolean dch,long now) {
+        Antennas a=antennas[slot];
+        if(a==null||a.best==NONE||now<a.at||now-a.at>FRESH_MS)return null;
+        Cell c=new Cell();
+        c.at=a.at;c.dch=dch;c.uarfcn=uarfcn;c.psc=psc;c.band=a.band;c.rscp=a.best;c.ecno=a.ecno;c.rssi=a.carrier;
+        Near q=new Near();q.uarfcn=uarfcn;q.psc=psc;q.rscp=c.rscp;q.ecno=c.ecno;q.active=true;c.cells.add(q);
+        return c;
+    }
     Broadcast broadcast(int slot) { Cell c=cell[slot];Broadcast b=broadcast[slot];return c!=null&&b!=null&&b.uarfcn==c.uarfcn&&b.psc==c.psc?b:null; }
     Antennas antennas(int slot,long now) { Antennas a=antennas[slot];return a!=null&&now>=a.at&&now-a.at<=3000?a:null; }
     /** Codes 0, 1 and 4 agree with the RRC messages; the two paging states have not been seen and get no name. */
@@ -67,12 +90,13 @@ final class EmUmtsScan {
         if(pos==60&&i32(56)!=u16(6)) { pos=0;return; }
         if(pos<32||pos!=length)return;
         pos=0;
-        int module=u16(8),id=i32(20),slot=module-(id==DCH?163:id==SERVING?167:id==STATE?173:370);
+        int module=u16(8),id=i32(20),slot=module-(id==DCH?163:id==SERVING?167:id==STATE?173:id==ANTENNA?370:186);
         if(slot!=0&&slot!=1)return; // 16562 of module 167 carries no RRC state.
         if(id==DCH)dedicated(slot,now);
         else if(id==SERVING)serving(slot);
         else if(id==STATE) { if(u8(60)==4)state[slot]=u8(61); }
-        else received(slot,now);
+        else if(id==ANTENNA)received(slot,now);
+        else counters(id,hspa[slot],now);
         if(id==SERVING&&cell[slot]!=null&&cell[slot].at==0) { cell[slot].at=now;row(slot,now); }
     }
     private void restart(int c) { pos=0;if(c==0x13)frame[pos++]=(byte)c; }
@@ -126,6 +150,18 @@ final class EmUmtsScan {
         if(lac!=NONE&&lac>0&&lac<0xfffe)c.lac=lac;
         c.rac=rac;
     }
+    private void counters(int id,Hspa h,long now) {
+        if(i32(60)!=1)return;
+        if(id==DOWNLINK) {
+            int bits=i32(64),sent=i32(84),fresh=i32(92);
+            if(bits<0||bits>84000000||sent<0||sent>4000||fresh<0||fresh>4000)return;
+            h.dlAt=now;h.dl=bits;h.sent=sent;h.fresh=fresh;
+        } else {
+            int bits=i32(76),blocks=i32(96),ack=i32(172),nack=i32(176);
+            if(bits<0||bits>23000000||blocks<0||blocks>4000||ack<0||ack>4000||nack<0||nack>4000)return;
+            h.ulAt=now;h.ul=bits;h.blocks=blocks;h.ack=ack;h.nack=nack;
+        }
+    }
     private void received(int slot,long now) {
         if(u8(60)!=1)return;
         Antennas a=new Antennas();
@@ -134,6 +170,7 @@ final class EmUmtsScan {
         if(a.rscp[0]>-20||a.rscp[0]<-140)return;
         if(a.rscp[1]>-20||a.rscp[1]<-140)a.rscp[1]=NONE;
         if(a.dpcch<-60||a.dpcch>33||a.headroom<-60||a.headroom>90)a.dpcch=a.headroom=NONE;
+        if(level(i16(64),i16(66))) { a.best=i16(64);a.ecno=i16(66);a.band=band(i16(62));int r=i16(68);if(r<-20&&r>-130)a.carrier=r; }
         antennas[slot]=a;
         if(now-antennaRow[slot]<1000&&now>=antennaRow[slot])return;
         antennaRow[slot]=now;

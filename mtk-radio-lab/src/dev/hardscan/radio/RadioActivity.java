@@ -784,7 +784,7 @@ public final class RadioActivity extends Activity {
                     +"Поток станет больше. Набор в модеме сохраняется до перезагрузки телефона.");
             }).show();
     }
-    /** Off by default: unlike everything else here it is a command to the modem, tried so far only on paper. */
+    /** Off by default: unlike everything else here it is a command to the modem. */
     private void askEm(android.content.SharedPreferences sp){
         if(sp.getBoolean(EmAsked.PREF,false)){
             sp.edit().putBoolean(EmAsked.PREF,false).apply();
@@ -792,10 +792,9 @@ public final class RadioActivity extends Activity {
             return;
         }
         new android.app.AlertDialog.Builder(this).setTitle("Запрос скрытых данных")
-            .setMessage("Часть данных модем отдаёт только по запросу: CQI и BLER в 3G, время кадра в 4G, джиттер VoLTE. "
+            .setMessage("Часть данных модем отдаёт только по запросу. Проверено: счётчики HSDPA и HSUPA в 3G. Остальные ответы пока только пишутся в журнал. "
                 +"В начале замера программа попросит их той же командой, что и инженерное меню MediaTek (AT+EINFO), а в конце отменит запрос.\n\n"
-                +"Это опыт: на вашем телефоне ещё не проверено. Если связь начнёт пропадать, выключите этот пункт и перезагрузите телефон.\n\n"
-                +"На экранах пока ничего не прибавится: ответы пишутся в журнал, чтобы проверить их смысл.")
+                +"Это опыт. Если связь начнёт пропадать или в 2G и 3G опустеют экраны, выключите этот пункт и перезагрузите телефон.")
             .setPositiveButton("Включить",(d,w)->{sp.edit().putBoolean(EmAsked.PREF,true).apply();state.setText("Запрос скрытых данных включён для следующих замеров");})
             .setNegativeButton("Отмена",null).show();
     }
