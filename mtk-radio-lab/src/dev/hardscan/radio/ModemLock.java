@@ -352,6 +352,8 @@ final class ModemLock {
     /** code: PCI or PSC, −1 when not told or for 2G. rank: 0 serving, 1 added carrier, 2 neighbour. */
     static final class Heard {
         final int network, channel, code, level; int rank;
+        /** When it was heard last, for recall(). */
+        long at;
         Heard(int network, int channel, int code, int level, int rank) { this.network = network; this.channel = channel; this.code = code; this.level = level; this.rank = rank; }
         String text() { return (rank == 0 ? "● " : "") + cellNow(network, channel, code, level) + (rank == 0 ? " · рабочая" : rank == 1 ? network == NR ? " · 5G в паре с 4G" : " · вторая несущая" : ""); }
         boolean same(Heard o) { return network == o.network && channel == o.channel && code == o.code; }
@@ -372,9 +374,33 @@ final class ModemLock {
         return out;
     }
 
+    private static final long REMEMBER = 600000;
+    /** In 3G and 2G the phone does not name the 4G and 5G cells it left: those of the last ten minutes stay for the choice, last. */
+    static List<Heard> recall(List<Heard> all, List<Heard> seen, long nowMs) {
+        boolean high = false;
+        for (Heard h : all) if (h.network == LTE || h.network == NR) {
+            high = true;
+            seen.removeIf(h::same);
+            Heard copy = new Heard(h.network, h.channel, h.code, h.level, 3);
+            copy.at = nowMs;
+            seen.add(copy);
+        }
+        seen.removeIf(h -> nowMs - h.at > REMEMBER);
+        if (high || all.isEmpty()) return all;
+        List<Heard> out = new ArrayList<>(all), old = new ArrayList<>(seen);
+        old.sort((a, b) -> b.level - a.level);
+        out.addAll(old);
+        return out;
+    }
+
     private static final int LOUDER = 6, FAINT = -115;
     /** Why the phone may not take this cell, null when nothing speaks against it. */
     static String doubt(List<Heard> all, State s, int network, int channel, int code) {
+        if (network == GSM) {
+            boolean any = false;
+            for (Heard h : all) if (h.network == GSM) { if (h.channel == channel) return null; any = true; }
+            return any && (s == null || !s.cell()) ? "Телефон сейчас не слышит частоту " + channel + " в 2G" : null;
+        }
         if (code < 0 || network != LTE && network != NR) return null;
         Heard own = null, loud = null;
         for (Heard h : all) {
@@ -382,7 +408,7 @@ final class ModemLock {
             if (h.code == code) own = h; else if (loud == null || h.level > loud.level) loud = h;
         }
         // Under a lock the phone hears only what it is let to.
-        if (own == null) return s != null && s.cell() || all.isEmpty() ? null : "Телефон сейчас не слышит PCI " + code + " на частоте " + channel;
+        if (own == null) return s != null && s.cell() || all.isEmpty() || all.get(0).network != network ? null : "Телефон сейчас не слышит PCI " + code + " на частоте " + channel;
         if (loud != null && loud.level - own.level >= LOUDER) return "На этой же частоте PCI " + loud.code + " сильнее на " + (loud.level - own.level) + " дБ (" + loud.level + " против " + own.level + " дБм) и глушит PCI " + code;
         return own.level <= FAINT ? "Сота слышна слабо: " + own.level + " дБм" : null;
     }

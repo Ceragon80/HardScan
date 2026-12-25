@@ -19,6 +19,8 @@ public final class ModemLockTest {
     public static final class Phone {
         boolean on = true; int fail, lag; String said = "";
         public boolean isRadioOnForSubscriberWithFeature(int sub, String who, String feature) { check(sub == 4 && who != null, "caller"); return on || lag-- > 0; }
+        boolean falls;
+        public boolean rebootModem(int slot) { check(slot == 0, "slot"); if (falls) on = false; return false; }
         public boolean setRadioForSubscriber(int sub, boolean v) {
             said += v ? "on " : "off ";
             if (v && fail-- > 0) throw new IllegalStateException("busy");
@@ -119,7 +121,22 @@ public final class ModemLockTest {
         check(ModemLock.lost(held, cells, "0,2", "0").equals("модем слышит заданную: PCI 77, -104 дБм · 4G: ищет сеть") && ModemLock.lost(held, new java.util.ArrayList<>(), "0,3", "15").equals("модем не называет заданную соту среди слышимых · 4G: сеть отказала · код последнего отказа 15")
             && ModemLock.lost(open, cells, null, null).isEmpty(), ModemLock.lost(held, cells, "0,2", "0"));
 
+        List<ModemLock.Heard> seen = new java.util.ArrayList<>(), low = java.util.Arrays.asList(new ModemLock.Heard(1, 10700, 9, -80, 0));
+        check(ModemLock.recall(cells, seen, 1000) == cells && seen.size() == 3, "4G is heard now");
+        List<ModemLock.Heard> back3 = ModemLock.recall(low, seen, 61000);
+        check(back3.size() == 4 && back3.get(1).code == 77 && back3.get(1).rank == 3 && back3.get(1).at == 1000, "left 4G for 3G");
+        check(ModemLock.recall(low, seen, 700000).size() == 1 && seen.isEmpty(), "too old");
+        List<ModemLock.Heard> gsm = java.util.Arrays.asList(new ModemLock.Heard(0, 77, -1, -70, 0));
+        check(ModemLock.doubt(gsm, open, ModemLock.GSM, 77, -1) == null && ModemLock.doubt(gsm, open, ModemLock.GSM, 12, -1).contains("не слышит частоту 12") && ModemLock.doubt(low, open, ModemLock.GSM, 12, -1) == null
+            && ModemLock.doubt(low, open, ModemLock.LTE, 1300, 5) == null, "2G and another network");
+
         Phone p = new Phone(); RadioTool.phone = p;
+        java.io.PrintStream tty = System.out; java.io.ByteArrayOutputStream told = new java.io.ByteArrayOutputStream();
+        System.setOut(new java.io.PrintStream(told));
+        p.falls = true; RadioTool.reboot(0, 4); p.on = true; p.falls = false; RadioTool.offTries = 160;
+        RadioTool.reboot(0, 4);
+        System.setOut(tty);
+        check(told.toString().trim().split("\\s+").length == 2 && told.toString().startsWith("result=true") && told.toString().trim().endsWith("result=false"), "the modem says no: " + told);
         RadioTool.restart(4);
         check(p.on && p.said.equals("off on "), "restarted " + p.said);
         java.io.PrintStream screen = System.out; java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();

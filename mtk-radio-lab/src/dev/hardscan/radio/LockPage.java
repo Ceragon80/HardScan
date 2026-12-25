@@ -288,7 +288,7 @@ final class LockPage {
         try { info = activity.getSystemService(SubscriptionManager.class).getActiveSubscriptionInfoForSimSlotIndex(sim); } catch (RuntimeException e) { info = null; }
         if (info == null) return "SIM не найдена";
         String out = ModemFilter.su("export CLASSPATH='" + activity.getPackageCodePath() + "'; exec app_process /system/bin " + RadioTool.class.getName() + " " + what + " "
-            + (what.equals("reboot") ? sim : info.getSubscriptionId()) + (text == null ? "" : " '" + text + "'"), 120, 8192); // Longer than a restart takes: cut short, it would leave the radio off.
+            + (what.equals("reboot") ? sim + " " + info.getSubscriptionId() : "" + info.getSubscriptionId()) + (text == null ? "" : " '" + text + "'"), 120, 8192); // Longer than a restart takes: cut short, it would leave the radio off.
         String last = "нет ответа";
         for (String l : out.split("\n")) if (l.startsWith("result=") || l.startsWith("channels=") || l.startsWith("error=")) last = l.trim();
         note("SIM" + (sim + 1) + " " + what + (text == null ? "" : " " + text) + ": " + last);
@@ -565,6 +565,8 @@ final class LockPage {
     /** By Android, and by the modem at the last exchange. */
     private List<ModemLock.Heard> told = new ArrayList<>(), asked = new ArrayList<>();
     private LinearLayout heardBox;
+    /** Of each SIM; outlives the page. */
+    private static final List<List<ModemLock.Heard>> SEEN = java.util.Arrays.asList(new ArrayList<>(), new ArrayList<>());
 
     /** Every four seconds while the page is open; only the list is drawn anew, what is being typed stays. */
     private void listen() {
@@ -576,7 +578,8 @@ final class LockPage {
     private List<ModemLock.Heard> hearing() {
         List<ModemLock.Heard> all = new ArrayList<>(told);
         all.addAll(asked);
-        return ModemLock.heard(RadioState.latest, slot, all, android.os.SystemClock.elapsedRealtime());
+        long time = android.os.SystemClock.elapsedRealtime();
+        return ModemLock.recall(ModemLock.heard(RadioState.latest, slot, all, time), SEEN.get(slot), time);
     }
     private void ask() {
         int sim = slot;
@@ -607,12 +610,17 @@ final class LockPage {
         t.setTextSize(12); t.setTextColor(RadioGraph.DIM);
         heardBox.addView(t);
         for (ModemLock.Heard h : all.subList(0, Math.min(24, all.size()))) {
-            TextView c = chip((h.locked(state) ? "Держим: " : "") + h.text(), h.locked(state), v -> choose(h));
+            TextView c = chip((h.locked(state) ? "Держим: " : "") + h.text() + (h.rank == 3 ? " · слышна " + ago(h.at) : ""), h.locked(state), v -> choose(h));
             c.setGravity(Gravity.CENTER_VERTICAL); c.setPadding((int) (10 * dp), 0, (int) (6 * dp), 0);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, (int) (40 * dp));
             lp.topMargin = (int) (5 * dp);
             heardBox.addView(c, lp);
         }
+    }
+
+    private static String ago(long at) {
+        long min = (android.os.SystemClock.elapsedRealtime() - at) / 60000;
+        return min < 1 ? "только что" : min + " мин назад";
     }
 
     private void choose(ModemLock.Heard h) {

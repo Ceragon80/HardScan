@@ -14,7 +14,7 @@ import java.util.concurrent.TimeUnit;
 
 /**
  * What Android itself can do with the radio and does not offer to an application: run as root by app_process, with the APK as
- * its class path. "restart SUB", "reboot SLOT", "channels SUB TEXT" (ModemLock.channels), "get SUB". See docs/modem-lock-279.md.
+ * its class path. "restart SUB", "reboot SLOT SUB", "channels SUB TEXT" (ModemLock.channels), "get SUB". See docs/modem-lock-279.md.
  */
 public final class RadioTool {
     private static final String CONSUMER = "com.android.internal.telephony.IBooleanConsumer";
@@ -28,7 +28,7 @@ public final class RadioTool {
             int id = Integer.parseInt(a[1]);
             switch (a[0]) {
                 case "restart": restart(id); break;
-                case "reboot": System.out.println("result=" + call("rebootModem", id)); break;
+                case "reboot": reboot(id, a.length > 2 ? Integer.parseInt(a[2]) : -1); break;
                 case "channels": set(id, a.length > 2 ? a[2] : ""); break;
                 case "get": System.out.println("channels=" + read(id)); break;
                 default: throw new IllegalArgumentException(a[0]);
@@ -66,6 +66,12 @@ public final class RadioTool {
     private static boolean await(int sub, boolean want, int tries) throws Exception {
         for (int i = 0; i < tries; i++) { if (on(sub) == want) return true; Thread.sleep(250); }
         return false;
+    }
+
+    /** The modem may say no and start anew all the same (seen on the phone of the owner): the radio going off tells the truth. */
+    static void reboot(int slot, int sub) throws Exception {
+        boolean was = sub >= 0 && on(sub), done = Boolean.TRUE.equals(call("rebootModem", slot));
+        System.out.println("result=" + (done || was && await(sub, false, 24)));
     }
 
     /** The radio of one SIM off and on. Whatever happens in between, it is asked to be on at the end. */
