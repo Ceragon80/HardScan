@@ -87,7 +87,7 @@ final class DriveReport {
     static final class Cell {
         int slot;String tech="",channel="",pci="",cell="",band="",site="",sector="",area="";
         long first=Long.MAX_VALUE;double seconds,metres,lat=Double.NaN,lon=Double.NaN;
-        double level,levelTime,worst=Double.NaN,weakTime,sinr,sinrTime,dl,dlTime,dlMost=Double.NaN,ulMost=Double.NaN;
+        double level,levelTime,worst=Double.NaN,weakTime,sinr,sinrTime,fiveTime,fiveLeg,fiveWorks,fiveIcon,dl,dlTime,dlMost=Double.NaN,ulMost=Double.NaN;
         final int[] faults=new int[FaultLog.KINDS.length];
         final Map<String,Count> procs=new LinkedHashMap<>();
         String name() { return !cell.isEmpty()?cell:channel.isEmpty()?"не определена":channel+"/"+(pci.isEmpty()?"?":pci); }
@@ -161,6 +161,7 @@ final class DriveReport {
         double l=p.v[DriveLog.LEVEL],q=p.v[DriveLog.SINR],d=p.v[DriveLog.DL],u=p.v[DriveLog.UL];
         if(!Double.isNaN(l)) { c.level+=l*t;c.levelTime+=t;if(l<FaultLog.weak(p.tech))c.weakTime+=t;c.worst=Double.isNaN(c.worst)?l:Math.min(c.worst,l); }
         if(!Double.isNaN(q)) { c.sinr+=q*t;c.sinrTime+=t; }
+        if(p.five>=0) { c.fiveTime+=t;if(p.five>=NrCheck.IDLE)c.fiveLeg+=t;if(p.five>=NrCheck.PART)c.fiveWorks+=t;if(p.five==NrCheck.ICON)c.fiveIcon+=t; }
         if(!Double.isNaN(d)) { c.dl+=d*t;c.dlTime+=t;c.dlMost=Double.isNaN(c.dlMost)?d:Math.max(c.dlMost,d); }
         if(!Double.isNaN(u))c.ulMost=Double.isNaN(c.ulMost)?u:Math.max(c.ulMost,u);
     }
@@ -241,15 +242,16 @@ final class DriveReport {
         List<Object[]> l=new ArrayList<>();
         l.add(new Object[]{"SIM","Стандарт","Сота","Площадка","Сектор","Диапазон","Канал","PCI / PSC / BSIC","TAC / LAC","Первый раз","Время, с","Путь, м","Уровень средний, дБм","Уровень мин., дБм","Слабый уровень, % времени",
             "SINR / C/I средний, дБ","DL средняя, Мбит/с","DL макс., Мбит/с","UL макс., Мбит/с","Сбоев всего","Обрывы","Сбои хэндовера","Отказы сети","Вызов / IMS","Хэндоверы успешные","Хэндоверы неудачные",
-            "Процедур","Успешных","Отказов","Без ответа","Успешных, %"});
+            "Процедур","Успешных","Отказов","Без ответа","Успешных, %","Сота 5G, % времени","5G несёт данные, % времени","Только значок 5G, % времени"});
         for(Cell c:cells) {
             int[] n=c.sum(),h=c.handovers();int all=n[0]+n[1]+n[2];
             l.add(new Object[]{c.slot+1,c.tech,c.name(),c.site,c.sector,c.band,value(c.channel),"2G".equals(c.tech)?c.pci:value(c.pci),value(c.area),date(c.first,"dd.MM.yyyy HH:mm:ss"),Math.round(c.seconds),Math.round(c.metres),
                 round(c.mean(),1),round(c.worst,1),round(c.weak(),1),round(c.meanSinr(),1),round(c.meanDl(),2),round(c.dlMost,2),round(c.ulMost,2),c.broken(),c.faults[0],c.faults[1],c.faults[2],c.faults[3],h[0],h[1],
-                all,n[0],n[1],n[2],percent(n[0],all)});
+                all,n[0],n[1],n[2],percent(n[0],all),five(c.fiveLeg,c),five(c.fiveWorks,c),five(c.fiveIcon,c)});
         }
         return l;
     }
+    private static Object five(double t,Cell c) { return c.fiveTime==0?"":(Object)round(100*t/c.fiveTime,1); }
     private List<Object[]> procRows() {
         List<Object[]> l=new ArrayList<>();
         l.add(new Object[]{"SIM","Стандарт","Сота","Площадка","Уровень","Процедура","Всего","Успешных","Отказов","Без ответа","Успешных, %","Среднее время, мс","Макс. время, мс","Последняя причина"});

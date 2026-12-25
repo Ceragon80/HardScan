@@ -52,7 +52,7 @@ final class L1CellScan {
     final IcdScan icd = new IcdScan(events);
     /** ICD records of their own type, present once the ICD+ commands are applied. */
     final IcdNative icdNative = new IcdNative(icd::nativeRecord);
-    { icdNative.events = events.lte; }
+    { icdNative.events = events.lte; icdNative.nr.events(events); }
     final GsmRrScan gsm = new GsmRrScan(events);
     final HostReply host = new HostReply();
     final GsmIdleScan gsmIdle = new GsmIdleScan(events);
@@ -60,6 +60,8 @@ final class L1CellScan {
     final DriveReport report = new DriveReport();
     final OtaScan ota = new OtaScan(events);
     { ota.gsmIdle = gsmIdle; gsm.calls = ota::gsmCall; gsmIdle.llc = ota.gsmAccess; }
+    final NrCheck nrCheck = new NrCheck(events);
+    { ota.nrCheck = nrCheck; }
     final RatTransitions rat = new RatTransitions(events);
     final SipScan sip = new SipScan(events);
     final EmNetScan emNet = new EmNetScan(icdNative);

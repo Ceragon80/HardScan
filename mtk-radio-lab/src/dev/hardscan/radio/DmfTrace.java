@@ -641,6 +641,7 @@ final class DmfTrace {
          cells.meas.flush(output, live ? "mtk.live" : "nsg");
          cells.icd.flush(output, live ? "mtk.live" : "nsg");
          cells.icdNative.flush(output, live ? "mtk.live" : "nsg");
+         cells.nrCheck.flush(output, live ? "mtk.live" : "nsg");
          cells.em.flush(output, live ? "mtk.live" : "nsg");
          cells.em.voice.flush(output, live ? "mtk.live" : "nsg");
          cells.emGsm.flush(output, live ? "mtk.live" : "nsg");

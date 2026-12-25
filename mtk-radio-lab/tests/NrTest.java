@@ -150,10 +150,11 @@ public final class NrTest {
         w.choose(1);same(w.set,GsmSwitch.LTE,"other SIM");w.choose(0);same(w.set,GsmSwitch.NR,"back");
         check(w.update(snap("2G","LTE"))&&w.set==GsmSwitch.GSM,"5G to 2G");check(w.update(snap("LTE","LTE"))&&w.set==GsmSwitch.LTE,"LTE again");
         RadioState.Snap nsa=snap("LTE","LTE");nsa.nr[0]=new RadioState.NrCell();nsa.nr[0].pci=321;
-        w.pages(GsmSwitch.NR);same(w.set,GsmSwitch.LTE,"no 5G leg");
-        check(!w.update(nsa)&&w.offers(GsmSwitch.NR)&&w.offers(GsmSwitch.LTE),"NSA offers both");
-        w.pages(GsmSwitch.NR);check(!w.update(nsa)&&w.set==GsmSwitch.NR,"5G pages by hand");
-        check(w.update(snap("LTE","LTE"))&&w.set==GsmSwitch.LTE,"the leg is gone");
+        w.pages(GsmSwitch.NSA);same(w.set,GsmSwitch.LTE,"no 5G leg");
+        nsa.nowMs=1000;check(w.update(nsa)&&w.set==GsmSwitch.NSA&&w.offers(GsmSwitch.LTE)&&!w.offers(GsmSwitch.NR),"NSA by itself, LTE stays in the panel");
+        w.pages(GsmSwitch.LTE);check(!w.update(nsa)&&w.set==GsmSwitch.LTE,"LTE pages by hand");w.pages(GsmSwitch.NSA);
+        RadioState.Snap gone=snap("LTE","LTE");gone.nowMs=5000;check(!w.update(gone)&&w.set==GsmSwitch.NSA,"a handover of the anchor");
+        gone.nowMs=11000;check(w.update(gone)&&w.set==GsmSwitch.LTE,"the leg is gone");
     }
 
     private static RadioState.Sim phone(boolean sa) {
@@ -190,22 +191,23 @@ public final class NrTest {
         }
         public void observation(String key,String value,float y) { check(UiScreenTrace.accepts(key,value),key+" = "+value);seen.put(key,value); }
     }
-    private static String paint(RadioState.Snap s,int page) { Paint p=new Paint();ExpertNr.draw(p,s,0,page,320,1,700);return p.all.toString(); }
+    private static String paint(RadioState.Snap s,int page) { Paint p=new Paint();ExpertNr.draw(p,s,null,0,s!=null&&s.sims[0].lte(),page,320,1,700);return p.all.toString(); }
 
     private static void pages() {
-        for(int i=0;i<ExpertNr.TITLES.length;i++) { paint(null,i);paint(snap("LTE","LTE"),i); }
+        for(int i=0;i<ExpertNr.TITLES.length;i++)paint(null,i);
+        for(int i=0;i<ExpertNr.NSA_TITLES.length;i++)paint(snap("LTE","LTE"),i);
         NrScan m=new NrScan();
         m.message(1310,hex(SIB1),0,0x38a,1);m.message(1303,hex(NSA),0,0x37e,2);m.message(1302,hex(REPORT),0,0x37e,3);
         m.message(803,hex("2e 05 01 c2 11 0006 01 0003 30 31 01 06 06 01f4 06 0064 29 05 01 0a000001 79 0006 01 20 41 01 01 09"),0,0x167,4);
         RadioState.Snap s=snap("NR","LTE");s.nowMs=5000;s.nrModem[0]=m.view(0);s.nr[0]=phone(true).nr;
         NrScan.Measured n=new NrScan.Measured();n.pci=322;n.arfcn=640000;n.rsrp=-99;s.nr[0].neighbours.add(n);
         for(int i=0;i<ExpertNr.TITLES.length;i++)check(paint(s,i).contains("-90 dBm|"),"header "+i);
-        String t=paint(s,1);check(t.contains("SA|")&&t.contains("3600.00 MHz")&&t.contains("322|")&&t.contains("A3|"),t);
-        t=paint(s,2);check(t.contains("100 MHz / 273 RB")&&t.contains("5 ms · DL 7+6 · UL 2+4")&&t.contains("TDD")&&t.contains("30 kHz")&&t.contains("012345678"),t);
-        t=paint(s,3);check(t.contains("500 Mbps / 100 Mbps")&&t.contains("10.0.0.1"),t);
-        t=paint(s,4);check(t.contains("Measurement Report")&&t.contains("5GSM|"),t);
-        s.nr[0].nci=77;t=paint(s,2);check(!t.contains("273 RB"),"settings of another cell");
-        s.nr[0]=phone(false).nr;t=paint(s,2);check(t.contains("638000")&&t.contains("18 dBm"),"NSA takes the added cell: "+t);
+        String t=paint(s,6);check(t.contains("SA|")&&t.contains("3600.00 MHz")&&t.contains("322|")&&t.contains("A3|"),t);
+        t=paint(s,8);check(t.contains("100 MHz / 273 RB")&&t.contains("5 ms · DL 7+6 · UL 2+4")&&t.contains("TDD")&&t.contains("30 kHz")&&t.contains("012345678"),t);
+        t=paint(s,2);check(t.contains("500 Mbps / 100 Mbps")&&t.contains("10.0.0.1"),t);
+        t=paint(s,9);check(t.contains("Measurement Report")&&t.contains("5GSM|"),t);
+        s.nr[0].nci=77;t=paint(s,8);check(!t.contains("273 RB"),"settings of another cell");
+        s.nr[0]=phone(false).nr;s.sims[0].tech="LTE";t=paint(s,10);check(t.contains("638000")&&t.contains("18 dBm"),"NSA takes the added cell: "+t);
     }
 
     /** The limit is for files only: a capture ran into it after 225 s. */

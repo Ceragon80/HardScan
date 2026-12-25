@@ -160,6 +160,7 @@ final class OtaScan {
     OtaScan(RadioEvents events) { this.events = events; nr.events(events); }
     /** Messages of 5G. */
     final NrScan nr = new NrScan();
+    NrCheck nrCheck;
     /** Per SIM and cell "EARFCN/PCI": what LTE→2G reselection needs, kept for the whole session. */
     static final class CellSi implements java.io.Serializable {
         private static final long serialVersionUID = 1L;
@@ -287,6 +288,7 @@ final class OtaScan {
                     if (si.rachConfig != null && expertRrcModule(module) && earfcn >= 0 && pci >= 0) {
                         c.rach = si.rachConfig; c.rachWallMs = System.currentTimeMillis();
                     }
+                    if (nrCheck != null && si.text[0] != null && RrcTree.shared != null) nrCheck.promise(slot, earfcn, pci, RrcTree.shared.text(type, java.util.Arrays.copyOfRange(r, d, d + n)));
                     if (si.servingPriority >= 0) { c.prio = si.servingPriority; c.threshLow = si.threshServingLowDb; }
                     if (si.geran.length() > 0) c.geran = si.geran.toString();
                     if (si.rsPowerDbm != Integer.MIN_VALUE) { c.rsPower = si.rsPowerDbm; c.p0Pusch = si.p0PuschDbm; c.alpha = si.alpha; }

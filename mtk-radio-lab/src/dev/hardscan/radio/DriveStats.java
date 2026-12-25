@@ -51,6 +51,8 @@ final class DriveStats {
         final Map<String,Series> level=new HashMap<>(),sinr=new HashMap<>(),quality=new HashMap<>();
         /** Only while something was carried: at least 0.1 Mbit/s. */
         final Series dl=new Series(),ul=new Series();
+        /** Seconds by the answer of NrCheck. */
+        final double[] five=new double[NrCheck.CODES];
         final Set<String> cells=new HashSet<>();
         int changes,returns;
         final int[] faults=new int[FaultLog.KINDS.length];
@@ -129,6 +131,7 @@ final class DriveStats {
             if(!p.operator.isEmpty())names.merge(p.operator,t,Double::sum);
             if(!Double.isNaN(p.v[DriveLog.LEVEL])) { s.known+=t;if(weak(p))s.weak+=t; }
             if(noisy(p))s.noisy+=t;
+            if(p.five>=0&&p.five<NrCheck.CODES)s.five[p.five]+=t;
             s.level.computeIfAbsent(p.tech,k->new Series()).add(p.v[DriveLog.LEVEL],t);
             s.sinr.computeIfAbsent(p.tech,k->new Series()).add(p.v[DriveLog.SINR],t);
             s.quality.computeIfAbsent(p.tech,k->new Series()).add(p.v[DriveLog.QUALITY],t);
@@ -294,6 +297,8 @@ final class DriveStats {
             int h=s.handovers+s.handoversLost;
             if(h>=5) { double ok=100.*s.handovers/h;note(ok>=98?0:ok>=95?2:3,n+f("удачных хэндоверов %.1f %% (%d из %d).",ok,s.handovers,h)); }
             if(s.returns>=3&&s.returns>=.15*s.changes)note(2,n+f("частые возвраты на прежнюю соту: %d из %d смен за 10 с и меньше. Проверить гистерезис и время срабатывания.",s.returns,s.changes));
+            String five=NrCheck.conclusion(s.five);
+            if(five!=null)note(NrCheck.weight(s.five),n+five);
             if(s.dl.time>=20)note(1,n+f("скорость DL при передаче: средняя %.1f, в 90 %% времени не ниже %.1f, наибольшая %.1f Мбит/с.",s.dl.mean(),s.dl.part(.1),s.dl.most()));
         }
         for(int i=0;i<Math.min(3,odd.size());i++)note(2,"SIM "+(odd.get(i).slot+1)+", сектор "+odd.get(i).sector+": "+odd.get(i).text+".");

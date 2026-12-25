@@ -210,6 +210,7 @@ final class IcdNative {
     private final StringBuilder pending = new StringBuilder();
     private final Known known;
     final IcdVoice voice = new IcdVoice();
+    final NrNative nr = new NrNative();
     long records;
 
     IcdNative(Known known) { this.known = known; }
@@ -262,6 +263,7 @@ final class IcdNative {
         if (code == 0x7704 && (rec[body] & 255) == 1 && n >= 13) { preemption(body + 1, u32(stamp) | (long) u16(stamp + 4) << 32, nowMs); return; }
         if (slot < 0 || n < (code == 0x7708 || code == 0x7602 ? 3 : 4)) return;
         long ms = u32(stamp) | (long) u16(stamp + 4) << 32;
+        if (NrNative.accepts(code)) { nr.record(code, slot, rec, body, n, nowMs); return; }
         int v = rec[body] & 255, b = body + 1, end = body + n;
         switch (code) {
             case 0x7588: case 0x7006: case 0x7581: case 0x7582: case 0x7100: known.icd(code, slot, rec, body, n, nowMs); break;
@@ -1026,6 +1028,7 @@ final class IcdNative {
     int prefix(int slot, int earfcn, int pci) { return earfcn >= 0 && pci >= 0 && prefixCell[slot] == (earfcn << 10 | pci) ? prefix[slot] : NONE; }
 
     void flush(Writer out, String prefix) throws IOException {
+        nr.flush(out, prefix);
         if (pending.length() == 0) return;
         out.write(pending.toString().replace("%SRC%", prefix));
         pending.setLength(0);

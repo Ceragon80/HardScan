@@ -59,7 +59,7 @@ final class RadioGraphView extends View implements GraphPainter {
     private final Runnable hold=this::explainPressed;
     private void explainPressed() {
         if(explain==null)return;
-        Help.Entry e=Help.at(expert<0||set==GsmSwitch.LTE?"4G":set==GsmSwitch.GSM?"2G":set==GsmSwitch.NR?"5G":"3G",words,pressX,pressY,density);
+        Help.Entry e=Help.at(expert<0||set==GsmSwitch.LTE?"4G":set==GsmSwitch.GSM?"2G":set==GsmSwitch.NR||set==GsmSwitch.NSA?"5G":"3G",words,pressX,pressY,density);
         if(e==null)return;
         pressed=null; // The release must not open the row as well.
         performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
@@ -116,7 +116,7 @@ final class RadioGraphView extends View implements GraphPainter {
     }
 
     private float page(float width,float screen) {
-        return expert>=0&&set==GsmSwitch.UMTS?ExpertUmts.draw(this,snap,slot,expert,width,density,screen):expert>=0&&set==GsmSwitch.NR?ExpertNr.draw(this,snap,slot,expert,width,density,screen):expert>=0&&set==GsmSwitch.GSM?ExpertGsm.draw(this,snap,slot,expert,width,density,screen):expert>=0?ExpertLte.draw(this,snap,overview,slot,expert,width,density,screen)
+        return expert>=0&&set==GsmSwitch.UMTS?ExpertUmts.draw(this,snap,slot,expert,width,density,screen):expert>=0&&(set==GsmSwitch.NR||set==GsmSwitch.NSA)?ExpertNr.draw(this,snap,overview,slot,set==GsmSwitch.NSA,expert,width,density,screen):expert>=0&&set==GsmSwitch.GSM?ExpertGsm.draw(this,snap,slot,expert,width,density,screen):expert>=0?ExpertLte.draw(this,snap,overview,slot,expert,width,density,screen)
             :RadioGraph.draw(this,snap,width,density,hint,slot,carriers,overview);
     }
 
@@ -188,7 +188,7 @@ final class RadioGraphView extends View implements GraphPainter {
     private void writeScreen(ScreenAudit audit) {
         try {
             RadioState.Sim sim=snap.sims[slot];
-            JSONObject meta=new JSONObject().put("sim",slot+1).put("pane",expert>=0?set==GsmSwitch.UMTS?"umts_"+ExpertUmts.KEYS[expert]:set==GsmSwitch.NR?"nr_"+ExpertNr.KEYS[expert]:set==GsmSwitch.GSM?"gsm_"+ExpertGsm.KEYS[expert]:"lte_"+ExpertLte.KEYS[expert]:carriers?"carriers":"overview")
+            JSONObject meta=new JSONObject().put("sim",slot+1).put("pane",expert>=0?set==GsmSwitch.UMTS?"umts_"+ExpertUmts.KEYS[expert]:set==GsmSwitch.NR?"nr_"+ExpertNr.KEYS[expert]:set==GsmSwitch.NSA?"nsa_"+ExpertNr.NSA_KEYS[expert]:set==GsmSwitch.GSM?"gsm_"+ExpertGsm.KEYS[expert]:"lte_"+ExpertLte.KEYS[expert]:carriers?"carriers":"overview")
                 .put("source",source).put("values",displayed);
             if(sim.earfcn>=0) meta.put("earfcn",sim.earfcn);
             if(sim.pci>=0) meta.put("pci",sim.pci);

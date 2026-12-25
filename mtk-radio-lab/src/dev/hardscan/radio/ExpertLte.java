@@ -80,7 +80,7 @@ final class ExpertLte {
             case 11: signaling(); break;
             case 12: events(events().events(slot)); break;
             case 13: volte(); break;
-            case 14: y=SignalFlow.draw(p,events().flow(slot),w,d,y); break;
+            case 14: y=flow(p,snap,slot,w,d,y); break;
             case 15: y=faults(p,snap,slot,w,d,y); break;
             default: throw new IllegalArgumentException("page");
         }
@@ -185,7 +185,7 @@ final class ExpertLte {
         return label.equals("RB")||label.startsWith("RB ")?"RB":label.equals("MCS")||label.startsWith("MCS ")?"MCS":"";
     }
     /** Length of the bar, −1 for no bar. Scales are read off the NSG recording of 22.12.2026. */
-    private static float meter(String label,String shown) {
+    static float meter(String label,String shown) {
         float v=leading(shown),f;
         if(Float.isNaN(v))return -1;
         switch(kind(label)) {
@@ -202,7 +202,7 @@ final class ExpertLte {
         return Math.max(0,Math.min(1,f));
     }
     /** Colour steps of NSG for the same readings. */
-    private static int level(String label,String shown) {
+    static int level(String label,String shown) {
         float v=leading(shown);
         switch(kind(label)) {
             case "RSRP": return v>=-95?GOOD:v>=-105?FAIR:v>=-115?WEAK:BAD;
@@ -913,6 +913,10 @@ final class ExpertLte {
         String android=a!=null&&a.lte()&&a.earfcn>=0&&a.earfcn==s.earfcn&&a.pci>=0&&a.pci==s.pci?
             timed(val(a.ta!=null?a.ta:a.lastTa),a.ta!=null?a.taAt:a.lastTaAt):NA;
         row("Timing Advance · Android",android);
+        cellTable();
+        otherNetworks();
+    }
+    private void cellTable() {
         title("LTE Cell Table");
         cellRow("","Band","EARFCN","PCI","RSRP","RSRQ","SINR",true);
         cellRow("P",band(),positive(s.earfcn),pci(s.pci),tenth(s.earfcn,s.pci,0,held("RSRP",s.rsrp,"")),tenth(s.earfcn,s.pci,1,held("RSRQ",s.rsrq,"")),held("SINR",s.sinr,""),false);
@@ -925,8 +929,31 @@ final class ExpertLte {
             if(bare&&fc<0)continue;
             cellRow("N",band(fc).replaceFirst("^B([0-9])$","B0$1"),positive(fc),pci(id),n==null?NA:tenth(fc,id,0,metric(n.level,"")),n==null?NA:tenth(fc,id,1,metric(n.quality,"")),n==null||Double.isNaN(n.sinr)?NA:String.format(Locale.ROOT,"%.1f",n.sinr),false);
         }
-        otherNetworks();
     }
+    /** For the pages of a 5G leg: the LTE cells, the matrix and the sessions of its anchor; they return the new y. */
+    static float anchorCells(GraphPainter p,RadioState.Snap snap,OverviewHistory history,int slot,float w,float d,float y) { ExpertLte e=new ExpertLte(p,snap,history,slot,w,d);e.y=y;e.cellTable();return e.y; }
+    static float anchorMatrix(GraphPainter p,RadioState.Snap snap,OverviewHistory history,int slot,float w,float d,float y) { ExpertLte e=new ExpertLte(p,snap,history,slot,w,d);e.y=y;e.matrix(false);return e.y; }
+    static float anchorSessions(GraphPainter p,RadioState.Snap snap,OverviewHistory history,int slot,float w,float d,float y) { ExpertLte e=new ExpertLte(p,snap,history,slot,w,d);e.y=y;e.sessions();return e.y; }
+    /** The anchor in the words of the matrix. */
+    static final class Anchor { String plmn,tac,cellId,band,cell,width,sinr,rsrp,bler,blerUl,mimo,rank,rb,mcs,cqi,mod,phy,mac,macUl,use64,use256,enb;double dl=-1,ul=-1;int layers=RadioState.NONE; }
+    static Anchor anchor(GraphPainter p,RadioState.Snap snap,OverviewHistory history,int slot,float w,float d) {
+        ExpertLte e=new ExpertLte(p,snap,history,slot,w,d);
+        Anchor a=new Anchor();
+        a.plmn=e.plmn().replace(" "," / ");a.tac=positive(e.tac());a.cellId=e.cellId();a.band=e.band();
+        a.cell=positive(e.s.earfcn)+" / "+positive(e.s.pci);a.width=e.bandWidth(e.s.earfcn,e.carrierBw(0)," / ");
+        a.sinr=e.held("SINR",e.s.sinr," dB");a.rsrp=e.held("RSRP",e.s.rsrp," dBm");a.bler=e.carrierBler(0);a.blerUl=e.held("BLER UL",e.s.blerUl," %");
+        a.mimo=e.antennas(0);a.rank=e.emRank(0);a.rb=e.carrierRb(0);
+        String mcs=e.dlMcs(mcsText(e.s.mcsDl));
+        a.mcs=NA.equals(mcs)&&e.icd(0)!=null&&e.icd(0).mcs[0]>=0?e.or(NA,mcsText(e.icd(0).mcs[0]),e.icd(0).dlAt):mcs;
+        IcdNative.Cc c=e.icd(0);
+        a.cqi=c==null||c.cqi0==RadioState.NONE?NA:e.recent(Integer.toString(c.cqi0),c.cqiAt);
+        a.mod=e.carrierMod(0,0);a.phy=e.carrierRate(0);a.mac=e.heldRate("DL",e.s.dlMbps);a.macUl=e.heldRate("UL",e.s.ulMbps);
+        a.use64=e.modShare(-1,false,LteTbs.QAM16+1);a.use256=e.modShare(-1,false,LteTbs.QAM16+2);
+        a.dl=e.s.dlMbps;a.ul=e.s.ulMbps;
+        int eci=e.eci();a.enb=eci>0?(eci>>8)+" / "+(eci&255):NA;
+        return a;
+    }
+    static List<LteSignal> anchorSignals(RadioState.Snap snap,int slot) { return snap==null||snap.expertEvents==null?java.util.Collections.emptyList():snap.expertEvents.signaling(slot); }
     /** The same reading with a tenth when the modem's quarter-dB list has this cell and agrees with it. */
     private String tenth(int channel,int phys,int field,String whole) {
         double[] v=s.levels==null?null:s.levels.get(channel*1000L+phys);
@@ -1331,7 +1358,10 @@ final class ExpertLte {
         return e.y;
     }
     static float faults(GraphPainter p,RadioState.Snap snap,int slot,float w,float d,float y) { return FaultLog.draw(p,snap==null?null:snap.faults.get(slot),w,d,y); }
-    static float flow(GraphPainter p,RadioState.Snap snap,int slot,float w,float d,float y) { return SignalFlow.draw(p,snap==null||snap.expertEvents==null?null:snap.expertEvents.flow(slot),w,d,y); }
+    static float flow(GraphPainter p,RadioState.Snap snap,int slot,float w,float d,float y) {
+        if(snap!=null)y=NrCheck.draw(p,snap.nrCheck[slot],w,d,y);
+        return SignalFlow.draw(p,snap==null||snap.expertEvents==null?null:snap.expertEvents.flow(slot),w,d,y);
+    }
     private void legendAt(String text,float at) { text(text,8*d,at,10,false,DIM,GraphPainter.LEFT,w-16*d); }
     private ExpertLteEvents events() { return snap==null||snap.expertEvents==null?ExpertLteEvents.EMPTY:snap.expertEvents; }
     private void rach() {

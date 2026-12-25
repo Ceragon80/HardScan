@@ -155,7 +155,7 @@ public final class RadioActivity extends Activity {
     private ScrollView graphScroll;
     private int radioPanel; // -2 overview, -1 carriers, 0..11 LTE expert
     private final int[] panels=new int[GsmSwitch.SETS]; // the last page of each set but LTE
-    private static final String[] PANEL_KEYS={"radioPanel","gsmPanel","nrPanel","umtsPanel"};
+    private static final String[] PANEL_KEYS={"radioPanel","gsmPanel","nr5gPanel","umtsPanel","nsaPanel"};
     private final GsmSwitch network=new GsmSwitch();
 
     /** Connect as soon as the capture that is being stopped has given the modem back. */
@@ -415,7 +415,7 @@ public final class RadioActivity extends Activity {
             connectTiles[i]=chip(on?"Автоматически":"Вручную");connectTiles[i].setOnClickListener(v->setAutomatic(on));
         }
         tiles(box,connectTiles,(int)(38*dp),gap);markConnect();
-        String[] networks={"Экран 4G","Экран 2G","Экран 5G","Экран 3G"};
+        String[] networks={"Экран 4G","Экран 2G","Экран 5G","Экран 3G","Экран 5G NSA"};
         pageBoxes=new LinearLayout[GsmSwitch.SETS];
         for(int k=0;k<pageTiles.length;k++) {
             final int set=k;

@@ -62,7 +62,7 @@ public final class AndroidOnlyTest {
         }
         RadioState.Snap five=snap(nr(),new RadioState.Sim());
         for(int page:ExpertNr.ANDROID) {
-            Page p=new Page();ExpertNr.draw(p,five,0,page,320,1,640);
+            Page p=new Page();ExpertNr.draw(p,five,null,0,false,page,320,1,640);
             check(!p.empty()&&p.texts.contains("640000"),"5G page "+page+" "+p.texts);
         }
         // An empty SIM, and the full grid as soon as the modem is wanted.

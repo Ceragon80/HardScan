@@ -245,6 +245,8 @@ final class DriveBook {
         return m;
     }
     private boolean has(int slot,int metric) {
+        // A map where 5G never was says nothing.
+        if(metric==DriveLog.FIVE) { for(DriveLog.Point q:points)if(q.slot==slot&&q.five>0)return true;return false; }
         for(DriveLog.Point q:points)if(q.slot==slot&&(DriveLog.named(metric)?!DriveLog.name(q,metric).isEmpty():!Double.isNaN(q.v[metric])))return true;
         return false;
     }
@@ -253,8 +255,8 @@ final class DriveBook {
         if(!s.pairs.isEmpty())all.add(new Object[]{"Кто лучше: "+s.sims[0].name()+" или "+s.sims[1].name(),map(DriveLog.BEST,MapDraw.BOTH)});
         MapDraw bad=map(DriveLog.TECH,MapDraw.BOTH);bad.showFaults=true;bad.zones=s.zones.subList(0,Math.min(s.zones.size(),ZONES));
         all.add(new Object[]{"Сбои и плохие участки (номера — из таблицы участков)",bad});
-        int[][] metrics={{DriveLog.LEVEL},{DriveLog.SINR},{DriveLog.DL},{DriveLog.BAND}};
-        String[] names={"Уровень сигнала","SINR / C/I","Скорость DL","Диапазон"};
+        int[][] metrics={{DriveLog.LEVEL},{DriveLog.SINR},{DriveLog.DL},{DriveLog.BAND},{DriveLog.FIVE}};
+        String[] names={"Уровень сигнала","SINR / C/I","Скорость DL","Диапазон","5G: настоящая или нет"};
         for(int i=0;i<names.length;i++) {
             if(all.size()%2==1&&has(0,metrics[i][0])&&has(1,metrics[i][0]))all.add(null); // The two SIMs stand on one page.
             for(DriveStats.Sim x:sims())if(has(x.slot,metrics[i][0]))all.add(new Object[]{names[i]+" · "+x.name(),map(metrics[i][0],x.slot)});

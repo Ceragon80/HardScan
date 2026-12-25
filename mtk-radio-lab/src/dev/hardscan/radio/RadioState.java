@@ -84,11 +84,29 @@ final class RadioState {
         final int[] ss = {NONE, NONE, NONE}, csi = {NONE, NONE, NONE};
         final List<NrScan.Measured> neighbours = new ArrayList<>();
         boolean known() { return arfcn != NONE || pci != NONE || ss[0] != NONE || nci >= 0; }
+        /** The cell the modem measures; its identity in the network from Android when that means the same cell. Null when no 5G cell serves. */
+        static NrCell of(NrNative.View v, NrCell phone) {
+            NrNative.Cc a = v.active ? v.primary() : null;
+            if (a == null) return null;
+            NrCell c = new NrCell();
+            c.sa = !v.nsa; c.arfcn = a.arfcn; c.pci = a.pci;
+            if (v.config != null) c.band = v.config.band;
+            c.ss[0] = a.rsrp[0]; c.ss[1] = a.rsrq; c.ss[2] = a.sinr[0];
+            c.csi[0] = a.csiRsrp; c.csi[2] = a.csiSinr;
+            c.neighbours.addAll(v.neighbours);
+            if (phone != null && phone.pci == c.pci && (phone.arfcn == c.arfcn || phone.arfcn == NONE)) {
+                c.tac = phone.tac; c.nci = phone.nci; c.networkCode = phone.networkCode;
+                if (c.band == NONE) c.band = phone.band;
+            }
+            return c;
+        }
     }
 
     static final class Sim {
         /** null without 5G. */
         NrCell nr;
+        /** Answer of NrCheck: does the 5G of the icon work. */
+        int five = NrCheck.UNKNOWN;
         int slot;
         boolean data, android;
         /** Measured RSRP and RSRQ with quarters of a dB, by EARFCN * 1000 + PCI; null without the modem. */
@@ -185,6 +203,22 @@ final class RadioState {
         final double[] umts = {Double.NaN,Double.NaN,Double.NaN,Double.NaN,Double.NaN};
         /** 5G chart: SS-RSRP, SS-RSRQ, SS-SINR. */
         final double[] nr = {Double.NaN,Double.NaN,Double.NaN};
+        /** 5G of the modem: CSI-RSRP, CSI-SINR, PUSCH power; 64QAM and 256QAM DL, 64QAM and 256QAM UL in %; Mbit/s: with LTE DL, UL, 5G alone DL, UL. */
+        final double[] leg = {Double.NaN,Double.NaN,Double.NaN,Double.NaN,Double.NaN,Double.NaN,Double.NaN,Double.NaN,Double.NaN,Double.NaN,Double.NaN};
+        /** Null when no 5G cell serves. */
+        static Point of(NrNative.View v,Sim lte,long now) {
+            NrNative.Cc c=v.active?v.primary():null;
+            if(c==null)return null;
+            Point p=new Point();
+            p.ms=now;
+            p.nr[0]=known(c.rsrp[0]);p.nr[1]=known(c.rsrq);p.nr[2]=known(c.sinr[0]);
+            p.leg[0]=known(c.csiRsrp);p.leg[1]=known(c.csiSinr);p.leg[2]=known(c.pusch);
+            for(int i=0;i<2;i++) { p.leg[3+i]=NrNative.share(c.dlShare,2+i);p.leg[5+i]=NrNative.share(c.ulShare,2+i); }
+            if(v.dl[0]>=0) { p.leg[9]=v.dl[0]/1e6;p.leg[7]=p.leg[9]+Math.max(0,lte.dlMbps); }
+            if(v.ul[0]>=0) { p.leg[10]=v.ul[0]/1e6;p.leg[8]=p.leg[10]+Math.max(0,lte.ulMbps); }
+            return p;
+        }
+        private static double known(int v) { return v==NONE?Double.NaN:v; }
         final int[] rf = {NONE,NONE,NONE,NONE,NONE,NONE,NONE,NONE,NONE}; // RSRP/S1, RSSI/S1, SINR/S1, PUSCH, RSRP Rx1−Rx0/S1
         /** Shares in %, NaN without data: 64QAM and 256QAM DL, 64QAM and 256QAM UL; [4] RB of the PCell. */
         final double[] load = {Double.NaN,Double.NaN,Double.NaN,Double.NaN,Double.NaN};
@@ -257,6 +291,9 @@ final class RadioState {
         final Sim[] androidReference = new Sim[2];
         final NrCell[] nr = new NrCell[2];
         final NrScan.View[] nrModem = new NrScan.View[2];
+        /** Levels, grants and rates of 5G from the modem; null without a modem. */
+        final NrNative.View[] nrNative = new NrNative.View[2];
+        final NrCheck.View[] nrCheck = new NrCheck.View[2];
         @SuppressWarnings("unchecked")
         final List<Point>[] nrHistory = new List[]{new ArrayList<Point>(), new ArrayList<Point>()};
         EmLteScan.Sample unassignedEmTa;
@@ -280,6 +317,7 @@ final class RadioState {
     @SuppressWarnings("unchecked")
     private static final List<Point>[] hist = new List[]{new ArrayList<Point>(), new ArrayList<Point>()};
     private static long lastPointMs = -1;
+    private static final NrCheck.View[] lastCheck = new NrCheck.View[2];
 
     private RadioState() {}
 
@@ -288,6 +326,9 @@ final class RadioState {
         clearUi();
         hist[0].clear();
         hist[1].clear();
+        nrModemHist[0].clear();
+        lastCheck[0] = lastCheck[1] = null;
+        nrModemHist[1].clear();
         lastPointMs = -1;
     }
 
@@ -379,7 +420,7 @@ final class RadioState {
         cells.em.fill(s,cells.icd);
         s.events = cells.events.recent(8);
         s.expertEvents = ExpertLteEvents.capture(cells,nowMs);
-        for (int slot = 0; slot < 2; slot++) s.nrModem[slot] = cells.ota.nr.view(slot);
+        for (int slot = 0; slot < 2; slot++) { s.nrModem[slot] = cells.ota.nr.view(slot); s.nrNative[slot] = cells.icdNative.nr.view(slot, nowMs); }
         boolean second = lastPointMs < 0 || nowMs - lastPointMs >= 1000 || nowMs < lastPointMs;
         for (int slot = 0; slot < 2; slot++) {
             List<Point> h = hist[slot];
@@ -397,6 +438,12 @@ final class RadioState {
                 while (h.size() > HISTORY) h.remove(0);
             }
             s.history[slot].addAll(h);
+            List<Point> five = nrModemHist[slot];
+            Point q = second ? Point.of(s.nrNative[slot], m, nowMs) : null;
+            if (q != null) { five.add(q); while (five.size() > HISTORY) five.remove(0); }
+            s.nrHistory[slot].addAll(five);
+            if (second || lastCheck[slot] == null) lastCheck[slot] = cells.nrCheck.second(slot, m, s.nrNative[slot], s.nrModem[slot], nowMs);
+            s.nrCheck[slot] = lastCheck[slot]; m.five = lastCheck[slot].code;
         }
         if (second) lastPointMs = nowMs;
         s.faults = cells.faults.update(s);
@@ -593,11 +640,20 @@ final class RadioState {
             Sim r = s.fromModem ? modem.sims[slot] : android == null ? null : android[slot];
             // The modem frames of a 5G cell are not decoded: a SIM in SA without a measured LTE cell is shown from Android.
             if (s.fromModem && android != null && android[slot] != null && android[slot].nr() && (r.empty() || r.lte() && r.rsrp == NONE)) r = android[slot];
-            if (s.fromModem) s.nrModem[slot] = modem.nrModem[slot];
-            nr(s, slot, android == null || android[slot] == null ? null : android[slot].nr);
+            Sim seen = android == null ? null : android[slot];
+            if (seen != null) NrCheck.icon(slot, seen.icon);
+            s.nrCheck[slot] = s.fromModem ? modem.nrCheck[slot] : NrCheck.phone(seen);
+            if (s.fromModem) { s.nrModem[slot] = modem.nrModem[slot]; s.nrNative[slot] = modem.nrNative[slot]; }
+            NrCell phone = android == null || android[slot] == null ? null : android[slot].nr;
+            NrNative.View five = s.nrNative[slot];
+            if (five != null && five.known && (five.active || phone == null || !phone.sa)) {
+                s.nr[slot] = NrCell.of(five, phone);
+                for (Point p : modem.nrHistory[slot]) if (p.ms <= nowMs) s.nrHistory[slot].add(p);
+            } else nr(s, slot, phone);
             if (r == null) r = new Sim();
             r.android = !s.fromModem;
             r.slot = slot;
+            r.five = s.nrCheck[slot] == null ? NrCheck.UNKNOWN : s.nrCheck[slot].code;
             r.data = slot == s.dataSlot;
             s.sims[slot] = r;
             if (android != null) s.androidReference[slot] = android[slot];
@@ -640,6 +696,8 @@ final class RadioState {
     @SuppressWarnings("unchecked")
     private static final List<Point>[] nrHist = new List[]{new ArrayList<Point>(), new ArrayList<Point>()};
     private static final int NR_GAP_MS = 900;
+    @SuppressWarnings("unchecked")
+    private static final List<Point>[] nrModemHist = new List[]{new ArrayList<Point>(), new ArrayList<Point>()};
 
     /** The 5G levels come from Android whatever the source of the other pages is, so their chart is kept apart. */
     private static void nr(Snap s, int slot, NrCell c) {

@@ -1,0 +1,92 @@
+package dev.hardscan.radio;
+
+import java.io.StringWriter;
+
+/** Native 5G records made up here (the cells are invented) and the answer whether 5G works. */
+public final class NrNativeTest {
+    private static void check(boolean ok,String message) { if(!ok)throw new AssertionError(message); }
+    private static void bits(byte[] b,int off,int n,long v) { for(int i=0;i<n;i++)if((v>>i&1)!=0)b[1+(off+i>>3)]|=1<<(off+i&7); }
+    private static byte[] body(int version,int size) { byte[] b=new byte[1+size/8];b[0]=(byte)version;return b; }
+    private static void give(NrNative x,int code,byte[] b,long now) { x.record(code,0,b,0,b.length,now); }
+
+    private static byte[] serving(int arfcn,int pci,int rsrp,int sinr,boolean second) {
+        byte[] b=body(5,88+256);
+        bits(b,0,10,pci);bits(b,18,1,second?1:0);bits(b,24,22,arfcn);bits(b,46,9,78);bits(b,56,5,1);
+        int o=88;bits(b,o+32,8,3);bits(b,o+40,1,1);bits(b,o+64,16,rsrp);bits(b,o+80,16,rsrp-2);bits(b,o+96,16,rsrp-9);bits(b,o+128,8,-11);bits(b,o+160,16,-70);bits(b,o+224,8,sinr);bits(b,o+232,8,sinr);bits(b,o+240,8,sinr-5);
+        return b;
+    }
+    private static byte[] rate(int version,int off,int n,int size,long bps) { byte[] b=body(version,size);bits(b,off,n,bps);return b; }
+
+    private static void records() throws Exception {
+        NrNative x=new NrNative();
+        check(!x.view(0,0).active&&!x.view(0,0).known,"nothing yet");
+        give(x,0x90aa,rate(2,56,40,120,5000000),900);
+        give(x,0x9001,serving(640000,77,-90,14,true),1000);
+        give(x,0x9080,rate(4,56,40,184,9000000),1100);give(x,0x90aa,rate(2,56,40,120,8000000),1100);give(x,0x90ab,rate(1,24,32,56,1000000),1100);
+        byte[] ta=body(3,56);bits(ta,20,2,2);bits(ta,24,32,48);give(x,0x9506,ta,1100);
+        byte[] phr=body(2,32);bits(phr,0,8,-3);give(x,0x9500,phr,1100);
+        byte[] other=body(2,32);bits(other,0,8,30);bits(other,24,2,1);give(x,0x9500,other,1100);
+        byte[] time=body(1,120);bits(time,24,32,250000);bits(time,56,32,600000);give(x,0x9512,time,1100);
+        byte[] link=body(2,32);bits(link,14,2,1);bits(link,24,5,7);give(x,0x9502,link,1100);
+        byte[] up=body(3,120+1216);bits(up,0,24,1);bits(up,24,32,1);bits(up,120+96,32,90);bits(up,120+288,32,10);give(x,0x90ae,up,1100);give(x,0x90ae,up,1200);
+        byte[] cut=body(3,120+1000);bits(cut,24,32,1);bits(cut,120+96,32,90);give(x,0x90ae,cut,1200);
+        byte[] down=body(1,56+1280);bits(down,0,8,1);bits(down,56+320,32,300);bits(down,56+192,32,2);give(x,0x90d6,down,1200);
+        NrNative.View v=x.view(0,1300);NrNative.Cc c=v.primary();
+        check(v.active&&v.nsa&&v.known&&c.arfcn==640000&&c.pci==77&&c.rsrp[0]==-90&&c.rsrp[2]==-99&&c.rsrq==-11&&c.sinr[0]==14&&c.beam==3,"serving cell");
+        check(v.dl[0]==9000000&&v.dl[1]==8000000&&v.ul[1]==1000000&&v.dl[2]==-1,"rates by layer");
+        check(v.ta==3&&Math.abs(v.metres-234.2)<.2,"timing advance "+v.metres);
+        check(v.phr==-3&&v.txTime==25&&v.rxTime==60&&v.t310==1&&v.outSync==7,"power headroom, time, link");
+        check(v.rlcUl[0]==180&&v.rlcUl[1]==20&&v.rlcUl[2]==2&&v.pdcpDl[0]==300&&v.pdcpDl[1]==2,"counters, a short record is left out");
+        check(!x.view(1,1300).known,"the other SIM");
+        // A version of the record that was never seen says nothing.
+        byte[] strange=serving(650000,5,-60,30,true);strange[0]=9;give(x,0x9001,strange,1400);check(x.view(0,1400).primary().pci==77,"unknown version");
+        byte[] off=body(5,16);bits(off,8,8,39);give(x,0x9602,off,1500);
+        v=x.view(0,1500);check(!v.active&&v.known&&v.ta==RadioState.NONE&&v.dl[1]==-1,"released at once");
+        give(x,0x9001,serving(640000,77,-90,14,true),2000);check(x.view(0,2000).active&&!x.view(0,2000+NrNative.FRESH+1).active,"old records are no cell");
+        StringWriter w=new StringWriter();x.flush(w,"mtk.live");String s=w.toString();
+        check(s.contains("\"source\":\"mtk.live.nr_cell\"")&&s.contains("nr_state")&&!s.toLowerCase().contains("rnti"),"log "+s);
+    }
+
+    private static NrNative.View leg(boolean active,boolean nsa,double dl,double ul) {
+        NrNative.View v=new NrNative.View();v.active=active;v.nsa=nsa;v.known=true;
+        if(active) { v.dl[0]=99000000;v.dl[1]=(long)(dl*1e6);v.ul[1]=(long)(ul*1e6); }
+        return v;
+    }
+    private static RadioState.Sim lte(double dl) { RadioState.Sim m=new RadioState.Sim();m.tech="LTE";m.earfcn=1300;m.pci=5;m.dlMbps=dl;m.ulMbps=0;return m; }
+    private long now;
+    private final RadioEvents events=new RadioEvents();
+    private final NrCheck truth=new NrCheck(events);
+    private NrCheck.View run(int seconds,double lte,NrNative.View v,boolean icon) { NrCheck.View o=null;for(int i=0;i<seconds;i++)o=truth.second(0,lte(lte),v,null,icon,now+=1000);return o; }
+    private void answers() throws Exception {
+        check(run(12,0,leg(false,true,0,0),false).code==NrCheck.NO,"no 5G");
+        check(truth.second(0,null,leg(false,true,0,0),null,true,now).code==NrCheck.UNKNOWN,"no SIM");
+        check(run(12,0,leg(false,true,0,0),true).code==NrCheck.ICON_IDLE,"icon, no load");
+        NrCheck.View o=run(12,30,leg(false,true,0,0),true);check(o.code==NrCheck.ICON&&o.shareDl==0,"icon only");
+        o=run(12,0,leg(true,true,0,0),true);check(o.code==NrCheck.IDLE&&Double.isNaN(o.shareDl),"padding of the MAC is no load");
+        check(run(12,30,leg(true,true,.3,0),true).code==NrCheck.VIA_LTE,"by LTE");
+        o=run(12,30,leg(true,true,10,1),true);check(o.code==NrCheck.PART&&Math.abs(o.shareDl-.25)<1e-9&&o.shareUl==1,"a part "+o.shareDl);
+        o=run(12,10,leg(true,true,90,1),true);check(o.code==NrCheck.MOST&&o.works()&&o.shareAll>.5&&o.with==48&&o.all==84,"most "+o.with+"/"+o.all);
+        // The leg leaves for a second at a handover of the anchor.
+        check(run(2,10,leg(false,true,0,0),true).code==NrCheck.MOST,"short gap");
+        check(run(12,0,leg(true,false,5,0),true).code==NrCheck.SA,"SA");
+        StringWriter w=new StringWriter();truth.flush(w,"nsg");
+        check(w.toString().split("\n").length==7&&w.toString().contains("\"source\":\"nsg.nr_check\""),"one row for a change "+w);
+        truth.promise(0,1300,5,"upperLayerIndication-r15: true");check(run(1,0,leg(true,true,0,0),false).promised==1,"SIB2");
+        truth.promise(0,1300,6,"upperLayerIndication-r15: true");check(run(1,0,leg(true,true,0,0),false).promised==-1,"of another cell");
+        RadioState.Sim phone=new RadioState.Sim();phone.tech="LTE";phone.icon="5G NSA";phone.networkCode="001 01";
+        check(NrCheck.phone(phone).code==NrCheck.UNKNOWN,"Android alone does not tell the way of the data");
+        phone.tech="NR";check(NrCheck.phone(phone).code==NrCheck.SA,"but SA it does");
+    }
+    private static void drive() {
+        double[] t=new double[NrCheck.CODES];t[NrCheck.NO]=100;check(NrCheck.conclusion(t)==null,"no 5G in the drive");
+        t[NrCheck.MOST]=60;t[NrCheck.VIA_LTE]=20;t[NrCheck.ICON]=20;
+        String s=NrCheck.conclusion(t);check(s.contains("была 40 %")&&s.contains("данные 60 %")&&s.contains("LTE — 10 %")&&NrCheck.weight(t)==1,s);
+        t=new double[NrCheck.CODES];t[NrCheck.IDLE]=50;check(NrCheck.conclusion(t).contains("нужна закачка")&&NrCheck.weight(t)==1,"no load, no judgement");
+        DriveLog.Point p=new DriveLog.Point();p.tech="LTE";p.five=NrCheck.MOST;
+        DriveLog.Point q=DriveLog.parse(DriveLog.line(p));check(q.five==NrCheck.MOST&&DriveLog.name(q,DriveLog.FIVE).equals("5G: основные данные"),"in the track");
+    }
+    public static void main(String[] args) throws Exception {
+        records();new NrNativeTest().answers();drive();
+        System.out.println("NrNativeTest OK");
+    }
+}

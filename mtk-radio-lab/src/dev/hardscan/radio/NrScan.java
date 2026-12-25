@@ -70,13 +70,13 @@ final class NrScan {
         String mcc,mnc,tdd,ssbPeriod,scs;
         long nci=-1,at;
         int tac=RadioState.NONE,pci=RadioState.NONE,ssb=RadioState.NONE,band=RadioState.NONE,rb=RadioState.NONE,rbUl=RadioState.NONE,
-            pointA=RadioState.NONE,offsetA=RadioState.NONE,power=RadioState.NONE,rxLevMin=RadioState.NONE,prach=RadioState.NONE;
+            pointA=RadioState.NONE,offsetA=RadioState.NONE,power=RadioState.NONE,crs=-1,rxLevMin=RadioState.NONE,prach=RadioState.NONE;
         double mhz() { return bandwidth(scs,rb); }
         double ulMhz() { return bandwidth(scs,rbUl); }
     }
 
     static final class Measured {
-        int pci=RadioState.NONE,arfcn=RadioState.NONE;
+        int pci=RadioState.NONE,arfcn=RadioState.NONE,beam=RadioState.NONE;
         double rsrp=Double.NaN,rsrq=Double.NaN,sinr=Double.NaN;
         boolean serving;
         String text() {
@@ -97,6 +97,8 @@ final class NrScan {
     /** What the pages show of one SIM; made anew for every snapshot. */
     static final class View {
         String rrc,registration,guti,barred,scsCommon;
+        /** Where the bearer of 5G sends the uplink, from Radio Bearer Config. */
+        String path;
         long rrcAt,barredAt;
         Cell sib,scg,target;
         List<Measured> report=Collections.emptyList();
@@ -125,7 +127,7 @@ final class NrScan {
     synchronized View view(int slot) {
         State s=sims[slot];
         View v=new View(),o=s.v;
-        v.rrc=o.rrc;v.rrcAt=o.rrcAt;v.registration=o.registration;v.guti=o.guti;v.barred=o.barred;v.barredAt=o.barredAt;v.scsCommon=o.scsCommon;
+        v.rrc=o.rrc;v.rrcAt=o.rrcAt;v.registration=o.registration;v.guti=o.guti;v.barred=o.barred;v.barredAt=o.barredAt;v.scsCommon=o.scsCommon;v.path=o.path;
         v.sib=o.sib;v.scg=o.scg;v.target=o.target;v.report=o.report;v.reportEvent=o.reportEvent;v.reportAt=o.reportAt;
         v.sessions=new ArrayList<>(s.sessions.values());v.signals=new ArrayList<>(s.signals);
         return v;
@@ -206,6 +208,15 @@ final class NrScan {
             m.detail=(inactive?"в INACTIVE":"в IDLE")+(to==null?"":" · перевод на "+to);m.event="NR_RRC_Release";
             m.add("to",inactive?"INACTIVE":"IDLE");m.add("redirect",to);
         } else if(n.equals("RRC Reconfiguration")) reconfiguration(root,s,m,now);
+        else if(n.equals("Radio Bearer Config")) {
+            Item two=root.at("moreThanOneRLC");
+            String group=two==null?null:two.text("primaryPath","cellGroup"),limit=two==null?null:two.text("ul-DataSplitThreshold");
+            if(group!=null) {
+                boolean five=group.equals("1");
+                v.path=(five?"5G":"LTE")+(limit!=null&&limit.matches("b[0-9]+")?"; от "+(Integer.parseInt(limit.substring(1))/1024.>=1?Math.round(Integer.parseInt(limit.substring(1))/1024.)+" КБ — оба":limit.substring(1)+" Б — оба"):"");
+                m.detail="UL: "+v.path;m.add("path",five?"SCG":"MCG");m.add("split",limit);
+            } else if(root.at("pdcp-Config")!=null)v.path=null;
+        }
         else if(n.equals("Measurement Report")) report(root,s,m,now);
         else if(n.equals("Mobility From NR Command")) {
             m.detail=root.text("targetRAT-Type");m.event="NR_Mobility_From_NR";m.add("target",m.detail);
@@ -344,6 +355,8 @@ final class NrScan {
         Cell leg=target(second),next=target(main);
         StringBuilder t=new StringBuilder();
         if(leg!=null) {
+            // The base station blanks 5G around the reference signals of an LTE cell only where both share the frequency.
+            leg.crs=root.at("lte-CRS-ToMatchAround")!=null||root.at("lte-CRS-PatternList1-r16")!=null?1:0;
             leg.at=now;s.v.scg=leg;settings(m,leg);m.add("group","SCG");
             t.append("PSCell ").append(cell(leg));m.event="NR_PSCell_Change";
         } else if(next!=null) {
