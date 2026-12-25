@@ -131,6 +131,7 @@ final class ExpertLteEvents {
             QosAsked.Told asked=own.detached?null:QosAsked.of(slot);
             QosAsked.fill(sessions[slot],asked);
             if(asked!=null)profile[slot][0]=QosAsked.better(profile[slot][0],asked.data);
+            QosAsked.ids(own,asked);
         }
     }
 

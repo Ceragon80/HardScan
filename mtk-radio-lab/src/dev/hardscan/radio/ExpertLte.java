@@ -1023,6 +1023,9 @@ final class ExpertLte {
     /** What the modem keeps of the networks; a row exists only with its frame. */
     private void networks() {
         EmNetScan.Net n=s.net;
+        QosAsked.Told asked=QosAsked.of(slot);
+        if((n==null||n.voice==null)&&asked!=null&&asked.voice!=null)row("VoLTE в сети",asked.voice?"поддерживается":"нет");
+        if((n==null||n.home==null)&&asked!=null&&asked.forbidden!=null)row("Запрещённые сети",asked.forbidden.isEmpty()?"нет":asked.forbidden+" · SIM");
         if(n!=null) {
             if(n.voice!=null)row("VoLTE в сети",n.voice?"поддерживается":"нет");
             if(n.emergency!=null)row("Экстренный вызов по LTE",n.emergency?"поддерживается":"нет");
@@ -1577,6 +1580,13 @@ final class ExpertLte {
             title("Session #"+(i+1));String[] b=i<a.length?a[i]:new String[0];
             grid(new String[]{"Context","QCI","BearerID","State"},new String[]{at(b,0),at(b,1),at(b,2),at(b,3)},null,42);
             pair("APN",at(b,4),"AMBR DL/UL",at(b,5));row("PDN IP",at(b,6));
+        }
+        QosAsked.Told asked=ids.detached?null:QosAsked.of(slot);
+        if(asked==null)return;
+        for(QosAsked.Bearer b:new QosAsked.Bearer[]{asked.data,asked.ims})if(b!=null) {
+            String who=b==asked.ims?" · IMS":" · данные";
+            if(!b.dns.isEmpty())row("DNS"+who,String.join(" · ",b.dns));
+            if(b.mtu>0)row("MTU"+who,b.mtu+" байт");
         }
     }
     private static String at(String[] a,int i) { return i<a.length?val(a[i]):NA; }

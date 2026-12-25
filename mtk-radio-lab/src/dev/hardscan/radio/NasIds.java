@@ -54,7 +54,7 @@ final class NasIds {
         int h=(r[d]&255)>>4;
         return d+(h>=1&&h<=4?6:0);
     }
-    private static Guti guti(byte[] r,int o,int len,int end) {
+    static Guti guti(byte[] r,int o,int len,int end) {
         if(len!=11||o+11>end||(r[o]&7)!=6)return null;
         Guti g=new Guti();
         int a=r[o+1]&255,b=r[o+2]&255,c=r[o+3]&255;

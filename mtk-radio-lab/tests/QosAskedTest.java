@@ -27,6 +27,33 @@ public final class QosAskedTest {
         String[][] fresh = {{"Default", "9", "5", "Active", "x", "7 / 7", "n/a"}};
         QosAsked.fill(fresh, t);
         check(fresh[0][1].equals("9") && fresh[0][5].equals("7 / 7"), "a row of this capture");
+        ModemLock.Reply tai = new ModemLock.Reply("AT+CRSM=176,28643,0,0,18"), bar = new ModemLock.Reply("AT+CRSM=176,28539,0,0,12");
+        tai.ok = bar.ok = true;
+        tai.lines.add("+CRSM: 144,0,\"0BF600F11012340A1122334400F110000100\"");
+        bar.lines.add("+CRSM: 144,0,\"00F11000F220FFFFFFFFFFFF\"");
+        ModemLock.Reply net = reply(true, "+CGCONTRDP: 0,5,\"net.example.mnc001.mcc001.gprs\",\"192.0.2.7.255.0.0.0\",\"192.0.2.8\",\"198.51.100.1\",\"198.51.100.2\",\"\",\"\",0,0,1400");
+        net.lines.add("+CGCONTRDP: 0,5,\"net.example\",\"32.1.13.184.0.0.0.0.0.0.0.0.0.0.0.9.255.255.255.255.255.255.255.255.0.0.0.0.0.0.0.0\",\"\",\"198.51.100.1\"");
+        net.lines.add("+CGCONTRDP: 1,6,\"ims\",\"\",\"\",\"\",\"\",\"203.0.113.4\",\"0.0.0.0\",1");
+        t = QosAsked.read(java.util.Arrays.asList(reply(true, "+CGEQOSRDP: 0,9,,,,,150000,50000"), reply(true, "+CGEQOSRDP: 1,5,,,,,64000,32000"), net, reply(true, "+CIREP: 1,1"), tai, bar));
+        check("net.example".equals(t.data.apn) && t.data.ebi == 5 && t.data.mtu == 1400 && t.data.dns.size() == 2 && t.data.ip.startsWith("192.0.2.7 · 2001:db8:"), "connection " + t.data.ip);
+        check(t.ims.pcscf.toString().equals("[203.0.113.4]") && t.ims.ip == null && t.voice, "IMS");
+        check(t.guti.group == 0x1234 && t.guti.code == 10 && t.guti.tmsi == 0x11223344L && t.forbidden.equals("001 01, 002 02"), "SIM " + t.forbidden);
+        OtaScan.Ids own = new OtaScan.Ids();
+        QosAsked.ids(own, t);
+        check(own.guti == t.guti && own.gutiDate.equals(" · SIM") && own.pdns.get(5).apn.equals("net.example") && own.ims.pcscf.size() == 1, "nothing known");
+        own = new OtaScan.Ids(); own.guti = new NasIds.Guti(); own.guti.code = 10; own.guti.tmsi = 0x11223344L;
+        QosAsked.ids(own, t);
+        check(own.guti.group == 0x1234 && own.gutiDate.isEmpty(), "the same number on the air");
+        own = new OtaScan.Ids(); own.guti = new NasIds.Guti(); own.guti.code = 11;
+        QosAsked.ids(own, t);
+        check(own.guti.code == 11, "another number on the air");
+        String[][] saved = {{"Default", "9", "7", "24.12", "x ↺ 24.12", "n/a", "n/a"}, {"n/a", "n/a", "n/a", "n/a", "n/a", "n/a", "n/a"}};
+        QosAsked.fill(saved, t);
+        check(saved[0][2].equals("5") && saved[0][3].equals("Active") && saved[0][4].equals("net.example") && saved[1][1].equals("5"), java.util.Arrays.deepToString(saved));
+        tai.lines.set(0, "+CRSM: 144,0,\"0BF600F11012340A1122334400F110000101\"");
+        bar.lines.set(0, "+CRSM: 106,130");
+        check(QosAsked.read(java.util.Arrays.asList(tai, bar, reply(true, "+CIREP: 1"))) == null, "not in use, no file");
+        for (String c : QosAsked.ASK) check(c.matches("AT\\+CGEQOSRDP=[0-7]|AT\\+CGCONTRDP|AT\\+CIREP\\?|AT\\+CRSM=176,\\d+,0,0,\\d+"), c);
         System.out.println("QosAskedTest OK");
     }
 }
