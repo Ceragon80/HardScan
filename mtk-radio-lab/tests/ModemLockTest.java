@@ -89,6 +89,20 @@ public final class ModemLockTest {
         check(ModemLock.allowed(held, ModemLock.LTE, 1300, 78) == null, "5G beside 4G is not told");
         check(ModemLock.cellNow(ModemLock.LTE, 3250, 20, -88).equals("4G B7 · EARFCN 3250 · PCI 20 · -88 дБм"), "now");
 
+        RadioState.Snap s = new RadioState.Snap(); s.nowMs = 5000;
+        RadioState.Sim m = s.sims[1]; m.tech = "LTE"; m.earfcn = 1300; m.pci = 77; m.rsrp = -90;
+        RadioState.Carrier scell = new RadioState.Carrier(); scell.active = true; scell.channel = 3250; scell.pci = 7; scell.rsrp = -99; m.carriers.add(scell);
+        for (String l : new String[]{"1300/78", "3250/7", "77", "1300/79"}) { RadioState.Neighbour n = new RadioState.Neighbour(); n.label = l; n.level = l.endsWith("79") ? -95 : -101; m.neighbours.add(n); }
+        s.nr[1] = new RadioState.NrCell(); s.nr[1].arfcn = 640000; s.nr[1].pci = 11; s.nr[1].ss[0] = -85;
+        List<ModemLock.Heard> phone = java.util.Arrays.asList(new ModemLock.Heard(2, 1300, 78, -100, 0), new ModemLock.Heard(1, 10700, 9, -80, 2), new ModemLock.Heard(0, 77, 12, -70, 2), new ModemLock.Heard(3, Integer.MAX_VALUE, 5, -80, 2));
+        StringBuilder t = new StringBuilder();
+        for (ModemLock.Heard h : ModemLock.heard(s, 1, phone, 6000)) t.append(h.text()).append('\n');
+        check(t.toString().equals("● 4G B3 · EARFCN 1300 · PCI 77 · -90 дБм · рабочая\n4G B7 · EARFCN 3250 · PCI 7 · -99 дБм · вторая несущая\n5G n78 · ARFCN 640000 · PCI 11 · -85 дБм · 5G в паре с 4G\n"
+            + "4G B3 · EARFCN 1300 · PCI 79 · -95 дБм\n4G B3 · EARFCN 1300 · PCI 78 · -101 дБм\n3G · UARFCN 10700 · PSC 9 · -80 дБм\n2G · ARFCN 77 · -70 дБм\n"), t.toString());
+        check(ModemLock.heard(s, 1, phone, 60000).size() == 3 && ModemLock.heard(s, 0, phone, 6000).size() == 3 && ModemLock.heard(null, 0, phone, 0).size() == 3, "old, of the other SIM, without the modem");
+        held.lock = new int[]{1, 7, 0, 1300, 77, 3};
+        check(ModemLock.heard(s, 1, phone, 6000).get(0).locked(held) && !ModemLock.heard(s, 1, phone, 6000).get(3).locked(held), "the held cell is marked");
+
         Phone p = new Phone(); RadioTool.phone = p;
         RadioTool.restart(4);
         check(p.on && p.said.equals("off on "), "restarted " + p.said);

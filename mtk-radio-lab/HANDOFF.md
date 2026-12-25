@@ -5,6 +5,10 @@
 Версия 1.99: [источники и поля LTE RACH](docs/lte-199-rach.md).
 Версия 1.98: [RB, PMI0 и раздельный RSRQ](docs/lte-198.md).
 
+## 2.94 · выбор соты для блокировки из списка
+
+- `ModemLock.heard` собирает соты SIM из `RadioState.latest` (не старше 10 с) и `requestCellInfoUpdate`; сота без номера частоты пропускается. `LockPage.listen` обновляет список раз в 4 с, не трогая поля ввода.
+
 ## 2.93 · фиксация доведена до действия
 
 - `RadioTool` — отдельный запуск от root через `app_process` (классы из APK): `restart SUB`, `reboot SLOT`, `channels SUB текст`, `get SUB`. Имя класса и метод `main` не переименовывать и не удалять при включении сжатия кода.

@@ -85,6 +85,7 @@ final class LockPage {
         draw();
         dialog.show();
         send();
+        listen();
     }
 
     // ---------- the exchange with the modem ----------
@@ -301,6 +302,13 @@ final class LockPage {
         if (state != null && network < state.fields()) picked.addAll(ModemLock.bandsOf(network, state.bands.get(network)));
     }
 
+    private void open(int net) {
+        network = net;
+        channelField = cellField = null; channel = cell = "";
+        java.util.Arrays.fill(manyFields, null); java.util.Arrays.fill(many, "");
+        pickNow(); draw();
+    }
+
     private void draw() {
         // What was typed outlives the redraw.
         if (channelField != null) channel = channelField.getText().toString().trim();
@@ -312,12 +320,18 @@ final class LockPage {
         TextView[] sims = new TextView[2];
         for (int i = 0; i < 2; i++) {
             int n = i;
-            sims[i] = chip("SIM " + (i + 1), slot == i, v -> { if (busy || slot == n) return; slot = n; state = null; now = ""; send(); });
+            sims[i] = chip("SIM " + (i + 1), slot == i, v -> { if (busy || slot == n) return; slot = n; state = null; now = ""; told = new ArrayList<>(); send(); });
         }
         row(2, sims);
         if (!said.isEmpty()) text(said, 14, HOT);
         if (!now.isEmpty()) text("Сейчас: " + now, 15, ON);
         if (state != null) text(state.text(), 14, RadioGraph.TEXT);
+
+        head("Соты, которые слышит SIM " + (slot + 1));
+        if (heardBox == null) { heardBox = new LinearLayout(activity); heardBox.setOrientation(LinearLayout.VERTICAL); }
+        box.addView(heardBox);
+        if (busy) for (int i = 0; i < heardBox.getChildCount(); i++) { heardBox.getChildAt(i).setEnabled(false); heardBox.getChildAt(i).setAlpha(.45f); }
+        else heard();
 
         head("Сеть");
         TextView[] rats = new TextView[ModemLock.RATS.length];
@@ -333,7 +347,7 @@ final class LockPage {
         TextView[] nets = new TextView[tabs];
         for (int i = 0; i < tabs; i++) {
             int n = i;
-            nets[i] = chip(ModemLock.NETWORK[i], network == i, v -> { if (network == n) return; network = n; channelField = cellField = null; channel = cell = ""; java.util.Arrays.fill(manyFields, null); java.util.Arrays.fill(many, ""); pickNow(); draw(); });
+            nets[i] = chip(ModemLock.NETWORK[i], network == i, v -> { if (network != n) open(n); });
         }
         row(tabs, nets);
         if (state != null && network < state.fields()) {
@@ -373,7 +387,7 @@ final class LockPage {
         EditText c = net == ModemLock.GSM ? null : field(net == ModemLock.UMTS ? "PSC (можно пусто)" : "PCI (можно пусто)", cell);
         channelField = f; cellField = c;
         row(2, f, c);
-        row(3, chip("Список сот", false, v -> cells(net)), chip("Заблокировать", false, v -> {
+        row(2, chip("Заблокировать", false, v -> {
             channel = f.getText().toString().trim();
             cell = c == null ? "" : c.getText().toString().trim();
             int ch = channel.isEmpty() || channel.length() > 7 ? -1 : Integer.parseInt(channel), code = cell.isEmpty() ? -1 : cell.length() > 4 ? 9999 : Integer.parseInt(cell);
@@ -408,32 +422,72 @@ final class LockPage {
         }), chip("Снять", false, v -> change("Снимаю частоты", now -> new ArrayList<>(), "")));
     }
 
-    /** Cells Android reports now, the serving one first. */
-    private void cells(int net) {
-        List<int[]> found = new ArrayList<>();
-        List<String> names = new ArrayList<>();
+    // ---------- the cells this SIM hears ----------
+    private final android.os.Handler clock = new android.os.Handler(android.os.Looper.getMainLooper());
+    private List<ModemLock.Heard> told = new ArrayList<>();
+    private LinearLayout heardBox;
+
+    /** Every four seconds while the page is open; only the list is drawn anew, what is being typed stays. */
+    private void listen() {
+        if (!dialog.isShowing()) return;
+        int sim = slot;
         try {
-            TelephonyManager tm = telephony(slot);
-            List<CellInfo> all = tm == null ? null : tm.getAllCellInfo();
-            if (all != null) for (int pass = 0; pass < 2; pass++) for (CellInfo i : all) {
-                if (i.isRegistered() != (pass == 0)) continue;
-                int[] id = identity(net, i);
-                if (id == null || id[0] < 0 || id[0] == CellInfo.UNAVAILABLE) continue;
-                if (id[1] == CellInfo.UNAVAILABLE) id[1] = -1;
-                boolean known = false;
-                for (int[] o : found) known |= o[0] == id[0] && o[1] == id[1];
-                if (known) continue;
-                found.add(id);
-                names.add((pass == 0 ? "● " : "") + id[0] + (net == ModemLock.GSM || id[1] < 0 ? "" : (net == ModemLock.UMTS ? " · PSC " : " · PCI ") + id[1]) + " · " + id[2] + " дБм");
-            }
-        } catch (RuntimeException e) { /* Without the permission the list is empty. */ }
-        if (found.isEmpty()) { said = "Android сейчас не показывает сот " + ModemLock.NETWORK[net]; draw(); return; }
-        new AlertDialog.Builder(activity).setTitle("Соты " + ModemLock.NETWORK[net] + " · ● рабочая").setItems(names.toArray(new String[0]), (d, w) -> {
-            channelField = cellField = null;
-            channel = String.valueOf(found.get(w)[0]);
-            cell = net == ModemLock.GSM || found.get(w)[1] < 0 ? "" : String.valueOf(found.get(w)[1]);
-            draw();
-        }).setNegativeButton("Отмена", null).show();
+            TelephonyManager tm = telephony(sim);
+            if (tm != null && !busy) tm.requestCellInfoUpdate(activity.getMainExecutor(), new TelephonyManager.CellInfoCallback() {
+                @Override public void onCellInfo(List<CellInfo> l) {
+                    if (slot != sim || !dialog.isShowing()) return;
+                    told = new ArrayList<>();
+                    for (CellInfo i : l) for (int net = 0; net < 4; net++) {
+                        int[] id = identity(net, i);
+                        if (id != null && id[0] != CellInfo.UNAVAILABLE) told.add(new ModemLock.Heard(net, id[0], id[1] == CellInfo.UNAVAILABLE ? -1 : id[1], id[2],
+                            i.isRegistered() ? 0 : i.getCellConnectionStatus() == CellInfo.CONNECTION_SECONDARY_SERVING ? 1 : 2));
+                    }
+                    heard();
+                }
+            });
+        } catch (RuntimeException e) { /* Without the permission there is only what the modem tells. */ }
+        heard();
+        clock.postDelayed(this::listen, 4000);
+    }
+
+    private void heard() {
+        if (heardBox == null || busy) return;
+        heardBox.removeAllViews();
+        List<ModemLock.Heard> all = ModemLock.heard(RadioState.latest, slot, told, System.currentTimeMillis());
+        TextView t = new TextView(activity);
+        t.setText(all.isEmpty() ? "Пока не слышно ни одной" : "Нажмите на соту, чтобы заблокировать"
+            + (prefs.getString("active" + slot, "").isEmpty() ? "" : ". При блокировке видно не всё: для полного списка снимите её"));
+        t.setTextSize(12); t.setTextColor(RadioGraph.DIM);
+        heardBox.addView(t);
+        for (ModemLock.Heard h : all.subList(0, Math.min(24, all.size()))) {
+            TextView c = chip((h.locked(state) ? "Держим: " : "") + h.text(), h.locked(state), v -> choose(h));
+            c.setGravity(Gravity.CENTER_VERTICAL); c.setPadding((int) (10 * dp), 0, (int) (6 * dp), 0);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, (int) (40 * dp));
+            lp.topMargin = (int) (5 * dp);
+            heardBox.addView(c, lp);
+        }
+    }
+
+    private void choose(ModemLock.Heard h) {
+        if (busy) return;
+        List<String> names = new ArrayList<>(); List<Runnable> acts = new ArrayList<>();
+        String net = ModemLock.NETWORK[h.network];
+        if (h.code >= 0) { names.add("Заблокировать эту соту"); acts.add(() -> change("Сота " + net, now -> one(ModemLock.cell(h.network, h.channel, h.code)), "")); }
+        names.add("Заблокировать частоту " + h.channel + ", любая сота"); acts.add(() -> change("Частота " + net, now -> one(ModemLock.cell(h.network, h.channel, -1)), ""));
+        if (h.network == ModemLock.LTE || h.network == ModemLock.NR) { names.add("Добавить в «Несколько частот»"); acts.add(() -> collect(h)); }
+        new AlertDialog.Builder(activity).setTitle("SIM " + (slot + 1) + " · " + ModemLock.cellNow(h.network, h.channel, h.code, h.level))
+            .setItems(names.toArray(new String[0]), (d, w) -> acts.get(w).run()).setNegativeButton("Отмена", null).show();
+    }
+
+    private void collect(ModemLock.Heard h) {
+        if (network != h.network) open(h.network); else draw(); // draw() keeps what is typed in the fields
+        String text = String.valueOf(h.channel);
+        int free = java.util.Arrays.asList(many).indexOf("");
+        if (java.util.Arrays.asList(many).contains(text)) said = "Частота " + text + " уже в списке";
+        else if (free < 0) said = "Все четыре места заняты";
+        else { many[free] = text; said = "Частота " + text + " добавлена: раздел «Несколько частот» ниже"; }
+        java.util.Arrays.fill(manyFields, null);
+        draw();
     }
 
     private static int[] identity(int net, CellInfo i) {

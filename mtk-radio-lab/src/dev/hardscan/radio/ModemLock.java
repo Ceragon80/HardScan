@@ -324,6 +324,61 @@ final class ModemLock {
         return null;
     }
 
+    // ---------- the cells one SIM hears now, for the choice ----------
+    /** code: PCI or PSC, −1 when not told or for 2G. rank: 0 serving, 1 added carrier, 2 neighbour. */
+    static final class Heard {
+        final int network, channel, code, level; int rank;
+        Heard(int network, int channel, int code, int level, int rank) { this.network = network; this.channel = channel; this.code = code; this.level = level; this.rank = rank; }
+        String text() { return (rank == 0 ? "● " : "") + cellNow(network, channel, code, level) + (rank == 0 ? " · рабочая" : rank == 1 ? network == NR ? " · 5G в паре с 4G" : " · вторая несущая" : ""); }
+        boolean same(Heard o) { return network == o.network && channel == o.channel && code == o.code; }
+        boolean locked(State s) { return s != null && Boolean.TRUE.equals(allowed(s, network, channel, code)); }
+    }
+
+    /** What the modem measures on this SIM and what Android tells of it, each cell once: the modem first, it is fresher. */
+    static List<Heard> heard(RadioState.Snap snap, int slot, List<Heard> android, long nowMs) {
+        List<Heard> out = new ArrayList<>();
+        if (snap != null && !snap.androidOnly && nowMs - snap.nowMs <= 10000) {
+            RadioState.Sim m = snap.sims[slot];
+            int net = m.lte() ? LTE : m.umts() ? UMTS : m.gsm() ? GSM : -1;
+            if (net == LTE) {
+                add(out, LTE, m.earfcn, m.pci, m.rsrp, 0);
+                for (RadioState.Carrier c : m.carriers) if (c.active && !c.primary) add(out, LTE, c.channel, c.pci, c.rsrp, 1);
+            } else if (net == UMTS && m.umts != null && m.umts.cell != null) {
+                EmUmtsScan.Cell c = m.umts.cell;
+                add(out, UMTS, c.uarfcn, c.psc, round(c.rscp), 0);
+                for (EmUmtsScan.Near n : c.cells) add(out, UMTS, n.uarfcn, n.psc, round(n.rscp), 2);
+            } else if (net == GSM && m.gsm != null && m.gsm.bcch >= 0) {
+                add(out, GSM, m.gsm.bcch, -1, round(m.gsm.rxlev), 0);
+                for (EmGsmScan.Cell c : m.gsm.cells) add(out, GSM, c.arfcn, -1, round(c.dbm), 2);
+            }
+            if (net == LTE || net == GSM) for (RadioState.Neighbour n : m.neighbours) {
+                Matcher id = Pattern.compile("(\\d{1,7})/(\\d{1,4})").matcher(n.label == null ? "" : n.label);
+                if (id.matches()) add(out, net, Integer.parseInt(id.group(1)), net == GSM ? -1 : Integer.parseInt(id.group(2)), n.level, 2);
+            }
+            RadioState.NrCell five = snap.nr[slot];
+            if (five != null) {
+                add(out, NR, five.arfcn, five.pci, five.ss[0], five.sa ? 0 : 1);
+                for (NrScan.Measured n : five.neighbours) add(out, NR, n.arfcn, n.pci, round(n.rsrp), 2);
+            }
+        }
+        for (Heard h : android) add(out, h.network, h.channel, h.code, h.level, h.rank);
+        // One cell serves: when the modem and Android disagree for a moment, the modem's is kept.
+        boolean first = true;
+        for (Heard h : out) if (h.rank == 0) { if (!first) h.rank = 2; first = false; }
+        out.sort((a, b) -> a.rank != b.rank ? a.rank - b.rank : a.network != b.network ? order(a.network) - order(b.network) : b.level - a.level);
+        return out;
+    }
+    private static int order(int network) { return network == LTE ? 0 : network == NR ? 1 : network == UMTS ? 2 : 3; }
+    private static int round(double v) { return Double.isNaN(v) ? RadioState.NONE : (int) Math.round(v); }
+    /** A cell without its channel cannot be locked and is left out. */
+    private static void add(List<Heard> out, int network, int channel, int code, int level, int rank) {
+        if (channel <= 0 && network != GSM || wrong(network, channel, -1) != null) return;
+        if (code < 0 || wrong(network, channel, code) != null) code = -1;
+        Heard h = new Heard(network, channel, network == GSM ? -1 : code, level < 0 && level > -200 ? level : RadioState.NONE, rank);
+        for (Heard o : out) if (o.same(h)) return;
+        out.add(h);
+    }
+
     static String cellNow(int network, int channel, int code, int level) {
         int band = network == LTE ? lteBand(channel) : network == NR ? nrBand(channel) : -1;
         return NETWORK[network] + (band < 0 ? "" : " " + name(network, band)) + " · " + (network == LTE ? "EARFCN " : network == UMTS ? "UARFCN " : "ARFCN ") + channel
