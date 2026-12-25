@@ -46,6 +46,8 @@ final class LockPage {
     private ModemLock.State state;
     private final Set<Integer> picked = new TreeSet<>();
     private String channel = "", cell = "", said = "", now = "";
+    /** The network the phone is on, −1 when not known. */
+    private int at = -1;
     private final String[] many = {"", "", "", ""};
     private final EditText[] manyFields = new EditText[4];
     private boolean busy;
@@ -111,11 +113,12 @@ final class LockPage {
             String result;
             ModemLock.State s = null;
             String cellText = null;
+            int place = -1;
             try {
                 if (operator == null) throw new java.io.IOException("SIM " + (sim + 1) + " не найдена или нет разрешения «Телефон»");
                 s = read(sim, operator);
                 if (s.error != null) throw new java.io.IOException(s.error);
-                if (plan == null) { result = ""; cellText = where(serving(sim, false)); }
+                if (plan == null) { result = ""; int[] on = serving(sim, false); cellText = where(on); place = on == null ? -1 : on[0]; }
                 else {
                     String key = "before" + sim;
                     boolean free = FREE_ALL.equals(what);
@@ -164,8 +167,17 @@ final class LockPage {
                     int[] on = null;
                     if (restart || reboot) { tell("Жду сеть…"); on = serving(sim, true); }
                     else { Thread.sleep(700); on = serving(sim, false); }
-                    cellText = where(on);
                     s = read(sim, operator);
+                    if (!restart && !reboot && s.error == null && on != null && ModemLock.outside(s, on[0], on[1])) {
+                        tell("Телефон ещё на старом диапазоне: перезапускаю радио SIM " + (sim + 1) + "…");
+                        tool("restart", sim, null);
+                        on = serving(sim, true);
+                        s = read(sim, operator);
+                    }
+                    cellText = where(on);
+                    place = on == null ? -1 : on[0];
+                    if (s.error == null && on != null && ModemLock.outside(s, on[0], on[1])) b.append(b.length() == 0 ? "" : "\n").append("Внимание: телефон остался вне разрешённого, блокировка не действует");
+                    if (s.error == null && on == null && !free) b.append(b.length() == 0 ? "" : "\n").append("Сети пока нет: возможно, здесь её не слышно в заданных пределах");
                     // The channel of commands opens some seconds after the modem has started.
                     for (int i = 0; reboot && s.error != null && i < 5; i++) { Thread.sleep(4000); s = read(sim, operator); }
                     boolean open = free && !refused && s.error == null;
@@ -177,7 +189,7 @@ final class LockPage {
                     }
                     if (s.error == null && !free && (s.cell() || s.channels != null && !s.channels.isEmpty())) {
                         Boolean there = on == null ? null : ModemLock.allowed(s, on[0], on[1], on[2]);
-                        if (on == null || there != null) b.append(b.length() == 0 ? "" : "\n").append(on == null ? "Сети пока нет: возможно, здесь этой частоты или соты не слышно" : there ? "Проверено: телефон на заданной частоте или соте" : "Внимание: телефон на другой соте, блокировка не действует");
+                        if (there != null) b.append(b.length() == 0 ? "" : "\n").append(there ? "Проверено: телефон на заданной частоте или соте" : "Внимание: телефон на другой соте, блокировка не действует");
                     }
                     if (open) prefs.edit().remove(key).apply();
                     result = b.toString();
@@ -186,11 +198,12 @@ final class LockPage {
             } catch (Exception e) { result = e.getMessage() == null ? e.toString() : e.getMessage(); }
             ModemLock.State last = s;
             String text = result, cellLine = cellText;
+            int placed = place;
             activity.runOnUiThread(() -> {
                 busy = false;
                 if (last != null && last.error == null) state = last; else if (last != null && state == null) state = last;
                 said = text;
-                if (cellLine != null) now = cellLine;
+                if (cellLine != null) { now = cellLine; at = placed; }
                 pickNow();
                 if (dialog.isShowing()) draw();
             });
@@ -302,6 +315,21 @@ final class LockPage {
             .setNegativeButton("Отмена", null).show();
     }
 
+    private static List<String[]> with(String rat, String... forms) { List<String[]> l = one(forms); if (rat != null) l.add(new String[]{rat}); return l; }
+
+    /** A lock of a network the phone is not on changes nothing one could see: offers to move there with the same tap. */
+    private void on(int net, java.util.function.Consumer<String> go) {
+        if (busy) return;
+        boolean closed = Boolean.FALSE.equals(ModemLock.lets(state, net)), five = net == ModemLock.NR;
+        if (!closed && (at < 0 || at == net || five)) { go.accept(null); return; }
+        String name = five ? "4G+5G" : ModemLock.NETWORK[net];
+        new AlertDialog.Builder(activity).setTitle("Телефон сейчас не в " + ModemLock.NETWORK[net])
+            .setMessage(closed ? "В разделе «Сеть» разрешено: " + ModemLock.ratText(state.rat[0]) + ". Блокировка " + ModemLock.NETWORK[net] + " не подействует, пока эта сеть закрыта."
+                : "Телефон в " + ModemLock.NETWORK[at] + " и может там остаться: блокировка " + ModemLock.NETWORK[net] + " действует только внутри своей сети.")
+            .setPositiveButton("Перейти в " + name, (d, w) -> go.accept(ModemLock.only(net)))
+            .setNeutralButton("Только записать", (d, w) -> go.accept(null)).setNegativeButton("Отмена", null).show();
+    }
+
     private static List<String[]> one(String... forms) { List<String[]> l = new ArrayList<>(); l.add(forms); return l; }
 
     // ---------- the screen ----------
@@ -328,7 +356,7 @@ final class LockPage {
         TextView[] sims = new TextView[2];
         for (int i = 0; i < 2; i++) {
             int n = i;
-            sims[i] = chip("SIM " + (i + 1), slot == i, v -> { if (busy || slot == n) return; slot = n; state = null; now = ""; told = new ArrayList<>(); send(); });
+            sims[i] = chip("SIM " + (i + 1), slot == i, v -> { if (busy || slot == n) return; slot = n; state = null; now = ""; at = -1; told = new ArrayList<>(); send(); });
         }
         row(2, sims);
         if (!said.isEmpty()) text(said, 14, HOT);
@@ -368,10 +396,13 @@ final class LockPage {
                 chip("Применить", false, v -> {
                     if (picked.isEmpty()) { said = "Выберите хотя бы один диапазон. Чтобы убрать сеть целиком, используйте раздел «Сеть»"; draw(); return; }
                     Set<Integer> wanted = new TreeSet<>(picked);
-                    change("Диапазоны " + ModemLock.NETWORK[field], now -> {
+                    if (wanted.containsAll(all) && picked.equals(ModemLock.bandsOf(field, state.bands.get(field)))) {
+                        said = "Открыты все диапазоны " + ModemLock.NETWORK[field] + ": это не блокировка. Оставьте отмеченными только нужные"; draw(); return;
+                    }
+                    on(field, rat -> change("Диапазоны " + ModemLock.NETWORK[field], now -> {
                         if (now.bands == null || field >= now.bands.size()) throw new IllegalStateException("Модем не сообщил текущие диапазоны: команда не отправлена");
-                        List<String[]> l = new ArrayList<>(); l.add(ModemLock.bands(now.bands, field, wanted)); return l;
-                    });
+                        return with(rat, ModemLock.bands(now.bands, field, wanted));
+                    }));
                 }));
         }
         if (network != ModemLock.NSA) cellLock();
@@ -401,7 +432,7 @@ final class LockPage {
             int ch = channel.isEmpty() || channel.length() > 7 ? -1 : Integer.parseInt(channel), code = cell.isEmpty() ? -1 : cell.length() > 4 ? 9999 : Integer.parseInt(cell);
             String wrong = ModemLock.wrong(net, ch, code);
             if (wrong != null) { said = wrong; draw(); return; }
-            change("Частота и сота " + ModemLock.NETWORK[net], now -> one(ModemLock.cell(net, ch, code)), "");
+            on(net, rat -> change("Частота и сота " + ModemLock.NETWORK[net], now -> with(rat, ModemLock.cell(net, ch, code)), ""));
         }), chip("Снять", false, v -> change("Снимаю частоту и соту", now -> one(ModemLock.FREE_CELL))));
     }
 
@@ -426,7 +457,11 @@ final class LockPage {
             String text = ModemLock.channels(net, l);
             if (text == null) { said = "Диапазон одной из частот неизвестен: проверьте номер"; draw(); return; }
             // One lock at a time: a cell held by the modem would win over the channels.
-            change("Частоты " + ModemLock.NETWORK[net], now -> now.cell() ? one(ModemLock.FREE_CELL) : new ArrayList<>(), text);
+            on(net, rat -> change("Частоты " + ModemLock.NETWORK[net], now -> {
+                List<String[]> c = now.cell() ? one(ModemLock.FREE_CELL) : new ArrayList<>();
+                if (rat != null) c.add(new String[]{rat});
+                return c;
+            }, text));
         }), chip("Снять", false, v -> change("Снимаю частоты", now -> new ArrayList<>(), "")));
     }
 
@@ -480,8 +515,8 @@ final class LockPage {
         if (busy) return;
         List<String> names = new ArrayList<>(); List<Runnable> acts = new ArrayList<>();
         String net = ModemLock.NETWORK[h.network];
-        if (h.code >= 0) { names.add("Заблокировать эту соту"); acts.add(() -> change("Сота " + net, now -> one(ModemLock.cell(h.network, h.channel, h.code)), "")); }
-        names.add("Заблокировать частоту " + h.channel + ", любая сота"); acts.add(() -> change("Частота " + net, now -> one(ModemLock.cell(h.network, h.channel, -1)), ""));
+        if (h.code >= 0) { names.add("Заблокировать эту соту"); acts.add(() -> on(h.network, rat -> change("Сота " + net, now -> with(rat, ModemLock.cell(h.network, h.channel, h.code)), ""))); }
+        names.add("Заблокировать частоту " + h.channel + ", любая сота"); acts.add(() -> on(h.network, rat -> change("Частота " + net, now -> with(rat, ModemLock.cell(h.network, h.channel, -1)), "")));
         if (h.network == ModemLock.LTE || h.network == ModemLock.NR) { names.add("Добавить в «Несколько частот»"); acts.add(() -> collect(h)); }
         new AlertDialog.Builder(activity).setTitle("SIM " + (slot + 1) + " · " + ModemLock.cellNow(h.network, h.channel, h.code, h.level))
             .setItems(names.toArray(new String[0]), (d, w) -> acts.get(w).run()).setNegativeButton("Отмена", null).show();

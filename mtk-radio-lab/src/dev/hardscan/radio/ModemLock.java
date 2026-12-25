@@ -50,6 +50,7 @@ final class ModemLock {
                 b.append('\n').append(NETWORK[f]).append(": ").append(now.containsAll(all) ? "все диапазоны" : now.isEmpty() ? "нет" : names(f, now));
             }
             if (fields() == 0) b.append("\nДиапазоны: модем не ответил");
+            else if (bands.size() > NSA && fields() == NSA) b.append("\n5G NSA: ").append(names(NSA, bandsOf(NSA, bands.get(NSA)))).append(" (только чтение)");
             b.append("\nЧастота и сота: ").append(lock == null ? "модем не ответил" : cell() ? cellText(lock) : "не заблокированы");
             if (channels != null && !channels.isEmpty()) b.append("\nНесколько частот: ").append(channelsText(channels));
             if (aggregation != null) b.append("\nАгрегация 4G: ").append(aggregation ? "включена" : "выключена");
@@ -117,12 +118,6 @@ final class ModemLock {
                 int[] n = numbers(l);
                 if (n.length > 0) s.aggregation = n[0] == 1;
             }
-        }
-        // The modem tells five fields of now but only four of what it can: the fifth is taken for 5G beside 4G, any band of 5G.
-        if (s.bands != null && s.hardware != null && s.bands.size() == 5 && s.hardware.size() == 4) {
-            Set<Integer> all = bandsOf(NSA, s.hardware.get(NR));
-            all.addAll(bandsOf(NSA, s.bands.get(NSA)));
-            s.hardware.add(hex(NSA, all, s.bands.get(NSA).length()));
         }
         return s;
     }
@@ -203,14 +198,15 @@ final class ModemLock {
     // ---------- commands ----------
     static String rat(int rat, int preferred) { return "AT+ERAT=" + rat + "," + preferred; }
 
-    /** The other networks keep what the modem has now. The forms to try in turn: some modems tell five fields and take four. */
-    static String[] bands(List<String> now, int field, Set<Integer> bands) {
+    /** The other networks keep what the modem has now. */
+    static String bands(List<String> now, int field, Set<Integer> bands) {
         if (bands.isEmpty()) throw new IllegalArgumentException("no bands");
         List<String> f = new ArrayList<>(now);
         f.set(field, hex(field, bands, now.get(field).length()));
-        return field == NSA || f.size() < 5 ? new String[]{bands(f)} : new String[]{bands(f), bands(f.subList(0, 4))};
+        return bands(f);
     }
-    static String bands(List<String> fields) { return "AT+EPBSEH=\"" + String.join("\",\"", fields) + "\""; }
+    /** The modem tells a fifth field, 5G beside 4G, but refuses a command with it (seen on the phone of the owner). */
+    static String bands(List<String> fields) { return "AT+EPBSEH=\"" + String.join("\",\"", fields.subList(0, Math.min(4, fields.size()))) + "\""; }
 
     /**
      * The forms to try in turn. 4G and 5G: held in a connection too (3), else as the modem takes it. 2G is held by the channel
@@ -243,9 +239,27 @@ final class ModemLock {
         out.add(new String[]{FREE_CELL});
         out.add(new String[]{rat(22, 128)});
         List<String> bands = now.hardware != null ? now.hardware : before != null ? before.bands : null;
-        if (bands != null) out.add(bands.size() < 5 ? new String[]{bands(bands)} : new String[]{bands(bands), bands(bands.subList(0, 4))});
+        if (bands != null) out.add(new String[]{bands(bands)});
         if (Boolean.FALSE.equals(now.aggregation)) out.add(new String[]{aggregation(true)});
         return out;
+    }
+
+    /** Whether the technologies let in now include the network; null when the modem does not tell. */
+    static Boolean lets(State s, int network) { return s == null || s.rat == null ? null : (s.rat[0] + 1 & new int[]{1, 2, 4, 16, 16}[network]) != 0; }
+
+    /** The command that leaves only this network; 5G is left with 4G, without which it does not work in NSA. */
+    static String only(int network) { return network == GSM ? rat(0, 0) : network == UMTS ? rat(1, 0) : network == LTE ? rat(3, 0) : rat(19, 128); }
+
+    static int band(int network, int channel) {
+        if (network == GSM) return channel >= 512 && channel <= 885 ? 1800 : channel >= 0 && channel <= 124 || channel >= 955 && channel <= 1023 ? 900 : -1;
+        return network == LTE ? lteBand(channel) : network == NR ? nrBand(channel) : UmtsView.band(channel) == RadioState.NONE ? -1 : UmtsView.band(channel);
+    }
+
+    /** The phone is on a network or a band that is closed: it has not obeyed yet. */
+    static boolean outside(State s, int network, int channel) {
+        if (Boolean.FALSE.equals(lets(s, network))) return true;
+        int band = band(network, channel);
+        return band > 0 && s.bands != null && network < s.bands.size() && !bandsOf(network, s.bands.get(network)).contains(band);
     }
 
     /** Whether the command of bands lets in any that were closed: the phone looks at those only after its radio has started anew. */
@@ -390,8 +404,10 @@ final class ModemLock {
     }
 
     static String cellNow(int network, int channel, int code, int level) {
-        int band = network == LTE ? lteBand(channel) : network == NR ? nrBand(channel) : -1;
-        return NETWORK[network] + (band < 0 ? "" : " " + name(network, band)) + " · " + (network == LTE ? "EARFCN " : network == UMTS ? "UARFCN " : "ARFCN ") + channel
+        int band = band(network, channel);
+        // −44 dBm is the top of the scale of Android: it gives that before the first measurement.
+        if ((network == LTE || network == NR) && level >= -44) level = 0;
+        return NETWORK[network] + (band < 0 || network == GSM ? "" : " " + name(network, band)) + " · " + (network == LTE ? "EARFCN " : network == UMTS ? "UARFCN " : "ARFCN ") + channel
             + (network == GSM || code < 0 ? "" : (network == UMTS ? " · PSC " : " · PCI ") + code) + (level < 0 && level > -200 ? " · " + level + " дБм" : "");
     }
 

@@ -37,7 +37,7 @@ public final class ModemLockTest {
         check(ModemLock.bandsOf(3, open.hardware.get(3)).toString().equals("[1, 3, 7, 28, 77, 78]"), "nr " + ModemLock.bandsOf(3, open.hardware.get(3)));
         for (int f = 0; f < 4; f++) check(ModemLock.hex(f, ModemLock.bandsOf(f, open.hardware.get(f)), open.hardware.get(f).length()).equals(open.hardware.get(f)), "round trip " + f);
 
-        String b7 = ModemLock.bands(open.bands, ModemLock.LTE, new TreeSet<>(java.util.Arrays.asList(7)))[0];
+        String b7 = ModemLock.bands(open.bands, ModemLock.LTE, new TreeSet<>(java.util.Arrays.asList(7)));
         check(b7.equals("AT+EPBSEH=\"0000009A\",\"00000093\",\"000000400000000000000000\",\"08000045000000000000300000000000\""), b7);
         boolean refused = false;
         try { ModemLock.bands(open.bands, 2, new TreeSet<>()); } catch (IllegalArgumentException e) { refused = true; }
@@ -72,13 +72,15 @@ public final class ModemLockTest {
         check(ModemLock.title(ModemLock.LTE, 7).equals("B7 / 2600") && ModemLock.title(ModemLock.NR, 78).equals("n78 / 3500") && ModemLock.title(ModemLock.LTE, 14).equals("B14") && ModemLock.title(0, 900).equals("900 МГц"), "titles");
         check(ModemLock.spied("x AT> AT+EMMCHLCK=1,7,0,1300,77,3 [y]\nAT+CIMI\n[AT+ERAT=3,0]\nAT+ERAT=3,0").equals("AT+EMMCHLCK=1,7,0,1300,77,3\nAT+ERAT=3,0"), "spied");
 
-        // Five fields of now, four of what the modem can: the fifth is 5G beside 4G; the command goes with five, then with four.
-        String five = HW + ",\"08000005000000000000300000000000\"";
-        ModemLock.State nsa = read("+ERAT: 7,0,22,128", five, "+EMMCHLCK: 0", "+ECASW: 1\n= OK");
-        check(nsa.fields() == 5 && ModemLock.bandsOf(4, nsa.hardware.get(4)).toString().equals("[1, 3, 7, 28, 77, 78]") && nsa.text().contains("5G NSA: n1, n3, n28, n77, n78"), nsa.text());
-        String[] forms = ModemLock.bands(nsa.bands, ModemLock.LTE, new TreeSet<>(java.util.Arrays.asList(7)));
-        check(forms.length == 2 && forms[0].endsWith(",\"08000005000000000000300000000000\"") && forms[1].equals(b7), "two forms " + forms[1]);
-        check(ModemLock.bands(nsa.bands, ModemLock.NSA, new TreeSet<>(java.util.Arrays.asList(78))).length == 1, "the fifth field cannot be left out");
+        // Five fields of now, four of what the modem can: the fifth is only shown, a command goes with four.
+        ModemLock.State nsa = read("+ERAT: 7,0,3,0", HW + ",\"08000005000000000000300000000000\"", "+EMMCHLCK: 0", "+ECASW: 1\n= OK");
+        check(nsa.fields() == 4 && nsa.text().contains("5G NSA: n1, n3, n28, n77, n78 (только чтение)"), nsa.text());
+        check(ModemLock.bands(nsa.bands, ModemLock.LTE, new TreeSet<>(java.util.Arrays.asList(7))).equals(b7), "four fields");
+        // 3G is closed: its bands change nothing until the network is let in.
+        check(Boolean.FALSE.equals(ModemLock.lets(nsa, ModemLock.UMTS)) && Boolean.TRUE.equals(ModemLock.lets(nsa, ModemLock.LTE)) && Boolean.TRUE.equals(ModemLock.lets(open, ModemLock.NR)) && ModemLock.lets(null, 0) == null, "networks let in");
+        check(ModemLock.only(ModemLock.UMTS).equals("AT+ERAT=1,0") && ModemLock.only(ModemLock.NR).equals("AT+ERAT=19,128"), "only one network");
+        check(ModemLock.outside(nsa, ModemLock.UMTS, 10700) && !ModemLock.outside(nsa, ModemLock.LTE, 1300) && ModemLock.outside(held, ModemLock.LTE, 1300) && !ModemLock.outside(held, ModemLock.LTE, 3250) && !ModemLock.outside(open, ModemLock.GSM, 77), "outside of what is let in");
+        check(ModemLock.cellNow(ModemLock.LTE, 1300, 7, -44).equals("4G B3 · EARFCN 1300 · PCI 7"), "the top of the scale is no level");
 
         String two = ModemLock.channels(ModemLock.LTE, java.util.Arrays.asList(3250, 1300));
         check("3:3,7:3250,1300".equals(two) && "6:78:640000".equals(ModemLock.channels(ModemLock.NR, java.util.Arrays.asList(640000))) && ModemLock.channels(ModemLock.LTE, java.util.Arrays.asList(250000)) == null, "channels " + two);
@@ -101,7 +103,7 @@ public final class ModemLockTest {
         StringBuilder t = new StringBuilder();
         for (ModemLock.Heard h : ModemLock.heard(s, 1, phone, 6000)) t.append(h.text()).append('\n');
         check(t.toString().equals("● 4G B3 · EARFCN 1300 · PCI 77 · -90 дБм · рабочая\n4G B7 · EARFCN 3250 · PCI 7 · -99 дБм · вторая несущая\n5G n78 · ARFCN 640000 · PCI 11 · -85 дБм · 5G в паре с 4G\n"
-            + "4G B3 · EARFCN 1300 · PCI 79 · -95 дБм\n4G B3 · EARFCN 1300 · PCI 78 · -101 дБм\n3G · UARFCN 10700 · PSC 9 · -80 дБм\n2G · ARFCN 77 · -70 дБм\n"), t.toString());
+            + "4G B3 · EARFCN 1300 · PCI 79 · -95 дБм\n4G B3 · EARFCN 1300 · PCI 78 · -101 дБм\n3G B1 · UARFCN 10700 · PSC 9 · -80 дБм\n2G · ARFCN 77 · -70 дБм\n"), t.toString());
         check(ModemLock.heard(s, 1, phone, 60000).size() == 3 && ModemLock.heard(s, 0, phone, 6000).size() == 3 && ModemLock.heard(null, 0, phone, 0).size() == 3, "old, of the other SIM, without the modem");
         held.lock = new int[]{1, 7, 0, 1300, 77, 3};
         check(ModemLock.heard(s, 1, phone, 6000).get(0).locked(held) && !ModemLock.heard(s, 1, phone, 6000).get(3).locked(held), "the held cell is marked");
