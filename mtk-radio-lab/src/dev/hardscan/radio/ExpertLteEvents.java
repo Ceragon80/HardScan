@@ -153,10 +153,10 @@ final class ExpertLteEvents {
         }
         boolean call=cells.mipc.volteCall(slot);
         if(call||EmVolteScan.fresh(v.last(),now)) { r[3]="VoLTE";r[4]="Voice"; }
-        if(v.latency!=RadioState.NONE)r[5]=aged(v.latency+" ms",v.latencyAt,now);
-        if(v.jitter!=RadioState.NONE)r[6]=aged(v.jitter+" ms",v.jitterAt,now);
+        if(v.latency!=RadioState.NONE&&(!call||now-v.latencyAt<=6000))r[5]=aged(v.latency+" ms",v.latencyAt,now);
+        if(v.jitter!=RadioState.NONE)r[6]=each5s(v.jitter+" ms",v.jitterAt,now);
         if(v.payload!=RadioState.NONE)r[7]=aged(Integer.toString(v.payload),v.payloadAt,now);
-        if(!Double.isNaN(v.loss))r[8]=aged(String.format(java.util.Locale.ROOT,"%.1f %%",v.loss),v.lossAt,now);
+        if(!Double.isNaN(v.loss))r[8]=each5s(String.format(java.util.Locale.ROOT,"%.1f %%",v.loss),v.lossAt,now);
         for(int i=0;i<2;i++) {
             r[9+i]=v.ssrc[i];
             if(sip.codec!=null&&sip.slot==slot)r[11+i]=sip.codec.split(" ",2)[0];
@@ -168,7 +168,7 @@ final class ExpertLteEvents {
             }
             if(v.kbps[i]>=0)r[13+i]=aged(String.format(java.util.Locale.ROOT,"%.1f Kbps",v.kbps[i]),v.rateAt[i],now);
         }
-        nativeVoice(r,cells.icdNative.voice,slot,now);
+        nativeVoice(r,cells.icdNative.voice,slot,now,call);
         LteVoice.Voice bearer=call?cells.em.voice.voice(slot,now):null;
         if(bearer==null)return;
         if(r[8]==null&&bearer.received>0)r[8]=String.format(java.util.Locale.ROOT,"%.1f %%",100.0*bearer.lost/(bearer.lost+bearer.received));
@@ -187,13 +187,14 @@ final class ExpertLteEvents {
         }
     }
     /** The native ICD records of the call where EM, SIP and the modem text gave nothing. */
-    private static void nativeVoice(String[] r,IcdVoice voice,int slot,long now) {
+    private static void nativeVoice(String[] r,IcdVoice voice,int slot,long now,boolean call) {
         IcdVoice.Call c=voice.call(slot);
         if(c.technologyAt>0&&now-c.technologyAt<7200000&&(r[3]==null||"VoLTE".equals(r[3]))) {
             if(c.technology!=null)r[3]=c.technology;
             if(c.type!=null)r[4]=c.type;
         }
-        if(r[5]==null&&c.roundTripMs!=RadioState.NONE&&now-c.endAt<600000)r[5]=aged(c.roundTripMs+" ms",c.endAt,now);
+        // It comes with the end of a call: during the next one it would be of another call.
+        if(!call&&r[5]==null&&c.roundTripMs!=RadioState.NONE&&now-c.endAt<600000)r[5]=aged(c.roundTripMs+" ms",c.endAt,now);
         if(r[6]==null&&c.jitter!=RadioState.NONE&&EmVolteScan.fresh(c.jitterAt,now))r[6]=aged(c.jitter+" ms",c.jitterAt,now);
         if(r[7]==null&&c.payload!=RadioState.NONE&&EmVolteScan.fresh(c.rateAt[0],now))r[7]=aged(Integer.toString(c.payload),c.rateAt[0],now);
         if(r[8]==null&&!Double.isNaN(c.loss)&&EmVolteScan.fresh(c.lossAt,now))r[8]=aged(String.format(java.util.Locale.ROOT,"%.1f %%",c.loss),c.lossAt,now);
@@ -228,6 +229,8 @@ final class ExpertLteEvents {
         for(int i=0;i<4;i++)if(r[at[i]]==null||r[at[i]].contains("↺")) { r[at[i]]=v[i];used=true; }
         if(used)r[17]="MAC модема"+(r[17]!=null&&r[17].startsWith("сохран")?" · индекс "+r[17]:"");
     }
+    /** The report comes once in five seconds: until the next one it is the present value. */
+    private static String each5s(String v,long at,long now) { return now-at<=6000?v:aged(v,at,now); }
     private static String aged(String v,long at,long now) { return now-at<=3000?v:v+" ↺"+(now-at)/1000+"с"; }
     private static String answer(String code) {
         if(code==null)return null;

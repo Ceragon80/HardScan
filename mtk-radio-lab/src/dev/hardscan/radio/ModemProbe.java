@@ -13,18 +13,13 @@ final class ModemProbe {
     /** What answered on the phone of the owner in 2.97, and the questions that need a number: see docs/modem-probe-297.md. */
     static final String[] COMMANDS = {
         "AT+CGMR",
-        // Carriers of the modem's own monitor. The other tables gave ERROR on both SIMs too, this one is kept for another firmware.
-        "AT+EDMFAPP=6,3",
-        // Cells, level, aggregation
-        "AT+ECSQ", "AT+ECELL", "AT+ECAINFO?", "AT+ESCELLINFO?", "AT+ENRCABAND?", "AT+ECBDINFO?",
-        // Power, antennas
-        "AT+ERXPATH?", "AT+ERFTASAR?", "AT+ETHERMAL?",
-        // Network: refusals, registration
-        "AT+CEER", "AT+EREJINFO?", "AT+CEREG?", "AT+C5GREG?", "AT+E5GOPT?",
-        // Quality of a bearer by the number of its context: QCI, GBR, AMBR
-        "AT+CGEQOSRDP=0", "AT+CGEQOSRDP=1", "AT+CGEQOSRDP=2", "AT+CGEQOSRDP=3", "AT+CGEQOSRDP=4", "AT+CGEQOSRDP=5", "AT+CGEQOSRDP=6", "AT+CGEQOSRDP=7",
-        "AT+C5GQOSRDP=0", "AT+C5GQOSRDP=1",
-        "AT+CIREP?",
+        // Known: cells, aggregation, antenna, refusals, quality of the bearers
+        "AT+ECELL", "AT+ECAINFO?", "AT+ERFTASAR?", "AT+ETHERMAL?", "AT+CEER", "AT+EREJINFO?", "AT+CEREG?", "AT+C5GREG?",
+        "AT+CGEQOSRDP=0", "AT+CGEQOSRDP=1", "AT+CGEQOSRDP=2", "AT+C5GQOSRDP=0", "AT+C5GQOSRDP=1", "AT+CIREP?",
+        // Not asked before: the names are in the firmware, the meaning is to be found from the answers
+        "AT+CGSCONTRDP", "AT+EIREG?", "AT+EIMSCP?", "AT+CISRVCC?", "AT+EVOLTESI?", "AT+EIMSCALLMODE?",
+        "AT+ERFTAIDX?", "AT+ERFIDX?", "AT+EANTFRCTUNER?", "AT+ETM9?", "AT+ECAULDL?", "AT+ENRSCS?", "AT+EPLMNFREQ?", "AT+EPSMAP?",
+        "AT+EGRAT?", "AT+VZWRSRP?", "AT+VZWRSRQ?", "AT+CPSMS?", "AT+CEDRXS?", "AT+CEPPI?", "AT+CNEM?",
     };
 
     /** The output of the helper for these commands. */

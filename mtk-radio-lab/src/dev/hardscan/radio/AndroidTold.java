@@ -9,17 +9,16 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * What the modem told Android and Android keeps in its telephony registry: barring, estimated capacity, QoS of the bearers,
- * quality of the call. The meaning of the fields is that of the Android sources; which of them this modem fills is not known
+ * What the modem told Android and Android keeps in its telephony registry: barring, estimated capacity, QoS of the
+ * bearers. The quality of a call is there too, but this modem left it empty in the middle of a VoLTE call. The meaning of the fields is that of the Android sources; which of them this modem fills is not known
  * beforehand, so an empty one gives no row. See docs/android-registry-301.md.
  */
 final class AndroidTold {
     static final class Told {
         /** {name, value} for the pages. */
-        final List<String[]> network = new ArrayList<>(), call = new ArrayList<>();
-
+        final List<String[]> network = new ArrayList<>();
     }
-    private static final String COMMAND = "dumpsys -t 5 telephony.registry | grep -aE '^ *(Phone Id=|mBarringInfo=|mLinkCapacityEstimateList=|mCallQuality=|mPreciseDataConnectionStates=)'";
+    private static final String COMMAND = "dumpsys -t 5 telephony.registry | grep -aE '^ *(Phone Id=|mBarringInfo=|mLinkCapacityEstimateList=|mPreciseDataConnectionStates=)'";
     private static final long PERIOD = 10_000_000_000L, OLD = 45_000_000_000L;
     private static volatile Told[] last = {null, null};
     private static volatile long at;
@@ -35,16 +34,6 @@ final class AndroidTold {
         t.setDaemon(true); t.start();
     }
     static String dump() throws IOException { return ModemFilter.su(COMMAND, 12, 262144); }
-    /** Quality of the call for the journal, null when nothing new was told. */
-    static String callNote() {
-        long read = at;
-        if (read == noted) return null;
-        noted = read;
-        StringBuilder b = new StringBuilder();
-        for (int s = 0; s < 2; s++) if (last[s] != null) for (String[] r : last[s].call) b.append(b.length() == 0 ? "" : "; ").append("SIM").append(s + 1).append(' ').append(r[0]).append(": ").append(r[1]);
-        return b.length() == 0 ? null : b.toString();
-    }
-    private static long noted;
     static Told of(int slot) { return System.nanoTime() - at > OLD ? null : last[slot]; }
 
     static Told[] parse(String text) {
@@ -62,7 +51,6 @@ final class AndroidTold {
                 case "mBarringInfo": { String b = barring(v); if (b != null) t.network.add(new String[]{"Запрет доступа", b}); break; }
                 case "mLinkCapacityEstimateList": capacity(v, t); break;
                 case "mPreciseDataConnectionStates": bearers(v, t); break;
-                case "mCallQuality": call(v, t); break;
                 default:
             }
         }
@@ -133,27 +121,6 @@ final class AndroidTold {
         if (down != null || up != null) s.append(" · ").append(name).append(' ').append(down == null ? "–" : down).append('/').append(up == null ? "–" : up).append(" Мбит/с");
     }
 
-    private static final String[] LEVEL = {"отлично", "хорошо", "средне", "плохо", "очень плохо"};
-    private static void call(String v, Told t) {
-        // The empty object of Android has zeros, and zero is "excellent": without a call nothing is shown.
-        if (number(v, "callDuration") <= 0 || number(v, "numRtpPacketsReceived") + number(v, "numRtpPacketsTransmitted") <= 0) return;
-        int down = number(v, "downlinkCallQualityLevel"), up = number(v, "uplinkCallQualityLevel");
-        if (down >= 0 && down < 5 || up >= 0 && up < 5) t.call.add(new String[]{"Оценка DL / UL", (down >= 0 && down < 5 ? LEVEL[down] : "–") + " / " + (up >= 0 && up < 5 ? LEVEL[up] : "–")});
-        t.call.add(new String[]{"RTP принято / потеряно", number(v, "numRtpPacketsReceived") + " / " + Math.max(0, number(v, "numRtpPacketsNotReceived"))});
-        t.call.add(new String[]{"RTP передано / потеряно", number(v, "numRtpPacketsTransmitted") + " / " + Math.max(0, number(v, "numRtpPacketsTransmittedLost"))});
-        two(v, t, "Джиттер средний / макс.", "averageRelativeJitter", "maxRelativeJitter");
-        two(v, t, "Буфер речи мин. / макс.", "minPlayoutDelayMillis", "maxPlayoutDelayMillis");
-        if (number(v, "averageRoundTripTime") > 0) t.call.add(new String[]{"Задержка туда-обратно", number(v, "averageRoundTripTime") + " мс"});
-    }
-    private static void two(String v, Told t, String name, String a, String b) {
-        int x = number(v, a), y = number(v, b);
-        if (y > 0) t.call.add(new String[]{name, Math.max(0, x) + " / " + y + " мс"});
-    }
-    private static int number(String v, String name) {
-        Matcher m = Pattern.compile("\\b" + name + "=(-?\\d{1,9})\\b").matcher(v);
-        return m.find() ? Integer.parseInt(m.group(1)) : -1;
-    }
-
     /** For the file of the probe: the same fields as Android wrote them, without the APN, the addresses and the cell. */
     static List<String> raw(String text, int slot) {
         List<String> out = new ArrayList<>();
@@ -164,7 +131,6 @@ final class AndroidTold {
             else if (phone < 0) continue;
             else if (l.startsWith("mBarringInfo=")) { List<String> f = all(BARRED, l); out.add("mBarringInfo: " + (f.isEmpty() ? "пусто" : String.join("; ", f))); }
             else if (l.startsWith("mLinkCapacityEstimateList=")) { List<String> f = all(CAPACITY, l); out.add("mLinkCapacityEstimateList: " + (f.isEmpty() ? "пусто" : String.join("; ", f))); }
-            else if (l.startsWith("mCallQuality=")) out.add(l);
             else if (l.startsWith("mPreciseDataConnectionStates=")) {
                 String[] parts = l.split("\\bstate: ");
                 for (int i = 1; i < parts.length; i++) {

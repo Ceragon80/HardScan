@@ -741,7 +741,7 @@ final class ExpertLte {
         IcdNative.Cc c=icd(i);
         if(c==null)return v;
         if(metric==4)return c.ulRate<0?v:or(v,rate(c.ulRate/1e6),c.ulRateAt);
-        return or(v,metric==0?c.ulBlocks<=0?NA:String.format(Locale.ROOT,"%.1f %%",100.0*c.ulRetx/c.ulBlocks):metric==1?positive(c.ulRb):metric==2?modulation(c.ulMod):mcsText(c.ulMcs),
+        return or(v,metric==0?c.ulBlocks<=0?NA:String.format(Locale.ROOT,"%.1f %%",IcdNative.repeats(c.ulBlocks,c.ulRetx,c.bundled)):metric==1?positive(c.ulRb):metric==2?modulation(c.ulMod):mcsText(c.ulMcs),
             metric==3?c.mcsAt:c.ulAt);
     }
     private String ulValue(int i,int metric) {
@@ -1024,6 +1024,8 @@ final class ExpertLte {
     private void networks() {
         EmNetScan.Net n=s.net;
         QosAsked.Told asked=QosAsked.of(slot);
+        if(asked!=null&&asked.antenna>0&&now-asked.antennaMs<=150000)
+            row("Антенна передачи",asked.antenna+" · B"+asked.antennaBand+(now-asked.antennaMs<=3000?"":" ↺"+(now-asked.antennaMs)/1000+"с"));
         if((n==null||n.voice==null)&&asked!=null&&asked.voice!=null)row("VoLTE в сети",asked.voice?"поддерживается":"нет");
         if((n==null||n.home==null)&&asked!=null&&asked.forbidden!=null)row("Запрещённые сети",asked.forbidden.isEmpty()?"нет":asked.forbidden+" · SIM");
         if(n!=null) {
@@ -1638,8 +1640,8 @@ final class ExpertLte {
         grid(new String[]{"MOS","Max Delay","Min Delay"},new String[]{NA,NA,NA},null,42);
         grid(new String[]{"Pitch R.","Pitch D.","MOS Ver."},new String[]{NA,NA,NA},null,42);
         if(events().ims[slot]!=null)y=ImsCall.draw(p,events().ims[slot],w,d,y);
-        AndroidTold.Told told=AndroidTold.of(slot);
-        if(told!=null&&!told.call.isEmpty()) { legend("Качество звонка · Android");for(String[] r:told.call)row(r[0],r[1]); }
+        IcdNative.Cc up=icd(0);
+        if(up!=null&&up.bundled&&now-up.ulAt<=3000)row("TTI bundling UL","включён: край соты по UL");
         voiceBuffer();
         ModemCounters.Sim c=events().counters(slot);
         boolean ended=events().shown(c.callAt);

@@ -27,6 +27,8 @@ final class IcdNative {
         int pci = NONE;
         /** PUSCH: last power dBm, last Pcmax, last path loss, mean RB, last MCS, layers, hopping (0 off, 1 on). */
         int pusch = NONE, pcmax = NONE, pathLoss = NONE, ulRb = NONE, ulMcs = NONE, ulMod = NONE, layers = NONE, hop = NONE, ulBlocks, ulRetx;
+        /** The last PUSCH report was of bundles: each block goes in four subframes. */
+        boolean bundled;
         int pucch = NONE;
         final int[] ulShare = new int[4];
         long ulAt, pucchAt, mcsAt, pcmaxAt;
@@ -415,6 +417,7 @@ final class IcdNative {
         c.ulRb = Math.round((float) s.ulRb / s.ulBlocks);
         c.ulBlocks = s.ulBlocks;
         c.ulRetx = s.ulRetx;
+        c.bundled = bundled(c.ulBlocks, c.ulRetx, index == 0 && radio[slot].bundling);
         c.ulMod = s.ulMod;
         // 1 is what a single-antenna uplink writes (4260 of 4260 reports); 0 is not proven to be anything.
         c.layers = s.layers == 1 ? 1 : NONE;
@@ -422,7 +425,7 @@ final class IcdNative {
         System.arraycopy(s.ul, 0, c.ulShare, 0, 4);
         pending.append("{\"source\":\"%SRC%.lte_icd_pusch\",\"sim\":").append(slot + 1).append(",\"cc\":").append(index).append(",\"pci\":").append(pci)
             .append(",\"dbm\":").append(c.pusch).append(",\"pathLoss\":").append(c.pathLoss).append(",\"rb\":").append(c.ulRb)
-            .append(",\"blocks\":").append(c.ulBlocks).append(",\"retx\":").append(c.ulRetx).append(",\"hopping\":").append(c.hop)
+            .append(",\"blocks\":").append(c.ulBlocks).append(",\"retx\":").append(c.ulRetx).append(c.bundled ? ",\"ttiBundling\":true" : "").append(",\"hopping\":").append(c.hop)
             .append(",\"mod\":").append(Arrays.toString(c.ulShare)).append(",\"elapsedMs\":").append(nowMs).append("}\n");
         s.clear(ms);
     }
@@ -1035,6 +1038,16 @@ final class IcdNative {
         boolean on = bits(b, 56, 1) == 1, brief = on && bits(b, 57, 1) == 1;
         x.drx = on ? new int[]{bits(b, 64, 12), bits(b, 88, 11), bits(b, 99, 12), bits(b, 111, 9), brief ? bits(b, 120, 10) : 0, brief ? bits(b, 130, 14) : 0} : new int[6];
     }
+
+    /**
+     * TTI bundling (36.321 5.4.2.1) sends a block in four subframes in a row, and three of them count as repeats: 75 % without a single
+     * loss. The setting of the MAC tells it; without the record a whole number of fours does.
+     */
+    static boolean bundled(int blocks, int retx, boolean setting) {
+        return blocks >= 4 && 4L * retx >= 3L * blocks && (setting || blocks >= 100 && blocks % 4 == 0);
+    }
+    /** Share of the repeats the base station asked for, percent. */
+    static double repeats(int blocks, int retx, boolean bundled) { return bundled ? 100.0 * (4L * retx - 3L * blocks) / blocks : 100.0 * retx / blocks; }
 
     /** 0x7586 v2: SR 1 | HARQ 5 | TTI bundling 1 | … | periodic BSR 16 at 24 | repeat of the BSR 16; no HARQ number is a reset. */
     private void ulSettings(int slot, int b) {

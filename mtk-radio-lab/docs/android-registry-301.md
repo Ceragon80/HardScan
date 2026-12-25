@@ -20,8 +20,4 @@
 | `mBarringInfo` | заполнено на обеих SIM, набор услуг разный |
 | `mLinkCapacityEstimateList` | SIM 2: −1. SIM 1: одни и те же 14 / 15 кбит/с и на EDGE, и позже на 4G с тремя несущими. Меньше 0,1 Мбит/с не показываем |
 | `default QoS` | `null`: QCI и AMBR берём из `AT+CGEQOSRDP` (3.02) |
-| `mCallQuality` | вне звонка все нули |
-
-## Не проверено
-
-`mCallQuality` во время звонка VoLTE.
+| `mCallQuality` | нули и вне звонка, и посреди разговора VoLTE: убрано из программы в 3.05 |

@@ -5,6 +5,12 @@
 Версия 1.99: [источники и поля LTE RACH](docs/lte-199-rach.md).
 Версия 1.98: [RB, PMI0 и раздельный RSRQ](docs/lte-198.md).
 
+## 3.05 · TTI bundling, антенна передачи
+
+- Запись звонка VoLTE на 3.02 с опросом во время разговора: `CGEQOSRDP` не называет выделенный канал QCI 1, `mCallQuality` пуст. Из программы качество звонка Android убрано.
+- 0x7014 при TTI bundling: блоки кратны 4, повторов ≥ 75 %. Поправка `IcdNative.repeats` даёт за разговор 13,0 %, EM (`ulRetxBlocks`) — 12,6 %.
+- Строка `qos_asked` с полем `tx`: сырые `ERFTASAR` и `ETHERMAL` раз в минуту. Проверить на записи: третье число `ETHERMAL` похоже на мощность передачи в дБм, последнее `ERFTASAR` / 16 — тоже.
+
 ## 3.04 · редкие данные по запросу
 
 - `QosAsked` расширен: `CGCONTRDP`, `CIREP?`, `CRSM` чтение EPSLOCI и FPLMN. Источники и правила приоритета — `docs/modem-asked-304.md`. На телефоне не проверено: смотреть поля `apn`, `voice`, `guti`, `fplmn` в `mtk.live.qos_asked`.

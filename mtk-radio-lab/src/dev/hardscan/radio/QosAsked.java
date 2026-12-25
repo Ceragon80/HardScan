@@ -27,10 +27,17 @@ final class QosAsked {
         /** Of the SIM file: the modem may write it later than the network gives a new one. */
         NasIds.Guti guti;
         String forbidden;
+        /** Antenna and band of the last record of the SAR limiter, as the modem names them; the time is that of the whole program. */
+        int antenna, antennaBand;
+        long antennaMs;
         long at;
     }
     private static final long FIRST = 6_000_000_000L, AGAIN = 20_000_000_000L, PERIOD = 300_000_000_000L;
+    /** The antenna changes often: two commands of their own. */
+    private static final long ANTENNA = 60_000_000_000L;
+    private static final String[] TX = {"AT+ERFTASAR?", "AT+ETHERMAL?"};
     private static volatile int failed;
+    private static volatile long txAsked;
     /** The number of a connection changes when it is opened again: after a restart of the data it was 2 and not 0. */
     static final String[] ASK = new String[12];
     static {
@@ -65,11 +72,15 @@ final class QosAsked {
         } catch (RuntimeException e) { return null; }
     }
 
-    static void begin() { begun = System.nanoTime(); asked = 0; failed = 0; synchronized (last) { last[0] = last[1] = null; } }
+    static void begin() { begun = System.nanoTime(); asked = 0; failed = 0; txAsked = 0; synchronized (last) { last[0] = last[1] = null; } }
     /** During a capture, off its thread: soon after the start and every five minutes. */
     static void refresh(Context c) {
         long now = System.nanoTime();
-        if (c == null || now - begun < FIRST || asked != 0 && now - asked < (failed > 0 && failed < 4 ? AGAIN : PERIOD) || !READING.compareAndSet(false, true)) return;
+        if (c == null || now - begun < FIRST) return;
+        boolean all = asked == 0 || now - asked >= (failed > 0 && failed < 4 ? AGAIN : PERIOD);
+        if (!all && now - txAsked < ANTENNA || !READING.compareAndSet(false, true)) return;
+        txAsked = now;
+        if (!all) { antennas(c); return; }
         asked = now;
         Thread t = new Thread(() -> {
             boolean lost = false;
@@ -85,11 +96,37 @@ final class QosAsked {
                     NOTES.add("\"sim\":" + (sim + 1) + ",\"data\":" + (told != null && told.data != null) + ",\"ims\":" + (told != null && told.ims != null)
                         + (told == null ? "" : ",\"apn\":" + (told.data != null && told.data.apn != null) + ",\"voice\":" + told.voice + ",\"guti\":" + (told.guti != null) + ",\"fplmn\":" + (told.forbidden != null))
                         + (error[0] == null ? "" : ",\"error\":" + org.json.JSONObject.quote(error[0])));
-                    if (told != null) synchronized (last) { last[sim] = told; }
+                    if (told != null) synchronized (last) { last[sim] = told; txAsked = 0; }
                 }
             } finally { failed = lost ? failed + 1 : 0; READING.set(false); }
         }, "qos");
         t.setDaemon(true); t.start();
+    }
+    private static void antennas(Context c) {
+        Thread t = new Thread(() -> {
+            try {
+                for (int sim = 0; sim < 2; sim++) {
+                    String o = operator(c, sim);
+                    if (o == null) continue;
+                    try {
+                        List<ModemLock.Reply> l = ModemLock.replies(send(c, sim, o, 20, 4096, TX), new String[1]);
+                        long at = android.os.SystemClock.elapsedRealtime();
+                        // For a comparison with the power in the stream: the last number of ERFTASAR and the third of ETHERMAL have no source.
+                        for (ModemLock.Reply r : l) for (String x : r.lines) if (x.matches("\\+(ERFTASAR|ETHERMAL): [-A-Z0-9_\", ]{1,150}"))
+                            NOTES.add("\"sim\":" + (sim + 1) + ",\"tx\":" + org.json.JSONObject.quote(x));
+                        synchronized (last) { if (last[sim] != null) antenna(last[sim], l, at); }
+                    } catch (IOException | RuntimeException e) { /* The next time. */ }
+                }
+            } finally { READING.set(false); }
+        }, "antennas");
+        t.setDaemon(true); t.start();
+    }
+    private static final java.util.regex.Pattern ANTENNA_OF = java.util.regex.Pattern.compile("\"TA_SAR_LTE\",\"MMRF_UNI_BAND(\\d{1,3})\",\"MMRFD_ANT_INDEX_(\\d{1,2})\"");
+    static void antenna(Told t, List<ModemLock.Reply> replies, long at) {
+        for (ModemLock.Reply r : replies) for (String l : r.lines) {
+            java.util.regex.Matcher m = ANTENNA_OF.matcher(l);
+            if (m.find()) { t.antennaBand = Integer.parseInt(m.group(1)); t.antenna = Integer.parseInt(m.group(2)); t.antennaMs = at; return; }
+        }
     }
     static Told of(int slot) {
         synchronized (last) { return last[slot] == null || System.nanoTime() - last[slot].at > 2 * PERIOD ? null : last[slot]; }

@@ -433,9 +433,7 @@ final class LiveSession {
                 +",\"startupMs\":"+Math.max(0,nowMs-requestedAtMs)+"}\n");
         }
         NasIds.refresh();AndroidTold.refresh();QosAsked.refresh(app);
-        for(String n;(n=QosAsked.NOTES.poll())!=null;)gate.append("{\"source\":\"mtk.live.qos_asked\",\"elapsedMs\":"+nowMs+","+n+"}\n");
-        String callNote=AndroidTold.callNote();
-        if(callNote!=null)gate.append("{\"source\":\"mtk.live.android_call\",\"elapsedMs\":"+nowMs+",\"text\":"+JSONObject.quote(callNote)+"}\n");
+        for(String n;(n=QosAsked.NOTES.poll())!=null;)gate.append("{\"source\":\"mtk.live.qos_asked\","+n+",\"elapsedMs\":"+nowMs+"}\n");
         if(filesDir!=null)SibCache.saveIfDue(filesDir);
         if(nowMs-lastPowerLog>=5000){
             String j=reader.powerMcs.json();
