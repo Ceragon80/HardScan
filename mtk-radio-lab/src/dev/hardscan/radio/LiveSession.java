@@ -216,7 +216,7 @@ final class LiveSession {
                     log.write(new JSONObject().put("source","mtk.live.icd_plus").put("file",f==null?"нет блоков ICD":f.getName()).put("bytes",f==null?0:f.length()).toString()+"\n");
                 }
                 log.write(new JSONObject().put("source","mtk.live.last_process_end").put("reasons",ProcessEnd.lastRuns(context)).toString()+"\n");
-                String command="exec '"+executable+"' 0"+icdArg;
+                String command="exec '"+executable+"' 0"+(icdArg.isEmpty()?" -":icdArg)+" "+android.os.Process.myPid();
                 gate.endHeader();
                 // Root checks here are read-only metadata, not prerequisites for starting the stream.
                 Thread startupInfo=new Thread(()->{
@@ -322,7 +322,7 @@ final class LiveSession {
             watch=new Thread(()->watch(run),"mtk-watch");
             watch.setDaemon(true);watch.start();
             reader=new DmfTrace(log,"2311DRK48G".equalsIgnoreCase(Build.MODEL));
-            lastBytes=0;
+            lastBytes=lastSeenMs=0;
             read(reader,raw,log,android,gsmCell,gps,registry);
         }catch(Exception|StackOverflowError|OutOfMemoryError e){error=Relink.describe(e);}
         if(watch!=null)watch.interrupt();
@@ -341,6 +341,8 @@ final class LiveSession {
     }
 
     private volatile boolean silent;
+    /** Of the reader: a jump means that the app stood still or the modem was silent. */
+    private long lastSeenMs;
     /** The logger can restart and forget our request: the pipe stays open, and no data ever come. Ticks, not a clock: a frozen app has not waited. */
     private void watch(Process p){
         long seen=-1;int quiet=0;
@@ -378,6 +380,9 @@ final class LiveSession {
             selectDataPs(reader,android.dataSlot,log);
             long elapsedMs=SystemClock.elapsedRealtime();
             gps.drain(reader.cells,reader.dataPs,elapsedMs,log);
+            if(lastSeenMs>0&&elapsedMs-lastSeenMs>=2000)
+                log.write("{\"source\":\"mtk.live.app_pause\",\"ms\":"+(elapsedMs-lastSeenMs)+",\"elapsedMs\":"+elapsedMs+"}\n");
+            lastSeenMs=elapsedMs;
             if(traffic.due(elapsedMs)){
                 MobileTraffic.Sample trafficSample=traffic.accept(elapsedMs,
                     TrafficStats.getMobileRxBytes(),TrafficStats.getMobileTxBytes());

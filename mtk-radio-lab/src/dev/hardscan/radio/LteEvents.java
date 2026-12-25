@@ -108,6 +108,7 @@ final class LteEvents {
 
     /** Main steps in 2G; NSG has no names of its own for them in the material at hand. */
     void gsm(long at,int slot,String name,String detail) { below4g(at,slot,name,detail,"GSM_"); }
+    void dataMode(long at,int slot,String change) { add(at,slot,"UMTS_Data_Mode",change); }
     void umts(long at,int slot,String name,String detail) { below4g(at,slot,name,detail,"UMTS_"); }
     private void below4g(long at,int slot,String name,String detail,String net) {
         switch(name) {

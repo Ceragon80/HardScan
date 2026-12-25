@@ -461,6 +461,25 @@ final class MipcScan {
         }
     }
 
+    private final int[] modeAct = {-1, -1};
+    private final long[] modeMs = new long[2];
+
+    /** How data goes in 3G, in the words of the phone. 96 came with Android's HSPA+ and 4 with its UMTS through every change of
+     *  1798175169183; 24 is two lower bits of the same field and has not been seen beside Android's word. */
+    static String mode(int act) { return (act & 96) != 0 ? "H+" : (act & 24) != 0 ? "H" : "3G"; }
+    String mode(int slot, long nowMs) { return modeAct[slot] < 0 || nowMs - modeMs[slot] > 10000 ? null : mode(modeAct[slot]); }
+
+    private void dataMode(int slot, int act, long nowMs) {
+        String was = mode(slot, nowMs), is = mode(act);
+        modeAct[slot] = act;
+        modeMs[slot] = nowMs;
+        if (is.equals(was)) return;
+        pending.append("{\"source\":\"%SRC%.umts_data_mode\",\"sim\":").append(slot + 1).append(",\"mode\":\"").append(is).append('"');
+        if (was != null) pending.append(",\"from\":\"").append(was).append('"');
+        pending.append(",\"elapsedMs\":").append(nowMs).append("}\n");
+        if (was != null) events.lte.dataMode(nowMs, slot, was + " → " + is);
+    }
+
     private void signal(byte[] r, int m, int end, int slot, int msg, long nowMs) {
         int o = m + 16;
         int lteTag = msg == SIGNAL_IND ? 0x111 : 0x112;
@@ -499,6 +518,7 @@ final class MipcScan {
         boolean same = p.ms == nowMs && p.lte == s.lte && p.rsrp == s.rsrp && p.rsrq == s.rsrq && p.rssnr == s.rssnr
             && p.rsrpQ == s.rsrpQ && p.rsrqQ == s.rsrqQ && p.sinrQ == s.sinrQ && p.gsmAsu == s.gsmAsu;
         signal[slot] = s;
+        if (umts(s.act)) dataMode(slot, s.act, nowMs);
         if (same) return;
         decoded++;
         pending.append("{\"source\":\"%SRC%.mipc_signal\",\"sim\":").append(slot + 1)

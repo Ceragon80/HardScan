@@ -9,6 +9,8 @@ final class UmtsView {
     EmUmtsScan.Broadcast broadcast;
     EmUmtsScan.Antennas antennas;
     String rrc;
+    /** H+, H or 3G; null when the modem has not told lately. */
+    String mode;
     /** The voice codec at work; its frame names no SIM, so a call of the other SIM hides it. */
     EmGsmScan.Speech speech;
     UmtsRrc.State messages=new UmtsRrc.State();
@@ -24,6 +26,7 @@ final class UmtsView {
         if(v.cell!=null&&v.cell.dch&&codec!=null&&now-codec.at<=EmGsmScan.FRESH_MS&&!cells.mipc.calling(1-slot))v.speech=codec;
         v.messages=cells.ota.umts.state(slot);
         v.rrc=cells.emUmts.state(slot);
+        v.mode=cells.mipc.mode(slot,now);
         if(v.rrc==null&&v.cell!=null&&v.cell.dch)v.rrc="CELL_DCH"; // The code comes on a change only.
         if(v.rrc==null)v.rrc=v.messages.rrc; // A paging state is named by the message that ordered it.
         v.sessions=cells.ota.umts.sessions(slot);

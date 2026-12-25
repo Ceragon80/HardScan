@@ -20,7 +20,7 @@ public final class UmtsTest {
 
     public static void main(String[] args) throws Exception {
         RrcTree.umts=new RrcTree(new FileInputStream("assets/umts_rrc.bin"));
-        frames();noise();rrc();channel();sessions();record();merge();switching();pages();
+        frames();noise();rrc();channel();sessions();record();merge();switching();pages();dataMode();
         System.out.println("UmtsTest OK");
     }
 
@@ -190,6 +190,26 @@ public final class UmtsTest {
     }
 
     private static RadioState.Snap snap(String a,String b) { RadioState.Snap s=new RadioState.Snap();s.sims[0].tech=a;s.sims[1].tech=b;return s; }
+    private static void signal(MipcScan m,int act,long at) {
+        ByteBuffer b=ByteBuffer.allocate(104).order(ByteOrder.LITTLE_ENDIAN);
+        b.putInt(16,8).putInt(20,64).position(32);b.put("ttyCMIPC".getBytes());
+        b.putInt(48,0x24541984).put(56,(byte)2).putShort(58,(short)MipcScan.SIGNAL_IND).putShort(62,(short)40)
+            .putShort(64,(short)0x10e).putShort(66,(short)36).putInt(96,act).putInt(76,(int)at);
+        m.record(b.array(),104,at);
+    }
+    private static void dataMode() throws Exception {
+        MipcScan m=new MipcScan();
+        same(m.mode(1,0),null,"nothing told");
+        signal(m,4,1000);same(m.mode(1,1100),"3G","act 4");same(m.mode(0,1100),null,"the other SIM");
+        signal(m,96,2000);signal(m,96,3000);same(m.mode(1,3100),"H+","act 96");
+        signal(m,4,4000);same(m.mode(1,14001),null,"too old");
+        signal(m,24,15000);same(m.mode(1,15000),"H","act 24");
+        signal(m,0x1000,16000);same(m.mode(1,16000),"H","LTE is not a mode of 3G");
+        StringWriter w=new StringWriter();m.flush(w,"x");
+        String t=w.toString();
+        check(t.contains("\"mode\":\"H+\",\"from\":\"3G\"")&&t.contains("\"mode\":\"3G\",\"from\":\"H+\"")&&t.split("umts_data_mode").length==5,t);
+    }
+
     private static void switching() {
         GsmSwitch w=new GsmSwitch();
         String[] net={"LTE","2G","NR","3G"};

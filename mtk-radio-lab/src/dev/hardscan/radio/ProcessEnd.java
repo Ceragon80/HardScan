@@ -43,6 +43,8 @@ final class ProcessEnd {
             case ApplicationExitInfo.REASON_PERMISSION_CHANGE: return "изменены разрешения приложения";
             case ApplicationExitInfo.REASON_SIGNALED: return "система остановила процесс (сигнал)";
             case ApplicationExitInfo.REASON_EXIT_SELF: return "приложение завершилось само";
+            case 14: return "система не смогла разморозить приложение";
+            case 16: return "приложение обновлено";
             default: return "причина Android " + reason;
         }
     }

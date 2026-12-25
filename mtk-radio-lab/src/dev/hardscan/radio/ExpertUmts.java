@@ -113,6 +113,7 @@ final class ExpertUmts {
 
     private void hspa() {
         boolean dch="CELL_DCH".equals(u.rrc);
+        grid(44,"Режим данных",text(u.mode),"RRC State",text(u.rrc));
         section("HSDPA Info.");
         grid(44,"Configured",dch?m.hsdpa?"Yes":"No":NA,"HARQ Processes",text(m.harq),"64QAM",m.hsdpa?m.qam64?"On":"Off":NA);
         grid(44,"MAC",text(m.mac),"CQI",NA,"Codes Used",NA);
@@ -159,7 +160,7 @@ final class ExpertUmts {
     private void dedicated() {
         EmUmtsScan.Antennas a=u.antennas;
         boolean dch=c!=null&&c.dch;
-        grid(44,"RRC State",text(u.rrc));
+        grid(44,"RRC State",text(u.rrc),"Режим данных",text(u.mode));
         grid(44,"SIR",NA,"UE TxPower",dch?metric(c.txDbm," dBm"):NA);
         grid(44,"DPCCH TxPower",a==null?NA:metric(a.dpcch," dBm"),"Power Headroom",a==null?NA:metric(a.headroom," dB"));
         grid(44,"Power Ctrl Alg.",text(m.algorithm),"TPC Step Size",text(m.step));

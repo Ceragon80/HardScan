@@ -167,9 +167,13 @@ static int idle(const char *reply){
 #ifdef HOST_TEST
 #define OUTPUT_STALL_LIMIT_MS 4000
 #define BACKLOG_BYTES (64u<<10)
+#define PROC "./proc"
+#define CGROUP "./cgroup"
 #else
 #define OUTPUT_STALL_LIMIT_MS 600000
 #define BACKLOG_BYTES (64u<<20)
+#define PROC "/proc"
+#define CGROUP "/sys/fs/cgroup"
 #endif
 #define OUTPUT_STALL_LOG_MS 500
 
@@ -209,15 +213,94 @@ static int injectNext(int master){
     }
     return 1;
 }
+/* Optional argv[3]: the app. HyperOS freezes it seconds after another app comes to the front, foreground service or not
+   (recording 1798174994711: 78 s); this process is root's and goes on. It reads the state of the app and thaws it. */
+static int appPid=0;
+static unsigned thaws=0;
+static int hold(const char *path,char *was){
+    int fd=open(path,O_RDWR|O_CLOEXEC);if(fd<0)return 0;
+    char c=0;ssize_t n=pread(fd,&c,1,0);*was=n==1?c:'?';
+    int thawed=n==1&&c=='1'&&pwrite(fd,"0",1,0)==1;
+    close(fd);return thawed;
+}
+static void thaw(long long waited,int tell){
+    char path[512],line[384],held[16]={0},state='?';size_t levels=0;int thawed=0;
+    snprintf(path,sizeof(path),PROC "/%d/cgroup",appPid);
+    FILE *f=fopen(path,"re");
+    if(f){
+        while(fgets(line,sizeof(line),f)){
+            line[strcspn(line,"\n")]=0;
+            if(strncmp(line,"0::/",4)||strstr(line,".."))continue;
+            /* From the group of the process up to that of its user, never the root of all. */
+            for(char *g=line+3;g[0]=='/'&&g[1]&&levels<sizeof(held)-1;){
+                snprintf(path,sizeof(path),CGROUP "%s/cgroup.freeze",g);
+                char was=0;thawed|=hold(path,&was);if(was)held[levels++]=was;
+                *strrchr(g,'/')=0;
+            }
+        }
+        fclose(f);
+    }
+    snprintf(path,sizeof(path),PROC "/%d/stat",appPid);
+    f=fopen(path,"re");
+    if(f){
+        if(fgets(line,sizeof(line),f)){char *end=strrchr(line,')');if(end&&end[1]==' ')state=end[2];}
+        fclose(f);
+    }
+    if(state=='T'&&kill(appPid,SIGCONT)==0)thawed=1;
+    if(thawed)thaws++;
+    if((thawed&&thaws<=5)||tell){
+        fprintf(stderr,"app_wait_ms=%lld state=%c freeze=%s thawed=%d\n",waited,state,held[0]?held:"-",thawed);fflush(stderr);
+    }
+}
+
+/* Backlog of modem data, dropped by whole frames: AC CA EF 10 | u32 length | 0x10 | u8 stream | 6 bytes | body.
+   Beyond a quarter only stream 0 (messages and measurements, a tenth of the data) is kept, so that it lasts for minutes. */
+static unsigned char *ring;
+static size_t head, used, maxUsed;
+static long long lost;
+static unsigned char frameHead[16];
+static unsigned headBytes;
+static size_t frameRest;
+static int frameKept;
+static void put(const unsigned char *b,size_t n){
+    if(n>BACKLOG_BYTES-used){lost+=(long long)n;return;}
+    size_t tail=(head+used)%BACKLOG_BYTES, first=n<BACKLOG_BYTES-tail?n:BACKLOG_BYTES-tail;
+    memcpy(ring+tail,b,first);memcpy(ring,b+first,n-first);
+    used+=n;if(used>maxUsed)maxUsed=used;
+}
+static void store(const unsigned char *b,size_t n){
+    static const unsigned char magic[4]={0xac,0xca,0xef,0x10};
+    while(n){
+        if(frameRest){
+            size_t k=n<frameRest?n:frameRest;
+            if(frameKept)put(b,k);else lost+=(long long)k;
+            b+=k;n-=k;frameRest-=k;continue;
+        }
+        if(!headBytes){
+            size_t k=0;while(k<n&&b[k]!=magic[0])k++;
+            if(k){put(b,k);b+=k;n-=k;continue;}
+        }
+        if(headBytes<4&&*b!=magic[headBytes]){put(frameHead,headBytes);headBytes=0;continue;}
+        frameHead[headBytes++]=*b++;n--;
+        if(headBytes<16)continue;
+        headBytes=0;
+        size_t length=frameHead[4]|frameHead[5]<<8|frameHead[6]<<16|(size_t)frameHead[7]<<24;
+        if(frameHead[8]!=0x10||length>(16u<<20)){put(frameHead,16);continue;}
+        frameKept=length+16<=BACKLOG_BYTES-used&&(used<BACKLOG_BYTES/4||frameHead[9]==0);
+        frameRest=length;
+        if(frameKept)put(frameHead,16);else lost+=16;
+    }
+}
 static int capture(int master){
     long long end=captureMs?now()+captureMs:-1, firstData=-1;
     int injecting=injectPath!=NULL;long long injectAt=-1;
     startedAt=now();
     /* The pages of the backlog are taken from the system only when they are used. */
-    unsigned char *ring=malloc(BACKLOG_BYTES), spare[16384];
+    unsigned char buf[16384];
+    ring=malloc(BACKLOG_BYTES);
     if(!ring){status("backlog_no_memory");return 2;}
-    size_t head=0, used=0, maxUsed=0;
-    long long bytes=0, lost=0, maxOutputWait=0, waitStarted=-1;
+    long long bytes=0, maxOutputWait=0, waitStarted=-1, thawAt=0;
+    int told=0;
     unsigned outputStalls=0;
     const char *reason="timer";
     int error=0, rc=0, ending=0;
@@ -227,6 +310,11 @@ static int capture(int master){
         if(!ending && end>=0 && current>=end)ending=1;
         if(ending && (!used || (waitStarted>=0 && current-waitStarted>=2000)))break;
         if(used && waitStarted>=0 && current-waitStarted>=OUTPUT_STALL_LIMIT_MS){reason="output_timeout";rc=4;break;}
+        if(appPid>1 && used && waitStarted>=0 && current-waitStarted>=700 && current>=thawAt){
+            int tell=!told&&current-waitStarted>=3000;
+            if(tell)told=1;
+            thaw(current-waitStarted,tell);thawAt=now()+500;
+        }
         if(injecting && firstData>=0 && !ending){
             if(injectAt<0)injectAt=firstData+1500;
             if(current>=injectAt){injecting=injectNext(master);injectAt=now()+50;}
@@ -265,31 +353,29 @@ static int capture(int master){
             reason="pty_poll_closed";error=p[0].revents;rc=4;ending=1;continue;
         }
         if(!(p[0].revents&POLLIN))continue;
-        size_t tail=(head+used)%BACKLOG_BYTES;
-        size_t room=used==BACKLOG_BYTES?0:tail>=head?BACKLOG_BYTES-tail:head-tail;
-        /* Without room the modem is still read: its logger must not wait for the app. */
-        ssize_t n=read(master,room?ring+tail:spare,!room||room>sizeof(spare)?sizeof(spare):room);
+        /* A full backlog is still read: the logger of the modem must not wait for the app. */
+        ssize_t n=read(master,buf,sizeof(buf));
         if(n<0 && errno==EINTR)continue;
         if(n<=0){reason=n==0?"pty_eof":"pty_read_error";error=n<0?errno:0;rc=4;ending=1;continue;}
         if(firstData<0){firstData=now();fprintf(stderr,"first_data_ms=%lld\n",firstData-startedAt);fflush(stderr);}
-        if(!room){lost+=n;continue;}
-        if(!used)waitStarted=now();
-        used+=(size_t)n;
-        if(used>maxUsed)maxUsed=used;
+        size_t before=used;
+        store(buf,(size_t)n);
+        if(!before&&used)waitStarted=now();
     }
     if(waitStarted>=0){
         long long waited=now()-waitStarted;
         if(waited>maxOutputWait)maxOutputWait=waited;
         if(waited>=OUTPUT_STALL_LOG_MS)outputStalls++;
     }
-    fprintf(stderr,"capture_end=%s detail=%d capture_bytes=%lld output_stalls=%u max_output_wait_ms=%lld max_backlog=%zu lost_bytes=%lld\n",
-        reason,error,bytes,outputStalls,maxOutputWait,maxUsed,lost);
+    fprintf(stderr,"capture_end=%s detail=%d capture_bytes=%lld output_stalls=%u max_output_wait_ms=%lld max_backlog=%zu lost_bytes=%lld app_thaws=%u\n",
+        reason,error,bytes,outputStalls,maxOutputWait,maxUsed,lost,thaws);
     free(ring);
     return rc?rc:bytes?0:2;
 }
 int main(int argc,char **argv){
     if(argc>1){long v=strtol(argv[1],NULL,10);if(v==0||(v>=10&&v<=3600))captureMs=v*1000LL;}
     if(argc>2&&argv[2][0]=='/')injectPath=argv[2];
+    if(argc>3)appPid=atoi(argv[3]);
     signal(SIGPIPE,SIG_IGN);signal(SIGTERM,cancel);signal(SIGINT,cancel);
 #ifndef HOST_TEST
     char platform[PROP_VALUE_MAX]={0};__system_property_get("ro.board.platform",platform);

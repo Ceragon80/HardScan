@@ -286,7 +286,7 @@ final class RadioGraph {
         p.text(empty?"SIM "+(sim.slot+1)+" · нет данных":"SIM"+(sim.slot+1),x0,base,18*d,true,TEXT,GraphPainter.LEFT);
         double[] channel = sim.lte() ? RadioState.lteBand(sim.earfcn) : null;
         int band = channel == null ? sim.band : (int) channel[0];
-        String tech = nr ? (sim.band != RadioState.NONE ? "5G n" + sim.band : "5G NR") : g3 ? "3G"
+        String tech = nr ? (sim.band != RadioState.NONE ? "5G n" + sim.band : "5G NR") : g3 ? (sim.umts != null && sim.umts.mode != null ? sim.umts.mode : "3G")
             : lte ? (band != RadioState.NONE ? "LTE B" + band : "LTE") : "2G";
         float x=x1-84*d;
         if(!empty) chip(tech,x,base,nr ? CYAN : g3 ? YELLOW : lte ? GREEN : ORANGE,0xff0e1116);
