@@ -169,7 +169,7 @@ public final class MapTest {
         return s;
     }
     private static MapDraw map() throws IOException {
-        MapDraw d=new MapDraw();d.w=720;d.h=1280;d.d=2;d.sites=base();d.lat=54.9915;d.lon=37.009;d.now=DriveLog.of(lte(),0,1000,d.lat,d.lon);
+        MapDraw d=new MapDraw();d.w=720;d.h=1280;d.d=2;d.sites=base();d.lat=54.9915;d.lon=37.009;d.now[0].point=DriveLog.of(lte(),0,1000,d.lat,d.lon);
         d.centre(d.lat,d.lon);d.zoom=14;
         return d;
     }
@@ -188,8 +188,8 @@ public final class MapTest {
         return n;
     }
     private static void carriers() throws Exception {
-        MapDraw d=map();d.locate(lte());
-        check(d.serving!=null&&d.serving.sector.pci==102,"serving");check(d.others.size()==1&&d.others.get(0).sector.pci==103,"added carrier");
+        MapDraw d=map();d.locate(0,lte());
+        check(d.now[0].serving!=null&&d.now[0].serving.sector.pci==102,"serving");check(d.now[0].others.size()==1&&d.now[0].others.get(0).sector.pci==103,"added carrier");
         String s=String.join("\n",d.lines());
         check(s.contains("Пример-1 · 2 · азимут 120°")&&s.contains("от оси")&&s.contains("· GPS ")&&s.contains(" · TA 1.09 км"),s);
         check(!s.contains("—")&&!s.contains("-2147"),"no empty fields: "+s);
@@ -202,7 +202,7 @@ public final class MapTest {
         d.showNames=true;a=marks(d);check(a[0]==all[0]&&a[1]==0&&a[2]==all[2],"names and dots");
         d.showSites=false;a=marks(d);check(a[0]+a[1]+a[2]==0,"no sites");
         d=new MapDraw();d.w=720;d.h=1280;d.d=2;
-        check(String.join("\n",d.lines()).equals("SIM 1 · нет сети\nЖдём координаты GPS"),"empty map");d.locate(null);
+        check(String.join("\n",d.lines()).equals("SIM 1 · нет сети\nЖдём координаты GPS"),"empty map");d.locate(0,null);
     }
 
     private static void drive() throws Exception {

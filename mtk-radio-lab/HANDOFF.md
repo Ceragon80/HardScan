@@ -5,6 +5,12 @@
 Версия 1.99: [источники и поля LTE RACH](docs/lte-199-rach.md).
 Версия 1.98: [RB, PMI0 и раздельный RSRQ](docs/lte-198.md).
 
+## 2.76 · Сравнение SIM на карте и отчёт по заезду
+
+Три режима карты, формы вместо одних кружков, аналитика заезда, PDF и ZIP: [docs/map-report-276.md](docs/map-report-276.md).
+
+Код: `DriveStats` (расчёт и выводы, без Android), `DriveBook` (страницы A4 через `GraphPainter`), `DriveExport` (PdfDocument, ZIP, подложка), `CanvasPainter`, `MapDraw` (`mode`, `now[2]`, `mark`, `best`), `MapPage.drive`; тест `DriveTest`; просмотр без телефона — `tools/offline/DrivePreview.java`. На телефоне не проверено.
+
 ## 2.75 · Правила сети в 3G
 
 Из MEASUREMENT CONTROL, SIB11 (`0x3f6`) и настройки каналов: события измерений, соседи 3G/2G, CQI, HSUPA, цель BLER, сжатый режим. Подробно и чем проверено: [docs/umts-275.md](docs/umts-275.md).

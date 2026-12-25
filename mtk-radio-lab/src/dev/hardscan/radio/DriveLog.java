@@ -13,6 +13,8 @@ final class DriveLog {
     static final class Point {
         long timeMs;int slot;double lat,lon;float acc=-1,speed=-1;
         String tech="",band="";
+        /** Name of the network; empty in the tracks before 2.76. */
+        String operator="";
         int channel=NONE,pci=NONE,area=NONE;long cell=-1;
         final double[] v=new double[COUNT];
         Point() { Arrays.fill(v,Double.NaN); }
@@ -23,9 +25,11 @@ final class DriveLog {
     static final int LEVEL=0,QUALITY=1,SINR=2,DL=3,UL=4,CQI=5,RANK=6,MCS=7,CARRIERS=8,DISTANCE=9,COUNT=10;
     /** Colours by a value; after them the ones by a name. */
     static final int BAND=10,CHANNEL=11,PCI=12,CELL=13,TECH=14;
+    /** Which SIM is better at the place; needs both, so it is drawn by the map itself. */
+    static final int BEST=15;
     static final String[] TITLES={"Уровень · RSRP / RxLev","Качество · RSRQ","SINR / C/I","Скорость DL","Скорость UL","CQI","Rank (MIMO)","MCS DL","Число несущих","Расстояние по TA",
-        "Диапазон","Канал · EARFCN / ARFCN","PCI / BSIC","Сота","Стандарт"};
-    static final String[] SHORT={"Уровень","RSRQ","SINR","DL","UL","CQI","Rank","MCS","Несущие","TA, м","Диапазон","Канал","PCI","Сота","Стандарт"};
+        "Диапазон","Канал · EARFCN / ARFCN","PCI / BSIC","Сота","Стандарт","Кто лучше · SIM 1 или SIM 2"};
+    static final String[] SHORT={"Уровень","RSRQ","SINR","DL","UL","CQI","Rank","MCS","Несущие","TA, м","Диапазон","Канал","PCI","Сота","Стандарт","Кто лучше"};
     private static final String[] UNITS={" дБм"," дБ"," дБ"," Мбит/с"," Мбит/с","","",""," "," м"};
     /** From the best to the worst: at least this; the last colour is for what is below. */
     private static final double[][] STEPS={{-80,-90,-100,-110},{-10,-12,-15,-18},{20,13,5,0},{100,50,20,5},{30,15,5,1},{12,9,6,3},{4,3,2,1},{24,17,10,5},{4,3,2,1},null};
@@ -41,10 +45,18 @@ final class DriveLog {
     void clear() { points=new ArrayList<>();last[0]=last[1]=null; }
     void before(List<Point> old) { old=new ArrayList<>(old);old.addAll(points);points=old; }
 
+    /** One name for one network, whether the phone gave the name or the code; without commas for the file. */
+    private static String operator(RadioState.Sim s) {
+        if(s.plmn!=null)return s.plmn.replaceAll("[,\\s]+"," ").trim();
+        if(s.networkCode==null)return "";
+        String[] c=s.networkCode.trim().split("\\s+");
+        return c.length==2&&c[0].matches("\\d{3}")&&c[1].matches("\\d{2,3}")?RadioState.operator(Integer.parseInt(c[0]),Integer.parseInt(c[1])):s.networkCode.replace(',',' ');
+    }
     static Point of(RadioState.Sim s,int slot,long timeMs,double lat,double lon) {
         if(s.empty())return null;
         Point p=new Point();
         p.slot=slot;p.timeMs=timeMs;p.lat=lat;p.lon=lon;p.tech=s.tech;
+        p.operator=operator(s);
         p.channel=s.earfcn;p.pci=s.pci;
         if(s.gsm()) {
             GsmView g=s.gsm;
@@ -149,7 +161,7 @@ final class DriveLog {
 
     static String describe(Point p) {
         StringBuilder b=new StringBuilder(new java.text.SimpleDateFormat("dd.MM.yyyy HH:mm:ss",Locale.ROOT).format(new Date(p.timeMs)));
-        b.append("\nSIM ").append(p.slot+1).append(" · ").append(p.tech);
+        b.append("\nSIM ").append(p.slot+1).append(p.operator.isEmpty()?"":" · "+p.operator).append(" · ").append(p.tech);
         if(!p.band.isEmpty())b.append(" · ").append(p.band);
         if(p.channel!=NONE)b.append(p.tech.equals("2G")?"\nARFCN ":"\nКанал ").append(p.channel);
         if(p.pci!=NONE)b.append(p.tech.equals("2G")?" · ":" · PCI ").append(name(p,PCI));
@@ -161,7 +173,7 @@ final class DriveLog {
     }
 
     // ---------- file ----------
-    static final String HEADER="time_ms,sim,tech,band,lat,lon,acc_m,speed_kmh,channel,pci_bsic,cell,tac_lac,level_dbm,rsrq_db,sinr_db,dl_mbps,ul_mbps,cqi,rank,mcs_dl,carriers,ta_m";
+    static final String HEADER="time_ms,sim,tech,band,lat,lon,acc_m,speed_kmh,channel,pci_bsic,cell,tac_lac,level_dbm,rsrq_db,sinr_db,dl_mbps,ul_mbps,cqi,rank,mcs_dl,carriers,ta_m,operator";
     static String line(Point p) {
         StringBuilder b=new StringBuilder();
         b.append(p.timeMs).append(',').append(p.slot+1).append(',').append(p.tech).append(',').append(p.band)
@@ -169,12 +181,12 @@ final class DriveLog {
             .append(p.speed<0?"":String.format(Locale.ROOT,"%.1f",p.speed*3.6)).append(',').append(p.channel==NONE?"":p.channel+"").append(',')
             .append(p.pci==NONE?"":p.pci+"").append(',').append(p.cell<0?"":p.cell+"").append(',').append(p.area==NONE?"":p.area+"");
         for(double v:p.v)b.append(',').append(Double.isNaN(v)?"":String.format(Locale.ROOT,"%.1f",v));
-        return b.toString();
+        return b.append(',').append(p.operator).toString();
     }
     /** null for a line cut by the end of the process. */
     static Point parse(String line) {
         String[] f=line.split(",",-1);
-        if(f.length!=12+COUNT)return null;
+        if(f.length!=12+COUNT&&f.length!=13+COUNT)return null;
         try {
             Point p=new Point();
             p.timeMs=Long.parseLong(f[0]);p.slot=Integer.parseInt(f[1])-1;p.tech=f[2];p.band=f[3];
@@ -184,6 +196,7 @@ final class DriveLog {
             p.channel=f[8].isEmpty()?NONE:Integer.parseInt(f[8]);p.pci=f[9].isEmpty()?NONE:Integer.parseInt(f[9]);
             p.cell=f[10].isEmpty()?-1:Long.parseLong(f[10]);p.area=f[11].isEmpty()?NONE:Integer.parseInt(f[11]);
             for(int i=0;i<COUNT;i++)if(!f[12+i].isEmpty())p.v[i]=Double.parseDouble(f[12+i]);
+            if(f.length>12+COUNT)p.operator=f[12+COUNT];
             return p.slot==0||p.slot==1?p:null;
         } catch(NumberFormatException e) { return null; }
     }

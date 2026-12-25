@@ -16,6 +16,7 @@ public final class GraphPreview implements GraphPainter {
     private final Graphics2D g;
 
     private GraphPreview(Graphics2D g) { this.g = g; }
+    static GraphPreview on(Graphics2D g) { return new GraphPreview(g); }
 
     public static void main(String[] a) throws Exception {
         int frames = a.length > 2 ? Integer.parseInt(a[2]) : 1;

@@ -186,6 +186,8 @@ final class DriveReport {
     private static String cut(String s,int n) { return s.length()>n?s.substring(0,n-1)+"…":s; }
     private static String date(long ms,String form) { return new java.text.SimpleDateFormat(form,Locale.ROOT).format(new Date(ms)); }
     private static String share(int[] n) { int all=n[0]+n[1]+n[2];return all==0?"—":Math.round(100.*n[0]/all)+" %"; }
+    /** Conclusions of DriveStats, for the screen and the first sheet. */
+    List<String> notes=Collections.emptyList();
     boolean empty() { return cells.isEmpty(); }
     private List<String[]> summary() {
         List<String[]> l=new ArrayList<>();
@@ -209,6 +211,7 @@ final class DriveReport {
         if(empty())return "Данных ещё нет";
         StringBuilder t=new StringBuilder();
         for(String[] r:summary())t.append(r[0]).append(": ").append(r[1]).append('\n');
+        if(!notes.isEmpty()) { t.append("\nГлавное\n");for(String n:notes)t.append("• ").append(n).append('\n'); }
         for(int s=0;s<2;s++) {
             boolean head=false;
             for(Cell c:cells)if(c.slot==s) {
@@ -263,11 +266,13 @@ final class DriveReport {
         }
         return l;
     }
-    private static String part(String text,String name) { for(String s:text.split("\n"))if(s.startsWith(name))return s.substring(name.length());return ""; }
+    Cell cellOf(int fault) { FaultLog.Fault f=faults.get(fault);return cell(f.slot,faultIds.get(fault),f.wallMs); }
+    static String part(String text,String name) { for(String s:text.split("\n"))if(s.startsWith(name))return s.substring(name.length());return ""; }
 
     void xlsx(OutputStream out) throws IOException {
         List<Object[]> top=new ArrayList<>();
         top.add(new Object[]{"Отчёт по заезду","MTK Radio Lab"});for(String[] r:summary())top.add(r);
+        for(String n:notes)top.add(new Object[]{"Вывод",n});
         top.add(new Object[]{"Уровни","По точкам трека с GPS. Слабый: RSRP ниже −115, RSCP ниже −105, RxLev ниже −100 дБм"});
         top.add(new Object[]{"Процедуры","Сота — та, что была за секунду до конца процедуры. RRC Reconfiguration не входит. «Без ответа» — ответа нет в потоке модема"});
         top.add(new Object[]{"Оценка сбоя","Предположение программы по порогам, не диагноз модема"});

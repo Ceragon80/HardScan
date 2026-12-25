@@ -94,6 +94,19 @@ final class MapTiles {
         } catch(IOException|OutOfMemoryError e) { /* The tile is on the screen; only the copy is missing. */ }
         finally { asked.remove(k); }
     }
+    /** For the report: waits for one tile, from the memory, the folder or the network; null when there is none. Not on the main thread. */
+    Bitmap fetch(int z,int x,int y) {
+        MapSource s=source;String own=key,k=id(z,x,y);
+        Bitmap b=memory.get(k);
+        if(b!=null)return b;
+        File f=new File(dir,k);
+        if(s.keep&&f.isFile()&&(b=BitmapFactory.decodeFile(f.getPath()))!=null)return b;
+        try {
+            if(s==MapSource.GOOGLE&&session==null)session(own);
+            byte[] data=get(s.address(z,x,y,own,session));
+            return BitmapFactory.decodeByteArray(data,0,data.length);
+        } catch(IOException|OutOfMemoryError e) { return null; }
+    }
     private void show(MapSource s,String k,Bitmap b) { if(s!=source)return;memory.put(k,b);ui.post(changed); }
 
     private static final class Refused extends IOException { Refused(String m) { super(m); } }

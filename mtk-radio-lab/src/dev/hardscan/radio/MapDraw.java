@@ -2,7 +2,10 @@ package dev.hardscan.radio;
 
 import java.util.*;
 
-/** Everything over the tiles of the map: track, sites, the line to the serving sector, legend. Pixels of a w × h view. */
+/**
+ * Everything over the tiles of the map: tracks, sites, the line to the serving sector, legend. Pixels of a w × h view.
+ * The colour tells the value, the shape the network or the kind of a failure, the edge and the side of the way the SIM.
+ */
 final class MapDraw {
     static final int NONE=RadioState.NONE;
     static final int LINE=0xff13c5dd,SECOND=0xffffbc41;
@@ -10,23 +13,36 @@ final class MapDraw {
     /** Centre in world coordinates; zoom: 2^zoom × 256 dp around the globe. */
     double cx=MapGeo.x(90),cy=MapGeo.y(60),zoom=3;
     float w,h,d;
-    int metric,slot;
+    int metric;
+    /** Whose measurements are shown: 0, 1 or both. */
+    static final int BOTH=2;
+    int mode;
+    boolean shows(int slot) { return mode==BOTH||mode==slot; }
+    /** Colours of the SIMs in the lines, the plate on top and the comparison. */
+    static final int[] SIMS={0xff13c5dd,0xffff5fa2};
+    static final int ALIKE=0xffc9ced6;
+    static final String[] MODES={"SIM 1","SIM 2","SIM 1+2"};
     boolean showSites=true;
     /** Parts of the sites that may be left out; the dots stay, and so does the serving sector with its line. */
     boolean showNames=true,showSectors=true;
     /** Free height at the bottom under the buttons. */
     float bottom;
     double lat=Double.NaN,lon=Double.NaN;float acc=-1,heading=Float.NaN;
-    DriveLog.Point now;
+    /** One SIM now. station is known without a place too; serving is what can be drawn from the place. */
+    static final class Now { DriveLog.Point point;SiteBase.Match serving,station;final List<SiteBase.Match> others=new ArrayList<>(); }
+    final Now[] now={new Now(),new Now()};
     SiteBase sites=new SiteBase();
     List<DriveLog.Point> track=Collections.emptyList();
-    /** station is known without a place too; serving is what can be drawn from the place. */
-    SiteBase.Match serving,station;
-    final List<SiteBase.Match> others=new ArrayList<>();
     String notice;
     /** Failures with a place, oldest first. */
     Collection<FaultLog.Fault> faults=Collections.emptyList();
     boolean showFaults=true;
+    /** The legend may be folded to its title by a tap. */
+    boolean showLegend=true;
+    /** For the printed report: no plate on top, no place of the phone. */
+    boolean print;
+    /** Troubled stretches with their numbers, only in the report. */
+    List<DriveStats.Zone> zones=Collections.emptyList();
 
     double world() { return 256*d*Math.pow(2,zoom); }
     float sx(double x) { return (float)((x-cx)*world()+w/2); }
@@ -44,19 +60,20 @@ final class MapDraw {
     void centre(double lat,double lon) { cx=MapGeo.x(lon);cy=MapGeo.y(lat); }
 
     /** Finds the sectors of the serving cell and of the added carriers for the last point. */
-    void locate(RadioState.Sim s) {
-        serving=station=null;others.clear();
+    void locate(int slot,RadioState.Sim s) {
+        Now q=this.now[slot];DriveLog.Point now=q.point;
+        q.serving=q.station=null;q.others.clear();
         if(now==null||sites.size()==0)return;
-        station=sites.find(now.tech,now.cell,now.area,now.channel,now.pci,lat,lon);
+        q.station=sites.find(now.tech,now.cell,now.area,now.channel,now.pci,lat,lon);
         if(Double.isNaN(lat))return;
-        serving=station;
+        SiteBase.Match serving=q.serving=q.station;
         if(s==null||!s.lte())return;
         for(RadioState.Carrier c:s.carriers) {
             if(c.primary||!c.active||c.channel==NONE||c.pci==NONE||c.channel==now.channel&&c.pci==now.pci)continue;
             // The added carrier has no number of its own; it stands with the PCell more often than not.
             double la=serving==null?lat:serving.sector.lat,lo=serving==null?lon:serving.sector.lon;
             SiteBase.Match m=sites.find("LTE",-1,NONE,c.channel,c.pci,la,lo);
-            if(m!=null) { m.metres=MapGeo.metres(lat,lon,m.sector.lat,m.sector.lon);others.add(m); }
+            if(m!=null) { m.metres=MapGeo.metres(lat,lon,m.sector.lat,m.sector.lon);q.others.add(m); }
         }
     }
 
@@ -81,30 +98,96 @@ final class MapDraw {
     void draw(GraphPainter p) {
         points(p);
         if(showSites)sectors(p);
-        lines(p);
+        for(DriveStats.Zone z:zones)zone(p,z);
+        if(!print)for(int i=1;i>=0;i--)if(shows(i))lines(p,i);
         if(showSites&&showNames)names(p);
         if(showFaults)faults(p);
-        me(p);
-        header(p);
+        for(DriveStats.Zone z:zones)badge(p,z);
+        if(!print) { me(p);header(p); }
         legend(p);
     }
 
+    /** Shapes of the networks. */
+    static final int CIRCLE=0,SQUARE=1,TRIANGLE=2,DIAMOND=3,OCTAGON=4,PENTAGON=5;
+    static int shape(String tech) { return tech.equals("2G")?TRIANGLE:tech.equals("3G")?SQUARE:tech.equals("NR")?DIAMOND:CIRCLE; }
+    static final int[] FAULTS={OCTAGON,TRIANGLE,SQUARE,PENTAGON};
+    /** All the shapes have about the same area. */
+    static void mark(GraphPainter p,int shape,float x,float y,float r,int color) {
+        if(shape==CIRCLE) { p.rect(x-r,y-r,x+r,y+r,r,color);return; }
+        if(shape==SQUARE) { r*=.9f;p.rect(x-r,y-r,x+r,y+r,0,color);return; }
+        int n=shape==TRIANGLE?3:shape==OCTAGON?8:shape==PENTAGON?5:4;
+        double k=shape==TRIANGLE?1.4:shape==DIAMOND?1.25:1.08,turn=shape==OCTAGON?Math.PI/8:0;
+        if(shape==TRIANGLE)y+=r*.25f;
+        float[] a=new float[2*n];
+        for(int i=0;i<n;i++) { double t=turn+2*Math.PI*i/n;a[2*i]=x+(float)(Math.sin(t)*r*k);a[2*i+1]=y-(float)(Math.cos(t)*r*k); }
+        p.polygon(a,n,color);
+    }
+    private static final int[] EDGES={0xc0000000,0xffffffff};
+    private void dot(GraphPainter p,int shape,int slot,float x,float y,float r,int color) { mark(p,shape,x,y,r+1.3f*d,EDGES[slot]);mark(p,shape,x,y,r,color); }
+
+    /** Both tracks are there to be compared: then they go side by side, the first SIM on the left of the way. */
+    private boolean apart2() {
+        if(mode!=BOTH||metric==DriveLog.BEST)return false;
+        if(counted!=track||countedSize!=track.size()) { counted=track;countedSize=track.size();both=false;boolean a=false,b=false;for(DriveLog.Point q:track) { if(q.slot==0)a=true;else b=true;if(a&&b) { both=true;break; } } }
+        return both;
+    }
+    private List<DriveLog.Point> counted;private int countedSize;private boolean both;
+    private float dotSize() { return (zoom>=15?5:zoom>=12?4:3)*d; }
+    private final Set<Integer> shapes=new TreeSet<>();
     private void points(GraphPainter p) {
+        shapes.clear();
+        if(metric==DriveLog.BEST) { best(p);return; }
         DriveLog.Palette palette=new DriveLog.Palette(metric);
-        float r=(zoom>=15?5:zoom>=12?4:3)*d,lx=Float.NaN,ly=0;int color=0;
+        boolean side=apart2();float r=dotSize();
+        // By turns, as measured: the names get one colour for both SIMs.
+        float[] lx={Float.NaN,Float.NaN},ly=new float[2],ux={0,0},uy={-1,-1},wx={Float.NaN,Float.NaN},wy=new float[2];int[] color=new int[2],form={-1,-1};
         for(DriveLog.Point q:track) {
-            if(q.slot!=slot)continue;
-            int c=palette.color(q); // before the cut: the colours of names keep their order
+            if(!shows(q.slot))continue;
+            int c=palette.color(q),s=q.slot,k=shape(q.tech); // before the cut: the colours of names keep their order
             float x=px(q.lon),y=py(q.lat);
+            if(side) {
+                if(Float.isNaN(wx[s])) { wx[s]=x;wy[s]=y; }
+                float dx=x-wx[s],dy=y-wy[s],n=(float)Math.hypot(dx,dy);
+                if(n>=5*d) { ux[s]=dx/n;uy[s]=dy/n;wx[s]=x;wy[s]=y; }
+                float o=(s==0?1:-1)*(r+1.2f*d);x+=uy[s]*o;y-=ux[s]*o;
+            }
             if(x<-r||y<-r||x>w+r||y>h+r)continue;
-            if(c==color&&Math.abs(x-lx)<r*.7f&&Math.abs(y-ly)<r*.7f)continue;
-            p.rect(x-r-d,y-r-d,x+r+d,y+r+d,r+d,0x90000000);
-            p.rect(x-r,y-r,x+r,y+r,r,c);
-            lx=x;ly=y;color=c;
+            // Apart enough for the shape to be seen; a change of the colour comes sooner.
+            if(Math.hypot(x-lx[s],y-ly[s])<r*(c==color[s]&&k==form[s]?2.3f:1.3f))continue;
+            dot(p,k,s,x,y,r,c);shapes.add(k);
+            lx[s]=x;ly[s]=y;color[s]=c;form[s]=k;
         }
         shown=palette;
     }
+    /** Which SIM is better at each place. */
+    private void best(GraphPainter p) {
+        if(paired!=track||pairedSize!=track.size()) { pairs=DriveStats.compare(track);paired=track;pairedSize=track.size(); }
+        float r=dotSize()+d,lx=Float.NaN,ly=0;int last=-1;
+        for(DriveStats.Pair q:pairs) {
+            float x=px(q.lon),y=py(q.lat);
+            if(x<-r||y<-r||x>w+r||y>h+r)continue;
+            if(Math.hypot(x-lx,y-ly)<r*(q.win==last?2.3f:1.3f))continue;
+            dot(p,q.win==0?CIRCLE:q.win==1?SQUARE:DIAMOND,0,x,y,q.win==2?r*.7f:r,q.win==2?ALIKE:SIMS[q.win]);
+            lx=x;ly=y;last=q.win;
+        }
+    }
+    private List<DriveLog.Point> paired;private int pairedSize;private List<DriveStats.Pair> pairs=Collections.emptyList();
     private DriveLog.Palette shown=new DriveLog.Palette(0);
+
+    private void zone(GraphPainter p,DriveStats.Zone z) {
+        if(!shows(z.slot))return;
+        float[] a=new float[2*z.path.size()];int n=0;
+        for(double[] q:z.path) { float x=px(q[1]),y=py(q[0]);if(n>0&&Math.hypot(x-a[2*n-2],y-a[2*n-1])<2*d)continue;a[2*n]=x;a[2*n+1]=y;n++; }
+        if(n==1) { float r=7*d;p.rect(a[0]-r,a[1]-r,a[0]+r,a[1]+r,r,DriveStats.ZONE_COLORS[z.kind]); }
+        else p.polyline(a,n,7*d,DriveStats.ZONE_COLORS[z.kind]);
+    }
+    private void badge(GraphPainter p,DriveStats.Zone z) {
+        if(!shows(z.slot))return;
+        double[] q=z.middle();String s=""+z.number;
+        float x=px(q[1]),y=py(q[0]),n=Math.max(7*d,p.measure(s,11*d,true)/2+4*d);
+        p.rect(x-n-d,y-8*d,x+n+d,y+8*d,8*d,SIMS[z.slot]);p.rect(x-n,y-7*d,x+n,y+7*d,7*d,0xff20242a);
+        p.text(s,x,y+4*d,11*d,true,0xffffffff,GraphPainter.CENTER);
+    }
 
     float radius() { return (float)Math.max(10,Math.min(46,10+(zoom-11)*7))*d; }
     List<SiteBase.Sector> visible() {
@@ -151,10 +234,12 @@ final class MapDraw {
         p.polyline(a,n+3,Math.max(1,d),color);
     }
 
-    private void lines(GraphPainter p) {
+    private void lines(GraphPainter p,int slot) {
         if(Double.isNaN(lat))return;
+        Now q=now[slot];SiteBase.Match serving=q.serving;
+        int line=mode==BOTH?SIMS[slot]:LINE;
         float x=px(lon),y=py(lat);
-        for(SiteBase.Match m:others) {
+        if(mode!=BOTH)for(SiteBase.Match m:q.others) {
             float a=px(m.sector.lon),b=py(m.sector.lat);
             if(!Double.isNaN(m.sector.azimuth))wedge(p,m.sector,a,b,radius()*scale(m.sector),SECOND,0x90);
             if(serving==null||m.sector.lat!=serving.sector.lat||m.sector.lon!=serving.sector.lon)p.line(x,y,a,b,1.5f*d,SECOND);
@@ -162,22 +247,22 @@ final class MapDraw {
         if(serving==null)return;
         SiteBase.Sector s=serving.sector;
         float a=px(s.lon),b=py(s.lat);
-        if(!serving.siteOnly&&!Double.isNaN(s.azimuth))wedge(p,s,a,b,radius()*1.3f,LINE,0xb0);
+        if(!serving.siteOnly&&!Double.isNaN(s.azimuth))wedge(p,s,a,b,radius()*1.3f,line,0xb0);
         p.line(x,y,a,b,4.5f*d,0xa0000000);
-        p.line(x,y,a,b,2.5f*d,LINE);
+        p.line(x,y,a,b,2.5f*d,line);
         p.rect(a-5*d,b-5*d,a+5*d,b+5*d,5*d,0xffffffff);
-        p.rect(a-3.5f*d,b-3.5f*d,a+3.5f*d,b+3.5f*d,3.5f*d,LINE);
+        p.rect(a-3.5f*d,b-3.5f*d,a+3.5f*d,b+3.5f*d,3.5f*d,line);
         // The distance stands on the part of the line that is on the screen.
-        float t=.5f;
-        if(a<0||b<0||a>w||b>h) { double far=Math.hypot(a-x,b-y);t=(float)Math.min(.5,Math.min(w,h)*.28/far); }
-        double ta=now.v[DriveLog.DISTANCE];
-        label(p,"GPS "+MapGeo.length(serving.metres)+(Double.isNaN(ta)?"":" · TA "+MapGeo.length(ta)),x+(a-x)*t,y+(b-y)*t,13,apart()?WARN:TEXT);
+        float t=mode==BOTH&&slot==1?.35f:.5f;
+        if(a<0||b<0||a>w||b>h) { double far=Math.hypot(a-x,b-y);t=(float)Math.min(t,Math.min(w,h)*(slot==0?.28:.2)/far); }
+        double ta=q.point.v[DriveLog.DISTANCE];
+        label(p,"GPS "+MapGeo.length(serving.metres)+(Double.isNaN(ta)?"":" · TA "+MapGeo.length(ta)),x+(a-x)*t,y+(b-y)*t,13,apart(q)?WARN:TEXT);
     }
     private static final int WARN=0xffffb02e;
     /** The signal comes by another way than the straight one, or the site is not that one. */
-    private boolean apart() {
-        double ta=now.v[DriveLog.DISTANCE];
-        return !Double.isNaN(ta)&&MapGeo.apart(serving.metres,ta,now.tech.equals("2G")?DriveLog.GSM_TA:DriveLog.LTE_TA);
+    private static boolean apart(Now q) {
+        double ta=q.point.v[DriveLog.DISTANCE];
+        return !Double.isNaN(ta)&&MapGeo.apart(q.serving.metres,ta,q.point.tech.equals("2G")?DriveLog.GSM_TA:DriveLog.LTE_TA);
     }
     private void label(GraphPainter p,String s,float x,float y,float size,int color) {
         float n=p.measure(s,size*d,false)/2+4*d;
@@ -205,9 +290,16 @@ final class MapDraw {
     /** What the SIM is on and where that stands. Only what is known. */
     List<String> lines() {
         List<String> l=new ArrayList<>();
+        for(int i=0;i<2;i++)if(shows(i))about(l,i);
+        if(Double.isNaN(lat))l.add("Ждём координаты GPS");
+        if(notice!=null)l.add(notice);
+        return l;
+    }
+    private void about(List<String> l,int slot) {
+        Now q=this.now[slot];DriveLog.Point now=q.point;SiteBase.Match serving=q.serving;boolean brief=mode==BOTH;
         if(now==null)l.add("SIM "+(slot+1)+" · нет сети");
         else {
-            StringBuilder b=new StringBuilder("SIM "+(slot+1)+" · "+now.tech);
+            StringBuilder b=new StringBuilder("SIM "+(slot+1)+" · "+(now.operator.isEmpty()?"":now.operator+" · ")+now.tech);
             if(!now.band.isEmpty())b.append(" ").append(now.band);
             if(now.channel!=NONE)b.append(" · ").append(now.channel);
             if(now.pci!=NONE)b.append(now.tech.equals("2G")?" · ":" · PCI ").append(DriveLog.name(now,DriveLog.PCI));
@@ -228,72 +320,108 @@ final class MapDraw {
         if(serving!=null) {
             SiteBase.Sector s=serving.sector;
             l.add("▶ "+(serving.siteOnly?s.site:title(s))+(serving.siteOnly||Double.isNaN(s.azimuth)?"":String.format(Locale.ROOT," · азимут %.0f°",s.azimuth))+" · GPS "+MapGeo.length(serving.metres)+(Double.isNaN(now.v[DriveLog.DISTANCE])?"":" · TA "+MapGeo.length(now.v[DriveLog.DISTANCE])));
+            if(brief)return;
             StringBuilder b=new StringBuilder(serving.by);
             if(!serving.siteOnly&&!Double.isNaN(s.azimuth)&&serving.metres>30) {
                 double off=MapGeo.turn(s.azimuth,MapGeo.bearing(s.lat,s.lon,lat,lon));
                 b.append(String.format(Locale.ROOT," · мы %+.0f° от оси",off)).append(Math.abs(off)<=beam(s)/2?"":" (вне луча)");
             }
             l.add(b.toString());
-            if(apart())l.add("GPS и TA расходятся: отражение, репитер или не та станция");
-        } else if(now!=null) {
+            if(apart(q))l.add("GPS и TA расходятся: отражение, репитер или не та станция");
+        } else if(now!=null&&!brief) {
             if(!Double.isNaN(now.v[DriveLog.DISTANCE]))l.add("До станции по TA ≈ "+MapGeo.length(now.v[DriveLog.DISTANCE]));
             if(sites.size()>0&&!Double.isNaN(lat))l.add("Этой соты нет в базе площадок");
         }
-        if(Double.isNaN(lat))l.add("Ждём координаты GPS");
-        if(notice!=null)l.add(notice);
-        return l;
     }
     private void header(GraphPainter p) {
         List<String> l=lines();
         float y=8*d+l.size()*18*d;
         p.rect(6*d,4*d,w-6*d,y+4*d,8*d,PLATE);
         for(int i=0;i<l.size();i++) {
-            String s=l.get(i);float size=(i==0?14:13)*d,wide=p.measure(s,size,i==0);
+            String s=l.get(i);float size=(s.startsWith("SIM ")?14:13)*d,wide=p.measure(s,size,s.startsWith("SIM "));
             if(wide>w-28*d)size*=(w-28*d)/wide;
-            p.text(s,14*d,20*d+i*18*d,size,i==0,s.startsWith("▶")?LINE:i==0?TEXT:DIM,GraphPainter.LEFT);
+            boolean head=s.startsWith("SIM ");
+            p.text(s,14*d,20*d+i*18*d,size,head,s.startsWith("▶")?LINE:head?mode==BOTH?SIMS[s.startsWith("SIM 2")?1:0]:TEXT:DIM,GraphPainter.LEFT);
         }
     }
 
+    /** One row: {text, shape or -1 for a plain colour, colour, edge or 0, sign or null}. */
+    private List<Object[]> shapeRows() {
+        List<Object[]> l=new ArrayList<>();
+        String[] net={"4G","3G","2G","5G"};
+        if(metric!=DriveLog.BEST)for(int k:shapes)l.add(new Object[]{net[k],k,ALIKE,EDGES[0],null});
+        if(apart2()) { l.add(new Object[]{"SIM 1 · слева",CIRCLE,ALIKE,EDGES[0],null});l.add(new Object[]{"SIM 2 · справа",CIRCLE,0xff5c6570,EDGES[1],null}); }
+        if(showFaults) {
+            boolean[] have=new boolean[FAULTS.length];
+            for(FaultLog.Fault f:faults)if(shows(f.slot)&&!Double.isNaN(f.lat))have[f.kind]=true;
+            for(int i=0;i<have.length;i++)if(have[i])l.add(new Object[]{FaultLog.KINDS[i],FAULTS[i],FaultLog.COLORS[i],0xffffffff,FaultLog.SIGNS[i]});
+        }
+        return l;
+    }
+    private final float[] plate=new float[4];
+    boolean onLegend(float x,float y) { return x>=plate[0]&&y>=plate[1]&&x<=plate[2]&&y<=plate[3]; }
     private void legend(GraphPainter p) {
+        Arrays.fill(plate,0);
         if(track.isEmpty())return;
-        LinkedHashMap<String,Integer> l=shown.legend();
-        if(l.isEmpty())return;
+        LinkedHashMap<String,Integer> l;
+        if(metric==DriveLog.BEST) { l=new LinkedHashMap<>();l.put("Лучше SIM 1",SIMS[0]);l.put("Лучше SIM 2",SIMS[1]);l.put("Одинаково",ALIKE); }
+        else l=shown.legend();
+        List<Object[]> forms=shapeRows();
+        if(l.isEmpty()&&forms.isEmpty())return;
         int n=Math.min(l.size(),8);boolean more=l.size()>n;
-        String title=DriveLog.SHORT[metric];
-        float wide=p.measure(title,12*d,true);
+        String title=DriveLog.SHORT[metric]+(print?"":showLegend?" ▾":" ▸");
+        float wide=p.measure(title,12*d,true),second=0;
         int i=0;
-        for(String s:l.keySet())if(i++<n)wide=Math.max(wide,p.measure(s,11*d,false)+14*d);
-        float top=h-bottom-(n+1+(more?1:0))*15*d-12*d;
-        p.rect(6*d,top,6*d+wide+14*d,h-bottom-6*d,6*d,PLATE);
+        if(showLegend) {
+            for(String s:l.keySet())if(i++<n)wide=Math.max(wide,p.measure(s,11*d,false)+14*d);
+            for(Object[] q:forms)second=Math.max(second,p.measure((String)q[0],11*d,false)+18*d);
+        }
+        int rows=showLegend?Math.max(n+1+(more?1:0),forms.size()):1;
+        float top=h-bottom-rows*15*d-12*d,right=6*d+wide+14*d+(second>0?second+10*d:0);
+        plate[0]=6*d;plate[1]=top;plate[2]=right;plate[3]=h-bottom-6*d;
+        p.rect(plate[0],plate[1],plate[2],plate[3],6*d,PLATE);
         p.text(title,13*d,top+14*d,12*d,true,TEXT,GraphPainter.LEFT);
+        if(!showLegend)return;
         i=0;
         for(Map.Entry<String,Integer> e:l.entrySet()) {
             if(i++>=n)break;
             float y=top+14*d+i*15*d;
-            p.rect(13*d,y-8*d,21*d,y,4*d,e.getValue());
+            mark(p,metric==DriveLog.BEST?i==1?CIRCLE:i==2?SQUARE:DIAMOND:CIRCLE,17*d,y-4*d,4*d,e.getValue());
             p.text(e.getKey(),27*d,y,11*d,false,TEXT,GraphPainter.LEFT);
         }
         if(more)p.text("и ещё "+(l.size()-n),13*d,top+14*d+(n+1)*15*d,11*d,false,DIM,GraphPainter.LEFT);
+        i=0;
+        for(Object[] q:forms) {
+            float x=6*d+wide+24*d,y=top+14*d+i++*15*d;
+            mark(p,(Integer)q[1],x,y-4*d,5.5f*d,(Integer)q[3]);mark(p,(Integer)q[1],x,y-4*d,4.3f*d,(Integer)q[2]);
+            p.text((String)q[0],x+10*d,y,11*d,false,TEXT,GraphPainter.LEFT);
+        }
     }
 
-    /** Sectors of the site or the point of the track under the finger; null for none. */
+    /** The same place gives failures of both SIMs: they stand on their sides. */
+    private float side(FaultLog.Fault f) { return mode==BOTH?(f.slot==0?-9:9)*d:0; }
     private void faults(GraphPainter p) {
         float r=9*d;
         for(FaultLog.Fault f:faults) {
-            if(f.slot!=slot||Double.isNaN(f.lat))continue;
-            float x=px(f.lon),y=py(f.lat);
+            if(!shows(f.slot)||Double.isNaN(f.lat))continue;
+            float x=px(f.lon)+side(f),y=py(f.lat);
             if(x<-r||y<-r||x>w+r||y>h+r)continue;
-            p.rect(x-r-1.5f*d,y-r-1.5f*d,x+r+1.5f*d,y+r+1.5f*d,r+1.5f*d,0xffffffff);
-            p.rect(x-r,y-r,x+r,y+r,r,FaultLog.COLORS[f.kind]);
-            p.text(FaultLog.SIGNS[f.kind],x,y+4.5f*d,13*d,true,0xffffffff,GraphPainter.CENTER);
+            int k=FAULTS[f.kind];
+            mark(p,k,x,y,r+1.8f*d,0xffffffff);mark(p,k,x,y,r,FaultLog.COLORS[f.kind]);
+            p.text(FaultLog.SIGNS[f.kind],x,y+(k==TRIANGLE?5.5f:4.5f)*d,(k==TRIANGLE?11:13)*d,true,0xffffffff,GraphPainter.CENTER);
+            if(mode==BOTH) {
+                float a=x+8*d,b=y-9*d;
+                p.rect(a-5.5f*d,b-5.5f*d,a+5.5f*d,b+5.5f*d,5.5f*d,SIMS[f.slot]);p.text(""+(f.slot+1),a,b+3.3f*d,9*d,true,0xff101214,GraphPainter.CENTER);
+            }
         }
     }
     /** Failures under the finger, newest first: at one place there may be several. */
     List<FaultLog.Fault> faultsAt(float x,float y) {
         List<FaultLog.Fault> l=new ArrayList<>();
-        if(showFaults)for(FaultLog.Fault f:faults)if(f.slot==slot&&Math.hypot(px(f.lon)-x,py(f.lat)-y)<18*d)l.add(0,f);
+        if(showFaults)for(FaultLog.Fault f:faults)if(shows(f.slot)&&Math.hypot(px(f.lon)+side(f)-x,py(f.lat)-y)<18*d)l.add(0,f);
         return l;
     }
+    /** Sectors of the site or the points of the track under the finger; null for none. */
     String at(float x,float y) {
         if(showSites) {
             SiteBase.Sector near=null;double best=24*d;
@@ -307,8 +435,9 @@ final class MapDraw {
                 return b.toString();
             }
         }
-        DriveLog.Point near=null;double best=20*d;
-        for(DriveLog.Point q:track)if(q.slot==slot) { double r=Math.hypot(px(q.lon)-x,py(q.lat)-y);if(r<best) { best=r;near=q; } }
-        return near==null?null:DriveLog.describe(near);
+        DriveLog.Point[] near=new DriveLog.Point[2];double[] best={22*d,22*d};
+        for(DriveLog.Point q:track)if(shows(q.slot)) { double r=Math.hypot(px(q.lon)-x,py(q.lat)-y);if(r<best[q.slot]) { best[q.slot]=r;near[q.slot]=q; } }
+        if(near[0]!=null&&near[1]!=null)return DriveLog.describe(near[0])+"\n\n"+DriveLog.describe(near[1]);
+        return near[0]!=null?DriveLog.describe(near[0]):near[1]!=null?DriveLog.describe(near[1]):null;
     }
 }

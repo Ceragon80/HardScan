@@ -17,8 +17,8 @@ import java.util.concurrent.ExecutorService;
 /** The last page: the map with the drive, the sites and the line to the serving sector. Its buttons are at the bottom. */
 final class MapPage extends FrameLayout {
     /** Request codes of the file pickers. */
-    static final int IMPORT=20,ADD=21,EARTH=22,MY_MAPS=23,CSV=24,SAMPLE=25,REPORT=26;
-    private static final String SOURCE="map_source",KEY="map_key_",METRIC="map_metric",SITES="map_sites",NAMES="map_names",SECTORS="map_sectors",FAULTS="map_faults",CLEARED="map_cleared",FOLLOW="map_follow",AT="map_at";
+    static final int IMPORT=20,ADD=21,EARTH=22,MY_MAPS=23,CSV=24,SAMPLE=25,REPORT=26,PDF=27,ARCHIVE=28;
+    private static final String SOURCE="map_source",KEY="map_key_",METRIC="map_metric",MODE="map_mode",LEGEND="map_legend",SITES="map_sites",NAMES="map_names",SECTORS="map_sectors",FAULTS="map_faults",CLEARED="map_cleared",FOLLOW="map_follow",AT="map_at";
     private final Activity host;
     private final ExecutorService files;
     private final SharedPreferences prefs;
@@ -28,7 +28,10 @@ final class MapPage extends FrameLayout {
     private final MapDraw draw=new MapDraw();
     private final DriveLog log=new DriveLog();
     private final List<DriveLog.Point> pending=new ArrayList<>();
-    private final TextView metricButton,followButton;
+    private final TextView modeButton,metricButton,followButton;
+    private final String version;
+    /** The SIM of the other pages: the line of the station is about it. */
+    private int slot;
     private MapSource source;
     private boolean follow,placed,loaded;
     /** Failures on the map by their key; the ones without a place near in time are only remembered as seen. */
@@ -43,12 +46,13 @@ final class MapPage extends FrameLayout {
 
     MapPage(Activity host,ExecutorService files,String version) {
         super(host);
-        this.host=host;this.files=files;
+        this.host=host;this.files=files;this.version=version;
         prefs=host.getSharedPreferences("map",0);
         d=getResources().getDisplayMetrics().density;
         tiles=new MapTiles(host,version,()->sheetChanged());
         draw.d=d;draw.bottom=46*d;
         draw.metric=Math.max(0,Math.min(DriveLog.TITLES.length-1,prefs.getInt(METRIC,0)));
+        draw.mode=Math.max(0,Math.min(MapDraw.BOTH,prefs.getInt(MODE,MapDraw.BOTH)));draw.showLegend=prefs.getBoolean(LEGEND,true);
         draw.showSites=prefs.getBoolean(SITES,true);draw.showNames=prefs.getBoolean(NAMES,true);draw.showSectors=prefs.getBoolean(SECTORS,true);draw.showFaults=prefs.getBoolean(FAULTS,true);
         draw.faults=faults.values();
         follow=prefs.getBoolean(FOLLOW,true);
@@ -56,14 +60,21 @@ final class MapPage extends FrameLayout {
         if(at.length==3)try { draw.cx=Double.parseDouble(at[0]);draw.cy=Double.parseDouble(at[1]);draw.zoom=Double.parseDouble(at[2]);placed=draw.zoom>6; } catch(NumberFormatException e) { /* The whole country is shown. */ }
         sheet=new Sheet();addView(sheet,new LayoutParams(-1,-1));
         LinearLayout row=new LinearLayout(host);
-        metricButton=button(row,"",2,v->chooseMetric());
-        button(row,"Карта",1.5f,v->chooseSource());
-        button(row,"Ещё",1.2f,v->more());
-        followButton=button(row,"◎",.8f,v->follow(true));followButton.setContentDescription("К моему месту и следить");
-        button(row,"−",.8f,v->zoom(-1)).setContentDescription("Дальше");
-        button(row,"+",.8f,v->zoom(1)).setContentDescription("Ближе");
+        modeButton=button(row,"",1.5f,v->mode((draw.mode+1)%3));modeButton.setContentDescription("Чьи измерения на карте: SIM 1, SIM 2 или обе");
+        modeButton.setOnLongClickListener(v->{ chooseMode();return true; });
+        metricButton=button(row,"",1.9f,v->chooseMetric());
+        button(row,"Заезд",1.3f,v->drive()).setContentDescription("Отчёт, экспорт и очистка карты");
+        button(row,"Карта",1.2f,v->chooseSource());
+        button(row,"Ещё",1,v->more());
         LayoutParams lp=new LayoutParams(-1,(int)(38*d),Gravity.BOTTOM);lp.setMargins((int)(4*d),0,(int)(4*d),(int)(4*d));
         addView(row,lp);
+        // Over the row at the right edge, above the line with the owner of the base.
+        LinearLayout side=new LinearLayout(host);side.setOrientation(LinearLayout.VERTICAL);
+        button(side,"+",1,v->zoom(1)).setContentDescription("Ближе");
+        button(side,"−",1,v->zoom(-1)).setContentDescription("Дальше");
+        followButton=button(side,"◎",1,v->follow(true));followButton.setContentDescription("К моему месту и следить");
+        lp=new LayoutParams((int)(42*d),(int)(126*d),Gravity.BOTTOM|Gravity.RIGHT);lp.setMargins(0,0,(int)(4*d),(int)(66*d));
+        addView(side,lp);
         setKeepScreenOn(true);
         source(MapSource.named(prefs.getString(SOURCE,"OSM")));
         labels();
@@ -90,11 +101,13 @@ final class MapPage extends FrameLayout {
         android.graphics.drawable.GradientDrawable b=new android.graphics.drawable.GradientDrawable();
         b.setColor(0xd0121417);b.setCornerRadius(8*d);b.setStroke(Math.max(1,(int)d),0xff3a424e);t.setBackground(b);
         t.setOnClickListener(l);
-        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-1,weight);lp.setMargins((int)(2*d),0,(int)(2*d),0);
+        LinearLayout.LayoutParams lp=row.getOrientation()==LinearLayout.VERTICAL?new LinearLayout.LayoutParams(-1,0,weight):new LinearLayout.LayoutParams(0,-1,weight);
+        int gap=(int)(2*d);if(row.getOrientation()==LinearLayout.VERTICAL)lp.setMargins(0,gap,0,gap);else lp.setMargins(gap,0,gap,0);
         row.addView(t,lp);
         return t;
     }
     private void labels() {
+        modeButton.setText(MapDraw.MODES[draw.mode]);modeButton.setTextColor(draw.mode==MapDraw.BOTH?0xfff0f0f0:MapDraw.SIMS[draw.mode]);
         metricButton.setText(DriveLog.SHORT[draw.metric]+" ▾");
         followButton.setTextColor(follow?MapDraw.LINE:0xfff0f0f0);
     }
@@ -103,16 +116,15 @@ final class MapPage extends FrameLayout {
     void update(RadioState.Snap snap,int slot,Location fix) {
         long now=System.currentTimeMillis();
         boolean fresh=fix!=null&&(android.os.SystemClock.elapsedRealtimeNanos()-fix.getElapsedRealtimeNanos())/1000000<15000;
-        draw.slot=slot;
-        draw.now=null;
+        this.slot=slot;
         if(fresh) {
             draw.lat=fix.getLatitude();draw.lon=fix.getLongitude();draw.acc=fix.hasAccuracy()?fix.getAccuracy():-1;
             draw.heading=fix.hasBearing()&&fix.hasSpeed()&&fix.getSpeed()>1?fix.getBearing():Float.NaN;
         } else { draw.lat=draw.lon=Double.NaN; }
         for(int i=0;i<2;i++) {
             DriveLog.Point p=DriveLog.of(snap.sims[i],i,now,draw.lat,draw.lon);
+            draw.now[i].point=p;
             if(p==null)continue;
-            if(i==slot)draw.now=p;
             // A new fix only, and not a guess by the network a block away.
             if(!fresh||fix.getTime()==lastFix||fix.hasAccuracy()&&fix.getAccuracy()>100)continue;
             p.acc=draw.acc;p.speed=fix.hasSpeed()?fix.getSpeed():-1;
@@ -131,7 +143,7 @@ final class MapPage extends FrameLayout {
             List<DriveReport.Proc> add=new ArrayList<>(procs);procs.clear();procCount+=add.size();
             files.execute(()->{ try { DriveReport.append(procFile(),add); } catch(IOException e) { post(()->draw.notice="Процедуры не записываются: нет места?"); } });
         }
-        draw.locate(snap.sims[slot]);
+        for(int i=0;i<2;i++)draw.locate(i,snap.sims[i]);
         if(getVisibility()!=VISIBLE)return;
         if(fresh&&(follow||!placed)) {
             draw.centre(draw.lat,draw.lon);
@@ -157,8 +169,8 @@ final class MapPage extends FrameLayout {
     }
 
     /** The station and sector of the shown SIM in one line; null without a base. */
-    String station() { return draw.sites.size()==0?null:SiteBase.line(draw.station,draw.now); }
-    boolean found() { return draw.station!=null; }
+    String station() { return draw.sites.size()==0?null:SiteBase.line(draw.now[slot].station,draw.now[slot].point); }
+    boolean found() { return draw.now[slot].station!=null; }
 
     void close() {
         prefs.edit().putString(AT,draw.cx+" "+draw.cy+" "+draw.zoom).apply();
@@ -172,9 +184,18 @@ final class MapPage extends FrameLayout {
         if(Double.isNaN(draw.lat))note("Координат GPS пока нет");
         else { draw.centre(draw.lat,draw.lon);if(draw.zoom<12)draw.zoom=14;placed=true;sheet.invalidate(); }
     }
+    private void mode(int m) {
+        draw.mode=m;
+        // There is nothing to compare in one SIM.
+        if(m!=MapDraw.BOTH&&draw.metric==DriveLog.BEST)draw.metric=DriveLog.LEVEL;
+        prefs.edit().putInt(MODE,m).putInt(METRIC,draw.metric).apply();labels();sheet.invalidate();
+    }
+    private void chooseMode() {
+        new AlertDialog.Builder(host).setTitle("Чьи измерения на карте").setSingleChoiceItems(new String[]{"Только SIM 1","Только SIM 2","Обе: сравнение операторов"},draw.mode,(q,i)->{ mode(i);q.dismiss(); }).setNegativeButton("Закрыть",null).show();
+    }
     private void chooseMetric() {
         new AlertDialog.Builder(host).setTitle("Что показывает трек").setSingleChoiceItems(DriveLog.TITLES,draw.metric,(q,i)->{
-            draw.metric=i;prefs.edit().putInt(METRIC,i).apply();labels();sheet.invalidate();q.dismiss();
+            draw.metric=i;prefs.edit().putInt(METRIC,i).apply();if(i==DriveLog.BEST)mode(MapDraw.BOTH);labels();sheet.invalidate();q.dismiss();
         }).setNegativeButton("Закрыть",null).show();
     }
 
@@ -222,38 +243,65 @@ final class MapPage extends FrameLayout {
                 names.add(draw.showNames?"Скрыть номера площадок":"Показать номера площадок");acts.add(()->{ draw.showNames=!draw.showNames;prefs.edit().putBoolean(NAMES,draw.showNames).apply();sheet.invalidate(); });
                 names.add(draw.showSectors?"Скрыть секторы (точки останутся)":"Показать секторы");acts.add(()->{ draw.showSectors=!draw.showSectors;prefs.edit().putBoolean(SECTORS,draw.showSectors).apply();sheet.invalidate(); });
             }
-            names.add("Удалить базу площадок");acts.add(()->sure("Удалить базу: секторов "+draw.sites.size()+"?","Удалить",()->{ draw.sites=new SiteBase();draw.serving=draw.station=null;draw.others.clear();files.execute(()->siteFile().delete());sheet.invalidate(); }));
+            names.add("Удалить базу площадок");acts.add(()->sure("Удалить базу: секторов "+draw.sites.size()+"?","Удалить",()->{ draw.sites=new SiteBase();for(MapDraw.Now x:draw.now) { x.serving=x.station=null;x.others.clear(); }files.execute(()->siteFile().delete());sheet.invalidate(); }));
         }
         if(!faults.isEmpty()) { names.add(draw.showFaults?"Скрыть сбои":"Показать сбои ("+faults.size()+")");acts.add(()->{ draw.showFaults=!draw.showFaults;prefs.edit().putBoolean(FAULTS,draw.showFaults).apply();sheet.invalidate(); }); }
+        new AlertDialog.Builder(host).setTitle(n==0?"Площадки и карта":"Секторов в базе: "+n).setItems(names.toArray(new String[0]),(q,i)->acts.get(i).run()).setNegativeButton("Закрыть",null).show();
+    }
+    /** The drive: its report, its files, a new one. */
+    private void drive() {
+        int n=log.points().size();
+        if(n==0&&faults.isEmpty()&&procCount==0) { note("Измерений на карте ещё нет: нужны сеть и координаты GPS");return; }
         String stamp=new java.text.SimpleDateFormat("yyyyMMdd-HHmm",Locale.ROOT).format(new Date());
-        boolean any=!log.points().isEmpty()||!faults.isEmpty()||procCount>0;
-        if(any) {
-            names.add("Отчёт по заезду: таблица по сотам");acts.add(this::report);
-            names.add("Отчёт по заезду → Excel (.xlsx)");acts.add(()->create(REPORT,"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet","report-"+stamp+".xlsx"));
+        List<String> names=new ArrayList<>();List<Runnable> acts=new ArrayList<>();
+        names.add("Отчёт с анализом (.pdf)");acts.add(()->create(PDF,"application/pdf","report-"+stamp+".pdf"));
+        names.add("Архив: PDF, Excel, трек KML и CSV (.zip)");acts.add(()->create(ARCHIVE,"application/zip","drive-"+stamp+".zip"));
+        names.add("Отчёт на экране");acts.add(this::report);
+        names.add("Таблица по сотам (.xlsx)");acts.add(()->create(REPORT,"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet","report-"+stamp+".xlsx"));
+        if(n>0) {
+            names.add("Трек для Google Планета Земля (.kml)");acts.add(()->create(EARTH,"application/vnd.google-earth.kml+xml","drive-"+stamp+".kml"));
+            names.add("Слой Google Мои карты (.kml, до 2000 объектов)");acts.add(()->create(MY_MAPS,"application/vnd.google-earth.kml+xml","mymaps-"+stamp+".kml"));
+            names.add("Трек таблицей (.csv)");acts.add(()->create(CSV,"text/csv","drive-"+stamp+".csv"));
         }
-        if(!log.points().isEmpty()) {
-            names.add("Заезд → Google Планета Земля (.kml)");acts.add(()->create(EARTH,"application/vnd.google-earth.kml+xml","drive-"+stamp+".kml"));
-            names.add("Заезд → слой Google Мои карты (.kml, до 2000 объектов)");acts.add(()->create(MY_MAPS,"application/vnd.google-earth.kml+xml","mymaps-"+stamp+".kml"));
-            names.add("Заезд → таблица (.csv)");acts.add(()->create(CSV,"text/csv","drive-"+stamp+".csv"));
-        }
-        if(any) {
-            names.add("Новый заезд (очистить трек, сбои и процедуры)");acts.add(()->sure("Стереть точек: "+log.points().size()+(faults.isEmpty()?"":", сбоев: "+faults.size())+(procCount>0?", процедур: "+procCount:"")+"? Сначала сохраните нужное.","Стереть",()->{
-                log.clear();pending.clear();draw.track=log.points();faults.clear();prefs.edit().putLong(CLEARED,System.currentTimeMillis()).apply();files.execute(()->{ trackFile().delete();faultFile().delete();procFile().delete(); });procs.clear();procCount=0;sheet.invalidate(); }));
-        }
-        new AlertDialog.Builder(host).setTitle("Точек "+log.points().size()+" · секторов "+n).setItems(names.toArray(new String[0]),(q,i)->acts.get(i).run()).setNegativeButton("Закрыть",null).show();
+        names.add("Очистить карту…");acts.add(()->new AlertDialog.Builder(host).setTitle("Очистить карту?")
+            .setMessage("Будет стёрто: точек трека — "+n+", сбоев — "+faults.size()+", процедур — "+procCount+". База площадок и журналы останутся.")
+            .setPositiveButton("Очистить",(q,i)->clear()).setNeutralButton("Сначала архив",(q,i)->create(ARCHIVE,"application/zip","drive-"+stamp+".zip")).setNegativeButton("Отмена",null).show());
+        new AlertDialog.Builder(host).setTitle("Заезд · точек "+n+(faults.isEmpty()?"":" · сбоев "+faults.size())).setItems(names.toArray(new String[0]),(q,i)->acts.get(i).run()).setNegativeButton("Закрыть",null).show();
+    }
+    private void clear() {
+        log.clear();pending.clear();draw.track=log.points();faults.clear();procs.clear();procCount=0;
+        prefs.edit().putLong(CLEARED,System.currentTimeMillis()).apply();
+        files.execute(()->{ trackFile().delete();faultFile().delete();procFile().delete(); });
+        sheet.invalidate();note("Карта очищена");
     }
     /** From the files, on the thread that writes them: all that was before is in them. */
-    private DriveReport readReport() throws IOException {
+    private DriveExport readDrive() throws IOException {
         SiteBase base=new SiteBase();
         if(siteFile().isFile())try(InputStream in=new FileInputStream(siteFile())) { base.set(SiteBase.read(in).sectors); }
-        return new DriveReport(DriveLog.load(trackFile()),DriveReport.load(procFile()),FaultLog.load(faultFile()).values(),base);
+        return new DriveExport(DriveLog.load(trackFile()),DriveReport.load(procFile()),FaultLog.load(faultFile()).values(),base);
     }
     private void report() {
         note("Собираю отчёт…");
         files.execute(()->{
-            try { String t=readReport().text();post(()->reader.accept("Отчёт по заезду",t)); }
+            try { String t=readDrive().report.text();post(()->reader.accept("Отчёт по заезду",t)); }
             catch(IOException|RuntimeException e) { post(()->note("Отчёт не собран: "+e.getMessage())); }
         });
+    }
+    private void save(Uri uri,int code,int metric,DriveExport x) {
+        String stamp=new java.text.SimpleDateFormat("yyyyMMdd-HHmm",Locale.ROOT).format(new Date());
+        try(OutputStream o=host.getContentResolver().openOutputStream(uri,"wt")) {
+            if(o==null)throw new IOException("файл недоступен");
+            if(code==PDF)x.pdf(o,tiles,source,version);
+            else if(code==ARCHIVE)x.zip(o,tiles,source,version,metric,stamp);
+            else if(code==REPORT)x.report.xlsx(o);
+            else try(Writer w=new BufferedWriter(new OutputStreamWriter(o,StandardCharsets.UTF_8))) {
+                if(code==SAMPLE)w.write(SiteBase.SAMPLE);
+                else if(code==CSV)x.csv(w);
+                else x.kml(w,metric==DriveLog.BEST?DriveLog.LEVEL:metric,code==MY_MAPS?DriveLog.MY_MAPS:0);
+            }
+            post(()->note("Файл сохранён"));
+        } catch(OutOfMemoryError e) { post(()->note("Файл не сохранён: не хватило памяти"));
+        } catch(IOException|RuntimeException e) { post(()->note("Файл не сохранён: "+e.getMessage())); }
     }
     private void sure(String question,String yes,Runnable act) {
         new AlertDialog.Builder(host).setMessage(question).setPositiveButton(yes,(q,i)->act.run()).setNegativeButton("Отмена",null).show();
@@ -264,7 +312,7 @@ final class MapPage extends FrameLayout {
 
     /** True when the answer of the picker was for the map. */
     boolean result(int code,Uri uri) {
-        if(code<IMPORT||code>REPORT)return false;
+        if(code<IMPORT||code>ARCHIVE)return false;
         // The activity may be new after the picker: everything is read from the files, not from this page.
         if(code==IMPORT||code==ADD)files.execute(()->{
             try(InputStream in=host.getContentResolver().openInputStream(uri)) {
@@ -284,37 +332,28 @@ final class MapPage extends FrameLayout {
             } catch(OutOfMemoryError e) { post(()->note("Таблица не поместилась в память: оставьте в ней один регион"));
             } catch(IOException|RuntimeException e) { post(()->{ if(!host.isFinishing())new AlertDialog.Builder(host).setTitle("Файл не загружен").setMessage(e.getMessage()+"\n\nОбразец таблицы: Ещё → Сохранить образец.").setPositiveButton("OK",null).show(); }); }
         });
-        else { int metric=draw.metric;files.execute(()->{
-            try(OutputStream o=host.getContentResolver().openOutputStream(uri,"wt")) {
-                if(o==null)throw new IOException("файл недоступен");
-                if(code==REPORT)readReport().xlsx(o);
-                else try(Writer w=new BufferedWriter(new OutputStreamWriter(o,StandardCharsets.UTF_8))) {
-                    if(code==SAMPLE)w.write(SiteBase.SAMPLE);
-                    else {
-                        List<DriveLog.Point> p=DriveLog.load(trackFile());
-                        if(code==CSV) { w.write(DriveLog.HEADER+"\n");for(DriveLog.Point x:p)w.write(DriveLog.line(x)+"\n"); }
-                        else {
-                            SiteBase base=new SiteBase();
-                            if(siteFile().isFile())try(InputStream in=new FileInputStream(siteFile())) { base.set(SiteBase.read(in).sectors); }
-                            DriveLog.kml(w,p,base.near(p,5000),FaultLog.load(faultFile()).values(),metric,code==MY_MAPS?DriveLog.MY_MAPS:0);
-                        }
-                    }
-                }
-                post(()->note("Файл сохранён"));
-            } catch(IOException|RuntimeException e) { post(()->note("Файл не сохранён: "+e.getMessage())); }
-        }); }
+        else {
+            int metric=draw.metric;
+            if(code!=SAMPLE)note(code==PDF||code==ARCHIVE?"Готовлю отчёт, это до минуты…":"Сохраняю…");
+            files.execute(()->{
+                try {
+                    DriveExport x=code==SAMPLE?null:readDrive();
+                    // The base of the maps may come slowly; the track must go on being written meanwhile.
+                    new Thread(()->save(uri,code,metric,x),"drive-export").start();
+                } catch(IOException|RuntimeException e) { post(()->note("Файл не сохранён: "+e.getMessage())); }
+            });
+        }
         return true;
     }
 
-    private final class Sheet extends View implements GraphPainter {
-        private final Paint fill=new Paint(Paint.ANTI_ALIAS_FLAG),stroke=new Paint(Paint.ANTI_ALIAS_FLAG),text=new Paint(Paint.ANTI_ALIAS_FLAG),image=new Paint(Paint.FILTER_BITMAP_FLAG);
-        private final RectF box=new RectF();private final Rect part=new Rect();private final Path path=new Path();
-        private Canvas canvas;
+    private final class Sheet extends View {
+        private final CanvasPainter ink=new CanvasPainter();
+        private final Paint image=new Paint(Paint.FILTER_BITMAP_FLAG);
+        private final RectF box=new RectF();private final Rect part=new Rect();
         private final ScaleGestureDetector pinch;private final GestureDetector touch;
 
         Sheet() {
             super(host);
-            stroke.setStyle(Paint.Style.STROKE);stroke.setStrokeJoin(Paint.Join.ROUND);stroke.setStrokeCap(Paint.Cap.ROUND);
             pinch=new ScaleGestureDetector(host,new ScaleGestureDetector.SimpleOnScaleGestureListener() {
                 @Override public boolean onScale(ScaleGestureDetector g) {
                     if(g.getScaleFactor()>0)draw.zoom(Math.log(g.getScaleFactor())/Math.log(2),follow?draw.w/2:g.getFocusX(),follow?draw.h/2:g.getFocusY());
@@ -330,6 +369,7 @@ final class MapPage extends FrameLayout {
                 }
                 @Override public boolean onDoubleTap(MotionEvent e) { draw.zoom(1,e.getX(),e.getY());placed=true;invalidate();return true; }
                 @Override public boolean onSingleTapConfirmed(MotionEvent e) {
+                    if(draw.onLegend(e.getX(),e.getY())) { draw.showLegend=!draw.showLegend;prefs.edit().putBoolean(LEGEND,draw.showLegend).apply();invalidate();return true; }
                     List<FaultLog.Fault> f=draw.faultsAt(e.getX(),e.getY());
                     if(f.size()==1) { reader.accept(f.get(0).title,f.get(0).text);return true; }
                     if(!f.isEmpty()) {
@@ -350,17 +390,17 @@ final class MapPage extends FrameLayout {
         @Override public boolean onTouchEvent(MotionEvent e) { pinch.onTouchEvent(e);touch.onTouchEvent(e);return true; }
 
         @Override protected void onDraw(Canvas c) {
-            canvas=c;draw.w=getWidth();draw.h=getHeight();
+            ink.canvas=c;draw.w=getWidth();draw.h=getHeight();
             c.drawColor(source==MapSource.NONE?0xff1b1e22:0xffdcdcdc);
             if(source!=MapSource.NONE)base(c);
             draw.notice=source==MapSource.NONE?null:tiles.problem;
-            draw.draw(this);
+            draw.draw(ink);
             if(!source.credit.isEmpty()) {
-                float s=10*d,n=measure(source.credit,s,false);
-                rect(draw.w-n-10*d,draw.h-draw.bottom-16*d,draw.w-4*d,draw.h-draw.bottom,3*d,0xc0ffffff);
-                text(source.credit,draw.w-7*d,draw.h-draw.bottom-4*d,s,false,0xff202020,RIGHT);
+                float s=10*d,n=ink.measure(source.credit,s,false);
+                ink.rect(draw.w-n-10*d,draw.h-draw.bottom-16*d,draw.w-4*d,draw.h-draw.bottom,3*d,0xc0ffffff);
+                ink.text(source.credit,draw.w-7*d,draw.h-draw.bottom-4*d,s,false,0xff202020,GraphPainter.RIGHT);
             }
-            canvas=null;
+            ink.canvas=null;
         }
         private void base(Canvas c) {
             int z=source.level(draw.zoom,d),n=1<<z;double world=draw.world(),side=world/n;
@@ -388,17 +428,5 @@ final class MapPage extends FrameLayout {
             want.sort((a,b)->Integer.compare(a[3],b[3]));
             tiles.want(want);
         }
-
-        @Override public void rect(float l,float t,float r,float b,float radius,int argb) { fill.setColor(argb);box.set(l,t,r,b);canvas.drawRoundRect(box,radius,radius,fill); }
-        @Override public void line(float x1,float y1,float x2,float y2,float width,int argb) { stroke.setColor(argb);stroke.setStrokeWidth(width);canvas.drawLine(x1,y1,x2,y2,stroke); }
-        private void path(float[] xy,int n) { path.rewind();for(int i=0;i<n;i++)if(i==0)path.moveTo(xy[0],xy[1]);else path.lineTo(xy[2*i],xy[2*i+1]); }
-        @Override public void polyline(float[] xy,int n,float width,int argb) { path(xy,n);stroke.setColor(argb);stroke.setStrokeWidth(width);canvas.drawPath(path,stroke); }
-        @Override public void polygon(float[] xy,int n,int argb) { path(xy,n);path.close();fill.setColor(argb);canvas.drawPath(path,fill); }
-        @Override public float text(String s,float x,float y,float size,boolean bold,int argb,int align) {
-            text.setTextSize(size);text.setTypeface(bold?Typeface.DEFAULT_BOLD:Typeface.DEFAULT);text.setColor(argb);
-            text.setTextAlign(align==LEFT?Paint.Align.LEFT:align==RIGHT?Paint.Align.RIGHT:Paint.Align.CENTER);
-            canvas.drawText(s,x,y,text);return text.measureText(s);
-        }
-        @Override public float measure(String s,float size,boolean bold) { text.setTextSize(size);text.setTypeface(bold?Typeface.DEFAULT_BOLD:Typeface.DEFAULT);return text.measureText(s); }
     }
 }

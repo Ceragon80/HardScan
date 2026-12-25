@@ -110,7 +110,7 @@ public final class FaultTest {
         check(x.delete()&&FaultLog.load(x).isEmpty(),"no file");
         MapDraw d=new MapDraw();d.d=1;d.w=400;d.h=600;d.zoom=15;d.centre(10.001,20);d.faults=Arrays.asList(f,grown,other);
         check(d.faultsAt(205,300).size()==2&&d.faultsAt(205,300).get(0)==grown&&d.faultsAt(260,300).isEmpty(),"under the finger");
-        d.slot=1;check(d.faultsAt(200,300).isEmpty(),"another SIM");d.slot=0;
+        d.mode=1;check(d.faultsAt(200,300).isEmpty(),"another SIM");d.mode=0;
         StringBuilder t=new StringBuilder();
         GraphPainter p=painter(t,1e6f,new float[1]);d.draw(p);has(t.toString(),"×|×|");
         d.showFaults=false;t.setLength(0);d.draw(p);check(!t.toString().contains("×")&&d.faultsAt(200,300).isEmpty(),"hidden");
