@@ -18,7 +18,7 @@ final class LiveSession {
     private synchronized void opened(File f) throws IOException {
         if(active!=null || finished || f.length()!=0) throw new IOException("Запись уже завершена или файл занят");
         synchronized(DriveRest.PAYLOAD){CloudJob.recording.incrementAndGet();}
-        try {gate.open(f);active=f;screenAudit.start();}
+        try {gate.open(f);active=f;mark(f.getName());screenAudit.start();}
         catch(IOException e){CloudJob.recording.decrementAndGet();throw e;}
     }
     private synchronized void closed(boolean success) {
@@ -26,15 +26,38 @@ final class LiveSession {
         screenAudit.cancel();
         File f=active;
         active=null;
+        mark(null);
         try { if(success) CloudJob.enqueue(app,f,true); }
         catch(RuntimeException e){CloudJob.status(app,"Ошибка подготовки очереди");}
         finally {CloudJob.recording.decrementAndGet();}
         if(success && CloudJob.prefs(app).getBoolean("auto",false)) CloudJob.schedule(app);
     }
+    /** The running recording by name: what is left there at the next start was cut off together with the process. */
+    private void mark(String name){marks(app).edit().putString("recording",name).commit();}
+    private static android.content.SharedPreferences marks(Context c){return c.getSharedPreferences("capture",0);}
+    static String lostRecording(Context c){
+        if(current!=null)return null;
+        String name=marks(c).getString("recording",null);
+        if(name!=null)marks(c).edit().remove("recording").apply();
+        return name;
+    }
     interface Observer {
         void radio(long bytes,long fields,Map<String,Integer> last,String changes,String carriers,String averageMcs,String carrierMcs,String mobileRate,LteUplinkReport.Sample ulReport,Integer androidBandwidthKHz,LteCellConfiguration.Sample cellConfig,PeriodicLteIdentity.Sample servingIdentity,RegistryLteBandwidth.Sample registryBandwidth,String dataCell,String dataCellHistory);
+        /** The modem link broke and is being opened again; the recording goes on. */
+        void link(String text);
         void done(String message);
     }
+    /** The capture of this process: it outlives the screen that started it. */
+    static volatile LiveSession current;
+    /** The screen now in front; none while the activity is being made anew. */
+    volatile Observer observer;
+    final Relink relink=new Relink();
+    private volatile LiveTrack track;
+    private boolean everStarted;
+    private long recordStartElapsed;
+    /** Why the recording ended without «Завершить», for the screen. */
+    volatile String recordFailure;
+    private static final long RAW_ROOM=500L<<20, LOG_ROOM=100L<<20;
     private Process helper;
     private String stopRequestedBy;
     private long stopRequestedAtMs;
@@ -54,13 +77,21 @@ final class LiveSession {
         stopRequestedBy=reason;
         stopRequestedAtMs=System.currentTimeMillis();
         closeHelperInput();
+        notifyAll();
+        Process p=helper;
+        if(p==null)return;
+        // The helper gives the modem back within seconds; a stuck one must not hold the session.
+        Thread end=new Thread(()->{try{Thread.sleep(STOP_GRACE_MS);if(p.isAlive())p.destroy();}catch(InterruptedException ignored){}},"mtk-stop");
+        end.setDaemon(true);end.start();
     }
+    private static final long STOP_GRACE_MS=15000;
+    synchronized boolean stopping(){return stopRequestedBy!=null||finished;}
+    long startedMs(){return requestedAtMs;}
+    boolean monitor;
 
     private void closeHelperInput(){
         if(helper!=null)try{helper.getOutputStream().close();}catch(IOException ignored){}
     }
-    /** Capture length in seconds, passed to the native helper (10..3600). */
-    int seconds=30;
     private final GateWriter gate=new GateWriter();
     final ScreenAudit screenAudit=new ScreenAudit();
     private RawTee rawTee;
@@ -73,14 +104,45 @@ final class LiveSession {
     /** «Запись» while connected: the journal and the raw stream go to this file (live-*.jsonl, raw-*.bin.gz beside it). */
     synchronized void startRecording(File f, boolean dspWindow) throws IOException {
         File dir=f.getParentFile();File keep=RawTee.forLog(f);
-        File[] old=dir.listFiles();
-        if(old!=null)for(File o:old)if(o.getName().startsWith("raw-")&&!o.equals(keep))o.delete();
+        pruneRaw(dir,keep);
+        recordFailure=null;
         opened(f);
-        recordStartMs=System.currentTimeMillis();
+        recordStartMs=System.currentTimeMillis();recordStartElapsed=SystemClock.elapsedRealtime();
         try{gate.write(new JSONObject().put("source","mtk.live.record_start").put("timeMs",recordStartMs).put("appVersion",appVersion).put("rawMode",dspWindow?"dsp_window":"normal").toString()+"\n");}catch(org.json.JSONException ignored){}
         if(rawTee!=null)setRawTarget(rawTee,keep,dspWindow);
         else {pendingRecord=f;pendingDspWindow=dspWindow;}
     }
+
+    /** The raw streams of the last two recordings stay: the newest one may not be saved yet. Older ones make room. */
+    static void pruneRaw(File dir,File keep){
+        File[] old=dir.listFiles((d,n)->n.startsWith("raw-"));
+        if(old==null)return;
+        java.util.Arrays.sort(old,(a,b)->b.getName().compareTo(a.getName()));
+        int left=2;
+        for(File o:old)if(!o.equals(keep)&&--left<0)o.delete();
+    }
+
+    /** Milliseconds of the running recording. */
+    synchronized long recordingMs(){return gate.recording()?SystemClock.elapsedRealtime()-recordStartElapsed:0;}
+
+    /** Runs with the data: the journal reaches the storage every few seconds, and a full storage ends the files, not the capture. */
+    private void keepFiles(long nowMs) throws IOException {
+        if(nowMs-filesCheckedMs<3000)return;
+        filesCheckedMs=nowMs;
+        synchronized(this){
+            if(!gate.recording())return;
+            gate.flush();
+            File dir=active==null?null:active.getParentFile();
+            long room=dir==null?Long.MAX_VALUE:dir.getUsableSpace();
+            if(rawTee!=null&&room<RAW_ROOM)rawTee.abandon("мало места в памяти телефона");
+            String why=gate.failure()!=null?"журнал не записывается: "+gate.failure():room<LOG_ROOM?"кончилось место в памяти телефона":null;
+            if(why==null)return;
+            recordFailure=why;
+            // The modem link does not end with the file.
+            try{stopRecording(why);}catch(IOException ignored){}
+        }
+    }
+    private long filesCheckedMs;
 
     private static void setRawTarget(RawTee raw,File f,boolean dspWindow) throws IOException {
         if(dspWindow)raw.targetDspWindow(f);
@@ -88,8 +150,12 @@ final class LiveSession {
     }
 
     /** Ends the recording; the capture goes on. The file gets the counters so far, as at the end of a session. */
-    synchronized void stopRecording() throws IOException {
+    synchronized void stopRecording() throws IOException { stopRecording(null); }
+
+    private void stopRecording(String endedBy) throws IOException {
         if(!gate.recording())return;
+        LiveTrack gps=track;
+        if(gps!=null&&active!=null)try{gps.save(active,recordStartMs);}catch(IOException e){synchronized(report){report.append("track_error=").append(e.getMessage()).append('\n');}}
         String result;synchronized(report){result=report.toString();}
         IOException rawFailure = null;
         try {
@@ -102,7 +168,8 @@ final class LiveSession {
                 try {
                     if (rawFailure == null) LteReport.writeRawDspStatus(gate, rawTee);
                     gate.write(new JSONObject().put("source","mtk.session").put("timeMs",System.currentTimeMillis())
-                        .put("recordSeconds",(System.currentTimeMillis()-recordStartMs)/1000).put("result",result).toString()+"\n");
+                        .put("recordSeconds",(System.currentTimeMillis()-recordStartMs)/1000).put("linkBreaks",relink.breaks)
+                        .put("endedBy",endedBy).put("stopRequestedAtMs",stopRequestedAtMs==0?null:stopRequestedAtMs).put("rawBytes",rawTee==null?0:rawTee.copied).put("rawFailure",rawTee==null?null:rawTee.failure).put("result",result).toString()+"\n");
                 } catch (org.json.JSONException ignored) { }
                 gate.closeTarget();
             }
@@ -115,9 +182,9 @@ final class LiveSession {
 
     synchronized boolean recording(){return gate.recording();}
     private long startEpochMs;
-    void run(Context context,String executable,File file,Observer observer){
+    void run(Context context,String executable,File file){
         try(Writer log=gate){
-            if(file!=null)synchronized(this){opened(file);recordStartMs=System.currentTimeMillis();}
+            if(file!=null)synchronized(this){opened(file);pruneRaw(file.getParentFile(),RawTee.forLog(file));recordStartMs=System.currentTimeMillis();recordStartElapsed=SystemClock.elapsedRealtime();pendingRecord=file;}
             filesDir=context.getFilesDir();
             try { appVersion=context.getPackageManager().getPackageInfo(context.getPackageName(),0).versionName; }
             catch (Exception e) { appVersion="?"; }
@@ -148,15 +215,9 @@ final class LiveSession {
                     if(f!=null&&f.getPath().matches("[a-zA-Z0-9_./-]+"))icdArg=" '"+f.getPath()+"'";
                     log.write(new JSONObject().put("source","mtk.live.icd_plus").put("file",f==null?"нет блоков ICD":f.getName()).put("bytes",f==null?0:f.length()).toString()+"\n");
                 }
-                synchronized(report){report.append("icd_plus=").append(icdArg.isEmpty()?"off":"on")
-                    .append("\ncapture_seconds=").append(seconds).append('\n');}
+                log.write(new JSONObject().put("source","mtk.live.last_process_end").put("reasons",ProcessEnd.lastRuns(context)).toString()+"\n");
+                String command="exec '"+executable+"' 0"+icdArg;
                 gate.endHeader();
-                Process p;
-                synchronized(this){
-                    if(stopRequestedBy!=null)throw new IOException("Замер отменён");
-                    helper=new ProcessBuilder("su","-c","exec '"+executable+"' "+seconds+icdArg).start();p=helper;
-                    helperStarted=true;
-                }
                 // Root checks here are read-only metadata, not prerequisites for starting the stream.
                 Thread startupInfo=new Thread(()->{
                     ModemFilter.State filter=ModemFilter.status();
@@ -173,92 +234,50 @@ final class LiveSession {
                 },"mtk-startup-info");
                 startupInfo.setDaemon(true);
                 startupInfo.start();
-                Thread watchdog=new Thread(()->{
-                    try{Thread.sleep(seconds*1000L+25000);requestStop("watchdog");
-                        Thread.sleep(10000);if(p.isAlive())p.destroy();
-                    }catch(InterruptedException finished){Thread.currentThread().interrupt();}
-                });
-                watchdog.setDaemon(true);watchdog.start();
-                Thread diagnostic=new Thread(()->{
-                    try(BufferedReader in=new BufferedReader(new InputStreamReader(p.getErrorStream()))){
-                        String line;while((line=in.readLine())!=null)synchronized(report){if(report.length()<4096)report.append(line).append('\n');}
-                    }catch(IOException ignored){}
-                });
-                diagnostic.start();
-                // Long captures: bounded whole-frame prefix, then streams 0x00 and 0x96 with short windows of the others.
-                RawTee raw=new RawTee(p.getInputStream());
-                synchronized(this){
-                    if(file!=null){
-                        for(File old:file.getParentFile().listFiles())if(old.getName().startsWith("raw-"))old.delete();
-                        if(seconds<=30)raw.target(RawTee.forLog(file),RawTee.LIMIT,RawTee.TOTAL);
-                        else raw.targetWindows(RawTee.forLog(file));
-                    }else if(pendingRecord!=null)setRawTarget(raw,RawTee.forLog(pendingRecord),pendingDspWindow);
-                    rawTee=raw;
-                }
-                try(InputStream in=raw; RegistryLteBandwidth registry=new RegistryLteBandwidth()){
-                    DmfTrace reader=new DmfTrace(log,"2311DRK48G".equalsIgnoreCase(Build.MODEL));
-                    MobileTraffic traffic=new MobileTraffic();
-                    String[] lastRate={"—"};
-                    AndroidLteBandwidth bandwidth=new AndroidLteBandwidth(context);
-                    AndroidDataCell dataCell=new AndroidDataCell(context);
-                    AndroidGsmCell gsmCell=new AndroidGsmCell(context);
-                    AndroidLteTa lteTa=new AndroidLteTa(context);
-                    AndroidLteBandwidth.Sample[] loggedBandwidth={null};
-                    AndroidPoller android=new AndroidPoller(lteTa,gsmCell,dataCell,bandwidth);
-                    android.start();
-                    LiveTrack track=new LiveTrack(context);
-                    try{
-                    reader.live(in,SystemClock::elapsedRealtime,(bytes,fields,last,changes,carriers,averageMcs,carrierMcs,ulReport,primary,cellConfig,servingIdentity,secondary)->{
-                        speedTestEvents.writeTo(log);
-                        android.drain(log);
-                        selectDataPs(reader,android.dataSlot,log);
-                        long elapsedMs=SystemClock.elapsedRealtime();
-                        track.drain(reader.cells,reader.dataPs,elapsedMs,log);
-                        if(traffic.due(elapsedMs)){
-                            MobileTraffic.Sample trafficSample=traffic.accept(elapsedMs,
-                                TrafficStats.getMobileRxBytes(),TrafficStats.getMobileTxBytes());
-                            if(trafficSample!=null){
-                                lastRate[0]=trafficSample.display();
-                                writeTrafficSample(log,trafficSample,elapsedMs);
+                AndroidLteBandwidth bandwidth=new AndroidLteBandwidth(context);
+                AndroidGsmCell gsmCell=new AndroidGsmCell(context);
+                AndroidPoller android=new AndroidPoller(new AndroidLteTa(context),gsmCell,new AndroidDataCell(context),bandwidth);
+                android.start();
+                LiveTrack gps=track=new LiveTrack(context);
+                try(RegistryLteBandwidth registry=new RegistryLteBandwidth()){
+                    while(true){
+                        long began=SystemClock.elapsedRealtime();
+                        synchronized(report){report.append("icd_plus=").append(icdArg.isEmpty()?"off":"on").append('\n');}
+                        silent=false;
+                        String error=attempt(command,log,android,gsmCell,gps,registry);
+                        String part;
+                        synchronized(report){part=report.toString();}
+                        synchronized(this){
+                            if(part.contains("capture_started"))everStarted=true;
+                            // A first start that fails is told at once; a link that worked is opened again until «Отключиться».
+                            if(stopRequestedBy!=null||!everStarted){
+                                if(error!=null)synchronized(report){report.append("Ошибка: ").append(error);}
+                                break;
                             }
                         }
-                        android.primary=primary;
-                        AndroidLteBandwidth.Sample sample=android.sample;
-                        if(sample!=null && sample!=loggedBandwidth[0]){
-                            writeBandwidth(log,sample);
-                            loggedBandwidth[0]=sample;
+                        long lasted=SystemClock.elapsedRealtime()-began;
+                        int pause=relink.pauseAfter(lasted);
+                        String why=Relink.reason(part,error,silent);
+                        log.write(new JSONObject().put("source","mtk.live.link_break").put("number",relink.breaks).put("timeMs",System.currentTimeMillis())
+                            .put("elapsedMs",SystemClock.elapsedRealtime()).put("lastedMs",lasted).put("reason",why).put("error",error)
+                            .put("retryInS",pause).put("result",part).toString()+"\n");
+                        keepFiles(SystemClock.elapsedRealtime());
+                        Observer o=observer;
+                        if(o!=null)o.link("Связь с модемом прервалась: "+why+" · восстанавливаем");
+                        synchronized(report){report.setLength(0);report.append("link_breaks=").append(relink.breaks).append(" last=").append(why).append('\n');}
+                        synchronized(this){
+                            long until=SystemClock.elapsedRealtime()+pause*1000L,left;
+                            while(stopRequestedBy==null&&(left=until-SystemClock.elapsedRealtime())>0)wait(left);
+                            if(stopRequestedBy!=null)break;
                         }
-                        try {
-                            observer.radio(bytes,fields,last,changes,carriers+registry.secondarySummary(secondary),averageMcs,carrierMcs,lastRate[0],ulReport,
-                                sample==null?null:sample.bandwidthKHz,cellConfig,servingIdentity,
-                                registry.update(primary,cellConfig==null,secondary,log),
-                                overview(reader,gsmCell,elapsedMs,log)+track.status+"\n\n"+psSummary(reader)+android.dataText+android.gsmText+cellTable(reader,servingIdentity,elapsedMs),android.dataHistory);
-                        } catch(InterruptedException stopped) {
-                            Thread.currentThread().interrupt();
-                            throw new InterruptedIOException();
-                        }
-                    });
-                    }finally{android.finish();track.stop();}
-                    try{track.save(file);}catch(IOException e){synchronized(report){report.append("track_error=").append(e.getMessage()).append('\n');}}
-                    synchronized(report){report.append("gps_points=").append(track.points.size()).append('\n');}
-                    android.drain(log);
-                    synchronized(report){report.append("android_poller_slowest_ms=").append(android.slowestMs).append('\n');report.append("capture_service=").append(CaptureService.state).append('\n');}
-                    int exit=p.waitFor();diagnostic.join(2500);
-                    synchronized(report){report.append("exit=").append(exit).append("  bytes=").append(reader.scanned).append("  fields=").append(reader.events).append("  carrier_measurements=").append(reader.carrierMeasurements).append("  lte_scheduling_records=").append(reader.scheduling.exported).append("  lte_bandwidth_candidates=").append(reader.bandwidthCandidates).append("  lte_dl_mcs_context=").append(reader.carrierMcs.exported).append("  lte_dl_mcs_window=").append(reader.dlMcsWindow.exported).append("  data_ps=").append(reader.dataPs).append("  ps_headers=").append(reader.psHeaders).append("  foreign_ps_fields=").append(reader.foreignPsFields).append("  raw_bytes=").append(raw.copied).append("  l1_blocks=").append(reader.cells.blocks).append("  l1_records=").append(reader.cells.records).append("  l1_cells=").append(reader.cells.cellRecords).append("  l1_rejected=").append(reader.cells.rejected).append("  dsp_records=").append(reader.cells.dsp.records).append("  dsp_decoded=").append(reader.cells.dsp.decoded).append("  mipc_messages=").append(reader.cells.mipc.messages).append("  mipc_decoded=").append(reader.cells.mipc.decoded).append("  meas_messages=").append(reader.cells.meas.messages).append("  meas_cells=").append(reader.cells.meas.cellsDecoded).append("  icd_messages=").append(reader.cells.icd.messages).append("  icd_cc_meas=").append(reader.cells.icd.decoded).append("  lte_handovers=").append(reader.cells.icd.handovers()).append("  lte_releases=").append(reader.cells.icd.releases()).append("  rrc_setups=").append(reader.cells.icd.rrcSetups()).append("  rrc_setup_failures=").append(reader.cells.icd.rrcFailures()).append("  rrc_failure_series=").append(reader.cells.icd.rrcFailureSeries()).append("  lte_ping_pong=").append(reader.cells.icd.pingPongs()).append("  gsm_rr_decoded=").append(reader.cells.gsm.decoded).append("  gsm_idle_decoded=").append(reader.cells.gsmIdle.decoded).append("  rat_transitions=").append(reader.cells.rat.transitions).append("  ota_messages=").append(reader.cells.ota.messages).append("  ota_duplicates=").append(reader.cells.ota.duplicates).append("  host_replies=").append(reader.cells.host.replies);}
-                    raw.finish();
-                }finally{
-                    synchronized(this){finished=true;closeHelperInput();}
-                    watchdog.interrupt();
-                }
-            }catch(Exception e){synchronized(report){report.append("Ошибка: ").append(e.getMessage());}}
+                    }
+                }finally{android.finish();gps.stop();}
+                android.drain(log);
+                synchronized(report){report.append("gps_points=").append(gps.points.size()).append('\n');
+                    report.append("android_poller_slowest_ms=").append(android.slowestMs).append('\n').append("capture_service=").append(CaptureService.state).append('\n');}
+            }catch(Exception e){synchronized(report){report.append("Ошибка: ").append(Relink.describe(e));}}
             String result; synchronized(report){result=report.toString();}
-            JSONObject summary=new JSONObject().put("source","mtk.session")
-                .put("timeMs",System.currentTimeMillis()).put("result",result);
-            synchronized(this){
-                finished=true;
-                if(stopRequestedBy!=null)summary.put("stopRequestedBy",stopRequestedBy)
-                    .put("stopRequestedAtMs",stopRequestedAtMs);
-            }
+            synchronized(this){finished=true;}
             speedTestEvents.close();
             speedTestEvents.writeTo(log);
             SibCache.save(context.getFilesDir());
@@ -267,16 +286,126 @@ final class LiveSession {
                 log.write(new JSONObject().put("source","mtk.live.emdlogger_log").put("line",l).toString()+"\n");
             synchronized(this){
                 if (gate.recording()) {
-                    screenAudit.finish(log);
-                    LteReport.writeRawDspStatus(log, rawTee);
-                    log.write(summary.toString()+"\n");
-                    log.flush();
-                    gate.closeTarget();
-                    closed(true);
+                    stopRecording(stopRequestedBy==null?"сеанс захвата закончился":stopRequestedBy);
                 }
             }
-            observer.done(result);
-        }catch(Exception e){closed(false);observer.done("Ошибка журнала: "+e.getMessage());}
+            end(context,result);
+        }catch(Exception e){closed(false);end(context,"Ошибка журнала: "+Relink.describe(e));}
+    }
+    /** One run of the helper, from its start to its last byte. Returns what went wrong in the app, null if nothing did. */
+    private String attempt(String command,Writer log,AndroidPoller android,AndroidGsmCell gsmCell,LiveTrack gps,RegistryLteBandwidth registry){
+        Process p=null;Thread diagnostic=null,watch=null;DmfTrace reader=null;String error=null;
+        try{
+            synchronized(this){
+                if(stopRequestedBy!=null)throw new IOException("Замер отменён");
+                p=helper=new ProcessBuilder("su","-c",command).start();
+                helperStarted=true;
+            }
+            Process run=p;
+            diagnostic=new Thread(()->{
+                try(BufferedReader in=new BufferedReader(new InputStreamReader(run.getErrorStream()))){
+                    String line;while((line=in.readLine())!=null)synchronized(report){if(report.length()<4096)report.append(line).append('\n');}
+                }catch(IOException ignored){}
+            });
+            diagnostic.setDaemon(true);diagnostic.start();
+            RawTee raw;
+            synchronized(this){
+                raw=rawTee;
+                if(raw!=null)raw.source(p.getInputStream());
+                else {
+                    raw=new RawTee(p.getInputStream());
+                    // Bounded whole-frame prefix, then streams 0x00 and 0x96 with short windows of the others.
+                    if(pendingRecord!=null)setRawTarget(raw,RawTee.forLog(pendingRecord),pendingDspWindow);
+                    rawTee=raw;
+                }
+            }
+            watch=new Thread(()->watch(run),"mtk-watch");
+            watch.setDaemon(true);watch.start();
+            reader=new DmfTrace(log,"2311DRK48G".equalsIgnoreCase(Build.MODEL));
+            lastBytes=0;
+            read(reader,raw,log,android,gsmCell,gps,registry);
+        }catch(Exception|StackOverflowError|OutOfMemoryError e){error=Relink.describe(e);}
+        if(watch!=null)watch.interrupt();
+        if(p==null)return error;
+        synchronized(this){closeHelperInput();}
+        try{
+            // It puts the port of the modem back before it exits; the next run waits for that.
+            if(!p.waitFor(STOP_GRACE_MS,java.util.concurrent.TimeUnit.MILLISECONDS))p.destroy();
+            int exit=p.waitFor(2,java.util.concurrent.TimeUnit.SECONDS)?p.exitValue():-1;
+            if(diagnostic!=null)diagnostic.join(2500);
+            RawTee raw=rawTee;
+            if(reader!=null&&raw!=null)
+                synchronized(report){report.append("exit=").append(exit).append("  bytes=").append(reader.scanned).append("  fields=").append(reader.events).append("  carrier_measurements=").append(reader.carrierMeasurements).append("  lte_scheduling_records=").append(reader.scheduling.exported).append("  lte_bandwidth_candidates=").append(reader.bandwidthCandidates).append("  lte_dl_mcs_context=").append(reader.carrierMcs.exported).append("  lte_dl_mcs_window=").append(reader.dlMcsWindow.exported).append("  data_ps=").append(reader.dataPs).append("  ps_headers=").append(reader.psHeaders).append("  foreign_ps_fields=").append(reader.foreignPsFields).append("  raw_bytes=").append(raw.copied).append("  l1_blocks=").append(reader.cells.blocks).append("  l1_records=").append(reader.cells.records).append("  l1_cells=").append(reader.cells.cellRecords).append("  l1_rejected=").append(reader.cells.rejected).append("  dsp_records=").append(reader.cells.dsp.records).append("  dsp_decoded=").append(reader.cells.dsp.decoded).append("  mipc_messages=").append(reader.cells.mipc.messages).append("  mipc_decoded=").append(reader.cells.mipc.decoded).append("  meas_messages=").append(reader.cells.meas.messages).append("  meas_cells=").append(reader.cells.meas.cellsDecoded).append("  icd_messages=").append(reader.cells.icd.messages).append("  icd_cc_meas=").append(reader.cells.icd.decoded).append("  lte_handovers=").append(reader.cells.icd.handovers()).append("  lte_releases=").append(reader.cells.icd.releases()).append("  rrc_setups=").append(reader.cells.icd.rrcSetups()).append("  rrc_setup_failures=").append(reader.cells.icd.rrcFailures()).append("  rrc_failure_series=").append(reader.cells.icd.rrcFailureSeries()).append("  lte_ping_pong=").append(reader.cells.icd.pingPongs()).append("  gsm_rr_decoded=").append(reader.cells.gsm.decoded).append("  gsm_idle_decoded=").append(reader.cells.gsmIdle.decoded).append("  rat_transitions=").append(reader.cells.rat.transitions).append("  ota_messages=").append(reader.cells.ota.messages).append("  ota_duplicates=").append(reader.cells.ota.duplicates).append("  host_replies=").append(reader.cells.host.replies);}
+        }catch(InterruptedException e){Thread.currentThread().interrupt();}
+        return error;
+    }
+
+    private volatile boolean silent;
+    /** The logger can restart and forget our request: the pipe stays open, and no data ever come. Ticks, not a clock: a frozen app has not waited. */
+    private void watch(Process p){
+        long seen=-1;int quiet=0;
+        try{
+            while(p.isAlive()){
+                Thread.sleep(1000);
+                RawTee raw=rawTee;
+                long now=raw==null?0:raw.reads;
+                if(now!=seen){seen=now;quiet=0;continue;}
+                // Root may still be asked for: before the first data only a started capture is timed.
+                synchronized(report){if(report.indexOf("capture_started")<0)continue;}
+                if(++quiet<Relink.SILENCE_S)continue;
+                silent=true;
+                synchronized(this){if(helper==p)closeHelperInput();}
+                return;
+            }
+        }catch(InterruptedException ended){}
+    }
+
+    private void end(Context context,String message){
+        synchronized(this){finished=true;}
+        CaptureService.stop(context);
+        if(current==this)current=null;
+        Observer o=observer;
+        if(o!=null)o.done(message);
+    }
+
+    private void read(DmfTrace reader,RawTee raw,Writer log,AndroidPoller android,AndroidGsmCell gsmCell,LiveTrack gps,RegistryLteBandwidth registry) throws IOException {
+        MobileTraffic traffic=new MobileTraffic();
+        String[] lastRate={"—"};
+        AndroidLteBandwidth.Sample[] loggedBandwidth={null};
+        reader.live(raw,SystemClock::elapsedRealtime,(bytes,fields,last,changes,carriers,averageMcs,carrierMcs,ulReport,primary,cellConfig,servingIdentity,secondary)->{
+            speedTestEvents.writeTo(log);
+            android.drain(log);
+            selectDataPs(reader,android.dataSlot,log);
+            long elapsedMs=SystemClock.elapsedRealtime();
+            gps.drain(reader.cells,reader.dataPs,elapsedMs,log);
+            if(traffic.due(elapsedMs)){
+                MobileTraffic.Sample trafficSample=traffic.accept(elapsedMs,
+                    TrafficStats.getMobileRxBytes(),TrafficStats.getMobileTxBytes());
+                if(trafficSample!=null){
+                    lastRate[0]=trafficSample.display();
+                    writeTrafficSample(log,trafficSample,elapsedMs);
+                }
+            }
+            android.primary=primary;
+            AndroidLteBandwidth.Sample sample=android.sample;
+            if(sample!=null && sample!=loggedBandwidth[0]){
+                writeBandwidth(log,sample);
+                loggedBandwidth[0]=sample;
+            }
+            // Also without a screen: this keeps the caches and the journal.
+            String state=overview(reader,gsmCell,elapsedMs,log)+gps.status;
+            keepFiles(elapsedMs);
+            try {
+                Observer screenNow=observer;
+                if(screenNow!=null)screenNow.radio(bytes,fields,last,changes,carriers+registry.secondarySummary(secondary),averageMcs,carrierMcs,lastRate[0],ulReport,
+                    sample==null?null:sample.bandwidthKHz,cellConfig,servingIdentity,
+                    registry.update(primary,cellConfig==null,secondary,log),
+                    state+"\n\n"+psSummary(reader)+android.dataText+android.gsmText+cellTable(reader,servingIdentity,elapsedMs),android.dataHistory);
+            } catch(InterruptedException stopped) {
+                Thread.currentThread().interrupt();
+                throw new InterruptedIOException();
+            }
+        });
     }
     private static long lastPowerLog;
     private static volatile File filesDir;

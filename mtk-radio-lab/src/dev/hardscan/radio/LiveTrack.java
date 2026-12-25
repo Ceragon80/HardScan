@@ -85,7 +85,8 @@ final class LiveTrack implements LocationListener {
             }
             // keep a point per second of movement; standing still, one every 10 s
             if (last != null && p.wallMs - last.wallMs < 10000 && distance(last, p) < 3 && last.earfcn == p.earfcn && last.pci == p.pci) continue;
-            points.add(p); last = p;
+            synchronized (points) { points.add(p); }
+            last = p;
             StringBuilder r = new StringBuilder("{\"source\":\"android.live.gps\",\"timeMs\":").append(p.wallMs)
                 .append(String.format(Locale.ROOT, ",\"lat\":%.6f,\"lon\":%.6f", p.lat, p.lon));
             if (!Double.isNaN(p.alt)) r.append(String.format(Locale.ROOT, ",\"alt\":%.0f", p.alt));
@@ -110,7 +111,9 @@ final class LiveTrack implements LocationListener {
     static File csvFor(File log) { return new File(log.getParentFile(), log.getName().replaceFirst("^live-", "track-").replaceFirst("\\.jsonl$", ".csv")); }
 
     /** Writes KML and CSV next to the log; nothing when there are no points. */
-    void save(File log) throws IOException {
+    void save(File log, long sinceWallMs) throws IOException {
+        List<Point> points = new ArrayList<>();
+        synchronized (this.points) { for (Point p : this.points) if (p.wallMs >= sinceWallMs) points.add(p); }
         File k = kmlFor(log), c = csvFor(log);
         k.delete(); c.delete();
         if (points.isEmpty()) return;

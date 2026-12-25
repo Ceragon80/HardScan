@@ -63,6 +63,7 @@ public final class RadioActivity extends Activity {
     }
     private static final int PERMS=1, SAVE=2, TRACE=3, SAVE_RAW=4, AUTO_PERMS=5, NOTIFY=6, SAVE_KML=7, SAVE_CSV=8, SAVE_PARTS=9;
     private File splitSource;
+    private static final String LIVE_START="Живой MTK · запись до остановки";
     private static final String[] NEEDED={Manifest.permission.ACCESS_FINE_LOCATION,Manifest.permission.ACCESS_COARSE_LOCATION,Manifest.permission.READ_PHONE_STATE};
 
     @Override public void onCreate(Bundle saved){
@@ -93,13 +94,10 @@ public final class RadioActivity extends Activity {
                 startActivityForResult(i,w==0?SAVE_KML:SAVE_CSV);}).show();});
         openTrace=new Button(this);openTrace.setText("Разобрать трассу NSG");page.addView(openTrace);
         openTrace.setOnClickListener(v->startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*").addCategory(Intent.CATEGORY_OPENABLE),TRACE));
-        liveButton=new Button(this);liveButton.setText("Живой MTK · выбрать длительность");page.addView(liveButton);
+        liveButton=new Button(this);liveButton.setText(LIVE_START);page.addView(liveButton);
         liveButton.setOnClickListener(v->{
-            if(liveSession!=null){connectWanted=false;liveSession.requestStop("user");liveButton.setEnabled(false);return;}
-            String[] names={"30 секунд","2 минуты","5 минут","10 минут"};int[] secs={30,120,300,600};
-            new android.app.AlertDialog.Builder(this).setTitle("Живой MTK · длительность")
-                .setItems(names,(d,w)->live(secs[w]))
-                .setNegativeButton("Отмена",null).show();
+            if(liveSession!=null){liveSession.requestStop("user");liveButton.setEnabled(false);return;}
+            live(false);
         });
         Button filterButton=new Button(this);filterButton.setText("Фильтр модема (emdlogger)");page.addView(filterButton);
         filterButton.setOnClickListener(v->modemFilter());
@@ -119,13 +117,14 @@ public final class RadioActivity extends Activity {
         screens.setOnApplyWindowInsetsListener((v,in)->{int q=devMode?p:0;v.setPadding(q,q+in.getSystemWindowInsetTop(),q,q+in.getSystemWindowInsetBottom());return in;});
         String last=getPreferences(0).getString("last",null);
         if(last!=null) log=new File(getFilesDir(),last);
-        export.setEnabled(log!=null && log.isFile());
-        exportRaw.setEnabled(rawFile()!=null);
+        saveButtons();
         toggle.setOnClickListener(v->{if(loop!=null) stop();else permissions();});
         export.setOnClickListener(v->{if(askParts(log))return;Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/octet-stream").addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE,log.getName());startActivityForResult(i,SAVE);});
         setDevMode(getSharedPreferences(UI_PREFS,0).getBoolean(DEV_MODE,false));
+        adopt();
         if(saved==null)leaving=false;else if(leaving){finishAndRemoveTask();return;}
-        if(saved==null)askPermissions();else ui.postDelayed(this::autoConnect,2000); // the capture of the closed screen ends first
+        if(saved==null)askPermissions();else ui.postDelayed(this::autoConnect,2000);
+        if(liveSession==null)lostRecording();
     }
 
     // ---------- normal (graphic) view; the text view above is the developer mode ----------
@@ -159,8 +158,9 @@ public final class RadioActivity extends Activity {
     private static final String[] PANEL_KEYS={"radioPanel","gsmPanel","nrPanel","umtsPanel"};
     private final GsmSwitch network=new GsmSwitch();
 
-    private boolean connectWanted, monitorSession;
-    private long recordStartedMs, liveStartedMs;
+    /** Connect as soon as the capture that is being stopped has given the modem back. */
+    private boolean connectNext;
+    private long liveStartedMs;
     private boolean devMode, resumed;
     private AndroidRadio androidRadio;
     private final Runnable graphTick=new Runnable(){public void run(){boolean wait=swipe.busy();refreshGraph();ui.postDelayed(this,wait?120:1000);}};
@@ -376,6 +376,7 @@ public final class RadioActivity extends Activity {
 
     /** Root first: without it the capture cannot start and the screen stays on what Android tells. */
     private void connect() {
+        if(liveSession!=null&&liveSession.stopping()&&!leaving){connectNext=true;return;}
         if(leaving||liveSession!=null||loop!=null||checkingRoot||isDestroyed())return;
         checkingRoot=true;noRoot=false;
         state.setText("Проверяем root…");refreshGraph();
@@ -385,7 +386,7 @@ public final class RadioActivity extends Activity {
                 checkingRoot=false;
                 if(leaving||isDestroyed()||liveSession!=null||loop!=null)return;
                 noRoot=!ok;
-                if(ok) { connectWanted=true;live(3600,true);note("Режим: модем"); }
+                if(ok) { live(true);note("Режим: модем"); }
                 else { state.setText("root не предоставлен");note("Режим: Android · root не предоставлен"); }
                 refreshGraph();
             });
@@ -618,7 +619,7 @@ public final class RadioActivity extends Activity {
 
     private void driveReport(){
         final File selected = log;
-        if (!export.isEnabled() || selected == null || !selected.isFile() ||
+        if (busyLog() || selected == null || !selected.isFile() ||
                 !selected.getName().matches("live-[0-9]+\\.jsonl") ||
                 (liveSession != null && liveSession.recording())) {
             Toast.makeText(this, "Сначала завершите запись LTE в Radio Lab", Toast.LENGTH_LONG).show();
@@ -633,8 +634,8 @@ public final class RadioActivity extends Activity {
         switch(action){
             case 0: setDevMode(true); break;
             case 1: speedTestButton.performClick(); break;
-            case 2: if(export.isEnabled())export.performClick();else note(liveSession!=null&&liveSession.recording()?"Идёт запись: сначала завершите её":"Журнала ещё нет: сначала сделайте замер"); break;
-            case 3: if(exportRaw.isEnabled())exportRaw.performClick();else note(liveSession!=null&&liveSession.recording()?"Идёт запись: сначала завершите её":"Сырого потока ещё нет: сначала сделайте замер"); break;
+            case 2: if(saveButtons()&&export.isEnabled())export.performClick();else note(busyLog()?"Идёт запись: сначала завершите её":"Журнала ещё нет: ☰ → «Запись»"); break;
+            case 3: if(saveButtons()&&exportRaw.isEnabled())exportRaw.performClick();else note(busyLog()?"Идёт запись: сначала завершите её":"Сырого потока ещё нет: ☰ → «Запись»"); break;
             case 4: exportTrack.performClick(); break;
             case 5: driveReport(); break;
             case 6: cloud.open(log); break;
@@ -670,7 +671,7 @@ public final class RadioActivity extends Activity {
     /** The screen closes only when the capture has given the modem back, so NSG can take it at once. */
     private void leave(){
         if(leaving)return;
-        leaving=true;connectWanted=false;
+        leaving=true;connectNext=false;
         stop();
         if(liveSession==null){finishAndRemoveTask();return;}
         leavingDialog=new android.app.AlertDialog.Builder(this).setMessage("Останавливаем модем…").setCancelable(false).show();
@@ -683,7 +684,7 @@ public final class RadioActivity extends Activity {
     }
 
     private void connectToggle(){
-        if(liveSession!=null){connectWanted=false;liveSession.requestStop("user");liveButton.setEnabled(false);refreshGraph();return;}
+        if(liveSession!=null){connectNext=false;liveSession.requestStop("user");liveButton.setEnabled(false);refreshGraph();return;}
         root.setChecked(true);
         connect();
     }
@@ -699,18 +700,17 @@ public final class RadioActivity extends Activity {
         }
         recordBusy=true;
         if(session.recording()){
-            recordStartedMs=0;
             new Thread(()->{
-                try{session.stopRecording();}catch(IOException e){ui.post(()->{recordBusy=false; state.setText("Ошибка завершения записи");});return;}
-                ui.post(()->{recordBusy=false;if(isDestroyed())return;export.setEnabled(log!=null&&log.isFile());exportRaw.setEnabled(rawFile()!=null);
+                try{session.stopRecording();}catch(IOException e){ui.post(()->{recordBusy=false;saveButtons();state.setText("Ошибка завершения записи: "+e.getMessage());});return;}
+                ui.post(()->{recordBusy=false;if(isDestroyed())return;saveButtons();
                     state.setText("Запись сохранена · ☰ → Облако · режим и очередь");refreshGraph();});
             }).start();
             return;
         }
         File f=new File(getFilesDir(),"live-"+System.currentTimeMillis()+".jsonl");
+        File before=log;
         log=f;getPreferences(0).edit().putString("last",f.getName()).apply();
         export.setEnabled(false);exportRaw.setEnabled(false);
-        recordStartedMs=SystemClock.elapsedRealtime();
         new Thread(()->{
             try{session.startRecording(f,dspWindow);ui.post(()->{
                 recordBusy=false;
@@ -723,7 +723,7 @@ public final class RadioActivity extends Activity {
                     },DSP_WINDOW_MS);
                 }
             });}
-            catch(IOException e){ui.post(()->{recordBusy=false;recordStartedMs=0;state.setText("Ошибка записи: "+e.getMessage());});}
+            catch(IOException e){ui.post(()->{recordBusy=false;log=before;getPreferences(0).edit().putString("last",before==null?null:before.getName()).apply();saveButtons();state.setText("Ошибка записи: "+e.getMessage());});}
         }).start();
         refreshGraph();
     }
@@ -736,9 +736,12 @@ public final class RadioActivity extends Activity {
         startButton.setText(running?"Отключиться":"Подключиться к модему");
         outline(startButton,running?RadioGraph.RED:RadioGraph.GREEN,liveButton.isEnabled()||running);
         boolean rec=running&&liveSession.recording();
-        if(!rec&&recordStartedMs!=0&&!running)recordStartedMs=0;
-        if(rec&&recordStartedMs==0)recordStartedMs=SystemClock.elapsedRealtime();
-        long t=rec?(SystemClock.elapsedRealtime()-recordStartedMs)/1000:0;
+        long t=rec?liveSession.recordingMs()/1000:0;
+        if(running&&liveSession.recordFailure!=null){
+            String why=liveSession.recordFailure;liveSession.recordFailure=null;
+            saveButtons();
+            tell("Запись остановлена","Причина: "+why+". Всё записанное до этого сохранено: ☰ → «Сохранить журнал».");
+        }
         String clock=t>=3600?String.format(java.util.Locale.ROOT,"%d:%02d:%02d",t/3600,t/60%60,t%60):String.format(java.util.Locale.ROOT,"%02d:%02d",t/60,t%60);
         recordButton.setText(rec?"■ Завершить "+clock:"● Запись");
         outline(recordButton,rec?RadioGraph.RED:RadioGraph.TEXT,running);
@@ -1069,13 +1072,54 @@ public final class RadioActivity extends Activity {
         if(map!=null)map.close();
         clearSpeedTestBack();
         if(speedTest!=null)speedTest.releaseWebView();
-        if(liveSession!=null)liveSession.requestStop("activity_destroyed");
+        if(liveSession!=null){
+            // A recording goes on without the screen, and so does the link while Android only makes the screen anew.
+            if(isFinishing()&&!liveSession.recording())liveSession.requestStop("activity_destroyed");
+            if(liveSession.observer==screen)liveSession.observer=null;
+        }
         stop();generation++;worker.shutdown();files.shutdown();super.onDestroy();
     }
-    private void live(int seconds){live(seconds,false);}
-    /** monitor: «Подключиться» — the stream goes to the screen, the files only while «Запись» is on. */
-    private void live(int seconds,boolean monitor){
-        if(!root.isChecked()){connectWanted=false;state.setText("Root выключен · измерения Android");refreshGraph();return;}
+    /** The files of the last recording can be saved unless they are being written. True: the buttons are up to date. */
+    private boolean saveButtons(){
+        boolean busy=busyLog();
+        export.setEnabled(!busy&&log!=null&&log.isFile());
+        exportRaw.setEnabled(!busy&&rawFile()!=null);
+        return true;
+    }
+    private boolean busyLog(){return recordBusy||liveSession!=null&&liveSession.recording();}
+
+    private void lostRecording(){
+        String name=LiveSession.lostRecording(getApplicationContext());
+        if(name==null)return;
+        File f=new File(getFilesDir(),name);
+        if(!f.isFile()||f.length()==0)return;
+        log=f;getPreferences(0).edit().putString("last",name).apply();saveButtons();
+        String why=ProcessEnd.after(getApplicationContext(),f.lastModified()-60000);
+        tell("Прошлая запись прервалась","Процесс приложения был остановлен"+(why.isEmpty()?"":": "+why)+". Записанное до этого сохранено: ☰ → «Сохранить журнал» и «Сохранить сырой поток».");
+    }
+    private void tell(String title,String text){
+        if(!isDestroyed()&&!isFinishing())new android.app.AlertDialog.Builder(this).setTitle(title).setMessage(text).setPositiveButton("Понятно",null).show();
+    }
+
+    /** The capture that a former screen of this process has started. */
+    private void adopt(){
+        LiveSession session=LiveSession.current;
+        if(session==null)return;
+        liveSession=session;liveStartedMs=session.startedMs();
+        session.observer=screen;
+        if(LiveSession.current!=session){liveSession=null;return;} // it ended meanwhile
+        liveControls();
+        state.setText(session.recording()?"Запись продолжается":"Модем подключён");
+    }
+
+    private void liveControls(){
+        toggle.setEnabled(false);openTrace.setEnabled(false);root.setEnabled(false);saveButtons();
+        liveButton.setText("Остановить живой MTK");
+    }
+
+    /** monitor: «Подключиться» — the stream goes to the screen, the files only while «Запись» is on. Lasts until it is stopped. */
+    private void live(boolean monitor){
+        if(!root.isChecked()){state.setText("Root выключен · измерения Android");refreshGraph();return;}
         File file=null;
         if(!monitor){
             file=new File(getFilesDir(),"live-"+System.currentTimeMillis()+".jsonl");
@@ -1083,36 +1127,46 @@ public final class RadioActivity extends Activity {
             catch(IOException e){state.setText("Ошибка журнала: "+e.getMessage());return;}
             log=file;getPreferences(0).edit().putString("last",file.getName()).apply();
         }
-        monitorSession=monitor;liveStartedMs=SystemClock.elapsedRealtime();
-        LiveSession session=new LiveSession(getApplicationContext(),liveStartedMs);session.seconds=seconds;liveSession=session;
-        toggle.setEnabled(false);openTrace.setEnabled(false);export.setEnabled(false);exportRaw.setEnabled(false);root.setEnabled(false);
-        liveButton.setText("Остановить живой MTK");state.setText(monitor?"Запускаем захват модема…":"Запрос root и состояния emdlogger… · замер "+(seconds<60?seconds+" с":seconds/60+" мин"));
+        connectNext=false;
+        liveStartedMs=SystemClock.elapsedRealtime();
+        LiveSession session=new LiveSession(getApplicationContext(),liveStartedMs);
+        session.monitor=monitor;session.observer=screen;
+        LiveSession.current=liveSession=session;
+        liveControls();
+        state.setText(monitor?"Запускаем захват модема…":"Запрос root и состояния emdlogger…");
         NsgPages.latest=new String[NsgPages.NAMES.length];RadioState.reset();
         dashboard=LteDashboard.render(Collections.emptyMap(),"","","—","","—",null,null,null,null,null,"","");showPage();debug.setText("");
         if(android.os.Build.VERSION.SDK_INT>=33&&checkSelfPermission("android.permission.POST_NOTIFICATIONS")!=PackageManager.PERMISSION_GRANTED)
             requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"},NOTIFY);
         CaptureService.start(this);
         String helper=getApplicationInfo().nativeLibraryDir+"/libmtkcapture.so";
-        File target=file;
-        worker.execute(()->session.run(getApplicationContext(),helper,target,new LiveSession.Observer(){
-            public void radio(long bytes,long count,Map<String,Integer> last,String changes,String carriers,String averageMcs,String carrierMcs,String mobileRate,LteUplinkReport.Sample ulReport,Integer androidBandwidthKHz,LteCellConfiguration.Sample cellConfig,PeriodicLteIdentity.Sample servingIdentity,RegistryLteBandwidth.Sample registryBandwidth,String dataCell,String dataCellHistory){
-                ui.post(()->{if(isDestroyed())return;
-                    state.setText((monitorSession?(session.recording()?"Запись · ":"Подключено · без записи · "):"")+RadioState.progress(bytes,count));
-                    dashboard=LteDashboard.render(last,changes,carriers,averageMcs,carrierMcs,mobileRate,ulReport,androidBandwidthKHz,cellConfig,servingIdentity,registryBandwidth,dataCell,dataCellHistory);showPage();});
-            }
-            public void done(String message){
-                CaptureService.stop(getApplicationContext());
-                ui.post(()->{if(isDestroyed())return;liveSession=null;recordStartedMs=0;debug.setText(message);
-                    if(leaving){finishAndRemoveTask();return;}
-                    // A connection lasts up to an hour per capture: it reconnects on its own until «Отключиться».
-                    if(monitor&&connectWanted&&SystemClock.elapsedRealtime()-liveStartedMs<=60000)connectWanted=false;
-                    if(monitor&&connectWanted&&SystemClock.elapsedRealtime()-liveStartedMs>60000&&!message.contains("stock_route_reason=")&&!message.startsWith("Ошибка"))
-                        ui.postDelayed(()->{if(liveSession==null&&connectWanted&&!isDestroyed())live(3600,true);},1500);state.setText(message.contains("stock_route_reason=")?"Захват MTK не запустился · причина в журнале":monitor?(connectWanted?"Переподключение к модему…":"Отключено от модема"):"Сеанс завершён · результат ниже");
-                    liveButton.setText("Живой MTK · выбрать длительность");liveButton.setEnabled(true);toggle.setEnabled(true);
-                    openTrace.setEnabled(true);root.setEnabled(true);export.setEnabled(log!=null && log.isFile());exportRaw.setEnabled(rawFile()!=null);});
-            }
-        }));
+        File target=file;Context app=getApplicationContext();
+        // Its own thread: the capture may outlive this screen.
+        new Thread(()->session.run(app,helper,target),"mtk-live").start();
     }
+
+    private final LiveSession.Observer screen=new LiveSession.Observer(){
+        public void radio(long bytes,long count,Map<String,Integer> last,String changes,String carriers,String averageMcs,String carrierMcs,String mobileRate,LteUplinkReport.Sample ulReport,Integer androidBandwidthKHz,LteCellConfiguration.Sample cellConfig,PeriodicLteIdentity.Sample servingIdentity,RegistryLteBandwidth.Sample registryBandwidth,String dataCell,String dataCellHistory){
+            ui.post(()->{LiveSession session=liveSession;if(isDestroyed()||session==null)return;
+                int breaks=session.relink.breaks;
+                state.setText((session.monitor?(session.recording()?"Запись · ":"Подключено · без записи · "):"")+(breaks>0?"связь восстановлена, обрывов: "+breaks+" · ":"")+RadioState.progress(bytes,count));
+                dashboard=LteDashboard.render(last,changes,carriers,averageMcs,carrierMcs,mobileRate,ulReport,androidBandwidthKHz,cellConfig,servingIdentity,registryBandwidth,dataCell,dataCellHistory);showPage();});
+        }
+        public void link(String text){
+            ui.post(()->{if(isDestroyed()||liveSession==null)return;
+                state.setText(text+(liveSession.recording()?" · запись продолжается":""));refreshGraph();});
+        }
+        public void done(String message){
+            ui.post(()->{if(isDestroyed())return;
+                boolean monitor=liveSession!=null&&liveSession.monitor;
+                liveSession=null;debug.setText(message);
+                if(leaving){finishAndRemoveTask();return;}
+                state.setText(message.contains("stock_route_reason=")?"Захват MTK не запустился · причина в журнале":monitor?"Отключено от модема":"Сеанс завершён · результат ниже");
+                liveButton.setText(LIVE_START);liveButton.setEnabled(true);toggle.setEnabled(true);
+                openTrace.setEnabled(true);root.setEnabled(true);saveButtons();
+                if(connectNext){connectNext=false;connect();}});
+        }
+    };
     private void importTrace(android.net.Uri uri){
         liveButton.setEnabled(false);toggle.setEnabled(false);openTrace.setEnabled(false);export.setEnabled(false);
         state.setText("Чтение трассы…");debug.setText("");cells.setText("");

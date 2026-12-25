@@ -72,7 +72,7 @@ final class RawTee extends FilterInputStream {
         super(in);
         this.limit = limit;
         this.total = total;
-        out = new BufferedOutputStream(new GZIPOutputStream(new FileOutputStream(target), 65536) {
+        out = new BufferedOutputStream(new GZIPOutputStream(new FileOutputStream(target), 65536, true) {
             { def.setLevel(Deflater.BEST_SPEED); }
         }, 65536);
         startArchiveClock();
@@ -81,6 +81,31 @@ final class RawTee extends FilterInputStream {
     /** No file yet: the copy starts with {@link #target}. */
     RawTee(InputStream in) {
         super(in);
+    }
+
+    /** The next capture goes on in the same file: the modem link was opened again. */
+    synchronized void source(InputStream next) {
+        in = next;
+        hn = 0;
+        rem = 0;
+        if (writingDsp) {
+            writingDsp = false;
+            if (dspReason == null) omitDsp("incomplete_frame", dspStartOffset);
+        }
+    }
+
+    /** Reads that brought data, for the watch over a silent modem. */
+    volatile long reads;
+    /** Why the copy ended before the recording did: no room on the storage. The capture itself goes on. */
+    volatile String failure;
+    private static final long FLUSH_NS = 5_000_000_000L;
+    private long flushedNs;
+
+    /** Ends only the copy. */
+    synchronized void abandon(String why) {
+        if (out == null) return;
+        failure = why;
+        try { finish(); } catch (IOException ignored) { out = null; }
     }
 
     /** Switches the copy to a new file (null: stop copying); the previous file is closed first. */
@@ -122,6 +147,7 @@ final class RawTee extends FilterInputStream {
         windowOpen = windowEver = false;
         started = dspSeen = writingDsp = false;
         dspReason = null;
+        failure = null;
         dspOmittedMs = dspOmittedOffset = dspStartOffset = dspFrames = 0;
         hn = 0;
         rem = 0;
@@ -129,10 +155,14 @@ final class RawTee extends FilterInputStream {
         this.limit = limit;
         this.total = total;
         if (f == null) return;
-        out = new BufferedOutputStream(new GZIPOutputStream(new FileOutputStream(f), 65536) {
-            { def.setLevel(Deflater.BEST_SPEED); }
-        }, 65536);
         startArchiveClock();
+        try {
+            out = new BufferedOutputStream(new GZIPOutputStream(new FileOutputStream(f), 65536, true) {
+                { def.setLevel(Deflater.BEST_SPEED); }
+            }, 65536);
+        } catch (IOException e) {
+            failure = String.valueOf(e.getMessage());
+        }
     }
 
     static File forLog(File log) {
@@ -141,14 +171,29 @@ final class RawTee extends FilterInputStream {
 
     @Override public int read() throws IOException {
         int c = super.read();
-        if (c >= 0) tee(new byte[]{(byte) c}, 0, 1);
+        if (c >= 0) copy(new byte[]{(byte) c}, 0, 1);
         return c;
     }
 
     @Override public int read(byte[] b, int off, int len) throws IOException {
         int n = super.read(b, off, len);
-        if (n > 0) tee(b, off, n);
+        if (n > 0) copy(b, off, n);
         return n;
+    }
+
+    /** The modem data go on to the reader whatever happens to the file. */
+    private void copy(byte[] b, int off, int n) {
+        reads++;
+        try {
+            tee(b, off, n);
+            synchronized (this) {
+                long now = System.nanoTime();
+                // What is on the storage can be read even if the system ends the process.
+                if (out != null && now - flushedNs >= FLUSH_NS) { flushedNs = now; out.flush(); }
+            }
+        } catch (IOException e) {
+            abandon(String.valueOf(e.getMessage()));
+        }
     }
 
     private synchronized void tee(byte[] b, int off, int n) throws IOException {

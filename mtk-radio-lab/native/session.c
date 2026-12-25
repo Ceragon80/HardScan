@@ -162,10 +162,18 @@ static int request(int fd,const char *command,char *reply,size_t cap){
 static int idle(const char *reply){
     const char *s=strchr(reply,',');return s && (!strcasecmp(s+1,"idle")||!strcasecmp(s+1,"stopped")||!strcasecmp(s+1,"inactive"));
 }
-#define OUTPUT_STALL_LIMIT_MS 8000
+/* While the app stands still (garbage collection, a busy phone, a frozen process) the modem data wait in memory.
+   A full backlog loses the newest data and never the capture; only an app silent for ten minutes ends it. */
+#ifdef HOST_TEST
+#define OUTPUT_STALL_LIMIT_MS 4000
+#define BACKLOG_BYTES (64u<<10)
+#else
+#define OUTPUT_STALL_LIMIT_MS 600000
+#define BACKLOG_BYTES (64u<<20)
+#endif
 #define OUTPUT_STALL_LOG_MS 500
 
-/* Capture length in ms: argv[1] in seconds, 10..3600, 30 by default. */
+/* Capture length in ms: argv[1] in seconds, 10..3600, or 0: until the app stops it. 30 by default. */
 static long long captureMs=30000;
 /* Optional argv[2]: file of host writes [u16 LE length][bytes] (ICD+), written into the PTY the way NSG does it: one
    write per chunk, 50 ms apart, starting 1.5 s after the first modem data (emdlogger opens /dev/ttyGS3 twice and calls
@@ -202,80 +210,85 @@ static int injectNext(int master){
     return 1;
 }
 static int capture(int master){
-    long long end=now()+captureMs, firstData=-1;
+    long long end=captureMs?now()+captureMs:-1, firstData=-1;
     int injecting=injectPath!=NULL;long long injectAt=-1;
     startedAt=now();
-    unsigned char buf[16384];
-    long long bytes=0, maxOutputWait=0, waitStarted=-1;
+    /* The pages of the backlog are taken from the system only when they are used. */
+    unsigned char *ring=malloc(BACKLOG_BYTES), spare[16384];
+    if(!ring){status("backlog_no_memory");return 2;}
+    size_t head=0, used=0, maxUsed=0;
+    long long bytes=0, lost=0, maxOutputWait=0, waitStarted=-1;
     unsigned outputStalls=0;
     const char *reason="timer";
-    int error=0, rc=0;
-    while(!cancelled && now()<end){
-        if(injecting && firstData>=0){
+    int error=0, rc=0, ending=0;
+    for(;;){
+        long long current=now();
+        if(cancelled){reason="signal_stop";break;}
+        if(!ending && end>=0 && current>=end)ending=1;
+        if(ending && (!used || (waitStarted>=0 && current-waitStarted>=2000)))break;
+        if(used && waitStarted>=0 && current-waitStarted>=OUTPUT_STALL_LIMIT_MS){reason="output_timeout";rc=4;break;}
+        if(injecting && firstData>=0 && !ending){
             if(injectAt<0)injectAt=firstData+1500;
-            if(now()>=injectAt){injecting=injectNext(master);injectAt=now()+50;}
+            if(current>=injectAt){injecting=injectNext(master);injectAt=now()+50;}
         }
-        struct pollfd p[2]={{.fd=master,.events=POLLIN},{.fd=STDIN_FILENO,.events=POLLIN}};
-        int res=poll(p,2,injecting&&firstData>=0?20:200);
+        struct pollfd p[3]={
+            {.fd=ending?-1:master,.events=POLLIN},
+            {.fd=STDIN_FILENO,.events=POLLIN},
+            {.fd=STDOUT_FILENO,.events=used?POLLOUT:0}
+        };
+        int res=poll(p,3,injecting&&firstData>=0?20:200);
         if(res<0){
             if(errno==EINTR)continue;
             reason="capture_poll_error";error=errno;rc=4;break;
         }
         if(p[1].revents){reason="app_stop";break;}
+        if(p[2].revents&(POLLERR|POLLHUP|POLLNVAL)){
+            reason="output_poll_closed";error=p[2].revents;rc=4;break;
+        }
+        if(used && (p[2].revents&POLLOUT)){
+            size_t part=used<BACKLOG_BYTES-head?used:BACKLOG_BYTES-head;
+            if(part>65536)part=65536;
+            ssize_t sent=write(STDOUT_FILENO,ring+head,part);
+            if(sent==0 || (sent<0 && errno!=EAGAIN && errno!=EINTR)){
+                reason="output_write_error";error=sent<0?errno:0;rc=4;break;
+            }
+            if(sent>0){
+                long long waited=now()-waitStarted;
+                if(waited>maxOutputWait)maxOutputWait=waited;
+                if(waited>=OUTPUT_STALL_LOG_MS)outputStalls++;
+                head=(head+(size_t)sent)%BACKLOG_BYTES;used-=(size_t)sent;bytes+=sent;
+                waitStarted=used?now():-1;
+            }
+        }
+        if(ending)continue;
         if(p[0].revents&(POLLERR|POLLHUP|POLLNVAL)){
-            reason="pty_poll_closed";error=p[0].revents;rc=4;break;
+            reason="pty_poll_closed";error=p[0].revents;rc=4;ending=1;continue;
         }
         if(!(p[0].revents&POLLIN))continue;
-        ssize_t n=read(master,buf,sizeof(buf));
+        size_t tail=(head+used)%BACKLOG_BYTES;
+        size_t room=used==BACKLOG_BYTES?0:tail>=head?BACKLOG_BYTES-tail:head-tail;
+        /* Without room the modem is still read: its logger must not wait for the app. */
+        ssize_t n=read(master,room?ring+tail:spare,!room||room>sizeof(spare)?sizeof(spare):room);
         if(n<0 && errno==EINTR)continue;
-        if(n<=0){reason=n==0?"pty_eof":"pty_read_error";error=n<0?errno:0;rc=4;break;}
+        if(n<=0){reason=n==0?"pty_eof":"pty_read_error";error=n<0?errno:0;rc=4;ending=1;continue;}
         if(firstData<0){firstData=now();fprintf(stderr,"first_data_ms=%lld\n",firstData-startedAt);fflush(stderr);}
-        size_t done=0;
-        waitStarted=now();
-        while(done<(size_t)n && !cancelled){
-            long long current=now();
-            long long deadline=waitStarted+OUTPUT_STALL_LIMIT_MS;
-            if(deadline>end+OUTPUT_STALL_LIMIT_MS)deadline=end+OUTPUT_STALL_LIMIT_MS;
-            if(current>=deadline){reason="output_timeout";rc=4;goto finish;}
-            int remaining=(int)(deadline-current);
-            struct pollfd w[2]={
-                {.fd=STDOUT_FILENO,.events=POLLOUT},
-                {.fd=STDIN_FILENO,.events=POLLIN}
-            };
-            int writable=poll(w,2,remaining<200?remaining:200);
-            if(writable<0){
-                if(errno==EINTR)continue;
-                reason="output_poll_error";error=errno;rc=4;goto finish;
-            }
-            if(w[1].revents){reason="app_stop";goto finish;}
-            if(w[0].revents&(POLLERR|POLLHUP|POLLNVAL)){
-                reason="output_poll_closed";error=w[0].revents;rc=4;goto finish;
-            }
-            if(!(w[0].revents&POLLOUT))continue;
-            ssize_t sent=write(STDOUT_FILENO,buf+done,(size_t)n-done);
-            if(sent<0 && (errno==EAGAIN||errno==EINTR))continue;
-            if(sent<=0){reason="output_write_error";error=sent<0?errno:0;rc=4;goto finish;}
-            done+=(size_t)sent;
-            bytes+=sent;
-            long long resumed=now(), waited=resumed-waitStarted;
-            if(waited>maxOutputWait)maxOutputWait=waited;
-            if(waited>=OUTPUT_STALL_LOG_MS)outputStalls++;
-            waitStarted=done<(size_t)n?resumed:-1;
-        }
+        if(!room){lost+=n;continue;}
+        if(!used)waitStarted=now();
+        used+=(size_t)n;
+        if(used>maxUsed)maxUsed=used;
     }
-    if(cancelled)reason="signal_stop";
-finish:
     if(waitStarted>=0){
         long long waited=now()-waitStarted;
         if(waited>maxOutputWait)maxOutputWait=waited;
         if(waited>=OUTPUT_STALL_LOG_MS)outputStalls++;
     }
-    fprintf(stderr,"capture_end=%s detail=%d capture_bytes=%lld output_stalls=%u max_output_wait_ms=%lld\n",
-        reason,error,bytes,outputStalls,maxOutputWait);
+    fprintf(stderr,"capture_end=%s detail=%d capture_bytes=%lld output_stalls=%u max_output_wait_ms=%lld max_backlog=%zu lost_bytes=%lld\n",
+        reason,error,bytes,outputStalls,maxOutputWait,maxUsed,lost);
+    free(ring);
     return rc?rc:bytes?0:2;
 }
 int main(int argc,char **argv){
-    if(argc>1){long v=strtol(argv[1],NULL,10);if(v>=10&&v<=3600)captureMs=v*1000LL;}
+    if(argc>1){long v=strtol(argv[1],NULL,10);if(v==0||(v>=10&&v<=3600))captureMs=v*1000LL;}
     if(argc>2&&argv[2][0]=='/')injectPath=argv[2];
     signal(SIGPIPE,SIG_IGN);signal(SIGTERM,cancel);signal(SIGINT,cancel);
 #ifndef HOST_TEST
