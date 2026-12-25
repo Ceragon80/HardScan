@@ -115,6 +115,16 @@ final class IcdNative {
         long twoSimsAt;
         /** Cells of 2G {ARFCN, BSIC or −1, RSSI} and 3G {UARFCN, PSC, RSCP, Ec/N0} measured from LTE; levels in quarters of a dB. */
         int[][] near2g, near3g;
+        /** 5G cells measured from LTE: NARFCN, PCI, RSRP, RSRQ and SINR in quarters of a dB. */
+        int[][] near5g;
+        long near5gAt;
+        /** Receive paths of a carrier, 0x701a: RSRP, RSSI, SINR and RSRQ of Rx0 … Rx3, dB; NONE = path is off. */
+        final int[][][] paths = new int[3][][];
+        final long[] pathsAt = new long[3];
+        /** 0x770f: UE mode, SMS, usage, voice, SIB2 offers 5G, 5G leg connected. */
+        int[] service;
+        /** 0x7619: report of overheating asked for and sent, LTE, then NSA. */
+        int[] overheating;
         long near2gAt, near3gAt;
         /** PUCCH of the last second: subframes by format 1, 1a, 1b, 2, 2a, 2b, 3, 4, 5; the correction g(i) of its power, dB. */
         int[] pucch;
@@ -279,6 +289,15 @@ final class IcdNative {
             case 0x7081: if (v == 3 && n >= 16) rate(slot, body, end, 1, ms, nowMs); break;
             case 0x7606: if (v == 1 && n >= 8) { rrcTimer(slot, body, nowMs); known.icd(code, slot, rec, body, n, nowMs); } break;
             case 0x7106: if (v == 1 && n >= 4) near3g(slot, body, end, nowMs); break;
+            case 0x7109: if (v == 2 && n >= 820) near5g(slot, b, nowMs); break;
+            case 0x701a: if (v == 1 && n >= 36) paths(slot, b, nowMs); break;
+            case 0x770f: if (v == 1 && n >= 10) service(slot, b, nowMs); break;
+            case 0x7619: if (v == 1 && n >= 5) {
+                int[] o = new int[4];
+                boolean ok = true;
+                for (int i = 0; i < 4; i++) ok &= (o[i] = rec[b + i] & 255) < 2;
+                if (ok) radio[slot].overheating = o;
+            } break;
             case 0x7107: if (v == 1 && n >= 4) near2g(slot, body, end, nowMs); break;
             case 0x7708: if (v == 1 && n >= 2 && (rec[b] & 255) < 4) { radio[slot].twoSims = rec[b]; radio[slot].twoSimsAt = nowMs; } break;
             case 0x7602: if (v == 1 && (rec[b] & 255) == 3) { connecting = slot; connectingMs = ms; } break;
@@ -716,6 +735,56 @@ final class IcdNative {
         radio[slot].near3g = l.toArray(new int[0][]);
         radio[slot].near3gAt = nowMs;
     }
+    /** 0x7109 v2: six frequencies of 136 bytes from byte 3: u32 NARFCN, u8 SCS, u8 cells, then 16 bytes for each cell from +8. */
+    private void near5g(int slot, int b, long nowMs) {
+        int count = rec[b + 1] & 255;
+        if ((rec[b] & 255) != 1 || count < 1 || count > 6) return;
+        java.util.List<int[]> all = new java.util.ArrayList<>();
+        StringBuilder t = new StringBuilder();
+        for (int i = 0; i < count; i++) {
+            int f = b + 3 + 136 * i, cells = rec[f + 5] & 255;
+            long arfcn = u32(f);
+            if (arfcn < 1 || arfcn > 3279165 || cells > 8) return;
+            for (int k = 0; k < cells; k++) {
+                int c = f + 8 + 16 * k, pci = u16(c), p = (int) u32(c + 4), q = (int) u32(c + 8), sinr = (int) u32(c + 12);
+                if (pci > 1007 || p < -640 || p > -80 || q < -200 || q > 80) continue;
+                all.add(new int[]{(int) arfcn, pci, p, q, sinr < -160 || sinr > 200 ? NONE : sinr});
+                t.append(t.length() > 0 ? "," : "").append("{\"nrarfcn\":").append(arfcn).append(",\"pci\":").append(pci).append(",\"rsrpDbm\":").append(p / 4.).append(",\"rsrqDb\":").append(q / 4.).append('}');
+            }
+        }
+        if (all.isEmpty()) return;
+        Radio x = radio[slot];
+        x.near5g = all.toArray(new int[0][]);
+        x.near5gAt = nowMs;
+        pending.append("{\"source\":\"%SRC%.nr_from_lte\",\"sim\":").append(slot + 1).append(",\"cells\":[").append(t).append("],\"elapsedMs\":").append(nowMs).append("}\n");
+    }
+
+    /** 0x701a v1: carrier 3 | … from bit 24 four s16 of each: RSRP, RSSI, SINR, RSRQ. A path that is off says −255 or 0. */
+    private void paths(int slot, int b, long nowMs) {
+        int cc = bits(b, 0, 3);
+        if (cc > 2) return;
+        int[][] x = new int[4][4];
+        boolean any = false;
+        for (int r = 0; r < 4; r++) {
+            int p = (short) u16(b + 3 + 2 * r);
+            boolean on = p >= -140 && p <= -30;
+            any |= on;
+            for (int k = 0; k < 4; k++) x[k][r] = on ? (short) u16(b + 3 + 8 * k + 2 * r) : NONE;
+        }
+        if (!any) return;
+        radio[slot].paths[cc] = x;
+        radio[slot].pathsAt[cc] = nowMs;
+    }
+
+    /** 0x770f v1: how the phone is set for voice and SMS, and what the modem holds of 5G. The cell in it is not taken. */
+    private void service(int slot, int b, long nowMs) {
+        int[] o = {rec[b] & 255, rec[b + 1] & 255, rec[b + 2] & 255, rec[b + 3] & 255, rec[b + 7] & 255, rec[b + 8] & 255};
+        if (o[0] > 4 || o[1] > 1 || o[2] > 1 || o[3] > 3 || o[4] > 1 || o[5] > 1 || java.util.Arrays.equals(o, radio[slot].service)) return;
+        radio[slot].service = o;
+        pending.append("{\"source\":\"%SRC%.ue_service\",\"sim\":").append(slot + 1).append(",\"mode\":").append(o[0]).append(",\"sms\":").append(o[1]).append(",\"usage\":").append(o[2])
+            .append(",\"voice\":").append(o[3]).append(",\"sib2Endc\":").append(o[4]).append(",\"scg\":").append(o[5]).append(",\"elapsedMs\":").append(nowMs).append("}\n");
+    }
+
     /** 0x7107 v1: the count may be 20 and more, but the record holds the first six; BSIC 255 = not read. */
     private void near2g(int slot, int body, int end, long nowMs) {
         int count = Math.min(6, rec[body + 1] & 255);

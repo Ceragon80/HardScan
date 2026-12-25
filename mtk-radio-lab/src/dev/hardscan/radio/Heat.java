@@ -136,11 +136,34 @@ final class Heat {
         return bar(p,name+(sends?" · Tx":""),(rsrp+130)/70.,rsrp+" dBm"+power,rsrp>=-90?ExpertLte.GOOD:rsrp>=-100?ExpertLte.FAIR:rsrp>=-110?ExpertLte.WEAK:ExpertLte.BAD,w,d,y);
     }
 
+    /** A row for each measure, a column for each path that is on. */
+    private static float paths(GraphPainter p,String name,String[] rows,int[][] v,float w,float d,float y) {
+        boolean any=false;
+        for(int[] a:v)for(int x:a)any|=x!=NONE;
+        if(!any)return y;
+        y=title(p,name,w,d,y);
+        for(int k=-1;k<rows.length;k++) {
+            boolean row=k<0;
+            if(k>=0)for(int x:v[k])row|=x!=NONE;
+            if(!row)continue;
+            if(k>=0)ExpertLte.text(p,d,rows[k],8*d,y+14*d,13,false,ExpertLte.DIM,GraphPainter.LEFT,.2f*w);
+            for(int i=0;i<4;i++) {
+                boolean on=false;
+                for(int[] a:v)on|=a[i]!=NONE;
+                String t=k<0?"Rx"+i:!on||v[k][i]==NONE?"":Integer.toString(v[k][i]);
+                if(on&&!t.isEmpty())ExpertLte.text(p,d,t,(.3f+.2f*i)*w,y+14*d,k<0?12:14,false,k<0?ExpertLte.DIM:ExpertLte.TEXT,GraphPainter.CENTER,.19f*w);
+            }
+            y+=20*d;
+        }
+        return y;
+    }
+
     /** Only what is known takes a place. */
     static float draw(GraphPainter p,RadioState.Snap snap,int slot,float w,float d,float screen,float y) {
         if(snap==null)return y;
         IcdNative.Radio r=snap.sims[slot].icdRadio;
         NrNative.View five=snap.nrNative[slot];
+        RadioState.Sim m=snap.sims[slot];
         if(snap.sims[slot].lte()&&r!=null&&r.txAntenna!=NONE&&r.txLevels!=null&&snap.nowMs-r.txAt<=30000) {
             y=title(p,"Антенны LTE",w,d,y);
             int best=NONE,worst=NONE;
@@ -154,6 +177,14 @@ final class Heat {
             if(best!=worst)y=line(p,"Разница антенн",best-worst+" dB",best-worst>=12?ExpertLte.WEAK:ExpertLte.TEXT,w,d,y);
             y=line(p,"Смен антенны передачи",Integer.toString(r.txMoves),ExpertLte.TEXT,w,d,y);
         }
+        int[] two=m.gsm()&&m.gsm!=null?m.gsm.antennas:m.umts()&&m.umts!=null&&m.umts.antennas!=null?m.umts.antennas.rscp:null;
+        if(two!=null) {
+            y=title(p,m.gsm()?"Антенны 2G":"Антенны 3G",w,d,y);
+            for(int i=0;i<2;i++)if(two[i]!=NONE)y=antenna(p,"Антенна "+(i+1),two[i],m.umts()&&i==0,"",w,d,y);
+            if(two[0]!=NONE&&two[1]!=NONE)y=line(p,"Разница антенн",Math.abs(two[0]-two[1])+" dB",Math.abs(two[0]-two[1])>=12?ExpertLte.WEAK:ExpertLte.TEXT,w,d,y);
+        } else if(!snap.androidOnly&&(m.gsm()||m.umts())) {
+            ExpertLte.text(p,d,"Антенны: модем сообщает их во время звонка или передачи",w/2,y+18*d,11,false,ExpertLte.DIM,GraphPainter.CENTER,w-16*d);y+=22*d;
+        }
         if(five!=null&&five.active&&five.detail!=null&&five.detail.antennas.length>0) {
             y=title(p,"Антенны 5G",w,d,y);
             for(NrDetail.Ant a:five.detail.antennas)
@@ -162,7 +193,14 @@ final class Heat {
                 if(a.power!=NONE&&a.power>-50)y=line(p,"Мощность, антенна "+a.index,a.power+" dBm",ExpertLte.TEXT,w,d,y);
         }
         View h=snap.heat;
-        if(h==null)return y;
+        if(h!=null)y=temperatures(p,h,r,w,d,y);
+        if(m.lte()&&r!=null)for(int cc=0;cc<3;cc++)if(r.paths[cc]!=null&&snap.nowMs-r.pathsAt[cc]<=3000)
+            y=paths(p,"Приём LTE · "+(cc==0?"PCell":"SCell "+cc),new String[]{"RSRP","RSSI","SINR","RSRQ"},r.paths[cc],w,d,y);
+        if(five!=null&&five.active&&five.detail!=null)y=paths(p,"Приём 5G",new String[]{"RSRP","SNR","RSSI"},five.detail.paths,w,d,y);
+        if(h!=null)y=history(p,h,slot,w,d,y);
+        return y;
+    }
+    private static float temperatures(GraphPainter p,View h,IcdNative.Radio r,float w,float d,float y) {
         y=title(p,"Температура",w,d,y);
         y=heat(p,NAMES[CPU],h.top[CPU],"",WARM_CHIP,w,d,y);
         for(int i=0;i<2;i++)if(h.rf[i]!=NONE)
@@ -171,8 +209,16 @@ final class Heat {
         y=heat(p,"Батарея",h.battery,"",WARM_BODY,w,d,y);
         if(h.throttle>=0&&h.throttle<THROTTLE.length)
             y=line(p,"Замедление от нагрева",THROTTLE[h.throttle],h.throttle==0?ExpertLte.GOOD:h.throttle<3?ExpertLte.WEAK:ExpertLte.BAD,w,d,y);
+        if(r!=null&&r.overheating!=null) {
+            int[] o=r.overheating;
+            y=line(p,"Отчёт сети о перегреве",o[1]+o[3]>0?"отправлен":o[0]+o[2]>0?"сеть ждёт":"не настроен",o[1]+o[3]>0?ExpertLte.WEAK:ExpertLte.TEXT,w,d,y);
+        }
         if(!Double.isNaN(h.cpuMost))y=line(p,"Максимум процессора",degrees(h.cpuMost),ExpertLte.TEXT,w,d,y);
         if(h.rfMost!=NONE)y=line(p,"Максимум радиочасти",degrees(h.rfMost),ExpertLte.TEXT,w,d,y);
+        return y;
+    }
+    /** The last five minutes and every sensor by its own name. */
+    private static float history(GraphPainter p,View h,int slot,float w,float d,float y) {
         if(h.history.size()>1) {
             RadioState.Snap own=new RadioState.Snap();
             own.nowMs=h.nowMs;own.androidOnly=true;own.history[slot].addAll(h.history);

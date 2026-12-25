@@ -85,7 +85,13 @@ public final class NrNativeTest {
         b=body(4,24+192*2);bits(b,0,10,77);bits(b,10,5,2);
         for(int i=0;i<2;i++) { int o=24+192*i;bits(b,o+64,16,5+i);bits(b,o+144,16,-100+10*i);bits(b,o+160,8,3+i); }
         give(x,0x9022,b,3000);
+        b=body(3,56+160);bits(b,0,10,77);bits(b,10,5,1);
+        for(int i=0;i<4;i++) { bits(b,56+16*i,16,10+i);bits(b,136+16*i,16,i==3?-32768:-90-i); }
+        give(x,0x9033,b,3000);
+        b=body(6,104);for(int i=0;i<4;i++)bits(b,40+16*i,16,i==2?-32768:-70-i);
+        give(x,0x9021,b,3000);
         NrDetail d=x.view(0,3100).detail;
+        check(d.paths[0][1]==-91&&d.paths[1][1]==11&&d.paths[0][3]==RadioState.NONE&&d.paths[1][3]==RadioState.NONE&&d.paths[2][3]==-73&&d.paths[2][2]==RadioState.NONE,"receive paths");
         check(d.k0==0&&d.k1==3&&d.k2==4&&d.symUl==13&&d.symDl==12,"slots");
         check(d.requests==2&&d.requestsAgain==1,"requests "+d.requests);
         check(d.waitMean==7&&d.waitMost==60&&d.sent==99&&d.thrown==1,"waiting");

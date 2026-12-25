@@ -16,6 +16,7 @@ public final class HeatTest {
             public float measure(String t,float size,boolean bold) { return t.length()*size*.55f; }
         };
         if(set==0)ExpertLte.draw(p,s,null,0,page,360,1,700);
+        else if(set==3)ExpertGsm.draw(p,s,1,page,360,1,700);
         else ExpertNr.draw(p,s,null,0,set==2,page,360,1,700);
         return b.toString();
     }
@@ -44,6 +45,12 @@ public final class HeatTest {
         check(t.contains("66 °C")&&t.contains("52 °C|")&&t.contains("33 °C")&&t.contains("лёгкое")&&t.contains("odd_zone")&&t.contains("~"),t);
         check(t.contains("Антенна 2 · Tx")&&t.contains("-104 dBm")&&t.contains("14 dB")&&!t.contains("Антенна 3"),t);
         check(!t.contains("Радиочасть 5G"),"nothing without a reading");
+        r.paths[0]=new int[][]{{-90,-104,RadioState.NONE,RadioState.NONE},{-70,-80,RadioState.NONE,RadioState.NONE},{12,3,RadioState.NONE,RadioState.NONE},{-9,-14,RadioState.NONE,RadioState.NONE}};
+        r.pathsAt[0]=now;r.overheating=new int[]{1,0,0,0};t=paint(s,0,last);
+        check(t.contains("Приём LTE · PCell|Rx0|Rx1|RSRP|-90|-104|")&&!t.contains("Rx2")&&t.contains("сеть ждёт"),"paths "+t);
+        s.sims[1].tech="2G";s.sims[1].gsm=new GsmView();s.sims[1].gsm.antennas=new int[]{-68,-71};
+        check(paint(s,3,ExpertGsm.TITLES.length-1).contains("Антенны 2G|Антенна 1|-68 dBm|Антенна 2|-71 dBm|Разница антенн|3 dB"),"2G "+paint(s,3,ExpertGsm.TITLES.length-1));
+        s.sims[1].gsm.antennas=null;check(paint(s,3,ExpertGsm.TITLES.length-1).contains("во время звонка"),"2G at rest");
         s.heat=Heat.view(now+60000);s.nowMs=now+60000;t=paint(s,0,last);
         check(!t.contains("50 °C")&&!t.contains("66 °C")&&t.contains("52 °C ↺60 с")&&!t.contains("Антенны LTE"),"old readings "+t);
         check(paint(s,2,ExpertNr.NSA_TITLES.length-1).contains("Радиочасть LTE"),"same page in 5G");

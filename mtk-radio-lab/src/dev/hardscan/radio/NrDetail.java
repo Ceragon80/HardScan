@@ -33,13 +33,16 @@ final class NrDetail {
     int n310=NONE,n311=NONE,t310=NONE;
     /** The last addition of the leg, ms from the command to its end; the last timer that ran out. */
     int addMs=NONE;String expired;
+    /** Receive paths Rx0 … Rx3: RSRP and SNR on the reference signal, 0x9033; RSSI, 0x9021. NONE = path is off. */
+    final int[][] paths={{NONE,NONE,NONE,NONE},{NONE,NONE,NONE,NONE},{NONE,NONE,NONE,NONE}};
+    private final long[] pathsAt=new long[2];
     private int t304=NONE;
     private final TreeMap<Integer,Beam> beams=new TreeMap<>();
 
     private static final String[] TIMERS={"T300","T301","T302","T304","T311","T319","T320","T321","T325","T380","T390","T304 SCG"};
 
     static boolean reads(int code) {
-        switch(code) { case 0x9028:case 0x9085:case 0x9590:case 0x90d7:case 0x90d9:case 0x9588:case 0x9013:case 0x9025:case 0x9037:case 0x9616:case 0x9606:case 0x9022:return true;default:return false; }
+        switch(code) { case 0x9028:case 0x9085:case 0x9590:case 0x90d7:case 0x90d9:case 0x9588:case 0x9013:case 0x9025:case 0x9037:case 0x9616:case 0x9606:case 0x9022:case 0x9033:case 0x9021:return true;default:return false; }
     }
     void read(int code,int v,int bits,NrNative x,int slot,RadioEvents events,long now) {
         switch(code) {
@@ -112,6 +115,21 @@ final class NrDetail {
                 }
                 if(beams.size()>64)beams.values().removeIf(b->now-b.at>FRESH);
             } break;
+            case 0x9033:if(v==3) {
+                int count=x.n(10,5);
+                if(count<1||count>20||56+160*count>bits||x.n(16,4)!=0||x.n(0,10)>1007)break;
+                int o=56+160*(count-1);
+                for(int i=0;i<4;i++) {
+                    int level=x.s(o+80+16*i,16),q=x.s(o+16*i,16);
+                    boolean on=level>=-150&&level<=-20;
+                    paths[0][i]=on?level:NONE;paths[1][i]=on&&q>=-30&&q<=60?q:NONE;
+                }
+                pathsAt[0]=now;
+            } break;
+            case 0x9021:if(v==6&&bits>=104&&x.n(1,4)==0) {
+                for(int i=0;i<4;i++) { int level=x.s(40+16*i,16);paths[2][i]=level>=-150&&level<=-10?level:NONE; }
+                pathsAt[1]=now;
+            } break;
             default:
         }
     }
@@ -125,6 +143,7 @@ final class NrDetail {
     /** The leg is gone: what was measured on it is no longer true, the sums stay. */
     void drop() {
         k0=k1=k2=symDl=symUl=grants=again=requests=requestsAgain=waitMean=waitMost=temperature=mpr=ampr=n310=n311=t310=NONE;
+        for(int[] a:paths)java.util.Arrays.fill(a,NONE);
         drxKnown=drx=false;antennas=new Ant[0];beams.clear();from=-1;
     }
     NrDetail copy(long now) {
@@ -135,6 +154,7 @@ final class NrDetail {
         o.waitTop=waitTop;o.sent=sent;o.thrown=thrown;System.arraycopy(legs,0,o.legs,0,3);
         o.drxKnown=drxKnown;o.drx=drx;o.onMs=onMs;o.on32=on32;o.inactivity=inactivity;o.cycle=cycle;o.shortCycle=shortCycle;
         if(now-antAt<=FRESH)o.antennas=antennas;
+        for(int k=0;k<3;k++)if(now-pathsAt[k/2]<=FRESH)System.arraycopy(paths[k],0,o.paths[k],0,4);
         if(now-tempAt<=FRESH)o.temperature=temperature;
         if(now-mprAt<=FRESH) { o.mpr=mpr;o.ampr=ampr; }
         o.n310=n310;o.n311=n311;o.t310=t310;o.addMs=addMs;o.expired=expired;

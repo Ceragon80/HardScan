@@ -18,7 +18,7 @@ public final class HelpTest {
                 "A3 · 1300","Заполнение пустыми битами DL","Размер блока DL, средний · SCell 1","Соседи 2G, измерены из LTE: ARFCN / BSIC · RSSI","LTE_RACH_Attempt_Failed","4G · Handover (RRC)","EPS · TAU"},
             {"BSIC","RxLev Full/Sub","C/I","T3212","2G · Assignment"},{"SS-RSRP","NCI (hex)","5GS · Registration"},{"PSC","Ec/N0","Happy Rate","1a · добавить соту","6g · Rx-Tx ниже","3a · уход в 2G","Своя частота · Ec/N0","Соседи 3G, своя частота · PSC (28)","Соседи 3G, UARFCN 10700 · PSC (14)","Соседи 2G · ARFCN / BSIC (24)","ΔACK / ΔNACK / ΔCQI","BLER Target","3G · Cell Update","MM · Authentication"}};
         for(int i=0;i<4;i++)for(String s:must[i])if(Help.find(net[i],s)==null)missing.add(net[i]+" "+s);
-        for(String s:new String[]{"Антенна 2 · Tx","Антенна 4","Антенны 5G","Разница антенн","Смен антенны передачи","Мощность, антенна 4","Процессор","Радиочасть LTE","Радиочасть 5G",
+        for(String s:new String[]{"Антенна 2 · Tx","Антенна 4","Антенны 5G","Антенны 3G","Антенны 2G","Приём LTE · PCell","Приём 5G","Rx3","Отчёт сети о перегреве","Разница антенн","Смен антенны передачи","Мощность, антенна 4","Процессор","Радиочасть LTE","Радиочасть 5G",
             "Графика","Модем (чип)","Усилители","Плата / корпус","Батарея","Замедление от нагрева","Максимум процессора","Максимум радиочасти","Все датчики"})for(String n:net)if(Help.find(n,s)==null)missing.add(n+" "+s);
         for(String s:SignalFlow.names())if(Help.find("4G",s)==null)missing.add(s);
         check(missing.isEmpty(),"no explanation: "+missing);

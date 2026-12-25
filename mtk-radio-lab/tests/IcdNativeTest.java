@@ -221,6 +221,19 @@ public final class IcdNativeTest {
         check(r.txAntenna==2&&Arrays.equals(r.txLevels,new int[]{-90,IcdNative.NONE,-95,IcdNative.NONE}),"antenna");
         bits(t,4,3,4,0);t[4]&=~0x78;feed(x,record(0x7017,1,MS,t),8000);check(r.txAt==7000,"antenna 0 is none");
 
+        byte[] near=new byte[848];near[0]=2;near[1]=near[2]=1;
+        ByteBuffer.wrap(near).order(ByteOrder.LITTLE_ENDIAN).putInt(4,640000).putShort(12,(short)77).putInt(16,-332).putInt(20,-46).putInt(24,29);near[9]=1;
+        feed(x,record(0x7109,1,MS,near),7000);check(Arrays.equals(r.near5g[0],new int[]{640000,77,-332,-46,29}),"5G cell from LTE");
+        near[1]=0;feed(x,record(0x7109,1,MS,near),7900);check(r.near5gAt==7000,"nothing measured");
+        byte[] y=new byte[36];y[0]=1;ByteBuffer rx=ByteBuffer.wrap(y).order(ByteOrder.LITTLE_ENDIAN);
+        for(int i=0;i<16;i++)rx.putShort(4+2*i,(short)(i%4>1?i<8?-255:0:new int[]{-90,-79,7,-11}[i/4]-i%4));
+        feed(x,record(0x701a,1,MS,y),7000);
+        check(Arrays.equals(r.paths[0][0],new int[]{-90,-91,IcdNative.NONE,IcdNative.NONE})&&r.paths[0][2][1]==6&&r.paths[0][3][2]==IcdNative.NONE,"receive paths");
+        byte[] u=new byte[40];u[0]=1;u[1]=1;u[2]=1;u[4]=3;u[9]=1;feed(x,record(0x770f,1,MS,u),7000);
+        check(Arrays.equals(r.service,new int[]{1,1,0,3,0,1}),"voice and SMS");
+        u[4]=9;feed(x,record(0x770f,1,MS,u),7000);check(r.service[3]==3,"no such setting");
+        feed(x,record(0x7619,1,MS,new byte[]{1,1,0,0,0,0,0,0}),7000);check(Arrays.equals(r.overheating,new int[]{1,0,0,0}),"overheating");
+
         byte[] c=new byte[8+64];c[0]=2;c[4]=2;c[8]=33;c[12]=2;c[13]=2;c[40]=2;c[44]=2;c[48]=2;c[50]=1;c[52]=6;c[70]=5;
         feed(x,record(0x758c,1,MS,c),8000);
         check(r.cipher==2&&r.integrity==2&&x.rohc(0).size()==1&&x.rohc(0).get(5)[0]==2&&x.rohc(0).get(5)[1]==6,"security and RoHC");

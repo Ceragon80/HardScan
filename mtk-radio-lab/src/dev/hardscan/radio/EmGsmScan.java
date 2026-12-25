@@ -44,6 +44,8 @@ final class EmGsmScan {
     final Meas[] meas=new Meas[2];
     final Burst[] burst=new Burst[2];
     final Link[] link=new Link[2];
+    /** Time and level at both receive antennas, dBm. */
+    final long[][] antennas=new long[2][];
     final Select[] select=new Select[2];
     final Pdp[] pdp=new Pdp[2];
     Speech speech;
@@ -169,6 +171,7 @@ final class EmGsmScan {
     /** For the journal only. The SNR is in 1/64 dB and agrees with C/I of the bursts in a call; on a packet channel it jumps up to 58 dB, so it is not shown as C/I. */
     private void antennas(int s,long now) {
         if(u8(60)!=1)return;
+        if(s16(82)>=-120&&s16(82)<=-20&&s16(84)>=-120&&s16(84)<=-20)antennas[s]=new long[]{now,s16(82),s16(84)};
         row("gsm_em_antennas",s,now).append(",\"active\":").append(u8(72)).append(",\"rx0Dbm\":").append(s16(82)).append(",\"rx1Dbm\":").append(s16(84))
             .append(",\"snrRaw\":").append(s16(98)).append(",\"txDbm\":").append(s16(130)).append("}\n");
     }

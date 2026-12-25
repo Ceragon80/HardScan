@@ -16,6 +16,8 @@ final class GsmView {
     int qFull=-1,qSub=-1,rlt=-1,rltMax=-1;
     List<EmGsmScan.Cell> cells=Collections.emptyList();
     EmGsmScan.Burst burst;
+    /** Level at both antennas, dBm; null when the modem is silent about them. */
+    int[] antennas;
     EmGsmScan.Speech speech;
     EmGsmScan.Pdp pdp;
     EmGsmScan.Select select;
@@ -39,6 +41,8 @@ final class GsmView {
         if(q!=null&&(!EmGsmScan.fresh(q.at,now)||q.dedicated()&&!v.call&&cells.gsmIdle.inCall()))q=null;
         if(v.call&&q!=null&&!q.dedicated())q=null;
         boolean own=from==slot||q!=null;
+        long[] two=em.antennas[from];
+        if(own&&two!=null&&now>=two[0]&&now-two[0]<=3000)v.antennas=new int[]{(int)two[1],(int)two[2]};
         if(m.rxlev!=RadioState.NONE)v.rxlev=m.rxlev;
         if(m.ci!=RadioState.NONE)v.ci=m.ci;
         if(m.rxqual!=RadioState.NONE)v.qSub=m.rxqual;

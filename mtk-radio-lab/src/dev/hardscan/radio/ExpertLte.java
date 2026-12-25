@@ -1054,6 +1054,10 @@ final class ExpertLte {
     private void otherNetworks() {
         IcdNative.Radio r=s.icdRadio;
         if(r==null)return;
+        if(r.near5g!=null&&now-r.near5gAt<=60000) {
+            legend("Соты 5G, измерены из LTE: NR-ARFCN / PCI · RSRP / RSRQ / SINR"+age(r.near5gAt));
+            for(int[] c:r.near5g)row(c[0]+" / "+c[1],String.format(Locale.ROOT,"%.1f дБм / %.1f дБ",c[2]/4.,c[3]/4.)+(c[4]==RadioState.NONE?"":String.format(Locale.ROOT," / %.1f дБ",c[4]/4.)));
+        }
         if(r.near3g!=null&&r.near3g.length>0&&r.near3gAt>=s.displaySince&&now-r.near3gAt<=60000) {
             legend("Соседи 3G, измерены из LTE: UARFCN / PSC · RSCP / Ec/No"+age(r.near3gAt));
             for(int[] c:r.near3g)row(c[0]+" / "+c[1],String.format(Locale.ROOT,"%.1f дБм / %.1f дБ",c[2]/4.,c[3]/4.));
@@ -1086,6 +1090,13 @@ final class ExpertLte {
         if(r.events!=null&&r.events.length>0) {
             legend("События измерений: порог или сдвиг · гистерезис, дБ · TTT");
             for(IcdNative.Event e:r.events)row(e.name()+" · "+(e.rat==3?"":e.rat==0?"2G ":e.rat==1?"3G ":e.rat==4?"5G ":"")+e.channel,e.text());
+        }
+        if(r.service!=null) {
+            int[] v=r.service;
+            row("Голос в LTE, настройка",new String[]{"только 2G/3G (CS)","лучше 2G/3G, затем VoLTE","лучше VoLTE, затем 2G/3G","только VoLTE"}[v[3]]);
+            row("Режим телефона",new String[]{"PS mode 2","CS/PS mode 1","CS/PS mode 2","PS mode 1","—"}[v[0]]+(v[2]==0?" · голос важнее":" · данные важнее"));
+            row("SMS",v[1]==1?"через IMS":"через сигнализацию (NAS)");
+            row("5G в SIB2, по модему",v[4]==1?"сота обещает":"признака нет");
         }
         if(r.integrity>0)row("Шифрование / целостность",algorithm("EEA",r.cipher)+" / "+algorithm("EIA",r.integrity));
         if(s.rohc!=null&&r.integrity>0)for(java.util.Map.Entry<Integer,int[]> e:s.rohc.entrySet()) {
