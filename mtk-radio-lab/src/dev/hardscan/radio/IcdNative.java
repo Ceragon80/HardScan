@@ -91,6 +91,10 @@ final class IcdNative {
         /** Greatest number of uplink HARQ transmissions; BSR timers, ms, 65535 = never; TTI bundling; TA timer, 0 = never; period of the SR, 0 = none. */
         int harqUl = NONE, bsrPeriod, bsrRetx, taTimer = NONE, srPeriod = NONE;
         boolean bundling;
+        /** RLC of the bearers by number, 1 = DRB1: mode, SN down, SN up, reordering, status prohibit, poll repeat ms, repeats, priority. */
+        java.util.TreeMap<Integer, int[]> bearers = new java.util.TreeMap<>();
+        /** 0x770b: LTE allowed, reason if not, events against VoLTE; 5G core allowed, reason if not; null before it. */
+        int[] ability;
         /** Events of the measurement configuration, as the modem holds it. */
         Event[] events;
         /** RRC timers by RRC_TIMER: limit, time it ran when it was last stopped, ms, and how often it ran out. */
@@ -343,6 +347,8 @@ final class IcdNative {
             case 0x7586: if (v == 2 && n >= 8) ulSettings(slot, b); break;
             case 0x7580: if (v == 1 && n >= 4) radio[slot].srPeriod = rec[b] & 255; break;
             case 0x7616: if (v == 2 && n >= 4) events(slot, body, end); break;
+            case 0x758e: if (v == 2 && n >= 8) bearers(slot, body, end); break;
+            case 0x770b: if (v == 2 && n >= 36) ability(slot, b, nowMs); break;
             case 0x7082: if (v == 1 && n >= 12) delays(slot, body, nowMs); break;
             case 0x7607: if (v == 1 && n >= 24) handover(slot, b, ms, nowMs); break;
             case 0x7017: if (v == 2 && n >= 16) antenna(slot, b, body, nowMs); break;
@@ -787,6 +793,51 @@ final class IcdNative {
     }
 
     /** 0x770f v1: how the phone is set for voice and SMS, and what the modem holds of 5G. The cell in it is not taken. */
+    private void ability(int slot, int b, long nowMs) {
+        long against = u32(b + 7);
+        int[] o = {rec[b + 5] & 255, rec[b + 6] & 255, (int) (against & 0xffff), rec[b + 12] & 255, rec[b + 13] & 255};
+        if (o[0] > 1 || o[3] > 1 || against > 0xffff || java.util.Arrays.equals(o, radio[slot].ability)) return;
+        radio[slot].ability = o;
+        pending.append("{\"source\":\"%SRC%.ue_ability\",\"sim\":").append(slot + 1).append(",\"s1\":").append(o[0]).append(",\"s1Reason\":").append(o[1]).append(",\"volteEvents\":").append(o[2])
+            .append(",\"n1\":").append(o[3]).append(",\"n1Reason\":").append(o[4]).append(",\"elapsedMs\":").append(nowMs).append("}\n");
+    }
+    /** What stands against VoLTE; the bits of 0x770b. */
+    static String volte(int events) {
+        if (events == 0) return "препятствий нет";
+        String[] name = {null, null, null, null, null, null, null, null, "сеть не даёт голос в IMS", "нет регистрации IMS", "отказ сети по данным", "IMS не ответила вовремя", "нет адреса IMS (PCO)", "запрет соты (SSAC)", "роуминг", "пауза APN IMS"};
+        StringBuilder t = new StringBuilder();
+        for (int i = 0; i < name.length; i++) if (name[i] != null && (events >> i & 1) != 0) t.append(t.length() == 0 ? "" : ", ").append(name[i]);
+        return t.length() == 0 ? "#" + events : t.toString();
+    }
+    /** Why the modem keeps a core network off; the rare reasons stay a number. */
+    static String reason(int n) {
+        switch (n) {
+            case 0: return "";
+            case 1: case 2: return "сеть в списке запрещённых";
+            case 3: case 4: case 5: return "настройка оператора";
+            case 11: case 12: return "данные выключены";
+            case 13: return "роуминг не разрешён";
+            case 14: return "голос важнее данных";
+            case 15: case 40: return "режим SA не включён";
+            case 16: return "выключено в настройках";
+            case 39: return "нет поддержки";
+            case 42: return "нет услуги данных";
+            default: return "причина " + n;
+        }
+    }
+
+    /** 0x758e v2: all the bearers of the connection after a change; an empty list comes at its end. */
+    private void bearers(int slot, int body, int end) {
+        long count = u32(body + 4);
+        if (count > 37 || body + 8 + 28 * count > end) return;
+        java.util.TreeMap<Integer, int[]> all = new java.util.TreeMap<>();
+        for (int i = 0; i < count; i++) {
+            int r = body + 8 + 28 * i, rb = rec[r] & 255, mode = rec[r + 1] & 255;
+            if (rb < 32 && mode < 4) all.put(rb + 1, new int[]{mode, rec[r + 12] & 255, rec[r + 13] & 255, u16(r + 16), u16(r + 18), u16(r + 14), rec[r + 2] & 255, rec[r + 20] == 1 ? rec[r + 21] & 255 : NONE});
+        }
+        radio[slot].bearers = all;
+    }
+
     private void service(int slot, int b, long nowMs) {
         int[] o = {rec[b] & 255, rec[b + 1] & 255, rec[b + 2] & 255, rec[b + 3] & 255, rec[b + 7] & 255, rec[b + 8] & 255};
         if (o[0] > 4 || o[1] > 1 || o[2] > 1 || o[3] > 3 || o[4] > 1 || o[5] > 1 || java.util.Arrays.equals(o, radio[slot].service)) return;

@@ -158,6 +158,7 @@ final class ExpertUmts {
         grid(44,"Squal",idle?one(b.squal," dB"):NA,"Srxlev",idle?one(b.srxlev," dB"):NA);
         grid(44,"RAC",c==null?NA:number(c.rac),"URA",b==null?NA:number(b.ura),"Neighbours",m.meas.same.whole?""+m.meas.same.list.size():m.meas.sib.whole?""+m.meas.sib.list.size():NA);
         grid(44,"RNC / CellID",c==null||c.cid<0?NA:(c.cid>>16)+" / "+(c.cid&65535),"UTRAN Cell ID",c==null||c.cid<0?NA:""+c.cid);
+        grid(44,"READY Timer",EmGsmScan.timer(u.mobility,0),"RAU Timer",EmGsmScan.timer(u.mobility,1));
         if(b==null)note("Пороги и CPICH модем сообщает вне CELL_DCH");
         measurements();
     }

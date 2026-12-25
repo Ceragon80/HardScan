@@ -21,6 +21,7 @@ final class GsmView {
     EmGsmScan.Speech speech;
     EmGsmScan.Pdp pdp;
     EmGsmScan.Select select;
+    int[] mobility;
     GsmIdleScan.Cell cell;
     String t3168,t3192,qSearch,qOffset,mode;
     GsmAccess.Shown access=new GsmAccess.Shown();
@@ -78,7 +79,7 @@ final class GsmView {
             if(em.speech!=null&&now-em.speech.at<=EmGsmScan.FRESH_MS)v.speech=em.speech;
             v.mode=cells.gsm.codec();
         }
-        v.pdp=em.pdp[slot];
+        v.pdp=em.pdp[slot];v.mobility=em.mobility[slot];
         v.cell=cells.gsmIdle.servingCell(slot,v.cid,v.lac);
         if(v.cell==null&&em.select[slot]!=null&&EmGsmScan.fresh(em.select[slot].at,now))v.select=em.select[slot];
         String packet=cells.gsmIdle.gprs(slot,v.bcch,v.cell);

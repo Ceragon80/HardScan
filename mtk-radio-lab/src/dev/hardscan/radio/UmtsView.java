@@ -13,6 +13,7 @@ final class UmtsView {
     String mode;
     /** The voice codec at work; its frame names no SIM, so a call of the other SIM hides it. */
     EmGsmScan.Speech speech;
+    int[] mobility;
     UmtsRrc.State messages=new UmtsRrc.State();
     List<UmtsRrc.Session> sessions=Collections.emptyList();
     List<LteSignal> signals=Collections.emptyList();
@@ -30,6 +31,7 @@ final class UmtsView {
         if(v.rrc==null&&v.cell!=null&&v.cell.dch)v.rrc="CELL_DCH"; // The code comes on a change only.
         if(v.rrc==null)v.rrc=v.messages.rrc; // A paging state is named by the message that ordered it.
         v.sessions=cells.ota.umts.sessions(slot);
+        v.mobility=cells.emGsm.mobility[slot];
         EmGsmScan.Pdp p=cells.emGsm.pdp[slot];
         if(v.sessions.isEmpty()&&p!=null) {
             UmtsRrc.Session s=new UmtsRrc.Session();

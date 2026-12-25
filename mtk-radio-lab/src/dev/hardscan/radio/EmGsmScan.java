@@ -9,14 +9,15 @@ import java.util.List;
  * GSM frames of the modem's engineering mode (EM), offsets from the layout of the phone's own firmware. Module
  * "101" at 16 is common; the source module at 8 tells the stack: RR 273/274, GSM L1 374/375.
  * 16479 measurements and cell table (2 s), 16557 antennas (1 s), 16558 level and C/I of the bursts (24 ms),
- * 16478 radio link counter, 16473 cell selection, 16847 speech codec, 16546 PDP context of NSAPI 5.
+ * 16478 radio link counter, 16473 cell selection, 16847 speech codec, 16546 PDP context of NSAPI 5,
+ * 16515 packet mobility of 2G and 3G: its timers equal those of the Routing Area Update Accept.
  */
 final class EmGsmScan {
-    private static final int MEAS=16479, ANTENNA=16557, BURST=16558, LINK=16478, SELECT=16473, SPEECH=16847, PDP=16546;
+    private static final int MEAS=16479, ANTENNA=16557, BURST=16558, LINK=16478, SELECT=16473, SPEECH=16847, PDP=16546, MOBILITY=16515;
     /** RR state of a call or of signalling on a dedicated channel. */
     static final int DEDICATED=6;
     static final long FRESH_MS=10000;
-    private static final int[][] FRAMES={{MEAS,944},{ANTENNA,180},{BURST,84},{LINK,72},{SELECT,68},{SPEECH,64},{PDP,504}};
+    private static final int[][] FRAMES={{MEAS,944},{ANTENNA,180},{BURST,84},{LINK,72},{SELECT,68},{SPEECH,64},{PDP,504},{MOBILITY,120}};
     private final byte[] frame=new byte[944];
     private int pos,length;
     private final StringBuilder pending=new StringBuilder();
@@ -48,6 +49,11 @@ final class EmGsmScan {
     final long[][] antennas=new long[2][];
     final Select[] select=new Select[2];
     final Pdp[] pdp=new Pdp[2];
+    /**
+     * READY timer, s; periodic update, min; of the last registration in 2G or 3G. The network operation mode of
+     * the frame says 3 where the system information says II, so it is not taken.
+     */
+    final int[][] mobility=new int[2][];
     Speech speech;
     private final long[] burstRow=new long[2];
     private String lastSpeech="";
@@ -82,9 +88,11 @@ final class EmGsmScan {
             case ANTENNA: { int s=module-374;if(s==0||s==1)antennas(s,now);break; }
             case BURST: { int s=module-374;if(s==0||s==1)burst(s,now);break; }
             case PDP: { int s=module-307;if(s==0||s==1)pdp[s]=context();break; }
+            case MOBILITY: { int s=module-353;if(s==0||s==1)mobility[s]=new int[]{u16(60),u16(62)};break; }
             default: speech(now);
         }
     }
+    static String timer(int[] m,int i) { return m==null||m[i]==0||m[i]==65535?"-":m[i]+(i==0?" s":" min"); }
     private void restart(int c) { pos=0;if(c==0x13)frame[pos++]=(byte)c; }
 
     private void measured(int s,long now) {

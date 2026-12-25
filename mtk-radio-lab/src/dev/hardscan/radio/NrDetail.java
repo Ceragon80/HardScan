@@ -37,13 +37,36 @@ final class NrDetail {
     final int[][] paths={{NONE,NONE,NONE,NONE},{NONE,NONE,NONE,NONE},{NONE,NONE,NONE,NONE}};
     private final long[] pathsAt=new long[2];
     private int t304=NONE;
+    /** What the transmitter does for the data channel, 0x9025: correction by the commands of the cell, dB/32; gain, supply and wave form of the amplifier. */
+    int loop=NONE,gain=NONE,supply=NONE,wave=NONE;long powerAt;
+    /** Error of the clock against the cell, Hz. */
+    int clock=NONE;long clockAt;
+    /** What the phone compares and reports: RSRP dBm, RSRQ and SINR dB, after the filter of layer 3; NaN = none. */
+    double[] filtered=null;long filteredAt;
+    /** Since the start: RLC packets down, of them repeated, and pieces asked for again; waits for a lost PDCP packet, and those in vain. */
+    final long[] rlcDl=new long[3],order=new long[2];
+    /** Settings in force, null before them. sr: prohibit ms, attempts; bsr: period, repeat; phr: period, prohibit, change dB; ta. 65535 = never. */
+    int[] mac;
+    /** RLC of the data bearer: mode, SN down, SN up, reassembly, status prohibit, poll repeat ms, poll each PDU, repeats, priority. */
+    int[] rlc;
+    /** PDCP of the data bearer: reordering ms, legs 0 LTE 1 5G 2 both, main leg, split threshold bytes, SN, cipher, integrity, discard ms. */
+    int[] pdcp;
+    IcdNative.Event[] rules;
+    /** Why the leg was last taken away. */
+    String released;
     private final TreeMap<Integer,Beam> beams=new TreeMap<>();
 
     private static final String[] TIMERS={"T300","T301","T302","T304","T311","T319","T320","T321","T325","T380","T390","T304 SCG"};
 
     static boolean reads(int code) {
-        switch(code) { case 0x9028:case 0x9085:case 0x9590:case 0x90d7:case 0x90d9:case 0x9588:case 0x9013:case 0x9025:case 0x9037:case 0x9616:case 0x9606:case 0x9022:case 0x9033:case 0x9021:return true;default:return false; }
+        switch(code) { case 0x9028:case 0x9085:case 0x9590:case 0x90d7:case 0x90d9:case 0x9588:case 0x9013:case 0x9025:case 0x9037:case 0x9616:case 0x9606:case 0x9022:case 0x9033:case 0x9021:
+            case 0x9030:case 0x9101:case 0x90ac:case 0x95d6:case 0x9587:case 0x95aa:case 0x95d4:case 0x961a:case 0x9618:return true;default:return false; }
     }
+    /** These come at the change of the connection, before the first measurement of the leg, or count across the legs. */
+    static boolean early(int code) {
+        switch(code) { case 0x9606:case 0x9616:case 0x9588:case 0x90d9:case 0x90d7:case 0x90ac:case 0x95d6:case 0x9587:case 0x95aa:case 0x95d4:case 0x961a:case 0x9618:return true;default:return false; }
+    }
+    private static final String[] RELEASE={"перенастройка 5G","смена соты LTE","снятие LTE","восстановление LTE"};
     void read(int code,int v,int bits,NrNative x,int slot,RadioEvents events,long now) {
         switch(code) {
             case 0x9028:if(v==3&&bits>=184) {
@@ -91,7 +114,11 @@ final class NrDetail {
                 }
                 l.sort((a,b)->a.index-b.index);antennas=l.toArray(new Ant[0]);antAt=now;
             } break;
-            case 0x9025:if(v==6&&bits>=200) { int t=x.s(184,16);if(t>-50&&t<150) { temperature=t;tempAt=now; } } break;
+            case 0x9025:if(v==6&&bits>=200) { int t=x.s(184,16);if(t>-50&&t<150) { temperature=t;tempAt=now; } }
+                // The control channel has a loop of its own; the data channel is the one that decides the speed.
+                if(v==6&&bits>=408&&x.n(400,4)==1&&Math.abs(x.s(56,16))<=32*40) {
+                    loop=x.s(56,16);gain=x.n(3,2);supply=x.n(5,2);wave=x.n(392,1);powerAt=now;
+                } break;
             case 0x9037:if(v==4&&bits>=152&&x.n(42,3)==0) { int a=x.s(120,16),b=x.s(136,16);if(a>=0&&a<40&&b>=0&&b<40) { mpr=a;ampr=b;mprAt=now; } } break;
             case 0x9616:if(v==1&&bits>=56) { n310=x.n(8,8);n311=x.n(16,8);t310=x.n(24,32); } break;
             case 0x9606:if(v==4&&bits>=56) {
@@ -130,8 +157,77 @@ final class NrDetail {
                 for(int i=0;i<4;i++) { int level=x.s(40+16*i,16);paths[2][i]=level>=-150&&level<=-10?level:NONE; }
                 pathsAt[1]=now;
             } break;
+            case 0x9030:if(v==2) {
+                int count=x.n(5,5);
+                if(count<1||count>20||24+32*count>bits||x.n(1,4)!=0)break;
+                int hz=x.s(24+32*(count-1),32);
+                if(Math.abs((long)hz)<=100000) { clock=hz;clockAt=now; }
+            } break;
+            case 0x9101:if(v==2&&bits>=80&&x.n(0,8)==0&&x.n(8,16)<1008) {
+                int a=x.n(56,8),q=x.n(64,8),n=x.n(72,8);
+                if(a==0||a>126)break;
+                filtered=new double[]{a-156,q>127?Double.NaN:q/2.-43,n>127?Double.NaN:n/2.-23};filteredAt=now;
+            } break;
+            // The bytes of the data are not in this record, the packets are.
+            case 0x90ac:if(v==2) {
+                int count=x.n(0,24);
+                if(count<1||count>32||56+1792*count>bits)break;
+                for(int i=0;i<count;i++) {
+                    int o=56+1792*i;long all=x.u(o+32,32),more=x.u(o+352,32);
+                    if(more>all)continue;
+                    rlcDl[0]+=all;rlcDl[1]+=more;rlcDl[2]+=x.u(o+576,32)+x.u(o+608,32);
+                }
+            } break;
+            case 0x95d6:if(v==1&&bits>=12) { int state=x.n(0,4);if(state==1)order[0]++;else if(state==2)order[1]++; } break;
+            case 0x9587:if(v==2&&bits>=888&&x.n(0,8)==1) {
+                boolean sr=x.n(248,8)==1&&x.n(256,8)>0,bsr=x.n(536,8)==1,ta=x.n(632,8)==1&&x.n(640,8)>0,phr=x.n(792,8)==1;
+                mac=!sr&&!bsr&&!ta&&!phr?null:new int[]{sr?x.n(288,8):NONE,sr?x.n(296,8):NONE,bsr?x.n(600,16):NONE,bsr?x.n(616,16):NONE,
+                    phr?x.n(824,16):NONE,phr?x.n(840,16):NONE,phr?x.n(808,8):NONE,ta?x.n(680,16):NONE};
+            } break;
+            case 0x95aa:if(v==1&&bits>=24) {
+                int count=x.n(0,8);
+                if(count==0)rlc=null;
+                if(count<1||24+672*count>bits)break;
+                for(int i=0;i<count;i++) {
+                    int o=24+672*i,c=o+32;
+                    if(x.n(o,8)!=1||x.n(o+16,8)!=1||x.n(c,8)>3)continue;
+                    long poll=x.u(c+64,32);
+                    rlc=new int[]{x.n(c,8),x.n(c+8,8),x.n(c+16,8),x.n(c+24,8),x.n(c+32,16),x.n(c+48,16),poll>65536?0:(int)poll,x.n(c+128,8),x.n(o+192,8)==1?x.n(o+200,8):NONE};
+                    break;
+                }
+            } break;
+            // The entries begin at a whole word, 24 bits after the place in the dictionary.
+            case 0x95d4:if(v==3&&bits>=56) {
+                long count=x.u(24,32);
+                if(count<1||count>35||56+384*count>bits)break;
+                for(int i=0;i<count;i++) {
+                    int o=56+384*i;
+                    if(x.n(o,8)>31||x.n(o+27,2)>2||x.n(o+80,8)>3||x.n(o+88,8)>3)continue;
+                    pdcp=new int[]{x.n(o+8,16),x.n(o+27,2),x.n(o+29,1),(int)Math.min(Integer.MAX_VALUE-1,x.u(o+32,32)),x.n(o+72,8),x.n(o+80,8),x.n(o+88,8),x.n(o+272,16)};
+                    break;
+                }
+            } break;
+            case 0x961a:if(v==3&&bits>=24&&x.n(0,8)==1) {
+                int count=x.n(8,8);
+                if(count>64||24+192*count>bits)break;
+                java.util.List<IcdNative.Event> l=new java.util.ArrayList<>();
+                for(int i=0;i<count;i++) {
+                    int o=24+192*i;
+                    if(x.n(o+8,8)!=2||x.n(o+16,8)<1||x.n(o+16,8)>8||x.n(o+24,8)>1)continue;
+                    IcdNative.Event e=new IcdNative.Event();
+                    e.id=x.n(o,8);e.type=x.n(o+16,8);e.rat=x.n(o+24,8)==1?4:3;e.hysteresis=x.n(o+32,8)/2.;e.ttt=x.n(o+48,16);e.channel=x.n(o+64,32);e.offset=x.s(o+160,8)/2.;
+                    e.first=limit(x,o+96);e.second=e.type==5||e.type==8?limit(x,o+128):null;l.add(e);
+                }
+                rules=l.toArray(new IcdNative.Event[0]);
+            } break;
+            case 0x9618:if(v==2&&bits>=16&&x.n(0,8)==0) { int why=x.n(8,8);released=why<RELEASE.length?RELEASE[why]:"#"+why; } break;
             default:
         }
+    }
+    /** A threshold as the standards code it: TS 38.331 for 5G, TS 36.331 for LTE. */
+    private static String limit(NrNative x,int o) {
+        boolean nr=x.n(o,8)==1;int kind=x.n(o+8,8),k=x.s(o+16,16);
+        return kind==1?(nr?k-156:k-140)+" dBm":kind==2?(nr?k/2.-43:k/2.-19.5)+" dB":kind==3?k/2.-23+" dB":"-";
     }
     /** Counters of a full second, so that one record does not look like a second. */
     private void roll(long now) {
@@ -144,6 +240,7 @@ final class NrDetail {
     void drop() {
         k0=k1=k2=symDl=symUl=grants=again=requests=requestsAgain=waitMean=waitMost=temperature=mpr=ampr=n310=n311=t310=NONE;
         for(int[] a:paths)java.util.Arrays.fill(a,NONE);
+        loop=gain=supply=wave=clock=NONE;filtered=null;mac=rlc=pdcp=null;rules=null;
         drxKnown=drx=false;antennas=new Ant[0];beams.clear();from=-1;
     }
     NrDetail copy(long now) {
@@ -157,6 +254,11 @@ final class NrDetail {
         for(int k=0;k<3;k++)if(now-pathsAt[k/2]<=FRESH)System.arraycopy(paths[k],0,o.paths[k],0,4);
         if(now-tempAt<=FRESH)o.temperature=temperature;
         if(now-mprAt<=FRESH) { o.mpr=mpr;o.ampr=ampr; }
+        if(now-powerAt<=FRESH) { o.loop=loop;o.gain=gain;o.supply=supply;o.wave=wave; }
+        if(now-clockAt<=FRESH)o.clock=clock;
+        if(now-filteredAt<=FRESH)o.filtered=filtered;
+        System.arraycopy(rlcDl,0,o.rlcDl,0,3);System.arraycopy(order,0,o.order,0,2);
+        o.mac=mac;o.rlc=rlc;o.pdcp=pdcp;o.rules=rules;o.released=released;
         o.n310=n310;o.n311=n311;o.t310=t310;o.addMs=addMs;o.expired=expired;
         for(java.util.Map.Entry<Integer,Beam> e:beams.entrySet())if(now-e.getValue().at<=FRESH)o.beams.put(e.getKey(),e.getValue());
         return o;
@@ -173,6 +275,11 @@ final class NrDetail {
         for(int i=0;i<all.length;i+=2)if((Integer)all[i+1]!=NONE)b.append(",\"").append(all[i]).append("\":").append(all[i+1]);
         if(grants!=NONE)b.append(",\"givenBytes\":").append(given).append(",\"usedBytes\":").append(used).append(",\"bufferBytes\":").append(buffer);
         if(legs[0]+legs[1]+legs[2]>0)b.append(",\"ulPacketsLteNrBoth\":").append(Arrays.toString(legs).replace(" ",""));
+        if(loop!=NONE)b.append(",\"closedLoopDb\":").append(loop/32.).append(",\"waveform\":").append(wave).append(",\"paGain\":").append(gain).append(",\"paSupply\":").append(supply);
+        if(clock!=NONE)b.append(",\"freqErrorHz\":").append(clock);
+        if(filtered!=null&&!Double.isNaN(filtered[1])&&!Double.isNaN(filtered[2]))b.append(",\"l3\":").append(Arrays.toString(filtered).replace(" ",""));
+        if(rlcDl[0]>0)b.append(",\"rlcDlPacketsRetxNack\":").append(Arrays.toString(rlcDl).replace(" ",""));
+        if(order[0]>0)b.append(",\"reorderWaitsExpired\":").append(Arrays.toString(order).replace(" ",""));
         if(drxKnown)b.append(",\"drxCycleMs\":").append(cycle);
         if(antennas.length>0) {
             b.append(",\"antennas\":[");

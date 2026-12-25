@@ -106,6 +106,37 @@ public final class NrNativeTest {
         check(d.k2==NrNative.NONE&&d.antennas.length==0&&!d.drxKnown&&d.legs[1]==30&&d.addMs==60,"released: only the sums stay");
     }
 
+    /** Settings of the bearers, delivery and the transmitter; all the numbers are made up. */
+    private static void settings() throws Exception {
+        NrNative x=new NrNative();x.events(new RadioEvents());
+        byte[] b=body(2,920);bits(b,0,8,1);bits(b,248,8,1);bits(b,256,8,1);bits(b,288,8,20);bits(b,296,8,32);bits(b,536,8,1);bits(b,600,16,10);bits(b,616,16,320);
+        bits(b,632,8,1);bits(b,640,8,1);bits(b,680,16,65535);bits(b,792,8,1);bits(b,808,8,6);bits(b,824,16,200);bits(b,840,16,20);give(x,0x9587,b,900);
+        b=body(1,24+672);bits(b,0,8,1);bits(b,24,8,1);bits(b,40,8,1);bits(b,64,8,12);bits(b,72,8,18);bits(b,80,8,35);bits(b,88,16,15);bits(b,104,16,45);bits(b,120,32,32);bits(b,184,8,8);bits(b,216,8,1);bits(b,224,8,7);give(x,0x95aa,b,900);
+        b=body(3,56+384);bits(b,24,32,1);bits(b,56,8,1);bits(b,64,16,120);bits(b,56+27,2,2);bits(b,56+29,1,1);bits(b,88,32,102400);bits(b,56+72,8,18);bits(b,56+80,8,2);bits(b,56+272,16,300);give(x,0x95d4,b,900);
+        b=body(3,24+192*2);bits(b,0,8,1);bits(b,8,8,2);
+        for(int i=0;i<2;i++) { int o=24+192*i;bits(b,o,8,i+1);bits(b,o+8,8,2);bits(b,o+16,8,i==0?3:2);bits(b,o+24,8,1);bits(b,o+32,8,3);bits(b,o+48,16,320);bits(b,o+64,32,640000);bits(b,o+104,8,1);bits(b,o+96,8,1);bits(b,o+112,16,50);bits(b,o+160,8,-5); }
+        give(x,0x961a,b,900);
+        give(x,0x9001,serving(640000,77,-90,14,true),1000);
+        b=body(6,408);bits(b,3,2,1);bits(b,5,2,3);bits(b,56,16,-48);bits(b,392,1,1);bits(b,400,4,1);give(x,0x9025,b,1000);
+        bits(b,400,4,2);bits(b,56,16,320);give(x,0x9025,b,1010);
+        b=body(2,24+64);bits(b,5,5,2);bits(b,24,32,999);bits(b,56,32,-6400);give(x,0x9030,b,1000);
+        b=body(2,120);bits(b,8,16,77);bits(b,56,8,70);bits(b,64,8,65);bits(b,72,8,71);give(x,0x9101,b,1000);
+        b=body(2,56+1792);bits(b,0,24,1);bits(b,88,32,400);bits(b,56+352,32,4);bits(b,56+576,32,3);bits(b,56+608,32,2);give(x,0x90ac,b,1000);
+        for(int i=1;i<4;i++) { b=body(1,216);bits(b,0,4,i);give(x,0x95d6,b,1000); }
+        NrDetail d=x.view(0,1100).detail;
+        check(java.util.Arrays.equals(d.mac,new int[]{20,32,10,320,200,20,6,65535}),"MAC "+java.util.Arrays.toString(d.mac));
+        check(java.util.Arrays.equals(d.rlc,new int[]{0,12,18,35,15,45,32,8,7}),"RLC "+java.util.Arrays.toString(d.rlc));
+        check(java.util.Arrays.equals(d.pdcp,new int[]{120,2,1,102400,18,2,0,300}),"PDCP "+java.util.Arrays.toString(d.pdcp));
+        check(d.rules.length==2&&d.rules[0].text().equals("-2.5 дБ · гист. 1.5 · 320 мс")&&d.rules[1].text().startsWith("-106 dBm")&&d.rules[0].rat==4,"events "+d.rules[0].text());
+        check(d.loop==-48&&d.gain==1&&d.supply==3&&d.wave==1,"the data channel, not the control one");
+        check(d.clock==-6400,"clock");check(d.filtered[0]==-86&&d.filtered[1]==-10.5&&d.filtered[2]==12.5,"layer 3");
+        check(d.rlcDl[0]==400&&d.rlcDl[1]==4&&d.rlcDl[2]==5&&d.order[0]==1&&d.order[1]==1,"delivery");
+        b=body(2,24);bits(b,8,8,1);give(x,0x9618,b,1200);b=body(5,16);bits(b,8,8,39);give(x,0x9602,b,1200);d=x.view(0,1200).detail;
+        check(d.released.equals("смена соты LTE")&&d.mac==null&&d.rlc==null&&d.pdcp==null&&d.rules==null&&d.loop==NrNative.NONE&&d.rlcDl[0]==400,"released");
+        // Another version or a cut record says nothing.
+        give(x,0x9587,body(3,920),1300);b=body(3,56);bits(b,24,32,3);give(x,0x95d4,b,1300);check(x.view(0,1300).detail.mac==null&&x.view(0,1300).detail.pdcp==null,"unknown");
+    }
+
     private static NrNative.View leg(boolean active,boolean nsa,double dl,double ul) {
         NrNative.View v=new NrNative.View();v.active=active;v.nsa=nsa;v.known=true;
         if(active) { v.dl[0]=99000000;v.dl[1]=(long)(dl*1e6);v.ul[1]=(long)(ul*1e6); }
@@ -145,7 +176,7 @@ public final class NrNativeTest {
         DriveLog.Point q=DriveLog.parse(DriveLog.line(p));check(q.five==NrCheck.MOST&&DriveLog.name(q,DriveLog.FIVE).equals("5G: основные данные"),"in the track");
     }
     public static void main(String[] args) throws Exception {
-        records();details();split();new NrNativeTest().answers();drive();
+        records();details();settings();split();new NrNativeTest().answers();drive();
         System.out.println("NrNativeTest OK");
     }
 }

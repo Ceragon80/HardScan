@@ -81,6 +81,8 @@ public final class GsmScreenTest {
         check(s.link[0].current==12&&s.link[0].max==16,"radio link counter");
         b=frame(16473,273,0,68);b[60]=6;b[61]=5;b[62]=5;b[64]=1;feed(s,b,7000);
         check(s.select[0].crh==6&&s.select[0].accessMin==5&&s.select[0].neci,"cell selection");
+        b=frame(16515,354,56,120);b[60]=30;b[62]=36;b[102]=3;feed(s,b,7000);
+        check(s.mobility[0]==null&&EmGsmScan.timer(s.mobility[1],0).equals("30 s")&&EmGsmScan.timer(s.mobility[1],1).equals("36 min")&&EmGsmScan.timer(null,0).equals("-"),"packet mobility timers");
         b=frame(16847,1147,630,64);b[60]=0x21;b[61]=0x22;feed(s,b,7000);
         check("AMR-WB/8.85 kbps".equals(EmGsmScan.codec(s.speech.ul))&&"AMR-WB/12.65 kbps".equals(EmGsmScan.codec(s.speech.dl)),"codec");
         check(ExpertLte.NA.equals(EmGsmScan.codec(2))&&"AMR/5.90 kbps".equals(EmGsmScan.codec(8)),"an unproven code has no name");

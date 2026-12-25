@@ -321,6 +321,15 @@ final class ExpertNr {
         long sent=t.legs[0]+t.legs[1]+t.legs[2];
         grid(42,"PDCP Wait",ms(t.waitMean),"PDCP Wait Max",ms(t.waitMost),"Max / Session",t.sent==0?NA:ms(t.waitTop),"Discarded",part(t.thrown,t.sent+t.thrown));
         grid(42,"UL Packets 5G",sent==0?NA:part(t.legs[1],sent),"UL Packets LTE",sent==0?NA:part(t.legs[0],sent),"Both",sent==0?NA:part(t.legs[2],sent));
+        title("Downlink Delivery");
+        grid(42,"RLC ReTx DL",part(t.rlcDl[1],t.rlcDl[0]),"RLC NACK Sent",t.rlcDl[0]==0?NA:""+t.rlcDl[2],"Reordering Waits",t.rlcDl[0]==0?NA:""+t.order[0],"Reordering Expired",t.rlcDl[0]==0?NA:""+t.order[1]);
+        title("L3 Measurement");
+        double mhz=NrScan.mhz(one.arfcn);
+        grid(42,"L3 RSRP",filtered(t,0," dBm"),"L3 RSRQ",filtered(t,1," dB"),"L3 SINR",filtered(t,2," dB"));
+        grid(42,"Freq Error",t.clock==NONE?NA:String.format(Locale.ROOT,"%.1f kHz",t.clock/1000.)+(mhz>0?String.format(Locale.ROOT," · %.1f ppm",t.clock/mhz):""));
+        title("Transmitter");
+        grid(42,"Closed Loop",t.loop==NONE?NA:String.format(Locale.ROOT,"%+.1f dB",Math.round(t.loop/3.2)/10.),"Waveform",t.wave==NONE?NA:t.wave==0?"CP-OFDM":"DFT-S-OFDM",
+            "PA Gain",t.gain==NONE||t.gain>2?NA:new String[]{"High","Medium","Low"}[t.gain],"PA Supply",t.supply==NONE||t.supply==0?NA:new String[]{"","APT","DPD","ET"}[t.supply]);
         title("Connected DRX");
         if(t.drxKnown&&!t.drx)grid(42,"DRX","Off");
         else grid(42,"Long Cycle",ms(t.cycle),"On Duration",t.on().equals("-")?NA:t.on(),"Inactivity",ms(t.inactivity),"Short Cycle",t.drx&&t.shortCycle<0?"Off":ms(t.shortCycle));
@@ -337,7 +346,23 @@ final class ExpertNr {
         if(shown==0)four(TEXT,"SSB",NA,NA,"");
         title("Link Failure");
         grid(42,"N310 / T310 / N311",t.n310==NONE?NA:t.n310+" / "+t.t310+" ms / "+t.n311,"SCG Add Time",ms(t.addMs),"Expired Timer",text(t.expired));
+        if(t.released!=null)grid(42,"SCG Release Cause",t.released);
+        title("Bearer Settings");
+        int[] r=t.rlc,q=t.pdcp,m=t.mac;
+        if(r==null&&m==null)note("Настройки RLC и MAC придут при следующем подключении соты 5G");
+        if(r!=null)grid(42,"RLC Mode",r==null?NA:r[0]==0?"AM":"UM","RLC SN DL/UL",r==null?NA:r[1]+" / "+r[2]+" bit","Max RLC ReTx",r==null||r[0]!=0?NA:""+r[7],"Priority",r==null?NA:number(r[8]));
+        if(r!=null)grid(42,"t-Reassembly",r==null?NA:ms(r[3]),"t-StatusProhibit",r==null||r[0]!=0?NA:ms(r[4]),"t-PollRetransmit",r==null||r[0]!=0?NA:ms(r[5]),"pollPDU",r==null||r[0]!=0?NA:r[6]==0?"∞":""+r[6]);
+        grid(42,"t-Reordering",q==null?NA:ms(q[0]),"discardTimer",q==null?NA:q[7]==65535?"∞":ms(q[7]),"UL Path",q==null?NA:q[1]==0?"LTE":q[1]==1?"NR":q[2]==1?"NR + LTE":"LTE + NR",
+            "Split Threshold",q==null||q[1]!=2?NA:q[3]>=1000000000?"∞":q[3]/1024+" KB");
+        grid(42,"Ciphering / Integrity",q==null?NA:"NEA"+q[5]+" / NIA"+q[6],"SR Prohibit / Max",m==null||m[0]==NONE?NA:m[0]+" ms / "+m[1],"TA Timer",m==null||m[7]==NONE?NA:timer(m[7]));
+        if(m!=null)grid(42,"BSR Periodic / ReTx",m==null||m[2]==NONE?NA:timer(m[2])+" / "+timer(m[3]),"PHR Periodic / Prohibit",m==null||m[4]==NONE?NA:timer(m[4])+" / "+timer(m[5]),"PHR Change",m==null||m[6]==NONE?NA:m[6]==255?"∞":m[6]+" dB");
+        if(t.rules!=null&&t.rules.length>0) {
+            title("Measurement Events");
+            for(IcdNative.Event e:t.rules)line(e.name()+" · "+(e.rat==4?"5G ":"4G ")+e.channel,e.text());
+        }
     }
+    private static String timer(int v) { return v==65535?"∞":v+" ms"; }
+    private static String filtered(NrDetail t,int i,String unit) { return t.filtered==null||Double.isNaN(t.filtered[i])?NA:RadioState.mhz(t.filtered[i])+unit; }
     private void four(int color,String a,String b,String c,String e) {
         text(a,.14f*w,y+15*d,12,DIM,GraphPainter.CENTER,.25f*w);
         text(b,.40f*w,y+15*d,14,color,GraphPainter.CENTER,.24f*w);text(c,.64f*w,y+15*d,14,color,GraphPainter.CENTER,.22f*w);

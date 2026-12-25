@@ -254,6 +254,7 @@ final class ExpertGsm {
         grid(44,"Penalty Time",c==null||c.cro<0?NA:minus?"CRO negative":20*c.penaltyTime+20+" s","CRO",c==null||c.cro<0?NA:(minus?"-":"")+2*c.cro+" dB");
         grid(44,"Cell Access (CBA)",c==null||c.rlt<0?NA:c.barred?"Barred":"Not barred","NECI",c!=null&&c.accessMin>=0?c.neci?"True":"False":e!=null?e.neci?"True":"False":NA);
         grid(44,"T3212",c==null||c.t3212<0?NA:c.t3212==0?"Off":c.t3212+" decihours","T3168",g.t3168==null?NA:g.t3168+" ms","T3192",g.t3192==null?NA:g.t3192+" ms");
+        grid(44,"READY Timer",EmGsmScan.timer(g.mobility,0),"RAU Timer",EmGsmScan.timer(g.mobility,1));
         if(c==null)note("Системная информация этой соты ещё не прочитана");
     }
 

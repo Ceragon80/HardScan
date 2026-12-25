@@ -1118,6 +1118,18 @@ final class ExpertLte {
             row("SMS",v[1]==1?"через IMS":"через сигнализацию (NAS)");
             row("5G в SIB2, по модему",v[4]==1?"сота обещает":"признака нет");
         }
+        if(r.ability!=null) {
+            int[] v=r.ability;
+            row("VoLTE, по модему",v[0]==0?"LTE выключен · "+IcdNative.reason(v[1]):IcdNative.volte(v[2]));
+            row("5G SA, по модему",v[3]==1?"разрешён":"выключен"+(v[4]==0?"":" · "+IcdNative.reason(v[4])));
+        }
+        if(!r.bearers.isEmpty()) {
+            legend("Каналы данных LTE: SN · приоритет · сборка · повтор опроса · повторов");
+            for(java.util.Map.Entry<Integer,int[]> e:r.bearers.entrySet()) {
+                int[] v=e.getValue();boolean am=v[0]==0;
+                row("RLC DRB"+e.getKey(),(am?"AM":"UM")+" · "+v[2]+" бит"+(v[7]==RadioState.NONE?"":" · "+v[7])+" · "+v[3]+" мс"+(am?" · "+v[5]+" мс · "+v[6]:""));
+            }
+        }
         if(r.integrity>0)row("Шифрование / целостность",algorithm("EEA",r.cipher)+" / "+algorithm("EIA",r.integrity));
         if(s.rohc!=null&&r.integrity>0)for(java.util.Map.Entry<Integer,int[]> e:s.rohc.entrySet()) {
             int[] c=e.getValue();

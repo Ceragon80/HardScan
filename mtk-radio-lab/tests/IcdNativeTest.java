@@ -309,6 +309,12 @@ public final class IcdNativeTest {
         feed(x,record(0x7106,1,MS,u),9000);
         check(r.near3g.length==2&&Arrays.equals(r.near3g[0],new int[]{10600,101,-380,-36}),"3G cells");
         check(r.twoSims==IcdNative.NONE,"mode unknown");feed(x,record(0x7708,1,MS,new byte[]{1,1,0}),9000);check(r.twoSims==1,"two receivers");
+        u=new byte[36+28*2];u[0]=2;u[4]=3;for(int i=0;i<3;i++) { int o=8+28*i;u[o]=(byte)(i==0?33:i);u[o+1]=(byte)(i==2?1:0);u[o+2]=9;u[o+12]=5;u[o+13]=12;u[o+14]=70;u[o+16]=35;u[o+18]=15;u[o+20]=1;u[o+21]=(byte)(6+i); }
+        feed(x,record(0x758e,1,MS,u),9000);
+        check(r.bearers.size()==2&&Arrays.equals(r.bearers.get(2),new int[]{0,5,12,35,15,70,9,7})&&r.bearers.get(3)[0]==1,"data bearers without the signalling");
+        feed(x,record(0x758e,1,MS,new byte[]{2,0,0,0,0,0,0,0}),9000);check(r.bearers.isEmpty(),"no connection, no bearers");
+        u=new byte[36];u[0]=2;u[6]=1;u[9]=1+2;u[14]=39;feed(x,record(0x770b,1,MS,u),9000);
+        check(Arrays.equals(r.ability,new int[]{1,0,0x300,0,39})&&IcdNative.volte(r.ability[2]).equals("сеть не даёт голос в IMS, нет регистрации IMS")&&IcdNative.reason(39).equals("нет поддержки"),"abilities "+Arrays.toString(r.ability));
 
         L1CellScan l=new L1CellScan();
         t=ints(1,10000);t[1]=7;l.icd.nativeRecord(0x7606,0,t,0,8,1000);t=ints(1,9880);t[1]=7;t[2]=1;l.icd.nativeRecord(0x7606,0,t,0,8,1120);

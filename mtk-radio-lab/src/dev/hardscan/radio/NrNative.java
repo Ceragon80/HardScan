@@ -119,7 +119,7 @@ final class NrNative {
 
     void events(RadioEvents e) { events = e; }
 
-    static boolean accepts(int code) { int f = code >> 8; return f == 0x90 || f == 0x95 || f == 0x96; }
+    static boolean accepts(int code) { int f = code >> 8; return f == 0x90 || f == 0x91 || f == 0x95 || f == 0x96; }
 
     // ---- bits ----
     private byte[] r;
@@ -142,7 +142,7 @@ final class NrNative {
         int v = rec[body] & 255, bits = (n - 1) * 8;
         State s = sims[slot];
         // The settings of the link and the timers come before the first measurement of the new leg.
-        if (NrDetail.reads(code) && (!s.gone || code == 0x9606 || code == 0x9616 || code == 0x9588 || code == 0x90d9 || code == 0x90d7)) s.v.detail.read(code, v, bits, this, slot, events, nowMs);
+        if (NrDetail.reads(code) && (!s.gone || NrDetail.early(code))) s.v.detail.read(code, v, bits, this, slot, events, nowMs);
         switch (code) {
             case 0x9001: if (v == 5 && bits >= 88) serving(s, slot, bits, nowMs); break;
             case 0x9002: if (v == 3 && bits >= 56) near(s, bits, nowMs); break;
@@ -167,7 +167,7 @@ final class NrNative {
                 long tx = u(24, 32), rx = u(56, 32);
                 if (tx <= 1000000 && rx <= 1000000) { s.v.txTime = (int) Math.round(tx / 1e4); s.v.rxTime = (int) Math.round(rx / 1e4); s.v.timeAt = nowMs; }
             } break;
-            // 0x90ac (RLC down) is not read: it counted 1.2 KB where 87 KB came, the data does not pass its counters.
+            // The bytes of 0x90ac (RLC down) are not those of the data: 1.2 KB where 87 KB came. NrDetail takes its packets.
             case 0x90ae: if (v == 3 && bits >= 56 && count(s.v.rlcUl, u(24, 32), 120, bits, 1216, 96, 288)) s.v.rlcUl[2] += u(0, 24); break;
             case 0x90d6: if (v == 1) count(s.v.pdcpDl, n(0, 8), 56, bits, 1280, 320, 192); break;
             // The dictionary puts the PDCP rates 24 bits lower; there the values are nonsense, here they agree with RLC.
