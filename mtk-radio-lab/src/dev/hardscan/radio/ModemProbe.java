@@ -13,8 +13,8 @@ final class ModemProbe {
     /** What answered on the phone of the owner in 2.97, and the questions that need a number: see docs/modem-probe-297.md. */
     static final String[] COMMANDS = {
         "AT+CGMR",
-        // Carriers, antennas and other tables of the modem's own monitor
-        "AT+EDMFAPP=6,1", "AT+EDMFAPP=6,2", "AT+EDMFAPP=6,3", "AT+EDMFAPP=6,4", "AT+EDMFAPP=6,5", "AT+EDMFAPP=6,6", "AT+EDMFAPP=6,7",
+        // Carriers of the modem's own monitor. The other tables gave ERROR on both SIMs too, this one is kept for another firmware.
+        "AT+EDMFAPP=6,3",
         // Cells, level, aggregation
         "AT+ECSQ", "AT+ECELL", "AT+ECAINFO?", "AT+ESCELLINFO?", "AT+ENRCABAND?", "AT+ECBDINFO?",
         // Power, antennas

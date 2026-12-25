@@ -128,6 +128,9 @@ final class ExpertLteEvents {
                 if(p.apn!=null)row[4]=p.apn;if(p.ambr!=null)row[5]=p.ambr;if(p.ip!=null)row[6]=p.ip;
             }
             textBearers(sessions[slot],i,cells.icd.textBearers(slot,cells.ota.expertClosed(slot)));
+            QosAsked.Told asked=own.detached?null:QosAsked.of(slot);
+            QosAsked.fill(sessions[slot],asked);
+            if(asked!=null)profile[slot][0]=QosAsked.better(profile[slot][0],asked.data);
         }
     }
 

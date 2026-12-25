@@ -185,7 +185,7 @@ final class LiveSession {
     void run(Context context,String executable,File file){
         try(Writer log=gate){
             if(file!=null)synchronized(this){opened(file);pruneRaw(file.getParentFile(),RawTee.forLog(file));recordStartMs=System.currentTimeMillis();recordStartElapsed=SystemClock.elapsedRealtime();pendingRecord=file;}
-            filesDir=context.getFilesDir();
+            filesDir=context.getFilesDir();QosAsked.begin();
             try { appVersion=context.getPackageManager().getPackageInfo(context.getPackageName(),0).versionName; }
             catch (Exception e) { appVersion="?"; }
             log.write(new JSONObject().put("source","mtk.live.app").put("version",appVersion).put("package",context.getPackageName()).toString()+"\n");
@@ -432,7 +432,7 @@ final class LiveSession {
             if(first) gate.appendHeader("{\"source\":\"mtk.live.first_modem_snapshot\",\"elapsedMs\":"+nowMs
                 +",\"startupMs\":"+Math.max(0,nowMs-requestedAtMs)+"}\n");
         }
-        NasIds.refresh();AndroidTold.refresh();
+        NasIds.refresh();AndroidTold.refresh();QosAsked.refresh(app);
         if(filesDir!=null)SibCache.saveIfDue(filesDir);
         if(nowMs-lastPowerLog>=5000){
             String j=reader.powerMcs.json();

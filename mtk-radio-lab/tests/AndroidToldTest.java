@@ -19,8 +19,9 @@ public final class AndroidToldTest {
             + "    Phone Id=1\n      mBarringInfo=BarringInfo {mCellIdentity=null, mBarringServiceInfos={3=" + none + ", 4=BarringServiceInfo {mBarringType=CONDITIONAL, mIsConditionallyBarred=true, mConditionalBarringFactor=50, mConditionalBarringTimeSeconds=64}, 6=BarringServiceInfo {mBarringType=UNCONDITIONAL, mIsConditionallyBarred=false, mConditionalBarringFactor=0, mConditionalBarringTimeSeconds=0}}}\n"
             + "      mLinkCapacityEstimateList=[]\n      " + quality(1, 12000, 600) + "\n      mPreciseDataConnectionStates={}\n";
         AndroidTold.Told[] t = AndroidTold.parse(dump);
-        check(text(t[0].network).equals("Запрет доступа = нет\nОценка канала DL/UL = 46 / 8.3 Мбит/с\nQoS · данные = QCI 9 · макс. 150/50 Мбит/с\nОтказ в подключении · IMS = UNKNOWN_PDP_CONTEXT (43)\n")
+        check(text(t[0].network).equals("Запрет доступа = нет\nQoS · данные = QCI 9 · макс. 150/50 Мбит/с\nОтказ в подключении · IMS = UNKNOWN_PDP_CONTEXT (43)\nОценка канала DL/UL = 46 / 8.3 Мбит/с\n")
             || text(t[0].network).contains("46 / 8.2 "), text(t[0].network));
+        check(!text(AndroidTold.parse(dump.replace("network type: LTE", "network type: EDGE"))[0].network).contains("Оценка"), "an estimate from EDGE");
         check(t[0].call.isEmpty(), "zeros are not an excellent call");
         check(text(t[1].network).equals("Запрет доступа = данные: отказ в 50 % попыток, пауза 64 с, сейчас действует; VoLTE: закрыт\n"), text(t[1].network));
         check(text(t[1].call).equals("Оценка DL / UL = хорошо / –\nRTP принято / потеряно = 600 / 3\nRTP передано / потеряно = 600 / 0\nДжиттер средний / макс. = 4 / 21 мс\nБуфер речи мин. / макс. = 40 / 80 мс\n"), text(t[1].call));

@@ -233,7 +233,7 @@ final class LockPage {
     /** Not kept in the history: the answer has the numbers of the cell. */
     private List<ModemLock.Heard> cells(int sim, String operator) {
         try {
-            for (ModemLock.Reply r : ModemLock.replies(ModemFilter.su(command(sim, operator, "AT+ECELL"), 30, 16384), new String[1])) return ModemLock.cells(r.line("+ECELL:"));
+            for (ModemLock.Reply r : ModemLock.replies(QosAsked.send(activity, sim, operator, 30, 16384, "AT+ECELL"), new String[1])) return ModemLock.cells(r.line("+ECELL:"));
         } catch (java.io.IOException e) { /* The list is only a help. */ }
         return new ArrayList<>();
     }
@@ -348,7 +348,7 @@ final class LockPage {
             String text, where;
             try {
                 if (operator == null) throw new java.io.IOException("SIM " + (sim + 1) + " не найдена или нет разрешения «Телефон»");
-                String got = ModemProbe.run(part -> ModemFilter.su(command(sim, operator, part.toArray(new String[0])), 110, 200000),
+                String got = ModemProbe.run(part -> QosAsked.send(activity, sim, operator, 110, 200000, part.toArray(new String[0])),
                     (done, all) -> tell("Опрашиваю модем: " + done + " из " + all + ". Блокировки и настройки не меняются"));
                 String android;
                 try { android = String.join("\n", AndroidTold.raw(AndroidTold.dump(), sim)); } catch (java.io.IOException e) { android = e.getMessage(); }
@@ -372,31 +372,14 @@ final class LockPage {
         }, "modem-probe").start();
     }
 
-    private String command(int sim, String operator, String... commands) {
-        StringBuilder c = new StringBuilder("exec '").append(activity.getApplicationInfo().nativeLibraryDir).append("/libmtkcapture.so' at ").append(sim).append(' ').append(operator);
-        for (String s : commands) c.append(" '").append(s).append('\'');
-        return c.toString();
-    }
-
     private List<ModemLock.Reply> exchange(int sim, String operator, String[] error, String... commands) throws java.io.IOException {
-        String out = ModemFilter.su(command(sim, operator, commands), 75, 16384);
+        String out = QosAsked.send(activity, sim, operator, 75, 16384, commands);
         note("SIM" + (sim + 1) + "\n" + out);
         return ModemLock.replies(out, error);
     }
 
-    /** MCC and MNC of the SIM itself: the helper checks by them that the right SIM answers. */
-    private String operator(int sim) {
-        try {
-            TelephonyManager tm = telephony(sim);
-            String o = tm == null ? null : tm.getSimOperator();
-            return o != null && o.matches("\\d{5,6}") ? o : null;
-        } catch (RuntimeException e) { return null; }
-    }
-
-    private TelephonyManager telephony(int sim) {
-        SubscriptionInfo info = activity.getSystemService(SubscriptionManager.class).getActiveSubscriptionInfoForSimSlotIndex(sim);
-        return info == null ? null : activity.getSystemService(TelephonyManager.class).createForSubscriptionId(info.getSubscriptionId());
-    }
+    private String operator(int sim) { return QosAsked.operator(activity, sim); }
+    private TelephonyManager telephony(int sim) { return QosAsked.telephony(activity, sim); }
 
     /** A change of the modem; the first one explains itself. */
     private void change(String what, Plan plan) { change(what, plan, null); }
