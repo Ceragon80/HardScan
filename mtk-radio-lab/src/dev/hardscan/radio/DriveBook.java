@@ -228,8 +228,8 @@ final class DriveBook {
             }
             float at=L;
             for(int i=0;i<LinkCheck.CODES;i++) { p.rect(at,y-7,at+7,y,0,LinkCheck.COLORS[i]);p.text(LinkCheck.SHORT[i],at+9,y,7.5f,false,INK,GraphPainter.LEFT);at+=p.measure(LinkCheck.SHORT[i],7.5f,false)+17; }
-            p.text("Уровень, дБм: 4G и 5G — RSRP, 3G — RSCP, 2G — RxLev; «Худшие» — ниже него 5 % времени. SINR, дБ: 3G — Ec/N0, 2G — C/I.",L,y+16,8,false,DIM,GraphPainter.LEFT);
-            p.text("Причины — оценка по порогам программы.",L,y+28,8,false,DIM,GraphPainter.LEFT);
+            p.text("Уровень, дБм: 4G и 5G — RSRP, 3G — RSCP, 2G — RxLev. SINR, дБ: 3G — Ec/N0, 2G — C/I.",L,y+16,8,false,DIM,GraphPainter.LEFT);
+            p.text("«Худшие» — уровень, ниже которого 5 % времени. Причины — оценка по порогам программы.",L,y+28,8,false,DIM,GraphPainter.LEFT);
         });
     }
     private static String show(Object v,String unit) { return v instanceof Double&&Double.isNaN((Double)v)?"—":v+unit; }
