@@ -49,7 +49,7 @@ final class OverviewHistory {
             if (sim.networkCode != null) network = sim.networkCode;
             put("RSRP",sim.rsrp); put("RSRQ",sim.rsrq); put("SINR",sim.sinr);
             put("CQI",sim.cqi); put("RI",sim.ri);
-            put("RSSI", sim.rssi); put("BLER DL", sim.blerDl); put("BLER UL", sim.blerUl);
+            put("RSSI", sim.rssi); put("BLER DL", sim.blerDl); put("BLER UL", sim.blerUl); put("iBLER UL", sim.iblerUl);
             put("Tx по PHR", sim.txDbm); put("Path Loss", sim.pathLoss);
             if (sim.dlMbps >= 0) put("DL",sim.dlMbps);
             if (sim.ulMbps >= 0) put("UL",sim.ulMbps);

@@ -271,6 +271,11 @@ final class ExpertLte {
         if(valid(current[i])&&c.measuredUntil>=now&&c.measuredUntil>0)return metric(current[i],unit);
         return c.time[i]>0 ? timed(metric(c.shown[i],unit),c.time[i]):NA;
     }
+    /** Errors of the first transmissions of the PCell, one codeword. */
+    private String initial(int cw) {
+        RadioState.Carrier c=ca.length==0?null:ca[0];
+        return NA.equals(cw(c,cw,true))?NA:timed(c.errors[cw].ibler+" %",c.errors[cw].at);
+    }
     private String cw(RadioState.Carrier c,int cw,boolean bler) {
         if(c==null)return NA;
         RadioState.DlRow row=bler?c.errors[cw]:c.dl[cw];
@@ -496,8 +501,8 @@ final class ExpertLte {
         p.observation("rsrq_rx0",q0,y-6*d);p.observation("rsrq_rx1",q1,y-6*d);
         if(wide(pc)||two&&wide(sc)) { rx("RSSI #2/3",2," dBm",two,2); rx("SINR #2/3",1," dB",two,2); rx("RSRP #2/3",0," dBm",two,2); }
         title("eNB TX Antenna Differences");
-        heads("Frame Timing Rx1/Rx2","Difference");
-        row(positive(s.earfcn),NA,difference(rx(pc,0)));
+        heads("Frame Timing","Difference");
+        row(positive(s.earfcn),frame()==null?NA:frame().start()*IcdNative.Frame.TS+" Ts",difference(rx(pc,0)));
         if(two)row(positive(frequency(second)),NA,difference(rx(sc,0)));
         double[] scale={-15,15};
         plot(two?new String[]{"Carrier 1","Carrier 2"}:new String[]{"Carrier 1"},new int[]{VIOLET,RED},new double[][]{scale,scale},
@@ -555,6 +560,9 @@ final class ExpertLte {
         table("Modulation",false,mod,ulMod);
         p.observation("mod_dl",mod,y-6*d);p.observation("mod_ul",ulMod,y-6*d);
         table("Rx/Tx Error",false,held("BLER DL",s.blerDl," %"),held("BLER UL",s.blerUl," %"));
+        String ibler=initial(0),iblerUl=held("iBLER UL",s.iblerUl," %");
+        if(!NA.equals(initial(1)))ibler=combine(ibler,initial(1));
+        if(!NA.equals(ibler)||!NA.equals(iblerUl)) { table("iBLER",false,ibler,iblerUl);p.observation("ibler_dl",ibler,y-6*d);p.observation("ibler_ul",iblerUl,y-6*d); }
         if(ul)ulCarriers(); else dlCarriers(cols);
         y+=8*d;
         caSummary();
@@ -567,6 +575,7 @@ final class ExpertLte {
             p.observation("pusch",txPower(0,0),y-6*d);
             carrierRow("PUCCH TxPower",up,null,i->txPower(i,1));
             p.observation("pucch",txPower(0,1),y-6*d);
+            pucch();
             carrierRow("SRS TxPower",up,"ul_srs",i->txPower(i,2));
             carrierRow("PHR",up,"ul_phr",i->txPower(i,3));
             // Only the native ICD record has it: no row where the modem does not send one.
@@ -576,6 +585,20 @@ final class ExpertLte {
             row("Повторы PDU · RLC UL · SIM",rlc);
             p.observation("rlc_retx",rlc,y-8*d);
         } else unboundPrimary();
+    }
+
+    private static final String[] PUCCH={"1","1a","1b","2","2a","2b","3","4","5"};
+    /** What the PUCCH of the last second carried and how far the cell has moved its power. */
+    private void pucch() {
+        IcdNative.Radio r=s.icdRadio;
+        if(r==null||r.pucch==null||r.pucchAt<s.displaySince)return;
+        int all=0;for(int n:r.pucch)all+=n;
+        StringBuilder t=new StringBuilder();
+        for(int i=0;i<PUCCH.length;i++)if(r.pucch[i]>0)t.append(t.length()==0?"":" · ").append(PUCCH[i]).append(" ").append(Math.max(1,Math.round(100f*r.pucch[i]/all))).append("%");
+        String v=recent(t.toString(),r.pucchAt),g=recent((r.pucchG>0?"+":"")+r.pucchG+" dB",r.pucchAt);
+        if(NA.equals(v))return;
+        row("PUCCH: форматы",v);p.observation("pucch_formats",v,y-8*d);
+        row("PUCCH: поправка g(i)",g);p.observation("pucch_g",g,y-8*d);
     }
 
     /** As NSG: from two SCells on, one column holds them all, a line for each. */
@@ -891,16 +914,16 @@ final class ExpertLte {
             timed(val(a.ta!=null?a.ta:a.lastTa),a.ta!=null?a.taAt:a.lastTaAt):NA;
         row("Timing Advance · Android",android);
         title("LTE Cell Table");
-        cellRow("","Band","EARFCN","PCI","RSRP","RSRQ",true);
-        cellRow("P",band(),positive(s.earfcn),pci(s.pci),tenth(s.earfcn,s.pci,0,held("RSRP",s.rsrp,"")),tenth(s.earfcn,s.pci,1,held("RSRQ",s.rsrq,"")),false);
+        cellRow("","Band","EARFCN","PCI","RSRP","RSRQ","SINR",true);
+        cellRow("P",band(),positive(s.earfcn),pci(s.pci),tenth(s.earfcn,s.pci,0,held("RSRP",s.rsrp,"")),tenth(s.earfcn,s.pci,1,held("RSRQ",s.rsrq,"")),held("SINR",s.sinr,""),false);
         for(int i=1;i<ca.length;i++)if(shownCarrier(i))cellRow("S"+i,band(frequency(i)).replaceFirst("^B([0-9])$","B0$1"),positive(frequency(i)),
-            pci(validCarrier(ca[i])?ca[i].pci:em(i)==null?RadioState.NONE:em(i).pci),carrierField(i,0,""),carrierField(i,1,""),false);
+            pci(validCarrier(ca[i])?ca[i].pci:em(i)==null?RadioState.NONE:em(i).pci),carrierField(i,0,""),carrierField(i,1,""),carrierField(i,2,""),false);
         for(int i=0;i<8;i++) {
             RadioState.Neighbour n=i<s.neighbours.size()?s.neighbours.get(i):null;
             String[] ids=n==null||n.label==null?new String[0]:n.label.split("/");
             int fc=ids.length>=2?number(ids[0]):RadioState.NONE, id=ids.length>=2?number(ids[1]):RadioState.NONE;
             if(bare&&fc<0)continue;
-            cellRow("N",band(fc).replaceFirst("^B([0-9])$","B0$1"),positive(fc),pci(id),n==null?NA:tenth(fc,id,0,metric(n.level,"")),n==null?NA:tenth(fc,id,1,metric(n.quality,"")),false);
+            cellRow("N",band(fc).replaceFirst("^B([0-9])$","B0$1"),positive(fc),pci(id),n==null?NA:tenth(fc,id,0,metric(n.level,"")),n==null?NA:tenth(fc,id,1,metric(n.quality,"")),n==null||Double.isNaN(n.sinr)?NA:String.format(Locale.ROOT,"%.1f",n.sinr),false);
         }
         otherNetworks();
     }
@@ -911,14 +934,19 @@ final class ExpertLte {
         return v==null||Float.isNaN(shown)||whole.contains("↺")||Math.abs(v[field]-shown)>3?whole:String.format(Locale.ROOT,"%.1f",v[field]);
     }
     private static int number(String s) { try{return Integer.parseInt(s.trim());}catch(NumberFormatException e){return RadioState.NONE;} }
-    private void cellRow(String t,String b,String f,String pci,String l,String q,boolean head) {
-        String[] cells={t,b,f,pci,l,q};
+    private void cellRow(String t,String b,String f,String pci,String l,String q,String n,boolean head) {
+        String[] cells={t,b,f,pci,l,q,n};
         if(bare)for(int i=0;i<cells.length;i++)if(none(cells[i]))cells[i]="";
-        float[] x={.035f,.145f,.315f,.515f,.715f,.90f};
-        if(!head)for(int i=4;i<6;i++)if(!cells[i].isEmpty())bar(x[i]*w-.085f*w,y+3*d,.17f*w,18*d,meter(i==4?"RSRP":"RSRQ",cells[i]),level(i==4?"RSRP":"RSRQ",cells[i]));
-        for(int i=0;i<cells.length;i++)if(!cells[i].isEmpty())text(cells[i],x[i]*w,y+17*d,head?11:13,false,head?DIM:TEXT,GraphPainter.CENTER,w*.16f);
+        float[] x={.03f,.115f,.25f,.40f,.565f,.74f,.91f};String[] kind={"RSRP","RSRQ","SINR"};
+        if(!head)for(int i=4;i<7;i++)if(!cells[i].isEmpty())bar(x[i]*w-.08f*w,y+3*d,.16f*w,18*d,meter(kind[i-4],cells[i]),level(kind[i-4],cells[i]));
+        for(int i=0;i<cells.length;i++)if(!cells[i].isEmpty())text(cells[i],x[i]*w,y+17*d,head?11:13,false,head?DIM:TEXT,GraphPainter.CENTER,w*(i>3?.15f:i>1?.14f:.09f));
         p.line(6*d,y+22*d,w-6*d,y+22*d,0.6f*d,GRID);
         y+=24*d;
+    }
+    /** Beginning of the frame of the cell on the screen; null when it was measured in another one. */
+    private IcdNative.Frame frame() {
+        IcdNative.Frame f=s.icdRadio==null?null:s.icdRadio.frame;
+        return f==null||f.cell<0||s.earfcn<0||s.pci<0||f.cell!=(s.earfcn<<10|s.pci)||f.start()==RadioState.NONE?null:f;
     }
     private void config() {
         double[] b=RadioState.lteBand(s.earfcn);
@@ -932,8 +960,11 @@ final class ExpertLte {
         pair("EARFCN / Frequency DL",dlFreq(),"Bandwidth DL",bw());
         bwSource();
         pair("Cell ID",positive(eci()),"eNB/Cell",eci()>0?(eci()>>8)+" / "+(eci()&255):NA);
-        pair("Frame Timing Rx1",NA,"Frame Timing Rx2",NA);
-        pair("S1 Frame Timing Rx1",NA,"S1 Frame Timing Rx2",NA);
+        IcdNative.Frame frame=frame();
+        int shift=frame==null?RadioState.NONE:frame.after(s.icdRadio.frameBefore);
+        pair("Frame Timing",frame==null?NA:frame.start()*IcdNative.Frame.TS+" Ts",
+            "Сдвиг к прошлой соте",shift==RadioState.NONE?NA:String.format(Locale.ROOT,"%+.1f мкс",shift/1.92));
+        if(shift!=RadioState.NONE)row("Прошлая сота",(s.icdRadio.frameBefore.cell>>10)+" / "+(s.icdRadio.frameBefore.cell&1023));
         String ambr=val(events().ambr(slot)),bands=val(events().bands(slot));
         NasIds.Net data=NasIds.net(slot,false),voice=NasIds.net(slot,true);
         String apn=data==null?NA:val(data.apn);

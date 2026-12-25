@@ -5,6 +5,12 @@
 Версия 1.99: [источники и поля LTE RACH](docs/lte-199-rach.md).
 Версия 1.98: [RB, PMI0 и раздельный RSRQ](docs/lte-198.md).
 
+## 2.77 · Frame Timing и SINR соседей
+
+Пересмотр всех родных ICD: `0x7004` — начало кадра (доказано по FDD и TDD), `0x7011` — форматы PUCCH, показаны SINR соседей и iBLER. Что просмотрено и не взято: [docs/lte-277-frame-timing.md](docs/lte-277-frame-timing.md).
+
+Код: `IcdNative.Frame`, `IcdNative.pucchFormats`, `ExpertLte`; тест `IcdNativeTest.frameAndPucch`. На телефоне не проверено.
+
 ## 2.76 · Сравнение SIM на карте и отчёт по заезду
 
 Три режима карты, формы вместо одних кружков, аналитика заезда, PDF и ZIP: [docs/map-report-276.md](docs/map-report-276.md).

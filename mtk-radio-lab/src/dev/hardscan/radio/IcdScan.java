@@ -2056,7 +2056,7 @@ final class IcdScan {
                 }
             }
             if (tb > 0) m.blerDl = (int) Math.round((double) bad / tb);
-            if (ulStat[slot] != null && nowMs - ulStatMs[slot] <= FRESH_MS) m.blerUl = (int) ulStat[slot][1];
+            if (ulStat[slot] != null && nowMs - ulStatMs[slot] <= FRESH_MS) { m.blerUl = (int) ulStat[slot][1]; m.iblerUl = (int) ulStat[slot][2]; }
         }
         // SCells configured by 0x5c415 but missing from the measurements (not activated) still belong to the CA set.
         // The modem sends 0x5c415 when the set changes: it holds while connected on the same PCell.
@@ -2110,6 +2110,7 @@ final class IcdScan {
                 n.label = c.earfcn + "/" + c.pci;
                 n.level = c.rsrp;
                 n.quality = (int) Math.round(c.rsrq / 2.0);
+                if (c.q3 > 0 && c.q3 <= 127) n.sinr = (c.q3 - 47) / 2.0;
                 m.neighbours.add(n);
             }
         }

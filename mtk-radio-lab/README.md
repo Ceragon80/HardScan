@@ -1,5 +1,9 @@
-# MTK Radio Lab 2.76 · Radio Lab 2
+# MTK Radio Lab 2.77 · Radio Lab 2
 Тестовый регистратор LTE/NR для Android 11+. Пакет `dev.hardscan.radio.lab2`.
+
+## 2.77 · Frame Timing, SINR соседей, iBLER
+
+Найден источник Frame Timing: начало кадра соты и его сдвиг относительно прошлой соты видны в Cell Configurations. В таблице сот есть SINR соседей, в CA Matrix — iBLER, форматы PUCCH и поправка его мощности. Подробно: [docs/lte-277-frame-timing.md](docs/lte-277-frame-timing.md).
 
 ## 2.76 · Карта: сравнение двух SIM, отчёт PDF и архив
 

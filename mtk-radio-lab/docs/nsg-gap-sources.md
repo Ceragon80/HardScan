@@ -75,7 +75,8 @@ Access Delay и тип доступа — [2.25](lte-225-access-delay.md). Мо�
 | GPRS Data Metrics | TFI, TS Used, EDGE Wnd, CS UL, RLC Errors, RLC Thpt UL, LLC Thpt | RLC/MAC в OTA 0xc8/0xc9 и внутренние кадры LLC, сделано в 2.40 ([подробности](gsm-240-packet-flows.md)); CS DL, RLC Thpt DL и LLC Errors DL — в 2.48 ([подробности](gsm-248-downlink-blocks.md)) |
 | Events | процедуры RRC/NAS/MAC | сделано в 2.39 ([подробности](lte-239-events-volte-charts.md)) |
 | VxLTE Analysis | SIP, RTP/RTCP | сделано в 2.41 из PDCP голосового канала и текста модема; нет Latency, SSRC, MOS ([подробности](lte-241-voice-bearer.md)) |
-| Frame Timing, UL CQI | на части фото NSG значение есть | источник не найден ([проверено](lte-239-events-volte-charts.md)) |
+| Frame Timing | на части фото NSG значение есть | ICD `0x7004`, сделано в 2.77 ([подробности](lte-277-frame-timing.md)) |
+| UL CQI | на части фото NSG значение есть | источник не найден ([проверено](lte-239-events-volte-charts.md)) |
 | Dev. Rx | NSG сам показывает «-» | не искать |
 
 ## Порядок дальнейшей работы

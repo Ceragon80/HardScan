@@ -114,12 +114,42 @@ final class IcdNative {
         /** Cells of 2G {ARFCN, BSIC or −1, RSSI} and 3G {UARFCN, PSC, RSCP, Ec/N0} measured from LTE; levels in quarters of a dB. */
         int[][] near2g, near3g;
         long near2gAt, near3gAt;
+        /** PUCCH of the last second: subframes by format 1, 1a, 1b, 2, 2a, 2b, 3, 4, 5; the correction g(i) of its power, dB. */
+        int[] pucch;
+        int pucchG = NONE;
+        long pucchAt;
+        private final int[] pucchSum = new int[9];
+        private long pucchFrom;
+        /** Beginning of the frame of the PCell by the clock of the modem, 0x7004; the one of the cell before stays for the difference. */
+        Frame frame, frameBefore;
         private long drxFrom, drxLast, awakeMs;
         private int drxState = NONE;
     }
 
     /** Names of 0x7606; T320 and the others are not shown. */
     static final String[] RRC_TIMER = {"T300", "T301", "T302", "T303", "T304", "T305", "T306", "T311"};
+
+    /**
+     * Place of the primary synchronisation signal in a half frame, in samples of 1.92 MHz (16 Ts). It is measured when the
+     * serving cell changes; the cell itself is named by the next 0x7001 whose PCI mod 3 is the index of the signal.
+     */
+    static final class Frame {
+        static final int HALF = 9600, TS = 16;
+        int index, place, cell = -1;
+        long at;
+        /** The signal ends slot 0 in FDD and is the third symbol of subframe 1 in TDD (36.211 6.11.1.2), normal prefix. */
+        int start() {
+            double[] b = RadioState.lteBand(cell >> 10);
+            return b == null || b[4] < 0 ? NONE : Math.floorMod(place - (b[4] == 0 ? 2204 : 832), HALF);
+        }
+        /** How much later this frame begins than the other one, samples; NONE when it cannot be told. */
+        int after(Frame x) {
+            // The clocks part by some samples in an hour.
+            if (x == null || x.cell < 0 || start() == NONE || x.start() == NONE || Math.abs(at - x.at) > 600000) return NONE;
+            int d = Math.floorMod(start() - x.start(), HALF);
+            return d > HALF / 2 ? d - HALF : d;
+        }
+    }
 
     /** One event of 0x7616. Thresholds are in dBm or dB, hysteresis and offset in dB. */
     static final class Event {
@@ -255,6 +285,18 @@ final class IcdNative {
             case 0x7625: if (v == 1) feature(slot, body, end, nowMs); break;
             case 0x7626: if (v == 1 && n >= 16) mobility(slot, b, nowMs); break;
             case 0x7012: if (v == 1) pucch(slot, b, end, nowMs); break;
+            case 0x7011: if (v == 1) pucchFormats(slot, b, end, ms, nowMs); break;
+            case 0x7004: if (v == 1 && n >= 8) {
+                Frame f = new Frame();f.index = bits(b, 14, 2);f.place = bits(b, 40, 16);f.at = ms;
+                if (f.index > 2 || f.place >= Frame.HALF) break;
+                Radio x = radio[slot];
+                if (x.frame != null && x.frame.cell >= 0) x.frameBefore = x.frame;
+                x.frame = f;
+            } break;
+            case 0x7001: if (v == 4 && n >= 8) {
+                Frame f = radio[slot].frame;
+                if (f != null && f.cell < 0 && ms > f.at && ms - f.at < 3000 && bits(b, 9, 3) == 0 && bits(b, 0, 9) % 3 == f.index) f.cell = bits(b, 24, 17) << 10 | bits(b, 0, 9);
+            } break;
             case 0x700a: if (v == 1) dci(slot, b, end, nowMs); break;
             case 0x700d: if (v == 4) pdsch(slot, b, end, ms, nowMs); break;
             case 0x7016: if (v == 1) csf(slot, b, end, nowMs); break;
@@ -354,6 +396,26 @@ final class IcdNative {
             Cc c = carrier(slot, bits(b, 9, 3), pci);
             c.pucch = power;
             c.pucchAt = nowMs;
+            r += 12 + 4 * m;
+        }
+    }
+
+    /** 0x7011 v1: the same head and size of the records; what each PUCCH carried. */
+    private void pucchFormats(int slot, int b, int end, long ms, long nowMs) {
+        if (bits(b, 0, 9) > 503) return;
+        Radio x = radio[slot];
+        if (ms - x.pucchFrom >= 1000 || ms < x.pucchFrom) {
+            int all = 0;
+            for (int k : x.pucchSum) all += k;
+            if (all > 0 && ms - x.pucchFrom < 3000) { x.pucch = x.pucchSum.clone(); x.pucchAt = nowMs; }
+            Arrays.fill(x.pucchSum, 0);
+            x.pucchFrom = ms;
+        }
+        for (int i = 0, r = b + 3; i < bits(b, 19, 5) && r + 12 <= end; i++) {
+            int format = bits(r, 14, 4), m = rec[r + 9], g = (short) u16(r + 10);
+            if (format > 8 || m < 0 || m > 9 || Math.abs(g) > 141) return;
+            x.pucchSum[format]++;
+            x.pucchG = g;
             r += 12 + 4 * m;
         }
     }

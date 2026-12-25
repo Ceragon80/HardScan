@@ -70,6 +70,8 @@ final class RadioState {
     static final class Neighbour {
         String label;
         int level = NONE, quality = NONE;
+        /** RS-SINR in dB; NaN = not told. */
+        double sinr = Double.NaN;
     }
 
     /** 5G cell of a SIM as Android has it: the serving one in SA, the added one in NSA. */
@@ -114,7 +116,7 @@ final class RadioState {
         int band = NONE, earfcn = NONE, pci = NONE;
         double bwMHz, ulBwMHz;
         // LTE
-        int rsrp = NONE, rsrq = NONE, sinr = NONE, rssi = NONE, cqi = NONE, ri = NONE, blerDl = NONE, blerUl = NONE;
+        int rsrp = NONE, rsrq = NONE, sinr = NONE, rssi = NONE, cqi = NONE, ri = NONE, blerDl = NONE, blerUl = NONE, iblerUl = NONE;
         double dlMbps = -1, ulMbps = -1;
         // GSM (in a call or idle)
         int rxlev = NONE, rxqual = NONE, ci = NONE, c1 = NONE;

@@ -334,7 +334,31 @@ public final class IcdNativeTest {
         check(w.rlcPdu==106&&w.rlcRetx==6&&w.rlcNack==6&&w.rlcExpired==2,"uplink RLC");
     }
 
-    public static void main(String[] args) throws Exception {connection();settings();rates();sims();
+    private static byte[] pss(int index,int place) { byte[] b=new byte[8];b[0]=1;bits(b,1,14,2,index);bits(b,1,40,16,place);return b; }
+    private static byte[] cell(int earfcn,int pci,int cc) { byte[] b=new byte[8];b[0]=4;bits(b,1,0,9,pci);bits(b,1,9,3,cc);bits(b,1,24,17,earfcn);return b; }
+    private static void frameAndPucch() {
+        IcdNative x=reader(new ArrayList<>());IcdNative.Radio r=x.radio(0);
+        feed(x,record(0x7004,1,MS,pss(1,4000)),1000);check(r.frame!=null&&r.frame.cell<0,"no cell yet");
+        feed(x,record(0x7001,1,MS+100,cell(1300,303,0)),1100);check(r.frame.cell<0,"the old cell has another signal");
+        feed(x,record(0x7001,1,MS+150,cell(1300,304,1)),1100);check(r.frame.cell<0,"a secondary carrier");
+        feed(x,record(0x7001,1,MS+200,cell(1300,304,0)),1200);check(r.frame.cell==(1300<<10|304)&&r.frame.start()==3168,"FDD "+r.frame.start());
+        check(r.frame.after(r.frameBefore)==IcdNative.NONE,"the first cell");
+        feed(x,record(0x7004,1,MS+9000,pss(2,5375)),9000);feed(x,record(0x7001,1,MS+9100,cell(38000,302,0)),9100);
+        check(r.frame.start()==3171&&r.frame.after(r.frameBefore)==3,"TDD beside FDD "+r.frame.start());
+        feed(x,record(0x7004,1,MS+20000,pss(0,830)),20000);feed(x,record(0x7001,1,MS+20100,cell(1300,300,0)),20100);
+        check(r.frame.start()==9598&&r.frame.after(r.frameBefore)==-3173,"over the edge of the half frame "+r.frame.after(r.frameBefore));
+        feed(x,record(0x7004,1,MS+30000,pss(0,9600)),30000);check(r.frame.start()==9598,"out of range");
+        feed(x,record(0x7004,1,MS+700000,pss(0,832)),700000);feed(x,record(0x7001,1,MS+700100,cell(1300,300,0)),700100);
+        check(r.frame.after(r.frameBefore)==IcdNative.NONE,"too long ago for the clocks");
+
+        byte[] b=new byte[4+16+12];b[0]=1;bits(b,1,0,9,300);bits(b,1,19,5,2);
+        bits(b,4,14,4,1);b[4+9]=1;b[4+10]=-3;b[4+11]=-1;bits(b,20,14,4,3);b[20+10]=5;
+        feed(x,record(0x7011,1,MS,b),1000);feed(x,record(0x7011,1,MS+500,b),1500);check(r.pucch==null,"the second is not over");
+        feed(x,record(0x7011,1,MS+1000,b),2000);
+        check(r.pucch!=null&&r.pucch[1]==2&&r.pucch[3]==2&&r.pucchG==5&&r.pucchAt==2000,"formats "+Arrays.toString(r.pucch)+" "+r.pucchG);
+        bits(b,4,14,4,14);feed(x,record(0x7011,1,MS+2000,b),3000);check(r.pucch[1]==1&&r.pucch[3]==1,"the second before; an unknown format is not counted");
+    }
+    public static void main(String[] args) throws Exception {connection();frameAndPucch();settings();rates();sims();
         framing();uplink();downlink();bearers();network();voice();
         System.out.println("IcdNativeTest OK");
     }
