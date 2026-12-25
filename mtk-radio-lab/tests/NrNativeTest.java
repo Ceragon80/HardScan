@@ -47,6 +47,45 @@ public final class NrNativeTest {
         check(s.contains("\"source\":\"mtk.live.nr_cell\"")&&s.contains("nr_state")&&!s.toLowerCase().contains("rnti"),"log "+s);
     }
 
+    private static void details() throws Exception {
+        NrNative x=new NrNative();RadioEvents e=new RadioEvents();x.events(e);
+        byte[] b=body(4,56);bits(b,0,8,11);bits(b,8,8,3);bits(b,24,32,1000);give(x,0x9606,b,900);
+        b=body(4,56);bits(b,0,8,11);bits(b,8,8,1);bits(b,24,32,940);give(x,0x9606,b,960);
+        b=body(1,88);bits(b,0,8,1);bits(b,8,8,10);bits(b,16,8,1);bits(b,24,32,2000);give(x,0x9616,b,960);
+        b=body(4,344);bits(b,1,12,50);give(x,0x9085,b,970);
+        give(x,0x9001,serving(640000,77,-90,14,true),1000);
+        b=body(3,232);bits(b,37,13,5);bits(b,50,6,4);bits(b,69,13,6);bits(b,82,6,0);bits(b,88,6,3);bits(b,138,4,13);bits(b,142,4,12);bits(b,152,10,77);give(x,0x9028,b,1000);
+        for(int i=0;i<3;i++) {
+            b=body(4,344);bits(b,1,12,10);bits(b,216,32,9);bits(b,152,32,1000);bits(b,184,32,250);bits(b,312,32,i==1?4096:0);give(x,0x9085,b,1000+500*i);
+        }
+        check(x.view(0,2000).detail.grants==20&&x.view(0,2000).detail.again==2&&x.view(0,2000).detail.given==2000&&x.view(0,2000).detail.used==500&&x.view(0,2000).detail.buffer==4096,"one full second of the uplink");
+        for(int i=1;i<3;i++) { b=body(2,24);bits(b,16,8,i);give(x,0x9590,b,2100); }
+        give(x,0x9085,body(4,344),3000);
+        b=body(4,56+1088);bits(b,0,8,1);bits(b,56+224,32,99);bits(b,56+320,32,1);bits(b,56+928,32,7);bits(b,56+960,32,60);give(x,0x90d7,b,3000);
+        b=body(1,24+96*2);bits(b,0,8,2);bits(b,24+9,2,1);bits(b,24+64,16,30);bits(b,120+9,2,0);bits(b,120+64,16,10);give(x,0x90d9,b,3000);
+        b=body(5,248);bits(b,56,8,1);bits(b,88,8,1);bits(b,104,16,8);bits(b,152,16,10);bits(b,200,16,80);give(x,0x9588,b,3000);
+        b=body(5,408);bits(b,24,2,1);
+        for(int i=0;i<2;i++) { int o=88+64*i;bits(b,o,8,i==0?14:-128);bits(b,o+16,1,1);bits(b,o+25,7,2-i);bits(b,o+32,16,-95+i); }
+        give(x,0x9013,b,3000);
+        b=body(6,408);bits(b,184,16,45);give(x,0x9025,b,3000);
+        b=body(4,24+192*2);bits(b,0,10,77);bits(b,10,5,2);
+        for(int i=0;i<2;i++) { int o=24+192*i;bits(b,o+64,16,5+i);bits(b,o+144,16,-100+10*i);bits(b,o+160,8,3+i); }
+        give(x,0x9022,b,3000);
+        NrDetail d=x.view(0,3100).detail;
+        check(d.k0==0&&d.k1==3&&d.k2==4&&d.symUl==13&&d.symDl==12,"slots");
+        check(d.requests==2&&d.requestsAgain==1,"requests "+d.requests);
+        check(d.waitMean==7&&d.waitMost==60&&d.sent==99&&d.thrown==1,"waiting");
+        check(d.legs[1]==30&&d.legs[0]==10&&d.legs[2]==0,"way of the packets");
+        check(d.drx&&d.cycle==80&&d.on().equals("8 ms")&&d.inactivity==10&&d.shortCycle<0,"sleep");
+        check(d.antennas.length==2&&d.antennas[0].index==1&&d.antennas[0].power==NrNative.NONE&&d.antennas[1].power==14&&d.antennas[1].rsrp==-95,"antennas");
+        check(d.temperature==45&&d.addMs==60&&d.n310==10&&d.t310==2000&&d.n311==1,"timers");
+        check(d.beams(77).size()==2&&d.beams(77).get(0).index==4&&d.beams(5).isEmpty(),"beams, the strongest first");
+        check(x.view(0,3000).detail.json().contains("\"ulPacketsLteNrBoth\":[10,30,0]"),"log");
+        b=body(4,56);bits(b,0,8,4);bits(b,8,8,2);give(x,0x9606,b,3200);check("T311".equals(x.view(0,3200).detail.expired),"a timer ran out");
+        b=body(5,16);bits(b,8,8,39);give(x,0x9602,b,3300);d=x.view(0,3300).detail;
+        check(d.k2==NrNative.NONE&&d.antennas.length==0&&!d.drxKnown&&d.legs[1]==30&&d.addMs==60,"released: only the sums stay");
+    }
+
     private static NrNative.View leg(boolean active,boolean nsa,double dl,double ul) {
         NrNative.View v=new NrNative.View();v.active=active;v.nsa=nsa;v.known=true;
         if(active) { v.dl[0]=99000000;v.dl[1]=(long)(dl*1e6);v.ul[1]=(long)(ul*1e6); }
@@ -86,7 +125,7 @@ public final class NrNativeTest {
         DriveLog.Point q=DriveLog.parse(DriveLog.line(p));check(q.five==NrCheck.MOST&&DriveLog.name(q,DriveLog.FIVE).equals("5G: основные данные"),"in the track");
     }
     public static void main(String[] args) throws Exception {
-        records();new NrNativeTest().answers();drive();
+        records();details();new NrNativeTest().answers();drive();
         System.out.println("NrNativeTest OK");
     }
 }

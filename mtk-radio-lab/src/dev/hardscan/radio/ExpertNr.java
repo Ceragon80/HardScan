@@ -11,14 +11,14 @@ import java.util.Locale;
  */
 final class ExpertNr {
     private static final String NA=ExpertLte.NA;
-    static final String[] TITLES={"NR Cell Graphing","NR Access Channel","NR Sessions","NR Dedicated Mode","NR CA Matrix DL","NR CA Matrix UL","NR Cell Table","NR Data Metrics",
+    static final String[] TITLES={"NR Cell Graphing","NR Access Channel","NR Sessions","NR Dedicated Mode","NR CA Matrix DL","NR CA Matrix UL","NR Cell Table","NR Data Metrics","NR Link Details",
         "NR Cell Configurations","NR Signaling","Events","Signaling Analysis","Failure Analysis"};
-    static final String[] KEYS={"graph","rach","sessions","dedicated","ca_dl","ca_ul","cells","data","config","signaling","events","flow","faults"};
+    static final String[] KEYS={"graph","rach","sessions","dedicated","ca_dl","ca_ul","cells","data","details","config","signaling","events","flow","faults"};
     static final String[] NSA_TITLES={"NSA Cell Graphing","NSA Access Channel","NSA Sessions","NSA Dedicated Mode","EUTRA CA Matrix","NSA CA Matrix DL","NSA CA Matrix UL","NSA Dual Connectivity",
-        "NSA Cell Table","NSA Data Metrics","NSA Cell Configurations","Signaling","Events","Signaling Analysis","Failure Analysis"};
-    static final String[] NSA_KEYS={"graph","rach","sessions","dedicated","eutra","ca_dl","ca_ul","dual","cells","data","config","signaling","events","flow","faults"};
+        "NSA Cell Table","NSA Data Metrics","NSA Link Details","NSA Cell Configurations","Signaling","Events","Signaling Analysis","Failure Analysis"};
+    static final String[] NSA_KEYS={"graph","rach","sessions","dedicated","eutra","ca_dl","ca_ul","dual","cells","data","details","config","signaling","events","flow","faults"};
     /** The pages Android has something for. */
-    static final int[] ANDROID={0,6,8},NSA_ANDROID={0,8,10};
+    static final int[] ANDROID={0,6,9},NSA_ANDROID={0,8,11};
     private static final int DIM=ExpertLte.DIM,TEXT=ExpertLte.TEXT,GRID=ExpertLte.GRID,NONE=RadioState.NONE;
     private static final int[] LINES={0xff249dcc,0xffab6cd0,0xffffbc41};
     private static final RadioState.NrCell NO_CELL=new RadioState.NrCell();
@@ -89,6 +89,7 @@ final class ExpertNr {
             case "dual": dual();break;
             case "cells": cells(s,arfcn,band);break;
             case "data": data();break;
+            case "details": details();break;
             case "config": config(s,arfcn,band);break;
             case "signaling": signaling();break;
             case "events": y=ExpertLte.events(p,snap,slot,w,d,screen,y);break;
@@ -305,6 +306,34 @@ final class ExpertNr {
     }
     private static String pairRate(long a,long b) { return a<0&&b<0?NA:tenth(mega(a))+" / "+tenth(mega(b)); }
     private static String tenth(double v) { return v<0?NA:String.format(Locale.ROOT,v<10?"%.2f":"%.1f",v); }
+    private static String ms(int v) { return v<0||v==NONE?NA:v+" ms"; }
+    private void details() {
+        NrDetail t=v.detail;
+        title("Scheduling");
+        grid(42,"K0 / K1 / K2",t.k0==NONE&&t.k2==NONE?NA:number(t.k0)+" / "+number(t.k1)+" / "+number(t.k2),"Symbols DL/UL",t.symDl==NONE&&t.symUl==NONE?NA:number(t.symDl)+" / "+number(t.symUl),
+            "UL ReTx",t.grants==NONE?NA:part(t.again,t.grants),"UL Grant Use",t.grants==NONE||t.given<=0?NA:Math.round(100.*t.used/t.given)+" %");
+        grid(42,"SR / s",number(t.requests),"SR Repeats",number(t.requestsAgain),"UL Buffer",t.grants==NONE?NA:t.buffer<1024?t.buffer+" B":String.format(Locale.ROOT,"%.1f KB",t.buffer/1024.));
+        title("Uplink Delay");
+        long sent=t.legs[0]+t.legs[1]+t.legs[2];
+        grid(42,"PDCP Wait",ms(t.waitMean),"PDCP Wait Max",ms(t.waitMost),"Max / Session",t.sent==0?NA:ms(t.waitTop),"Discarded",part(t.thrown,t.sent+t.thrown));
+        grid(42,"UL Packets 5G",sent==0?NA:part(t.legs[1],sent),"UL Packets LTE",sent==0?NA:part(t.legs[0],sent),"Both",sent==0?NA:part(t.legs[2],sent));
+        title("Connected DRX");
+        if(t.drxKnown&&!t.drx)grid(42,"DRX","Off");
+        else grid(42,"Long Cycle",ms(t.cycle),"On Duration",t.on().equals("-")?NA:t.on(),"Inactivity",ms(t.inactivity),"Short Cycle",t.drx&&t.shortCycle<0?"Off":ms(t.shortCycle));
+        title("Antennas");
+        four(DIM,"Antenna","RSRP","Tx Power","");
+        for(NrDetail.Ant a:t.antennas)four(TEXT,"Ant "+a.index,a.rsrp+" dBm",a.power==NONE?NA:a.power<=-50?"Tx · off":a.power+" dBm",a.power==NONE?"":"Tx");
+        if(t.antennas.length==0)four(TEXT,"Ant",NA,NA,"");
+        y+=4*d;
+        grid(42,"RF Temperature",metric(t.temperature," °C"),"MPR",metric(t.mpr," dB"),"A-MPR",metric(t.ampr," dB"));
+        title("SSB Beams");
+        four(DIM,"SSB Index","RSRP","SINR","");
+        int shown=0;
+        for(NrDetail.Beam b:t.beams(one.pci))if(shown++<8)four(TEXT,"SSB "+b.index,b.rsrp+" dBm",b.sinr+" dB","");
+        if(shown==0)four(TEXT,"SSB",NA,NA,"");
+        title("Link Failure");
+        grid(42,"N310 / T310 / N311",t.n310==NONE?NA:t.n310+" / "+t.t310+" ms / "+t.n311,"SCG Add Time",ms(t.addMs),"Expired Timer",text(t.expired));
+    }
     private void four(int color,String a,String b,String c,String e) {
         text(a,.14f*w,y+15*d,12,DIM,GraphPainter.CENTER,.25f*w);
         text(b,.40f*w,y+15*d,14,color,GraphPainter.CENTER,.24f*w);text(c,.64f*w,y+15*d,14,color,GraphPainter.CENTER,.22f*w);

@@ -34,6 +34,8 @@ final class NrCheck {
         /** −1 not known, 0 no, 1 yes. */
         int dss=-1,promised=-1;
         String path;
+        /** Packets sent since the start through 5G and all. */
+        long upFive,upAll;
         boolean works() { return code>=PART; }
     }
 
@@ -95,6 +97,7 @@ final class NrCheck {
         if((s.lte+s.five)>=LOAD*WINDOW)o.shareAll=s.five/(s.lte+s.five);
         o.with=s.with;o.all=s.all;
         o.code=alone?SA:leg?!load?IDLE:five<FEW*all?VIA_LTE:five<HALF*all?PART:MOST:!icon?NO:load?ICON:ICON_IDLE;
+        long[] legs=v.detail.legs;o.upFive=legs[1]+legs[2];o.upAll=legs[0]+o.upFive;
         if(v.config!=null) { o.mhz=v.config.dlMhz;o.band=v.config.band; }
         if(leg&&told!=null) {
             NrScan.Cell c=told.scg;
@@ -158,6 +161,7 @@ final class NrCheck {
         y=line(p,w,d,y,"Доля 5G в данных, 10 с",known?"DL "+percent(v.shareDl)+" · UL "+percent(v.shareUl)+String.format(Locale.ROOT," из %.1f Мбит/с",v.mbps):"нагрузка меньше 0.1 Мбит/с",
             !known?ExpertLte.DIM:v.works()?ExpertLte.GOOD:ExpertLte.WEAK);
         y=line(p,w,d,y,"Доля 5G за замер",percent(v.shareAll)+(v.all==0?"":" · с сотой 5G "+Math.round(100.*v.with/v.all)+" % времени"),ExpertLte.DIM);
+        if(v.upAll>0)y=line(p,w,d,y,"Пакеты вверх по 5G",v.upFive+" из "+v.upAll+" ("+percent((double)v.upFive/v.upAll)+")",v.upFive*2>=v.upAll?ExpertLte.GOOD:ExpertLte.WEAK);
         if(leg) {
             if(v.mhz!=RadioState.NONE)y=line(p,w,d,y,"Полоса 5G",v.mhz<=20?v.mhz+" МГц: скорость как у несущей LTE":v.mhz+" МГц: шире одной несущей LTE",v.mhz<=20?ExpertLte.WEAK:ExpertLte.GOOD);
             y=line(p,w,d,y,"Частота общая с LTE (DSS)",v.dss==1?"да, ресурс делится с LTE":v.dss==0?"признака в настройках соты нет":"настройки соты ещё не приняты",v.dss==1?ExpertLte.WEAK:v.dss==0?ExpertLte.GOOD:ExpertLte.DIM);

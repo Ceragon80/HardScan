@@ -203,11 +203,11 @@ public final class NrTest {
         NrScan.Measured n=new NrScan.Measured();n.pci=322;n.arfcn=640000;n.rsrp=-99;s.nr[0].neighbours.add(n);
         for(int i=0;i<ExpertNr.TITLES.length;i++)check(paint(s,i).contains("-90 dBm|"),"header "+i);
         String t=paint(s,6);check(t.contains("SA|")&&t.contains("3600.00 MHz")&&t.contains("322|")&&t.contains("A3|"),t);
-        t=paint(s,8);check(t.contains("100 MHz / 273 RB")&&t.contains("5 ms · DL 7+6 · UL 2+4")&&t.contains("TDD")&&t.contains("30 kHz")&&t.contains("012345678"),t);
+        t=paint(s,9);check(t.contains("100 MHz / 273 RB")&&t.contains("5 ms · DL 7+6 · UL 2+4")&&t.contains("TDD")&&t.contains("30 kHz")&&t.contains("012345678"),t);
         t=paint(s,2);check(t.contains("500 Mbps / 100 Mbps")&&t.contains("10.0.0.1"),t);
-        t=paint(s,9);check(t.contains("Measurement Report")&&t.contains("5GSM|"),t);
-        s.nr[0].nci=77;t=paint(s,8);check(!t.contains("273 RB"),"settings of another cell");
-        s.nr[0]=phone(false).nr;s.sims[0].tech="LTE";t=paint(s,10);check(t.contains("638000")&&t.contains("18 dBm"),"NSA takes the added cell: "+t);
+        t=paint(s,10);check(t.contains("Measurement Report")&&t.contains("5GSM|"),t);
+        s.nr[0].nci=77;t=paint(s,9);check(!t.contains("273 RB"),"settings of another cell");
+        s.nr[0]=phone(false).nr;s.sims[0].tech="LTE";t=paint(s,11);check(t.contains("638000")&&t.contains("18 dBm"),"NSA takes the added cell: "+t);
     }
 
     /** The limit is for files only: a capture ran into it after 225 s. */

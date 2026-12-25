@@ -93,6 +93,7 @@ final class NrNative {
         long phrAt, timeAt, linkAt;
         /** Counted since the start: RLC up {PDUs, repeated, given up}, PDCP down {PDUs, missing}. */
         final long[] rlcUl = new long[3], pdcpDl = new long[2];
+        NrDetail detail = new NrDetail();
         Cc primary() { return cc[0]; }
     }
 
@@ -123,7 +124,7 @@ final class NrNative {
     // ---- bits ----
     private byte[] r;
     private int b;
-    private long u(int off, int n) {
+    long u(int off, int n) {
         long v = 0;
         for (int i = 0; i < n; ) {
             int at = off + i, take = Math.min(8 - (at & 7), n - i);
@@ -132,14 +133,16 @@ final class NrNative {
         }
         return v;
     }
-    private int n(int off, int n) { return (int) u(off, n); }
-    private int s(int off, int n) { long v = u(off, n); return (int) (v >> n - 1 != 0 ? v - (1L << n) : v); }
+    int n(int off, int n) { return (int) u(off, n); }
+    int s(int off, int n) { long v = u(off, n); return (int) (v >> n - 1 != 0 ? v - (1L << n) : v); }
 
     /** body: the version byte; n: bytes with it. */
     synchronized void record(int code, int slot, byte[] rec, int body, int n, long nowMs) {
         r = rec; b = body + 1;
         int v = rec[body] & 255, bits = (n - 1) * 8;
         State s = sims[slot];
+        // The settings of the link and the timers come before the first measurement of the new leg.
+        if (NrDetail.reads(code) && (!s.gone || code == 0x9606 || code == 0x9616 || code == 0x9588 || code == 0x90d9 || code == 0x90d7)) s.v.detail.read(code, v, bits, this, slot, events, nowMs);
         switch (code) {
             case 0x9001: if (v == 5 && bits >= 88) serving(s, slot, bits, nowMs); break;
             case 0x9002: if (v == 3 && bits >= 56) near(s, bits, nowMs); break;
@@ -230,6 +233,7 @@ final class NrNative {
         if (now - v.rateAt <= FRESH) pending.append(",\"macDl\":").append(v.dl[0]).append(",\"macUl\":").append(v.ul[0]);
         put("ta", v.ta, now, now); put("phr", v.phr, v.phrAt, now); put("txTime", v.txTime, v.timeAt, now); put("rxTime", v.rxTime, v.timeAt, now);
         put("t310", v.t310, v.linkAt, now); put("outSync", v.outSync, v.linkAt, now);
+        pending.append(v.detail.copy(now).json());
         if (v.rlcUl[1] + v.pdcpDl[1] > 0) pending.append(",\"rlcRetxUl\":").append(v.rlcUl[1]).append(",\"pdcpLost\":").append(v.pdcpDl[1]);
         pending.append(",\"elapsedMs\":").append(now).append("}\n");
     }
@@ -430,6 +434,7 @@ final class NrNative {
     /** The cell is gone: its levels must not stay on the screen as if they were of now. */
     private static void drop(State s) {
         s.gone = true;
+        s.v.detail.drop();
         Arrays.fill(s.v.cc, null);
         s.v.config = null;
         s.near.clear(); s.nearAt.clear();
@@ -471,6 +476,7 @@ final class NrNative {
         v.added = o.added; v.released = o.released; v.failed = o.failed; v.rach = o.rach;
         v.active = !s.gone && now - s.servedAt <= FRESH;
         System.arraycopy(o.rlcUl, 0, v.rlcUl, 0, 3); System.arraycopy(o.pdcpDl, 0, v.pdcpDl, 0, 2);
+        v.detail = o.detail.copy(now);
         if (!v.active) return v;
         v.metres = o.metres;
         if (now - o.phrAt <= FRESH) v.phr = o.phr;
