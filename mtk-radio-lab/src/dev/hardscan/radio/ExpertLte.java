@@ -1059,6 +1059,8 @@ final class ExpertLte {
             for(Object v:s.broadcast)b.append(b.length()>0?", ":"").append(v.toString().replace('-',' '));
             if(b.length()>0)row("PLMN соты · SIB1",b.toString());
         }
+        AndroidTold.Told told=snap==null?null:AndroidTold.of(slot);
+        if(told!=null)for(String[] r:told.network)row(r[0],r[1]);
         if(s.extra!=null)note(s.extra);
         if(snap!=null&&snap.gps!=null)row("Место",snap.gps);
     }
@@ -1626,6 +1628,8 @@ final class ExpertLte {
         grid(new String[]{"MOS","Max Delay","Min Delay"},new String[]{NA,NA,NA},null,42);
         grid(new String[]{"Pitch R.","Pitch D.","MOS Ver."},new String[]{NA,NA,NA},null,42);
         if(events().ims[slot]!=null)y=ImsCall.draw(p,events().ims[slot],w,d,y);
+        AndroidTold.Told told=AndroidTold.of(slot);
+        if(told!=null&&!told.call.isEmpty()) { legend("Качество звонка · Android");for(String[] r:told.call)row(r[0],r[1]); }
         voiceBuffer();
         ModemCounters.Sim c=events().counters(slot);
         boolean ended=events().shown(c.callAt);

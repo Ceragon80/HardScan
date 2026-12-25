@@ -350,7 +350,9 @@ final class LockPage {
                 if (operator == null) throw new java.io.IOException("SIM " + (sim + 1) + " не найдена или нет разрешения «Телефон»");
                 String got = ModemProbe.run(part -> ModemFilter.su(command(sim, operator, part.toArray(new String[0])), 110, 200000),
                     (done, all) -> tell("Опрашиваю модем: " + done + " из " + all + ". Блокировки и настройки не меняются"));
-                text = "SIM " + (sim + 1) + " · " + place + "\n" + got;
+                String android;
+                try { android = String.join("\n", AndroidTold.raw(AndroidTold.dump(), sim)); } catch (java.io.IOException e) { android = e.getMessage(); }
+                text = "SIM " + (sim + 1) + " · " + place + "\n" + got + "\nAndroid:\n" + android + "\n";
                 String name = "modem-probe-" + System.currentTimeMillis() + "-sim" + (sim + 1) + ".txt";
                 java.io.File file = new java.io.File(activity.getCacheDir(), name);
                 try (java.io.Writer w = new java.io.OutputStreamWriter(new java.io.FileOutputStream(file), java.nio.charset.StandardCharsets.UTF_8)) { w.write(text); }

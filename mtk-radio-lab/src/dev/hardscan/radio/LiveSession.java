@@ -432,7 +432,7 @@ final class LiveSession {
             if(first) gate.appendHeader("{\"source\":\"mtk.live.first_modem_snapshot\",\"elapsedMs\":"+nowMs
                 +",\"startupMs\":"+Math.max(0,nowMs-requestedAtMs)+"}\n");
         }
-        NasIds.refresh();
+        NasIds.refresh();AndroidTold.refresh();
         if(filesDir!=null)SibCache.saveIfDue(filesDir);
         if(nowMs-lastPowerLog>=5000){
             String j=reader.powerMcs.json();

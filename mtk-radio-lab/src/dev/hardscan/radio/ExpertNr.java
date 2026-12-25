@@ -489,6 +489,8 @@ final class ExpertNr {
             grid(44,"DNN",text(s.dnn),"AMBR DL/UL",text(s.ambr));
             grid(44,"IP",text(s.ip),"S-NSSAI",text(s.slice));
         }
+        AndroidTold.Told told=AndroidTold.of(slot);
+        if(told!=null)for(String[] r:told.network)line(r[0],r[1]);
     }
 
     private void signaling() {
