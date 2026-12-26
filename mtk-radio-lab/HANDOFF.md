@@ -5,6 +5,11 @@
 Версия 1.99: [источники и поля LTE RACH](docs/lte-199-rach.md).
 Версия 1.98: [RB, PMI0 и раздельный RSRQ](docs/lte-198.md).
 
+## 3.18 · Таймеры доступа, состояние EMM
+
+- `IcdNative`: 0x7587 (`macTimer`), 0x7685 (`registration`, `emm()`), 0x2203; `NrNative.timer` — 0x9583.
+- Какие коды просмотрены и отклонены — в [docs/access-timers-318.md](docs/access-timers-318.md); повторно не разбирать.
+
 ## 3.17 · оформление и шторка
 
 Код и решения — `docs/design-317.md`. Новые классы: `Timeline` (лента и метки), `ChartHand` (касание и масштаб), `DriveScreen`, `Look` (светлая тема, крупный шрифт), `Quality` (пороги), `Alerts` (сигналы); тест `DesignTest`. Новых параметров модема нет, таблица xlsx не менялась.

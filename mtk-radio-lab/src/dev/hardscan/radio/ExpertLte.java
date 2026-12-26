@@ -1514,6 +1514,8 @@ final class ExpertLte {
     private void rach() {
         String[] a=events().rach(slot);
         grid(new String[]{"RRC State"},new String[]{!NA.equals(at(a,0))?at(a,0):val(s.rrc)},null,44);
+        String emm=s.icdRadio==null?null:IcdNative.emm(s.icdRadio.emm,s.icdRadio.emmSub);
+        if(emm!=null) { grid(new String[]{"EMM State"},new String[]{emm},null,44);p.observation("emm_state",emm,y-13*d); }
         grid(new String[]{"Reason"},new String[]{at(a,1)},null,44);
         p.observation("rach_reason",at(a,1),y-13*d);
         grid(new String[]{"Последний RLF · эта SIM"},new String[]{at(a,18)},null,44);
@@ -1572,6 +1574,11 @@ final class ExpertLte {
             legend("Случайный доступ · с начала записи, по счётчикам MAC");
             row("Доступы: успешно / всего",n[1]+" / "+n[0]);
             row("Преамбул отправлено / ответов RAR",n[2]+" / "+n[3]);
+        }
+        if(r!=null&&r.noAnswer+r.noMsg4+r.backoff+r.unaligned>0) {
+            legend("Сбои доступа · с начала записи, по таймерам MAC");
+            grid(new String[]{"Без RAR / подряд","Без Msg4","Backoff","Потеря синхр. UL"},new String[]{r.noAnswer+" / "+r.silentMost,Integer.toString(r.noMsg4),
+                Integer.toString(r.backoff),Integer.toString(r.unaligned)},null,42);
         }
         if(!s.android&&s.earfcn>=0)row("Хэндоверов / освобождений за запись",s.handovers+" / "+s.releases);
         if(s.mobility==null||s.mobility.isEmpty())return;

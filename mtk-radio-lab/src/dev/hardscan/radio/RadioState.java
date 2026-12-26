@@ -396,6 +396,7 @@ final class RadioState {
             pcellBw(m);
             if (m.lte()) m.levels = cells.meas.levels(slot, nowMs);
             if (m.lte()) lteExtras(m, cells, slot, nowMs);
+            else if (m.gsm()) m.icdRadio = cells.icdNative.radio(slot);
             // The PCell row of a configured CA set without 0x415f: it carries the serving cell's level.
             if (m.rsrp != NONE) for (Carrier k : m.carriers)
                 if (k.label.startsWith("PCell") && !k.active) { k.active = true; k.rsrp = m.rsrp; k.rsrq = m.rsrq; k.sinr = m.sinr; }

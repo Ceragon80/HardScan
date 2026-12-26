@@ -118,6 +118,14 @@ final class IcdNative {
         /** Paging of this SIM, 0x7501: cell as earfcn<<10|pci, cycle in frames, nB code, frame within the cycle, subframe. The frame
          *  comes from the subscriber's number, so it is for the screen only. */
         int[] paging;
+        /** MAC timers of random access that ran out since the start: no answer to the preamble, no Msg4, waits by order of the network; time alignment lost. */
+        int noAnswer, noMsg4, backoff, unaligned;
+        long noAnswerAt;
+        /** Preambles in a row without an answer: now and the most. */
+        int silent, silentMost;
+        /** Registration in 4G and its state in detail, TS 24.301; the modem writes a change only. */
+        int emm, emmSub;
+        long emmAt;
         /** Length of T3412, s; 0 = not told. */
         int tauPeriod;
         /** The other SIM took the radio from this one: how often, for how long in all and the last time, ms, and what for. */
@@ -323,6 +331,8 @@ final class IcdNative {
             case 0x7107: if (v == 1 && n >= 4) near2g(slot, body, end, nowMs); break;
             case 0x7708: if (v == 1 && n >= 2 && (rec[b] & 255) < 4) { radio[slot].twoSims = rec[b]; radio[slot].twoSimsAt = nowMs; } break;
             case 0x7602: if (v == 1 && (rec[b] & 255) == 3) { connecting = slot; connectingMs = ms; } break;
+            case 0x7587: if (v == 1) macTimer(slot, rec[b] & 15, nowMs); break;
+            case 0x7685: if (v == 1) registration(slot, rec[b] & 255, rec[b + 1] & 255, nowMs); break;
             case 0x7628: if (v == 1 && n >= 20) excluded(slot, b, nowMs); break;
             case 0x7687: if (v == 2 && n >= 8 && (rec[b] & 255) == 6 && u32(b + 3) > 0 && u32(b + 3) <= 3600L * 320 * 31) radio[slot].tauPeriod = (int) u32(b + 3); break;
             case 0x7501: if (v == 2 && n >= 12) paging(slot, b); break;
@@ -370,6 +380,9 @@ final class IcdNative {
             case 0x7017: if (v == 2 && n >= 16) antenna(slot, b, body, nowMs); break;
             case 0x758c: if (v == 2 && n >= 8) security(slot, body, end, nowMs); break;
             case 0x2000: if (v == 2) ims.message(slot, rec, b, n, ms, nowMs, pending); break;
+            // u8 request or response, method, timer; the third one (2, absorb) ends every transaction and tells nothing.
+            case 0x2203: if (v == 1 && n >= 4 && (rec[b + 2] & 255) < 2 && (rec[b + 1] & 255) < EmVolteScan.METHODS.length && events != null)
+                events.add(nowMs, slot, "IMS_SIP_Timer_Expired", EmVolteScan.METHODS[rec[b + 1] & 255] + (rec[b + 2] == 0 ? " · request" : " · transaction")); break;
             case 0x2200: case 0x2220: case 0x2222: case 0x2223: case 0x2224: case 0x2225: case 0x2226:
                 voice.record(code, slot, rec, body, n, ms, nowMs, pending); break;
             default:
@@ -596,6 +609,49 @@ final class IcdNative {
         if (events != null) events.add(nowMs, slot, "LTE_Cell_Excluded", earfcn + ", " + pci + " · " + excludeCause(cause));
         pending.append("{\"source\":\"%SRC%.lte_cell_excluded\",\"sim\":").append(slot + 1).append(",\"earfcn\":").append(earfcn)
             .append(",\"pci\":").append(pci).append(",\"cause\":").append(cause).append(",\"elapsedMs\":").append(nowMs).append("}\n");
+    }
+
+    /** The gap after which a preamble begins a new row. */
+    private static final long ROW_MS = 10000;
+    /** 0x7587 v1: timer 2 (0 time alignment, 1 window of the answer, 2 contention resolution, 3 backoff) | 2 (0 started, 1 stopped, 2 ran out). */
+    private void macTimer(int slot, int t, long nowMs) {
+        Radio r = radio[slot];
+        if (t == 5) { r.silent = 0; return; } // The answer has come.
+        if (t >> 2 != 2) return;
+        switch (t & 3) {
+            case 0: r.unaligned++; if (events != null) events.add(nowMs, slot, "LTE_UL_Sync_Lost", "timeAlignmentTimer"); break;
+            case 1:
+                if (nowMs - r.noAnswerAt > ROW_MS) r.silent = 0;
+                r.noAnswer++; r.noAnswerAt = nowMs;
+                r.silentMost = Math.max(r.silentMost, ++r.silent);
+                // One is common, a row of them is an uplink that is not heard.
+                if (events != null && (r.silent == 3 || r.silent % 10 == 0)) events.add(nowMs, slot, "LTE_RACH_No_Answer", r.silent + " подряд");
+                break;
+            case 2: r.noMsg4++; if (events != null) events.add(nowMs, slot, "LTE_RACH_No_Msg4", null); break;
+            default: r.backoff++;
+        }
+    }
+
+    private static final String[] EMM = {"", "Null", "Deregistered", "Registering", "Registered", "TAU in progress", "Service Request", "Deregistering"},
+        OUT = {"", "No IMSI", "PLMN Search", "Attach Needed", "No Cell", "Attempting to Attach", "Normal Service", "Limited Service"},
+        IN = {"", "Normal Service", "Update Needed", "Attempting to Update", "No Cell", "PLMN Search", "Limited Service", "IMSI Detach", "Attempting to Update MM"};
+    static String emm(int state, int sub) {
+        if (state < 1 || state >= EMM.length) return null;
+        String[] in = state == 2 ? OUT : state == 4 ? IN : null;
+        return EMM[state] + (in == null || sub < 1 || sub >= in.length ? "" : " · " + in[sub]);
+    }
+    /** 0x7685 v1: state, state in detail. */
+    private void registration(int slot, int state, int sub, long nowMs) {
+        String name = emm(state, sub);
+        if (name == null) return;
+        Radio r = radio[slot];
+        boolean same = r.emm == state && r.emmSub == sub;
+        r.emm = state; r.emmSub = sub; r.emmAt = nowMs;
+        if (same) return;
+        // The search for a cell goes to and fro for minutes: only what the network has to do with is an event.
+        if (events != null && (state == 2 && (sub == 5 || sub == 7) || state == 4 && (sub == 3 || sub == 6 || sub == 8))) events.add(nowMs, slot, "LTE_EMM_State", name);
+        pending.append("{\"source\":\"%SRC%.lte_emm_state\",\"sim\":").append(slot + 1).append(",\"state\":").append(state).append(",\"substate\":").append(sub)
+            .append(",\"elapsedMs\":").append(nowMs).append("}\n");
     }
 
     private void paging(int slot, int b) {

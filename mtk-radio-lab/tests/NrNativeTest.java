@@ -31,6 +31,8 @@ public final class NrNativeTest {
         byte[] phr=body(2,32);bits(phr,0,8,-3);give(x,0x9500,phr,1100);
         byte[] other=body(2,32);bits(other,0,8,30);bits(other,24,2,1);give(x,0x9500,other,1100);
         byte[] time=body(1,120);bits(time,24,32,250000);bits(time,56,32,600000);give(x,0x9512,time,1100);
+        for(int[] t:new int[][]{{0,0},{4,0},{4,1},{1,2},{2,1}}) { byte[] m=body(2,32);bits(m,1,3,t[0]);bits(m,4,2,t[1]);give(x,0x9583,m,1090); }
+        check(x.view(0,1095).beamFailures==1&&x.view(0,1095).ranOut[1]==1&&x.view(0,1095).ranOut[2]==0,"MAC timers of 5G");
         byte[] link=body(2,32);bits(link,14,2,1);bits(link,24,5,7);give(x,0x9502,link,1100);
         byte[] up=body(3,120+1216);bits(up,0,24,1);bits(up,24,32,1);bits(up,120+96,32,90);bits(up,120+288,32,10);give(x,0x90ae,up,1100);give(x,0x90ae,up,1200);
         byte[] cut=body(3,120+1000);bits(cut,24,32,1);bits(cut,120+96,32,90);give(x,0x90ae,cut,1200);

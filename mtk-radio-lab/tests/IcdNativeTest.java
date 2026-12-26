@@ -277,6 +277,22 @@ public final class IcdNativeTest {
         byte[] tau={2,6,0,0,0,0,0,0};ByteBuffer.wrap(tau).order(ByteOrder.LITTLE_ENDIAN).putInt(4,3240);
         feed(x,record(0x7687,1,MS,tau),5000);check(r.tauPeriod==3240,"T3412");
         tau[1]=8;tau[4]=5;tau[5]=0;feed(x,record(0x7687,1,MS,tau),5000);check(r.tauPeriod==3240,"another timer");
+        // Three windows without an answer in a row, an answer, one more; then no Msg4 and the lost alignment.
+        int had=x.events.of(0).size();
+        for(int t:new int[]{1,9,1,9,1,9})feed(x,record(0x7587,1,MS,new byte[]{1,(byte)t,0,0,0}),6000);
+        check(r.noAnswer==3&&r.silentMost==3&&x.events.of(0).size()==had+1&&x.events.of(0).get(0).detail.equals("3 подряд"),"no answer "+r.noAnswer);
+        for(int t:new int[]{1,5,9,10,8,0,4,11})feed(x,record(0x7587,1,MS,new byte[]{1,(byte)t,0,0,0}),7000);
+        check(r.noAnswer==4&&r.silent==1&&r.silentMost==3&&r.noMsg4==1&&r.unaligned==1&&r.backoff==1&&x.radio(1).noAnswer==0,"MAC timers");
+        feed(x,record(0x7685,1,MS,new byte[]{1,4,1,0}),8000);check(IcdNative.emm(r.emm,r.emmSub).equals("Registered · Normal Service"),"EMM");
+        had=x.events.of(0).size();
+        feed(x,record(0x7685,1,MS,new byte[]{1,4,4,0}),8100);check(r.emmSub==4&&x.events.of(0).size()==had,"no cell is no event");
+        for(int i=0;i<2;i++)feed(x,record(0x7685,1,MS,new byte[]{1,4,3,0}),8200);
+        check(x.events.of(0).size()==had+1&&x.events.of(0).get(0).detail.equals("Registered · Attempting to Update"),"a try of TAU, once");
+        feed(x,record(0x7685,1,MS,new byte[]{1,9,0,0}),8300);check(r.emm==4,"an unknown state");
+        had=x.events.of(0).size();
+        feed(x,record(0x2203,1,MS,new byte[]{1,1,9,2}),8400);feed(x,record(0x2203,1,MS,new byte[]{1,1,99,0}),8400);check(x.events.of(0).size()==had,"the usual end of a transaction");
+        feed(x,record(0x2203,1,MS,new byte[]{1,1,9,0}),8400);check(x.events.of(0).get(0).detail.equals("SUBSCRIBE · request"),"SIP timer");
+        check(IcdNative.emm(4,50).equals("Registered")&&IcdNative.emm(5,50).equals("TAU in progress")&&IcdNative.emm(0,0)==null,"an unknown detail");
     }
     private static void rates() {
         List<String> known=new ArrayList<>();

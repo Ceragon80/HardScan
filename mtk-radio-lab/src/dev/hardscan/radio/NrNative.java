@@ -102,6 +102,9 @@ final class NrNative {
         double metres = Double.NaN;
         /** Power headroom, dB; share of the last second with the transmitter and the receiver of the serving cell on, %. */
         int phr = NONE, txTime = NONE, rxTime = NONE;
+        /** MAC timers of 5G that ran out since the start, by their number in 0x9583; recoveries of a lost beam begun. */
+        final int[] ranOut = new int[5];
+        int beamFailures;
         /** Radio link monitoring: T310 (0 not running), indications in and out of synchronisation. */
         int t310 = NONE, inSync = NONE, outSync = NONE;
         long phrAt, timeAt, linkAt;
@@ -176,6 +179,8 @@ final class NrNative {
             case 0x9082: if (v == 2 && bits >= 88) { long d = u(56, 32); if (d < 60000) rach(s, nowMs).delay = (int) d; } break;
             // The timing advance in force, in Ts = 1/30.72 MHz. The commands of 0x9584 are steps to it, not the value.
             case 0x9506: if (v == 3 && bits >= 56 && !s.gone && n(0, 2) == 0) advance(s, u(24, 32), nowMs); break;
+            // Cell group 1 | timer 3 (0 time alignment, 1 window of the answer, 2 contention resolution, 3 backoff, 4 beam failure recovery) | 2 (0 started, 2 ran out).
+            case 0x9583: if (v == 2 && bits >= 24) timer(s, slot, n(1, 3), n(4, 2), nowMs); break;
             case 0x9500: if (v == 2 && bits >= 32 && !s.gone && n(24, 2) == 0) { s.v.phr = s(0, 8); s.v.phrAt = nowMs; } break;
             case 0x9502: if (v == 2 && bits >= 29 && !s.gone) { s.v.t310 = n(14, 2); s.v.inSync = n(16, 4); s.v.outSync = n(24, 5); s.v.linkAt = nowMs; } break;
             case 0x9512: if (v == 1 && bits >= 120 && !s.gone && n(1, 4) == 0) {
@@ -508,12 +513,22 @@ final class NrNative {
         if (events != null) events.lte.add(now, slot, "NR " + what + (status == 2 ? " Failure" : " Success"), cell);
     }
 
+    private void timer(State s, int slot, int timer, int status, long now) {
+        if (timer > 4) return;
+        if (timer == 4 && status == 0) { s.v.beamFailures++; if (events != null) events.lte.add(now, slot, "NR Beam Failure", ""); }
+        if (status == 2) {
+            s.v.ranOut[timer]++;
+            if (events != null && timer < 3) events.lte.add(now, slot, "NR " + new String[]{"UL Sync Lost", "RACH No Answer", "RACH No Msg4"}[timer], "");
+        }
+    }
+
     /** A copy for the screen: values that went stale are left out. */
     synchronized View view(int slot, long now) {
         State s = sims[slot];
         View o = s.v, v = new View();
         v.known = o.known; v.nsa = o.nsa; v.state = o.state; v.cause = o.cause; v.stateAt = o.stateAt; v.since = o.since;
         v.added = o.added; v.released = o.released; v.failed = o.failed; v.rach = o.rach;
+        v.beamFailures = o.beamFailures; System.arraycopy(o.ranOut, 0, v.ranOut, 0, v.ranOut.length);
         v.active = !s.gone && now - s.servedAt <= FRESH;
         System.arraycopy(o.rlcUl, 0, v.rlcUl, 0, 3); System.arraycopy(o.pdcpDl, 0, v.pdcpDl, 0, 2);
         v.detail = o.detail.copy(now);

@@ -138,6 +138,8 @@ final class ExpertNr {
         grid(41,"Result",text(a.result));
         grid(41,"Timing Advance · RAR",number(a.ta),"Msg3 Tx Power",metric(a.msg3," dBm"));
         grid(41,"Preamble Index",number(a.preamble),"Target Power",metric(a.target," dBm"));
+        int failed=v.ranOut[1]+v.ranOut[2];
+        if(failed+v.ranOut[0]+v.beamFailures>0)grid(41,"Без RAR / без Msg4",v.ranOut[1]+" / "+v.ranOut[2],"Потеря луча",number(v.beamFailures),"Потеря синхр. UL",number(v.ranOut[0]));
         if(a.at>0)note("Доступ был "+Math.max(0,now-a.at)/1000+" с назад");
         if(!nsa)return;
         title("SCG");
