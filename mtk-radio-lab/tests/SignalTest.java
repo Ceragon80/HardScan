@@ -54,7 +54,16 @@ public final class SignalTest {
 
     private static void causes() {
         has(NasTree.sessionCause(27),"#27 APN неизвестен");has(NasTree.sessionCause(33),"не подключена");has(NasTree.sessionCause(200),"#200");
-        has(OtaScan.mobilityCause(9),"#9 ");
+        has(Causes.mobility(9,true),"#9 ");has(Causes.mobility(23,true),"возможности защиты");has(Causes.mobility(23,false),"GSM");has(Causes.mobility(50,false),"в другой соте");
+        check(Causes.sms(hex("09 04"),0,2)[0].equals("SMS CP-ACK"),"CP");
+        String[] e=Causes.sms(hex("89 01 04 05 07 01 a6"),0,7);check(e[0].equals("SMS RP-ERROR")&&e[1].startsWith("#38 "),"RP-ERROR");
+        check(Causes.sms(hex("09 01"),0,2)==null&&Causes.sms(hex("05 01 01 00"),0,4)==null,"cut or not an SMS");
+        // Whose side it is on: one code means different things in different messages.
+        has(Causes.explain("TAU_Reject","#15 нет подходящих сот в зоне"),"Запрет сети");has(Causes.explain("PDN_Connectivity_Reject","#27 APN"),"APN");
+        has(Causes.explain("NR_Registration_Reject","#27 N1 mode not allowed"),"SA");has(Causes.explain("GSM_Channel_Release","#4 no activity"),"по радио");
+        has(Causes.explain("VoLTE_Call_Failure","580 Precondition Failure"),"QCI 1");has(Causes.explain("LTE_Radio_Link_Failure","Max RLC retransmissions"),"не подтверждались");
+        has(Causes.explain("LTE_Radio_Link_Failure","Handover failure"),"T304");has(Causes.explain("NR_SCG_Failure_Information","t310-Expiry"),"не слышит".replace("не слышит","перестал слышать"));
+        check(Causes.explain("Attach_Reject","")==null&&Causes.explain("TAU_Reject","#200")==null&&Causes.explain("LTE_Radio_Link_Failure","Other")==null,"nothing is made up");
     }
 
     private static SignalFlow.Row row(SignalFlow f,int slot,String name) { for(SignalFlow.Row r:f.view(slot).rows)if((r.net+" "+r.name).equals(name))return r;return null; }
@@ -127,8 +136,17 @@ public final class SignalTest {
         SignalFlow.Row p=row(c.ota.flow,0,"EPS PDN Connectivity");
         check(p!=null&&p.fail==1&&p.cause.startsWith("#27 APN"),"PDN reject: "+(p==null?null:p.cause));
         List<LteSignal> l=ExpertLteEvents.capture(c,4000).signaling(0);
+        List<LteEvents.Event> v=c.events.lte.of(0);
+        check(v.get(0).name.equals("Detach_Request")&&v.get(0).detail.startsWith("#10 ")&&v.get(1).detail.isEmpty(),"cause of a detach by the network "+v.get(0).detail);
         check(!l.get(0).uplink&&l.get(1).uplink,"direction of a detach");
-        StringWriter w=new StringWriter();c.ota.flush(w,"x");
+        // An SMS that failed, inside a NAS transport; a call on hold refused; a channel refused; an authentication out of step.
+        Object[][] more={{0x321,0x14f,"07 63 07 09 01 04 00 01 00 00",4000},{0x321,0x14f,"07 62 08 89 01 05 05 01 02 a6 00",4500},{0x321,0x14f,"07 5c 15 30 01 00",5000},
+            {0x321,0x131,"52 07 cb 1a",5200},{0x1f7,0x111,"4d 06 3a 00 7f0000 05 7f0000 05 7f0000 05 7f0000 08",5400}};
+        for(Object[] x:more) { c.ota.tick=Math.round((Integer)x[3]*15.625);byte[] r=record((Integer)x[0],(Integer)x[1],hex((String)x[2]));c.ota.record(r,r.length,(Integer)x[3]+7); }
+        p=row(c.ota.flow,0,"EPS SMS");check(p!=null&&p.fail==1&&p.cause.startsWith("#38 "),"SMS "+(p==null?null:p.cause));
+        StringBuilder names=new StringBuilder();for(LteEvents.Event e:c.events.lte.of(0))names.append(e.name).append(' ').append(e.detail).append('|');
+        has(names.toString(),"SMS_Failure #38 ","Authentication_Failure #21 ","Bearer_Modification_Reject #26 ");
+        StringWriter w=new StringWriter();c.ota.flush(w,"x");has(w.toString(),"\"waitS\":[5, 8]");
         has(w.toString(),"x.signal_procedure","\"ms\":200");check(!w.toString().contains("11223344"),"identity in the journal");
     }
 }

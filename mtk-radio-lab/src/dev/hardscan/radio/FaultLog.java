@@ -38,7 +38,8 @@ final class FaultLog {
     private static final class Line { String clock,text;Line(String clock,String text) { this.clock=clock;this.text=text; } }
     private static final class Case {
         long at,last,wallMs;int kind;String clock,back;
-        final Set<String> titles=new LinkedHashSet<>();
+        final Set<String> titles=new LinkedHashSet<>(),notes=new LinkedHashSet<>();
+        boolean link,asked;long backAt;String moved;
         final List<Sample> before=new ArrayList<>();
         final List<Line> lines=new ArrayList<>();
         boolean core=true;
@@ -56,25 +57,28 @@ final class FaultLog {
     private static final String USUAL="(401|407|412|42[0-3]|480|486|487|491|494|600|603|604)\\b.*";
     /** Kind of a failure, -1 for any other event. */
     static int kind(String name,String detail) {
+        if(name.contains("Authentication")&&detail.startsWith("#21"))return -1; // The counters are matched and the network asks again.
         if(name.equals("LTE_Radio_Link_Failure"))return detail.equals("Handover failure")?HANDOVER:DROP;
         if(name.equals("VoLTE_Call_Failure"))return detail.matches(USUAL)?-1:CALL;
         if(name.equals("IMS_Registration_Failure"))return CALL;
         if(name.equals("UMTS_Cell_Update"))return detail.toLowerCase(Locale.ROOT).replaceAll("[^a-z]","").matches(".*(radiolinkfailure|rlcunrecoverableerror).*")?DROP:-1;
         if(name.equals("GSM_Channel_Release"))return detail.matches("#(1|2|3|4|8|9|10) .*")?DROP:-1;
         if(name.matches("NR_[MS]CG_Failure_Information"))return DROP;
+        if(name.equals("Detach_Request"))return detail.startsWith("#")?REJECT:-1; // Only the network names a cause.
         if(name.startsWith("UMTS_Handover_From_UTRAN")&&!name.endsWith("Failure"))return -1;
         if(name.contains("Handover")&&name.endsWith("_Failure"))return HANDOVER;
         return name.endsWith("_Reject")||name.endsWith("_Failure")?REJECT:-1;
     }
     /** The network core answered: the radio is not the cause. */
     private static boolean core(String name) {
-        return name.matches("(Attach|TAU|Service|PDN|GPRS|IMS|VoLTE|NR_(Registration|Service|Authentication|PDU)|(GSM|UMTS)_(Routing|Location|Activate|CM))_.*");
+        return name.matches("(Attach|Detach|TAU|Service|PDN|GPRS|IMS|VoLTE|SMS|Authentication|Security_Mode_Reject|(Default_|Dedicated_)?Bearer|NR_(Registration|Service|Authentication|Security|PDU)|(GSM|UMTS)_(Routing|Location|Activate|Modify|CM|Authentication))(_.*)?");
     }
     private static String title(String name,String detail) {
         String s;
         if(name.equals("LTE_Radio_Link_Failure"))s="Обрыв радиолинии (RLF)";
         else if(name.equals("LTE_Handover_Failure"))s="Хэндовер не удался";
         else if(name.equals("UMTS_Cell_Update"))s="Обрыв радиолинии 3G";
+        else if(name.equals("Detach_Request"))s="Сеть отключила телефон";
         else if(name.equals("GSM_Channel_Release"))s="Аварийное освобождение канала 2G";
         else {
             String n=name.replaceFirst("^LTE_","").replaceFirst("^GSM_","2G ").replaceFirst("^UMTS_","3G ").replaceFirst("^NR_","5G ");
@@ -119,11 +123,12 @@ final class FaultLog {
                         for(Sample q:samples.get(slot))if(q.at<=e.at&&e.at-q.at<=BEFORE)c.before.add(q);
                         for(Object[] q:trace.get(slot))if(s.nowMs-(Long)q[0]<=BEFORE)c.lines.add((Line)q[1]);
                     }
-                    c.last=e.at;c.titles.add(title(e.name,e.detail));c.core&=core(e.name);c.back=null;changed=true;
+                    c.last=e.at;c.titles.add(title(e.name,e.detail));c.asked=false;c.moved=null;c.core&=core(e.name);c.link|=kind<=HANDOVER&&!e.name.startsWith("NR_");
+                    String why=Causes.explain(e.name,e.detail);if(why!=null)c.notes.add(why);c.back=null;changed=true;
                 } else if(c!=null&&c.back==null) {
                     String how=e.name.equals("LTE_RRC_Reestablishment_Success")?"переустановление RRC":e.name.equals("LTE_RRC_Connection_Attempt")?"новое подключение 4G"
                         :e.name.equals("UMTS_RRC_Connection_Request")?"новое подключение 3G":e.name.equals("NR_RRC_Setup")?"новое подключение 5G":e.name.equals("LTE_Handover_Complete")?"хэндовер завершён":null;
-                    if(how!=null&&!c.core) { c.back=how+" через "+seconds(e.at-c.last);changed=true; }
+                    if(how!=null&&!c.core) { c.back=how+" через "+seconds(e.at-c.last);c.backAt=e.at;c.asked=e.name.equals("LTE_Handover_Complete");changed=true; }
                 }
             }
             Case c=open[slot];
@@ -133,6 +138,9 @@ final class FaultLog {
             while(t.size()>200||!t.isEmpty()&&s.nowMs-(Long)t.peekFirst()[0]>BEFORE)t.removeFirst();
             sample(s.sims[slot],slot,s.nowMs);
             if(c==null)continue;
+            Sample now=samples.get(slot).peekLast();
+            // A second later the cell on the screen is surely the new one. Only the first look counts: the phone goes on moving.
+            if(c.link&&!c.asked&&c.back!=null&&now!=null&&now.at-c.backAt>=1000&&now.channel!=NONE&&now.pci!=NONE) { c.asked=true;c.moved=moved(c,s.expertEvents.events(slot),now);changed|=c.moved!=null; }
             if(changed)put(slot,c);
             if(s.nowMs-c.last>AFTER||s.nowMs-c.at>LONGEST)close(slot);
         }
@@ -151,6 +159,27 @@ final class FaultLog {
         for(T x:all) { if(x==last)break;l.add(x); }
         Collections.reverse(l);
         return l;
+    }
+    /** Longest time from the end of a handover to a drop that still speaks of the handover. TS 36.300 leaves it to the network. */
+    private static final long EARLY=5000;
+    /**
+     * Which way the handover settings are wrong, as TS 36.300 22.4.2 sorts it: by the cell the phone came back in and the last
+     * handover before the drop. Null when they do not tell.
+     */
+    private static String moved(Case c,List<LteEvents.Event> events,Sample now) {
+        Sample was=known(c.before);
+        if(was==null||was.channel==NONE||was.pci==NONE)return null;
+        if(!was.tech.equals(now.tech))return "связь вернулась в "+now.tech+": своей сети "+was.tech+" рядом не нашлось";
+        String from=null;
+        for(LteEvents.Event e:events) { // Newest first: the attempt stands behind its end.
+            if(e.at>c.at||c.at-e.at>EARLY)continue;
+            if(e.name.equals("LTE_Handover_Attempt")&&e.detail.contains(" -> ")) { from=e.detail.substring(0,e.detail.indexOf(" -> "));break; }
+        }
+        String cell=now.channel+", "+now.pci,old=was.channel+", "+was.pci;
+        if(from!=null)return cell.equals(from)?"слишком ранний хэндовер: телефон вернулся в "+from+", откуда его перевели"
+            :cell.equals(old)?null:"хэндовер не в ту соту: связь вернулась в третьей, "+cell;
+        return cell.equals(old)?"вернулся в ту же соту: причина не в хэндовере, а в провале сигнала или помехах"
+            :"поздний хэндовер: телефон сам ушёл из "+old+" в "+cell;
     }
     /** Clocks of a day; the smaller one is later when midnight is between them. */
     private static int order(String a,String b) {
@@ -241,6 +270,8 @@ final class FaultLog {
         t.append(new java.text.SimpleDateFormat("dd.MM.yyyy ",Locale.ROOT).format(new Date(c.wallMs))).append(c.clock).append(" · SIM ").append(slot+1).append('\n');
         if(!cell.isEmpty())t.append("Сота до сбоя: ").append(cell).append('\n');
         t.append("Оценка: ").append(verdict).append('\n');
+        for(String x:c.notes)t.append("Что значит: ").append(x).append('\n');
+        if(c.moved!=null)t.append("Хэндовер: ").append(c.moved).append('\n');
         if(!c.core)t.append("Восстановление: ").append(c.back==null?"за 10 с не видно":c.back).append('\n');
         if(!c.before.isEmpty()) {
             t.append("\nУровни до сбоя: ").append(String.join(", ",n)).append('\n');

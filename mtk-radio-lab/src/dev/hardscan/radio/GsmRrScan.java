@@ -112,28 +112,7 @@ final class GsmRrScan {
 
     /** Reject causes of TS 24.008 §10.5.3.6 and Annex G. */
     static String mmCause(int c) {
-        switch (c) {
-            case 2: return "IMSI неизвестен в HLR";
-            case 3: return "недопустимая MS";
-            case 4: return "IMSI неизвестен в VLR";
-            case 5: return "IMEI не принят";
-            case 6: return "недопустимое ME";
-            case 11: return "PLMN не разрешена";
-            case 12: return "LA не разрешена";
-            case 13: return "роуминг в LA не разрешён";
-            case 15: return "нет подходящих сот в LA";
-            case 17: return "сбой сети";
-            case 22: return "перегрузка";
-            case 25: return "не авторизован для CSG";
-            case 32: return "услуга не поддерживается";
-            case 33: return "услуга не подписана";
-            case 34: return "услуга временно недоступна";
-            case 38: return "вызов не идентифицирован";
-            case 95: return "семантически неверное сообщение";
-            case 96: return "неверный обязательный элемент";
-            case 111: return "ошибка протокола";
-            default: return "причина " + c;
-        }
+        return Causes.mobility(c, false).replaceFirst("^#[0-9]+ ", "");
     }
 
     /** SI5 / SI5bis / SI5ter: neighbour cell description, 16 octets (TS 44.018 10.5.2.22 / 10.5.2.22a). */
@@ -575,54 +554,7 @@ final class GsmRrScan {
         return "причина " + c + " " + n + " (" + where + ")";
     }
 
-    static String ccCause(int c) {
-        switch (c) {
-            case 1: return "номер не существует";
-            case 3: return "нет маршрута";
-            case 6: return "канал недопустим";
-            case 8: return "запрет оператора";
-            case 16: return "нормальное завершение";
-            case 17: return "абонент занят";
-            case 18: return "абонент не отвечает";
-            case 19: return "нет ответа";
-            case 21: return "вызов отклонён";
-            case 22: return "номер изменён";
-            case 26: return "освобождение невыбранного абонента";
-            case 27: return "аппарат недоступен";
-            case 28: return "неверный формат номера";
-            case 29: return "услуга отклонена";
-            case 31: return "нормальное, без уточнения";
-            case 34: return "нет свободного канала";
-            case 38: return "сеть не работает";
-            case 41: return "временный отказ";
-            case 42: return "перегрузка";
-            case 44: return "канал недоступен";
-            case 47: return "ресурс недоступен";
-            case 49: return "QoS недоступно";
-            case 50: return "услуга не подписана";
-            case 55: return "входящие запрещены в группе";
-            case 57: return "нет права на услугу";
-            case 58: return "услуга временно недоступна";
-            case 63: return "услуга недоступна";
-            case 65: return "услуга не реализована";
-            case 68: return "ACM ≥ ACMmax";
-            case 69: return "функция не реализована";
-            case 79: return "услуга не реализована";
-            case 81: return "неверный TI";
-            case 88: return "несовместимый адресат";
-            case 95: return "неверное сообщение";
-            case 96: return "нет обязательного элемента";
-            case 97: return "неизвестный тип сообщения";
-            case 98: return "сообщение не к месту";
-            case 99: return "неизвестный элемент";
-            case 100: return "неверное содержимое элемента";
-            case 101: return "сообщение не к состоянию";
-            case 102: return "истёк таймер";
-            case 111: return "ошибка протокола";
-            case 127: return "ошибка взаимодействия";
-            default: return "код " + c;
-        }
-    }
+    static String ccCause(int c) { return Causes.call(c); }
 
     private static String location(int l) {
         switch (l) {

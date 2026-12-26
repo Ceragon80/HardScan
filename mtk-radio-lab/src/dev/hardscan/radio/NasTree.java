@@ -163,7 +163,8 @@ final class NasTree {
             case "T3412": case "T3402": case "T3423": case "T3324": case "T3346": case "T3302": case "T3319": case "T3323": case "T3442": case "T3448":
             case "Periodic RA Update Timer": case "Negotiated READY Timer": case "Request READY Timer": return GsmMm.timerText(u8(b,o));
             case "T3412 Extended": case "T3312 Extended": case "T3396": case "T3447": case "Back Off Timer": return LteNas.timer3(u8(b,o));
-            case "EMM Cause": case "GMM Cause": case "Reject Cause": return OtaScan.mobilityCause(u8(b,o));
+            case "EMM Cause": return Causes.mobility(u8(b,o),true);
+            case "GMM Cause": case "Reject Cause": return Causes.mobility(u8(b,o),false);
             case "ESM Cause": case "SM Cause": return sessionCause(u8(b,o));
             case "Equivalent PLMN List": { StringBuilder t=new StringBuilder();for(int i=0;i+3<=n;i+=3)t.append(i==0?"":", ").append(GsmMm.plmn(b,o+i));return t.toString(); }
             case "Emergency Number List": {
@@ -330,17 +331,5 @@ final class NasTree {
     }
 
     /** TS 24.301 9.9.4.4 and TS 24.008 10.5.6.6. */
-    static String sessionCause(int c) { String s=SESSION.get(c);return "#"+c+(s==null?"":" "+s); }
-    private static final Map<Integer,String> SESSION=new HashMap<>();
-    static {
-        Object[] v={8,"запрещено оператором",26,"нехватка ресурсов",27,"APN неизвестен или отсутствует",28,"тип PDN неизвестен",29,"ошибка аутентификации пользователя",
-            30,"отказ S-GW/P-GW",31,"отказ без указания причины",32,"услуга не поддерживается",33,"услуга не подключена у абонента",34,"услуга временно недоступна",
-            35,"PTI уже используется",36,"обычное отключение",37,"QoS не принят",38,"сбой сети",39,"нужна повторная активация",41,"ошибка в TFT",42,"ошибка синтаксиса TFT",
-            43,"неверный EPS bearer",44,"ошибка в фильтрах пакетов",45,"ошибка синтаксиса фильтров",46,"уже есть bearer без TFT",47,"PTI не совпал",49,"последнее PDN отключать нельзя",
-            50,"разрешён только IPv4",51,"разрешён только IPv6",52,"разрешён один адрес на bearer",53,"нет данных ESM",54,"соединения PDN нет",55,"несколько PDN на один APN не разрешены",
-            56,"коллизия с запросом сети",57,"разрешён только IPv4v6",59,"QCI не поддерживается",60,"обработка bearer не поддерживается",65,"достигнут предел числа bearer",
-            66,"APN недоступен в этой сети и RAT",81,"неверный PTI",95,"неверное сообщение",96,"неверный обязательный элемент",97,"неизвестный тип сообщения",98,"сообщение не к месту",
-            99,"неизвестный элемент",100,"ошибка условного элемента",101,"сообщение не к состоянию",111,"ошибка протокола",112,"APN несовместим с контекстом"};
-        for(int i=0;i<v.length;i+=2)SESSION.put((Integer)v[i],(String)v[i+1]);
-    }
+    static String sessionCause(int c) { return Causes.session(c); }
 }

@@ -76,13 +76,8 @@ final class ImsCall {
     private static final java.util.regex.Pattern CAUSE=java.util.regex.Pattern.compile("cause=\"?([0-9]{1,3})");
 
     static String phrase(int code,int method) {
-        switch(code) {
-            case 100: return "Trying";case 180: return "Ringing";case 181: return "Call Is Being Forwarded";case 183: return "Session Progress";case 200: return "OK · "+METHOD[method];
-            case 401: return "Unauthorized";case 403: return "Forbidden";case 404: return "Not Found";case 408: return "Request Timeout";case 480: return "Temporarily Unavailable";
-            case 486: return "Busy Here";case 487: return "Request Terminated";case 488: return "Not Acceptable Here";case 500: return "Server Internal Error";
-            case 503: return "Service Unavailable";case 504: return "Server Time-out";case 580: return "Precondition Failure";case 603: return "Decline";
-            default: return METHOD[method];
-        }
+        String s=code==200?"OK · "+METHOD[method]:Causes.sip(code);
+        return s==null?METHOD[method]:s;
     }
     private static int u16(byte[] r,int o) { return (r[o]&255)|(r[o+1]&255)<<8; }
     private static String text(byte[] r,int o,int n) {

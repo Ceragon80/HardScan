@@ -120,6 +120,12 @@ final class LteEvents {
             case "TAU Complete": e="TAU_Complete";break;
             case "TAU Reject": e="TAU_Reject";break;
             case "Service Reject": e="Service_Reject";break;
+            case "Authentication Reject": case "Authentication Failure": case "Security Mode Reject": case "Security Mode Failure":
+            case "PDN Disconnect Reject": case "Bearer Resource Allocation Reject": case "Bearer Resource Modification Reject": case "EMM Status": case "ESM Status":
+                e=name.replace(' ','_');break;
+            case "Activate Default EPS Bearer Reject": e="Default_Bearer_Reject";break;
+            case "Activate Dedicated EPS Bearer Reject": e="Dedicated_Bearer_Reject";break;
+            case "Modify EPS Bearer Reject": e="Bearer_Modification_Reject";break;
             case "PDN Connectivity Reject": e="PDN_Connectivity_Reject";break;
             case "Detach Request": e="Detach_Request";break;
             case "Activate Default EPS Bearer Request": e="Default_Bearer_Activation";break;
@@ -148,7 +154,10 @@ final class LteEvents {
             case "Channel Release": case "Ciphering Mode Command": case "GPRS Suspension Request":
             case "GPRS Attach Request": case "GPRS Attach Accept": case "GPRS Attach Reject": case "Routing Area Update Request": case "Routing Area Update Accept":
             case "Routing Area Update Reject": case "Location Updating Request": case "Location Updating Accept": case "Location Updating Reject":
-            case "CM Service Request": case "CM Service Reject": case "Paging Response":
+            case "CM Service Request": case "CM Service Reject": case "CM Service Abort": case "CM Re-establishment Request": case "Abort": case "IMSI Detach Indication":
+            case "Authentication Reject": case "Authentication Failure": case "Authentication and Ciphering Reject": case "Authentication and Ciphering Failure":
+            case "GPRS Detach Request": case "GPRS Service Reject": case "Activate Secondary PDP Context Reject": case "Modify PDP Context Reject": case "RR Status":
+            case "MM Status": case "GMM Status": case "SM Status": case "Paging Response":
             case "Activate PDP Context Request": case "Activate PDP Context Accept": case "Activate PDP Context Reject": case "Deactivate PDP Context Request":
                 add(at,slot,(name.startsWith("GPRS")?"":net)+name.replace(' ','_'),detail);break;
             default:

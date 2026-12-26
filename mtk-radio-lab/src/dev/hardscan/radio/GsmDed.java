@@ -97,10 +97,7 @@ final class GsmDed {
     /** {json fields starting with a comma, short text} or null. o = offset of the RR protocol discriminator (0x06). */
     /** RR cause, TS 44.018 10.5.2.31. */
     private static String[] release(int c) {
-        String s = c == 0 ? "normal event" : c == 1 ? "abnormal release, unspecified" : c == 2 ? "abnormal release, channel unacceptable" : c == 3 ? "abnormal release, timer expired"
-            : c == 4 ? "abnormal release, no activity on the radio path" : c == 5 ? "preemptive release" : c == 8 ? "handover impossible, timing advance out of range"
-            : c == 9 ? "channel mode unacceptable" : c == 10 ? "frequency not implemented" : c == 65 ? "call already cleared" : "cause";
-        return new String[]{",\"rrCause\":" + c, "#" + c + " " + s};
+        return new String[]{",\"rrCause\":" + c, Causes.radio(c)};
     }
 
     static String[] decode(String name, byte[] r, int d, int n, int type) { return decode(name, r, d, n, type, -1); }
@@ -109,18 +106,28 @@ final class GsmDed {
         try {
             if (type == 0x1f7 && n <= 2 && n >= 1) return channelRequest(r[d] & 255, n >= 2 ? r[d + 1] & 255 : 0);
             if (type == 0x1f7 && name.equals("Immediate Assignment")) return immediateAssignment(r, d + 1, d + n, slot);
+            if (type == 0x1f7 && name.equals("Immediate Assignment Reject")) return refused(r, d + 4, d + n);
             if (type != 0x1f4) return null;
             int o = d, end = d + n;
             switch (name) {
                 case "Ciphering Mode Command": return ciphering(r[o + 2] & 255);
                 case "Assignment Command": return assignment(r, o + 2, end, slot);
                 case "GPRS Suspension Request": return suspension(r, o + 2, end);
-                case "Channel Release": return release(r[o + 2] & 255);
+                case "Channel Release": case "Handover Failure": case "Assignment Failure": case "RR Status": return release(r[o + 2] & 255);
                 default: return null;
             }
         } catch (ArrayIndexOutOfBoundsException e) {
             return null;
         }
+    }
+
+    /** Immediate Assignment Reject, TS 44.018 9.1.20: four requests of any phones, each with the wait T3122 (T3142 for GPRS). */
+    private static String[] refused(byte[] r, int o, int end) {
+        java.util.Set<Integer> wait = new java.util.TreeSet<>();
+        for (int i = 0; i < 4 && o + 3 < end; i++, o += 4) wait.add(r[o + 3] & 255);
+        if (wait.isEmpty()) return null;
+        String s = wait.toString().replaceAll("[\\[\\]]", "");
+        return new String[]{",\"waitS\":[" + s + "]", "нет каналов · ждать " + s + " с · запрос мог быть чужим"};
     }
 
     static String[] channelRequest(int b0, int b1) {

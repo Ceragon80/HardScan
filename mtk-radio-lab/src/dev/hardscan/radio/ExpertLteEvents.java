@@ -236,11 +236,8 @@ final class ExpertLteEvents {
     private static String aged(String v,long at,long now) { return now-at<=3000?v:v+" ↺"+(now-at)/1000+"с"; }
     private static String answer(String code) {
         if(code==null)return null;
-        switch(code) {
-            case "100": return "100 Trying";case "180": return "180 Ringing";case "183": return "183 Session Progress";
-            case "200": return "200 OK";case "401": return "401 Unauthorized";case "486": return "486 Busy Here";
-            default: return code;
-        }
+        String s=code.matches("[1-6][0-9]{2}")?Causes.sip(Integer.parseInt(code)):null;
+        return s==null?code:code+" "+s;
     }
     String[] volte(int slot) { return volte[slot].clone(); }
     /** Newest first. */

@@ -178,7 +178,7 @@ final class LteNas {
                 case 0x5A: { String v = timer(r[o + 1] & 255); j.append(",\"t3412\":\"").append(v).append('"'); t.append(" · T3412 ").append(v); o += 2; break; }
                 case 0x59: { String v = timer(r[o + 1] & 255); j.append(",\"t3423\":\"").append(v).append('"'); t.append(" · T3423 ").append(v); o += 2; break; }
                 case 0x17: { String v = timer(r[o + 1] & 255); j.append(",\"t3402\":\"").append(v).append('"'); t.append(" · T3402 ").append(v); o += 2; break; }
-                case 0x53: { int c = r[o + 1] & 255; j.append(",\"emmCause\":").append(c); t.append(" · причина #").append(c); o += 2; break; }
+                case 0x53: { int c = r[o + 1] & 255; j.append(",\"emmCause\":").append(c); t.append(" · причина ").append(Causes.mobility(c, true)); o += 2; break; }
                 case 0x13: {                                        // LAI: PLMN + LAC
                     int lac = (r[o + 4] & 255) << 8 | (r[o + 5] & 255);
                     j.append(",\"lac\":").append(lac); t.append(" · LAC ").append(lac); o += 6; break;

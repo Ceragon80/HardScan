@@ -462,14 +462,19 @@ final class NrScan {
             23,"UE security capabilities mismatch",24,"security mode rejected",26,"non-5G authentication unacceptable",27,"N1 mode not allowed",28,"restricted service area",
             31,"redirection to EPC required",43,"LADN not available",62,"no network slices available",65,"maximum number of PDU sessions reached",67,"insufficient resources for slice and DNN",
             69,"insufficient resources for slice",71,"ngKSI already in use",72,"non-3GPP access to 5GCN not allowed",73,"serving network not authorized",
-            74,"temporarily not authorized for this SNPN",75,"permanently not authorized for this SNPN",76,"not authorized for this CAG",90,"payload was not forwarded",
+            74,"temporarily not authorized for this SNPN",75,"permanently not authorized for this SNPN",76,"not authorized for this CAG",36,"IAB-node operation not authorized",77,"wireline access area not allowed",78,"PLMN not allowed at the present location",79,"UAS services not allowed",80,"disaster roaming not allowed",
+            81,"selected N3IWF not compatible with the allowed NSSAI",82,"selected TNGF not compatible with the allowed NSSAI",93,"onboarding services terminated",94,"user plane positioning not authorized",90,"payload was not forwarded",
             91,"DNN not supported in the slice",92,"insufficient user-plane resources",95,"semantically incorrect message",96,"invalid mandatory information",
             97,"message type non-existent",98,"message not compatible with state",99,"information element non-existent",100,"conditional IE error",101,"message not compatible with state",111,"protocol error");
         fill(SM_CAUSES,8,"operator determined barring",26,"insufficient resources",27,"missing or unknown DNN",28,"unknown PDU session type",29,"user authentication failed",
             31,"request rejected, unspecified",32,"service option not supported",33,"service option not subscribed",35,"PTI already in use",36,"regular deactivation",38,"network failure",
             39,"reactivation requested",41,"semantic error in TFT",42,"syntactical error in TFT",43,"invalid PDU session identity",46,"out of LADN service area",
             50,"PDU session type IPv4 only allowed",51,"PDU session type IPv6 only allowed",54,"PDU session does not exist",67,"insufficient resources for slice and DNN",68,"not supported SSC mode",
-            69,"insufficient resources for slice",70,"missing or unknown DNN in a slice",111,"protocol error");
+            69,"insufficient resources for slice",70,"missing or unknown DNN in a slice",34,"service option temporarily out of order",37,"5GS QoS not accepted",44,"semantic error in packet filters",45,"syntactical error in packet filters",
+            47,"PTI mismatch",57,"PDU session type IPv4v6 only allowed",58,"PDU session type Unstructured only allowed",59,"unsupported 5QI",61,"PDU session type Ethernet only allowed",81,"invalid PTI",
+            82,"maximum integrity protected data rate too low",83,"semantic error in the QoS operation",84,"syntactical error in the QoS operation",85,"invalid mapped EPS bearer identity",86,"UAS services not allowed",
+            95,"semantically incorrect message",96,"invalid mandatory information",97,"message type non-existent",98,"message not compatible with state",99,"information element non-existent",
+            100,"conditional IE error",101,"message not compatible with state",111,"protocol error");
     }
 
     private static int u(byte[] b,int i) { return b[i]&255; }
@@ -513,6 +518,8 @@ final class NrScan {
                 m.detail=pick((u(b,3)>>4)+1,"signalling","data","mobile terminated services","emergency services");m.add("serviceType",m.detail);break;
             case 0x4d: m.event="NR_Service_Reject";break;
             case 0x58: m.event="NR_Authentication_Reject";break;
+            case 0x59: m.event="NR_Authentication_Failure";break;
+            case 0x5f: m.event="NR_Security_Mode_Reject";break;
             default:
         }
         return m;
@@ -539,6 +546,7 @@ final class NrScan {
         if(t==0xc3) { s.sessions.remove(id);m.event="NR_PDU_Session_Reject"; }
         else if(t==0xd4) s.sessions.remove(id);
         else if(t==0xd3)m.event="NR_PDU_Session_Release";
+        else if(t==0xca||t==0xcd)m.event="NR_PDU_Session_Modification_Reject";
         else if(t==0xc2) {
             Session x=accept(b);
             x.id=id;x.active=true;s.sessions.put(id,x);

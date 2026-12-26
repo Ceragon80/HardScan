@@ -23,7 +23,7 @@ public final class FaultTest {
     }
 
     public static void main(String[] args) throws Exception {
-        kinds();cards();map();
+        kinds();moves();cards();map();
         System.out.println("FaultTest OK");
     }
 
@@ -38,6 +38,23 @@ public final class FaultTest {
         byte[] r={0,0,6,0x0d,3};
         check(GsmDed.decode("Channel Release",r,2,3,0x1f4)[1].equals("#3 abnormal release, timer expired"),"RR cause");
         GsmDed.decode("Channel Release",new byte[]{6,0x0d},0,2,0x1f4); // a cut one does not throw
+    }
+
+    /** Where the phone came back tells what is wrong with the handover. */
+    private static void moves() {
+        String[][] in={ // last handover before the drop, the cell after it, what the card says
+            {null,"9","поздний хэндовер: телефон сам ушёл из 1300, 5 в 1300, 9"},{null,"5","вернулся в ту же соту"},
+            {"1300, 7 -> 1300, 5","7","слишком ранний хэндовер: телефон вернулся в 1300, 7"},{"1300, 7 -> 1300, 5","9","не в ту соту"},{"1300, 7 -> 1300, 5","5",null}};
+        for(String[] x:in) {
+            Bench b=new Bench();b.run(12);
+            if(x[0]!=null)b.event("LTE_Handover_Attempt",x[0]);
+            b.run(2);b.event("LTE_Radio_Link_Failure","RACH failure");b.step();b.event("LTE_RRC_Reestablishment_Success",null);b.pci=Integer.parseInt(x[1]);b.step();b.step();b.step();
+            b.pci=11;b.run(2); // Only the first cell counts.
+            String t=b.newest().text;has(t,"Что значит: Сота не ответила на случайный доступ");
+            if(x[2]==null)check(!t.contains("\nХэндовер: "),t);else has(t,"\nХэндовер: ",x[2]);
+        }
+        Bench b=new Bench();b.run(12);b.event("Detach_Request",null);b.event("Authentication_Failure","#21 SQN");b.step();check(b.l.get(0).isEmpty(),"usual course");
+        b.event("Detach_Request","#10 неявно отключён");b.step();has(b.newest().text,"Сеть отключила телефон · #10","Что значит: Сеть потеряла","ответ сети");
     }
 
     private static void cards() {

@@ -156,20 +156,8 @@ final class GsmMm {
 
     /** MM cause (10.5.3.6) / GMM cause (10.5.5.14). */
     private static void cause(int c, boolean gmm, StringBuilder j, StringBuilder t) {
-        String s = CAUSES.get(c);
         j.append(",\"causeCode\":").append(c);
-        t.append(t.length() == 0 ? "" : " · ").append("причина #").append(c).append(s != null ? " " + s : "");
+        t.append(t.length() == 0 ? "" : " · ").append("причина ").append(Causes.mobility(c, false));
     }
 
-    private static final java.util.Map<Integer, String> CAUSES = new java.util.HashMap<>();
-    static {
-        Object[] v = { 2, "IMSI неизвестен в HLR", 3, "абонент не разрешён", 6, "оборудование не разрешено",
-            7, "GPRS не разрешён", 8, "GPRS и не-GPRS не разрешены", 9, "MS не определена сетью", 10, "неявно отсоединён",
-            11, "сеть (PLMN) не разрешена", 12, "зона LA не разрешена", 13, "роуминг в этой LA не разрешён",
-            14, "GPRS не разрешён в этой PLMN", 15, "нет подходящих сот в LA", 16, "MSC временно недоступен",
-            17, "сбой сети", 22, "перегрузка", 32, "услуга не поддерживается", 33, "услуга не подписана",
-            34, "услуга временно недоступна", 38, "вызов не найден", 40, "нет активного PDP", 95, "неверное сообщение",
-            96, "неверный обязательный IE", 98, "сообщение не к месту", 111, "ошибка протокола" };
-        for (int i = 0; i < v.length; i += 2) CAUSES.put((Integer) v[i], (String) v[i + 1]);
-    }
 }
