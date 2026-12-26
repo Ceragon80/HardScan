@@ -875,6 +875,8 @@ final class IcdNative {
     }
 
     /** 0x701a v1: carrier 3 | … from bit 24 four s16 of each: RSRP, RSSI, SINR, RSRQ. A path that is off says −255 or 0. */
+    private final Still[][][] still = new Still[2][3][2];
+    { for (Still[][] a : still) for (Still[] c : a) for (int i = 0; i < 2; i++) c[i] = new Still(); }
     private void paths(int slot, int b, long nowMs) {
         int cc = bits(b, 0, 3);
         if (cc > 2) return;
@@ -887,6 +889,9 @@ final class IcdNative {
             for (int k = 0; k < 4; k++) x[k][r] = on ? (short) u16(b + 3 + 8 * k + 2 * r) : NONE;
         }
         if (!any) return;
+        // The receiver is off and the record repeats its last levels; of an idle SIM only the SINR stands.
+        if (!still[slot][cc][0].live(x[0], nowMs)) { radio[slot].paths[cc] = null; return; }
+        if (!still[slot][cc][1].live(x[2], nowMs)) java.util.Arrays.fill(x[2], NONE);
         radio[slot].paths[cc] = x;
         radio[slot].pathsAt[cc] = nowMs;
     }

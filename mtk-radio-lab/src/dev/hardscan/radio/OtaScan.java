@@ -174,6 +174,8 @@ final class OtaScan {
         private static final long serialVersionUID = 1L;
         int qRxLevMin = Integer.MIN_VALUE, prio = -1, threshLow = -1, pMax = Integer.MIN_VALUE;
         int rsPower = Integer.MIN_VALUE, p0Pusch = Integer.MIN_VALUE; double alpha = -1;
+        /** As in LteSib.Result; 0 in caches older than 3.26. */
+        int ulRb;
         String geran;
         /** RACH part of SIB2 (LteSib.Result.rachConfig) and when it was read; null in caches older than 2.12. */
         int[] rach;
@@ -189,7 +191,7 @@ final class OtaScan {
             c.pMax = pMax != Integer.MIN_VALUE ? pMax : old.pMax;
             CellSi p = prio >= 0 ? this : old, s = rsPower != Integer.MIN_VALUE ? this : old, a = rach != null ? this : old;
             c.prio = p.prio; c.threshLow = p.threshLow;
-            c.rsPower = s.rsPower; c.p0Pusch = s.p0Pusch; c.alpha = s.alpha;
+            c.rsPower = s.rsPower; c.p0Pusch = s.p0Pusch; c.alpha = s.alpha; c.ulRb = s.ulRb != 0 ? s.ulRb : old.ulRb;
             c.geran = geran != null ? geran : old.geran;
             c.rach = a.rach; c.rachWallMs = a.rachWallMs;
             c.config = CellParams.over(config, old.config);
@@ -304,7 +306,7 @@ final class OtaScan {
                     if (nrCheck != null && si.text[0] != null && RrcTree.shared != null) nrCheck.promise(slot, earfcn, pci, RrcTree.shared.text(type, java.util.Arrays.copyOfRange(r, d, d + n)));
                     if (si.servingPriority >= 0) { c.prio = si.servingPriority; c.threshLow = si.threshServingLowDb; }
                     if (si.geran.length() > 0) c.geran = si.geran.toString();
-                    if (si.rsPowerDbm != Integer.MIN_VALUE) { c.rsPower = si.rsPowerDbm; c.p0Pusch = si.p0PuschDbm; c.alpha = si.alpha; }
+                    if (si.rsPowerDbm != Integer.MIN_VALUE) { c.rsPower = si.rsPowerDbm; c.p0Pusch = si.p0PuschDbm; c.alpha = si.alpha; c.ulRb = si.ulRb; }
                     SibCache.put(cell, c, sib1[slot], sibs[slot]);
                 }
                 break;

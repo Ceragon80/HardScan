@@ -120,6 +120,8 @@ final class RadioState {
         int five = NrCheck.UNKNOWN;
         /** Why there is no 5G, a cause of NrCheck. */
         int noFive = NrCheck.UNKNOWN;
+        /** Blocks of the last second that needed more power than allowed, %, and what they lacked, dB; see PowerNeed. Set with link. */
+        int cut = NONE, lack = NONE;
         /** Answer of LinkCheck. */
         int link = LinkCheck.UNKNOWN;
         int slot;
@@ -556,10 +558,11 @@ final class RadioState {
     /** Path loss, estimated PUSCH power and DL modulation of an LTE SIM from data already decoded. */
     static void lteExtras(Sim m, L1CellScan cells, int slot, long nowMs) {
         OtaScan.CellSi si = m.earfcn != NONE && m.pci != NONE ? cells.ota.cellInfo(slot, m.earfcn, m.pci) : null;
-        if (si != null && si.rsPower != Integer.MIN_VALUE && m.rsrp != NONE) {
+        if (si != null && si.rsPower != Integer.MIN_VALUE && m.rsrp != NONE && m.rsrp > -140) {
             int pl = si.rsPower - m.rsrp;
             if (pl > 40 && pl < 180) m.pathLoss = pl;
         }
+        if (si != null && si.ulRb > 0 && !(m.ulBwMHz > 0)) m.ulBwMHz = si.ulRb == 1 ? m.bwMHz : si.ulRb == 6 ? 1.4 : si.ulRb / 5.0;
         int ph = cells.icd.phrDb(slot, nowMs);
         m.phr = ph;
         if (ph != NONE) {

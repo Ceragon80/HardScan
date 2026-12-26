@@ -562,9 +562,10 @@ final class EmLteScan {
         int dci=0;
         for(int k=0;k<4;k++)dci+=cce[k]=u16(304+2*k+b);
         if(dci>0) { c.cce=cce;c.cceAt=now; } else if(old!=null) { c.cce=old.cce;c.cceAt=old.cceAt; }
-        // Before the modem has read the power of the reference signal it writes RSRP with the sign changed.
+        // Before the modem has read the power of the reference signal it writes RSRP with the sign changed; an idle SIM
+        // takes 37 dBm for it whatever SIB2 says. −140 is no measurement.
         int loss=frame[412+b]&255,rsrp=s16(240+b);
-        if(loss>=40&&loss<=180&&rsrp<-20&&rsrp>=-140&&loss!=-rsrp) { c.pathLoss=loss;c.pathLossAt=now; }
+        if(loss>=40&&loss<=180&&rsrp<-20&&rsrp>-140&&loss!=-rsrp&&loss+rsrp<=30) { c.pathLoss=loss;c.pathLossAt=now; }
         else if(old!=null) { c.pathLoss=old.pathLoss;c.pathLossAt=old.pathLossAt; }
         c.bps[0]=8L*u32(260+b);c.bps[1]=8L*u32(264+b);
         int rb=u16(270+b);

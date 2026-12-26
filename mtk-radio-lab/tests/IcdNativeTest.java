@@ -233,6 +233,11 @@ public final class IcdNativeTest {
         for(int i=0;i<16;i++)rx.putShort(4+2*i,(short)(i%4>1?i<8?-255:0:new int[]{-90,-79,7,-11}[i/4]-i%4));
         feed(x,record(0x701a,1,MS,y),7000);
         check(Arrays.equals(r.paths[0][0],new int[]{-90,-91,IcdNative.NONE,IcdNative.NONE})&&r.paths[0][2][1]==6&&r.paths[0][3][2]==IcdNative.NONE,"receive paths");
+        // An idle SIM: the levels live, the SINR is a leftover. Then the receiver is off.
+        for(int i=1;i<=40;i++) { rx.putShort(4,(short)(-90-i%2));feed(x,record(0x701a,1,MS,y),7000+100*i); }
+        check(r.paths[0][0][1]==-91&&r.paths[0][2][0]==IcdNative.NONE&&r.paths[0][3][0]==-11,"a leftover SINR");
+        rx.putShort(20,(short)9);feed(x,record(0x701a,1,MS,y),11100);check(r.paths[0][2][0]==9,"measured again");
+        for(int i=1;i<=40;i++)feed(x,record(0x701a,1,MS,y),11100+100*i);check(r.paths[0]==null,"the receiver is off");
         byte[] u=new byte[40];u[0]=1;u[1]=1;u[2]=1;u[4]=3;u[9]=1;feed(x,record(0x770f,1,MS,u),7000);
         check(Arrays.equals(r.service,new int[]{1,1,0,3,0,1}),"voice and SMS");
         u[4]=9;feed(x,record(0x770f,1,MS,u),7000);check(r.service[3]==3,"no such setting");

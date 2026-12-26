@@ -26,5 +26,6 @@ final class PowerNeed {
     /** «64 % · −5 dB». */
     String text() { return limited+" %"+(limited==0?"":" · −"+lack+" dB"); }
     /** «64 % блоков, обычно 5 дБ». */
-    String words() { return limited==0?"нет":limited+" % блоков, обычно "+lack+" дБ"; }
+    String words() { return words(limited,lack); }
+    static String words(int limited,int lack) { return limited==0?"нет":limited+" % блоков, обычно "+lack+" дБ"; }
 }

@@ -341,7 +341,11 @@ final class ExpertLte {
         return c==null||pci<0||c.pci!=pci?null:c;
     }
     /** EM and DSP values come first; the native ICD record fills what they leave open. */
-    private String or(String v,String icd,long at) { return !NA.equals(v)||icd==null||at<s.displaySince?v:recent(icd,at); }
+    private String or(String v,String icd,long at) {
+        // A value with an age gives way to a present one.
+        boolean old=v.indexOf(" ↺")>=0&&icd!=null&&!NA.equals(icd)&&at<=now&&now-at<=3000;
+        return !NA.equals(v)&&!old||icd==null||at<s.displaySince?v:recent(icd,at);
+    }
     private static final String[] MODULATION={"QPSK","16QAM","64QAM","256QAM"};
     private static String modulation(int code) { return code<0||code>3?NA:MODULATION[code]; }
     private String carrierField(int i,int field,String unit) {
@@ -456,7 +460,7 @@ final class ExpertLte {
         if(c==null)return splitRx(null);
         String[] r={c.rxPower,c.rxSinr,c.rxRssi};
         String[] v=splitRx(r[i]==null?c.lastRx[i]:r[i]);
-        if(r[i]==null) for(int j=0;j<4;j++)v[j]=timed(v[j],c.rxTime[i]);
+        if(r[i]==null) for(int j=0;j<4;j++)v[j]=recent(v[j],c.rxTime[i]);
         return v;
     }
     private static String unit(String v,String unit) {
@@ -712,7 +716,9 @@ final class ExpertLte {
         EmLteScan.Cc e=em(i);
         String v=e==null||e.pathLoss==RadioState.NONE?NA:recent(e.pathLoss+" dB",e.pathLossAt);
         IcdNative.Cc c=icd(i);
-        return c==null?v:or(v,metric(c.pathLoss," dB"),c.ulAt);
+        if(c!=null)v=or(v,metric(c.pathLoss," dB"),c.ulAt);
+        // By SIB2: the power of the reference signal less RSRP.
+        return i==0&&NA.equals(v)?metric(s.pathLoss," dB"):v;
     }
 
     private void cqiRow(int[] cols) {
@@ -1221,7 +1227,7 @@ final class ExpertLte {
                 row("RLC UL: PDU / повторы / NACK",up);p.observation("rlc_ul",up,y-8*d);
             }
             if(b.ulWait!=RadioState.NONE) {
-                String up=timed(b.ulPdu+" / "+b.ulDropped,b.ulAt),wait=timed(b.ulWait+" / "+b.ulWaitMax+" мс",b.ulAt);
+                String up=timed(b.ulPdu+" / "+b.ulDropped,b.ulAt),wait=recent(b.ulWait+" / "+b.ulWaitMax+" мс",b.ulAt);
                 row("PDCP UL: PDU / сброшено",up);p.observation("pdcp_ul",up,y-8*d);
                 row("Ожидание в буфере UL: ср. / макс.",wait);p.observation("pdcp_ul_wait",wait,y-8*d);
             }
@@ -1229,7 +1235,7 @@ final class ExpertLte {
         // The same of the whole uplink, from EM, when the record of the bearer does not come.
         EmLteScan.Mac wait=events().mac(slot);
         if((b==null||b.ulWait==RadioState.NONE)&&wait!=null&&wait.wait!=RadioState.NONE&&events().shown(wait.waitAt)) {
-            String v=timed(wait.wait+" / "+wait.waitMax+" мс",wait.waitAt);
+            String v=recent(wait.wait+" / "+wait.waitMax+" мс",wait.waitAt);
             row("Ожидание в буфере UL: ср. / макс.",v);p.observation("pdcp_ul_wait",v,y-8*d);
         }
         if(wait!=null&&(wait.timed||wait.thrown>0))

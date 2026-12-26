@@ -7,6 +7,13 @@
 Версия 1.99: [источники и поля LTE RACH](docs/lte-199-rach.md).
 Версия 1.98: [RB, PMI0 и раздельный RSRQ](docs/lte-198.md).
 
+## 3.26 · Мощность на карте, проверка экранов
+
+- `DriveLog.POWER=21`, `Point.cut/lack`, `Leg.cut/lack`; `DriveStats.Power`; `DriveReport.powerRows()`; `DriveBook.power()`.
+- `Still` отличает измерение от застывшего остатка: `IcdNative.paths` (0x701a), `IcdScan.carriers`.
+- `ExpertLte.or`: свежее значение второго источника важнее старого (↺) первого. `CellSi.ulRb` — ширина UL из SIB2.
+- После изменения экранов прогонять `RowAudit` и `SourcePairs`. [docs/screen-audit-326.md](docs/screen-audit-326.md).
+
 ## 3.25 · Нехватка мощности UL, SAR, единицы MPR
 
 - `PowerNeed` в `IcdNative.Cc.need` (0x7015) и `NrNative.Cc.need` (0x9011), `NrNative.Cc.sar`; `NrDetail.mpr/ampr` — в половинах дБ, на экран через `ExpertNr.half`.

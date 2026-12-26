@@ -91,6 +91,8 @@ final class DriveReport {
         final int[] faults=new int[FaultLog.KINDS.length];
         /** Seconds by the cause of no 5G. */
         final double[] why=new double[NrCheck.CAUSES];
+        /** Of the cell itself and of the 5G cells beside it: {band, channel, code} to the power. */
+        final Map<List<String>,DriveStats.Power> power=new LinkedHashMap<>();
         final Map<String,Count> procs=new LinkedHashMap<>();
         String name() { return !cell.isEmpty()?cell:channel.isEmpty()?"не определена":channel+"/"+(pci.isEmpty()?"?":pci); }
         int broken() { int n=0;for(int f:faults)n+=f;return n; }
@@ -167,6 +169,9 @@ final class DriveReport {
         if(!Double.isNaN(q)) { c.sinr+=q*t;c.sinrTime+=t; }
         if(p.five>=0) { c.fiveTime+=t;if(p.five>=NrCheck.IDLE)c.fiveLeg+=t;if(p.five>=NrCheck.PART)c.fiveWorks+=t;if(p.five==NrCheck.ICON)c.fiveIcon+=t; }
         speaks[p.slot]|=DriveLog.speaks(p);
+        if(p.cut>=0)c.power.computeIfAbsent(Collections.emptyList(),k->new DriveStats.Power(p.tech)).add(p.cut,p.lack,l,t);
+        DriveLog.Leg up=DriveLog.five(p);
+        if(up!=null&&up.cut>=0)c.power.computeIfAbsent(Arrays.asList(up.band,up.channel==NONE?"":""+up.channel,up.pci==NONE?"":""+up.pci),k->new DriveStats.Power("NR")).add(up.cut,up.lack,up.level,t);
         if(p.why>=0&&p.why<NrCheck.CAUSES&&DriveLog.nsa(p)<DriveLog.JOINED)c.why[p.why]+=t;
         if(!Double.isNaN(d)) { c.dl+=d*t;c.dlTime+=t;c.dlMost=Double.isNaN(c.dlMost)?d:Math.max(c.dlMost,d); }
         if(!Double.isNaN(u))c.ulMost=Double.isNaN(c.ulMost)?u:Math.max(c.ulMost,u);
@@ -239,6 +244,11 @@ final class DriveReport {
             t.append("\nПочему нет 5G · соты\n").append(String.format(Locale.ROOT,"%-4s %-13s %7s  %s%n","SIM","Сота LTE","Время","Чаще всего"));
             for(Object[] b:why.subList(1,why.size()))t.append(String.format(Locale.ROOT,"%-4s %-13s %7s  %s%n",b[0],cut(b[1]+"",13),span((Long)b[6]),b[11]+share(b)));
         }
+        List<Object[]> weak=shortRows();
+        if(!weak.isEmpty()) {
+            t.append("\nНехватка мощности телефона · соты\n").append(String.format(Locale.ROOT,"%-4s %-7s %-13s %7s %8s %6s %7s%n","SIM","Сеть","Сота","Передача","Предел%","Нет дБ","Приём"));
+            for(Object[] b:weak)t.append(String.format(Locale.ROOT,"%-4s %-7s %-13s %8s %7s %6s %7s%n",b[0],b[1],cut(b[2]+"",13),span((Long)b[7]),Math.round((Double)b[8]),b[10],dash(b[11])));
+        }
         for(int s=0;s<2;s++) {
             boolean head=false;
             for(Cell c:cells)if(c.slot==s) {
@@ -290,6 +300,21 @@ final class DriveReport {
         }
         return l;
     }
+    /** A row for each cell the phone sent to for five seconds or more, the longest at the limit of the power first. */
+    List<Object[]> powerRows() {
+        List<Object[]> l=new ArrayList<>();
+        for(Cell c:cells)for(Map.Entry<List<String>,DriveStats.Power> e:c.power.entrySet()) {
+            DriveStats.Power w=e.getValue();List<String> k=e.getKey();boolean own=k.isEmpty();
+            if(w.time<5)continue;
+            l.add(new Object[]{c.slot+1,DriveStats.net(w.tech)+(own?"":" NSA"),c.name(),c.site,own?c.band:k.get(0),value(own?c.channel:k.get(1)),value(own?c.pci:k.get(2)),Math.round(w.time),round(w.part(),1),round(w.blocks/w.time,1),
+                w.lack.empty()?"":(Object)Math.round(w.lack.part(.5)),w.level.empty()?"":(Object)Math.round(w.level.mean())});
+        }
+        l.sort((a,b)->!a[0].equals(b[0])?(Integer)a[0]-(Integer)b[0]:Double.compare((Double)b[8]*(Long)b[7],(Double)a[8]*(Long)a[7]));
+        l.add(0,new Object[]{"SIM","Стандарт","Сота","Площадка","Диапазон","Канал","PCI","Время с передачей, с","На пределе мощности, % времени","Блоков без нужной мощности, %","Обычно не хватало, дБ","Уровень приёма при нехватке, дБм"});
+        return l;
+    }
+    /** Without the cells where the phone was never at the limit. */
+    List<Object[]> shortRows() { List<Object[]> l=powerRows();l.remove(0);l.removeIf(r->(Double)r[8]==0);return l; }
     private List<Object[]> procRows() {
         List<Object[]> l=new ArrayList<>();
         l.add(new Object[]{"SIM","Стандарт","Сота","Площадка","Уровень","Процедура","Всего","Успешных","Отказов","Без ответа","Успешных, %","Среднее время, мс","Макс. время, мс","Последняя причина"});
@@ -321,6 +346,7 @@ final class DriveReport {
         if(bands.size()>1) { sheets.add(bands);named.add("Диапазоны"); }
         if(added.size()>1) { sheets.add(added);named.add("Вторая несущая и 5G"); }
         List<Object[]> why=whyRows();if(why.size()>1) { sheets.add(why);named.add("Почему нет 5G"); }
+        List<Object[]> power=powerRows();if(power.size()>1) { sheets.add(power);named.add("Мощность телефона"); }
         String[] names=named.toArray(new String[0]);
         String x="<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n",main="http://schemas.openxmlformats.org/spreadsheetml/2006/main",rel="http://schemas.openxmlformats.org/officeDocument/2006/relationships",
             pack="http://schemas.openxmlformats.org/package/2006/",type="application/vnd.openxmlformats-officedocument.spreadsheetml.";
@@ -334,7 +360,7 @@ final class DriveReport {
             entry(z,"[Content_Types].xml",x+"<Types xmlns=\""+pack+"content-types\"><Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/><Default Extension=\"xml\" ContentType=\"application/xml\"/><Override PartName=\"/xl/workbook.xml\" ContentType=\""+type+"sheet.main+xml\"/><Override PartName=\"/xl/styles.xml\" ContentType=\""+type+"styles+xml\"/>"+types+"</Types>");
             entry(z,"_rels/.rels",x+"<Relationships xmlns=\""+pack+"relationships\"><Relationship Id=\"rId1\" Type=\""+rel+"/officeDocument\" Target=\"xl/workbook.xml\"/></Relationships>");
             entry(z,"xl/workbook.xml",x+"<workbook xmlns=\""+main+"\" xmlns:r=\""+rel+"\"><sheets>"+list+"</sheets></workbook>");
-            entry(z,"xl/_rels/workbook.xml.rels",x+"<Relationships xmlns=\""+pack+"relationships\">"+rels+"<Relationship Id=\"rId9\" Type=\""+rel+"/styles\" Target=\"styles.xml\"/></Relationships>");
+            entry(z,"xl/_rels/workbook.xml.rels",x+"<Relationships xmlns=\""+pack+"relationships\">"+rels+"<Relationship Id=\"rId99\" Type=\""+rel+"/styles\" Target=\"styles.xml\"/></Relationships>");
             // 0 plain, 1 heading, 2 a row with failures.
             entry(z,"xl/styles.xml",x+"<styleSheet xmlns=\""+main+"\"><fonts count=\"2\"><font><sz val=\"11\"/><name val=\"Calibri\"/></font><font><b/><sz val=\"11\"/><name val=\"Calibri\"/></font></fonts>"
                 +"<fills count=\"4\"><fill><patternFill patternType=\"none\"/></fill><fill><patternFill patternType=\"gray125\"/></fill><fill><patternFill patternType=\"solid\"><fgColor rgb=\"FFD9E2EC\"/></patternFill></fill><fill><patternFill patternType=\"solid\"><fgColor rgb=\"FFFBE0E0\"/></patternFill></fill></fills>"

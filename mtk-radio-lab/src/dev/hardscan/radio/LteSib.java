@@ -19,6 +19,8 @@ final class LteSib {
         int servingPriority = -1, threshServingLowDb = -1, sNonIntraSearchDb = -1;
         /** SIB2 uplink power control: referenceSignalPower, p0-NominalPUSCH (dBm), alpha; MIN_VALUE when absent. */
         int rsPowerDbm = Integer.MIN_VALUE, p0PuschDbm = Integer.MIN_VALUE; double alpha = -1;
+        /** SIB2 ul-Bandwidth: 0 not read, 1 absent, which means the width of the downlink, otherwise resource blocks. */
+        int ulRb;
         final StringBuilder geran = new StringBuilder();
         int[] rachConfig;
     }
@@ -122,6 +124,7 @@ final class LteSib {
         boolean ulFreq = b.flag(), ulBw = b.flag();
         int ulEarfcn = ulFreq ? b.read(16) : -1;
         int ulRb = ulBw ? BW_RB[b.read(3)] : -1;
+        out.ulRb = ulBw ? ulRb : 1;
         int ase = b.read(5) + 1;
         if (mbsfn) {
             int k = b.read(3) + 1;

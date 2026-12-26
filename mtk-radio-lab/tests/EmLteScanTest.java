@@ -250,6 +250,11 @@ public final class EmLteScanTest {
         }
         StringWriter out=new StringWriter();c.em.flush(out,"t");
         check(out.toString().contains("\"twoCodewordPct\":99")&&out.toString().contains("\"cce\":[55,587,362,554]")&&out.toString().contains("\"pathLossDb\":131"),"journal "+out);
+        // An idle SIM: 37 dBm in place of the power of SIB2. A floor of -140 is no level.
+        for(int[] v:new int[][]{{-95,132},{-140,152}}) {
+            c=new L1CellScan();cc(c,1,3048,432,1000);b=aggregated(true).putShort(240,(short)v[0]).put(412,(byte)v[1]);send(c,b,1010);
+            check(RadioState.update(c,null,1,1020).sims[1].emPhy.cc[0].pathLoss==RadioState.NONE,"not a loss "+v[1]);
+        }
         // Reference power not read yet: RSRP with the sign changed is not a loss.
         c=new L1CellScan();
         cc(c,1,3048,432,1000);

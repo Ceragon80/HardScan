@@ -286,11 +286,18 @@ final class LinkCheck {
             View v=s.link[slot]=of(s,slot),five=s.linkFive[slot]=five(s,slot);
             if(m==null)continue;
             m.link=m.nr()?five.code:v.code;
+            PowerNeed w=power(s,slot,m.nr());m.cut=w==null?NONE:w.limited;m.lack=w==null?NONE:w.lack;
             if(second&&!m.empty())count(s,slot,m,v,five);
             List<Band> l=new ArrayList<>();for(Band b:bands[slot].values())l.add(b.copy());
             l.sort((a,b)->Long.compare(b.seconds+b.added,a.seconds+a.added));
             s.bands[slot]=l;
         }
+    }
+    /** Of the main 4G carrier or of 5G; null when nothing was sent lately. */
+    static PowerNeed power(RadioState.Snap s,int slot,boolean five) {
+        RadioState.Sim m=s.sims[slot];NrNative.View n=s.nrNative[slot];
+        PowerNeed w=five?n==null||!n.active?null:n.primary().need:m==null||!m.lte()||m.icd==null||m.icd[0]==null?null:m.icd[0].need;
+        return w!=null&&w.fresh(s.nowMs)?w:null;
     }
     private static void count(RadioState.Snap s,int slot,RadioState.Sim m,View v,View five) {
         DriveLog.Point p=DriveLog.of(m,slot,0,0,0);

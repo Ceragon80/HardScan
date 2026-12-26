@@ -393,6 +393,7 @@ final class MapDraw {
             String five=DriveLog.nsaText(now);
             if(five!=null)l.add((DriveLog.nsa(now)==DriveLog.FAKE?"":"+ ")+five);
             if(DriveLog.whyText(now)!=null&&(metric==DriveLog.WHY||DriveLog.speaks(now)&&now.why!=NrCheck.REST))l.add(DriveLog.whyText(now));
+            if(DriveLog.powerText(now)!=null&&(metric==DriveLog.POWER||DriveLog.value(now,DriveLog.POWER)>=DriveLog.AT_LIMIT))l.add(DriveLog.powerText(now));
             if(DriveLog.five(now)!=null)l.add("+ 5G NSA · "+DriveLog.text(DriveLog.five(now)));
         }
         if(serving!=null) {

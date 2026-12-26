@@ -1720,6 +1720,11 @@ final class IcdScan {
             boolean noSinr = true;
             for (int v : cc.sinr4) noSinr &= v == -20 || v == -255;
             if (noSinr) java.util.Arrays.fill(cc.sinr4, -255);        // the same for SINR, next to a carrier SINR of 4 dB
+            if (cc.sinr4[2] == -20 && cc.sinr4[3] == -20) cc.sinr4[2] = cc.sinr4[3] = -255; // the second pair is off
+            if (k < 8) {
+                if (!still[slot][k][0].live(cc.rsrp4, nowMs)) for (int[] v : new int[][]{cc.rsrp4, cc.rssi4, cc.sinr4}) java.util.Arrays.fill(v, -255);
+                if (!still[slot][k][1].live(cc.sinr4, nowMs)) java.util.Arrays.fill(cc.sinr4, -255);
+            }
             cc.measured = cc.rsrp > -140 && cc.rsrp < 0;
             if (k < 8 && goodCc[slot][k] != null && (goodCc[slot][k].earfcn != cc.earfcn || goodCc[slot][k].pci != cc.pci))
                 goodCc[slot][k] = null;
@@ -1855,6 +1860,8 @@ final class IcdScan {
 
     /** Compact NSG-style lines for one SIM; false when the SIM has nothing fresh. */
     /** Serving LTE cell of the SIM for the graphic screen (same freshness rules as overview). */
+    private final Still[][][] still = new Still[2][8][2];
+    { for (Still[][] a : still) for (Still[] c : a) for (int i = 0; i < 2; i++) c[i] = new Still(); }
     private static String rxValues(Cc c, int[] samples) {
         StringBuilder values = new StringBuilder();
         boolean any = false;

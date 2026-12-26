@@ -55,6 +55,8 @@ final class DriveStats {
         final double[] five=new double[NrCheck.CODES];
         /** Seconds by the cause of no 5G; whether there was anything of 5G. */
         final double[] why=new double[NrCheck.CAUSES];boolean speaks;
+        /** Of 4G and of 5G. */
+        final Power[] power={new Power("LTE"),new Power("NR")};
         /** Seconds by the answer of LinkCheck; the measures of each band. */
         final double[] link=new double[LinkCheck.CODES];
         final LinkedHashMap<String,Band> byBand=new LinkedHashMap<>();
@@ -88,6 +90,21 @@ final class DriveStats {
         }
         /** The answer that spoiled the most of the time; "" when it was under a twentieth. */
         String trouble() { double all=0;int k=-1;for(int i=0;i<link.length;i++) { all+=link[i];if(i>=LinkCheck.LEVEL&&link[i]>0&&(k<0||link[i]>link[k]))k=i; }return k<0||link[k]<.05*all?"":LinkCheck.SHORT[k]+f(" %.0f %%",100*link[k]/all); }
+    }
+    /** Had the phone enough power to be heard; only the time with a transmission counts. */
+    static final class Power {
+        final String tech;double time,limit,blocks;final double[] steps=new double[5];final Series lack=new Series(),level=new Series();
+        Power(String tech) { this.tech=tech; }
+        void add(int cut,int lack,double level,double t) {
+            if(cut<0||!(t>0))return;
+            time+=t;blocks+=cut*t;steps[DriveLog.step(cut,DriveLog.POWER)]+=t;
+            if(cut>=DriveLog.AT_LIMIT) { limit+=t;this.lack.add(lack,t);this.level.add(level,t); }
+        }
+        /** Time at the limit, %. */
+        double part() { return time==0?0:100*limit/time; }
+        /** Where it lacks power the cell itself is heard well: the way up is the weak one. */
+        boolean heard() { return !level.empty()&&level.mean()>=FaultLog.weak(tech)+10; }
+        String text() { return f("%.0f %% времени передачи, обычно не хватало %.0f дБ",part(),lack.part(.5)); }
     }
     static final class Added {
         final Band m;final int channel,pci;final LinkedHashMap<String,Double> main=new LinkedHashMap<>();
@@ -192,6 +209,8 @@ final class DriveStats {
             if(p.five>=0&&p.five<NrCheck.CODES)s.five[p.five]+=t;
             if(p.why>=0&&p.why<NrCheck.CAUSES&&DriveLog.nsa(p)<DriveLog.JOINED)s.why[p.why]+=t;
             s.speaks|=DriveLog.speaks(p);
+            DriveLog.Leg up=DriveLog.five(p);
+            s.power[p.tech.equals("LTE")?0:1].add(p.cut,p.lack,p.v[DriveLog.LEVEL],t);if(up!=null)s.power[1].add(up.cut,up.lack,up.level,t);
             if(p.link>=0&&p.link<LinkCheck.CODES)s.link[p.link]+=t;
             if(!p.band.isEmpty()) {
                 Band b=s.byBand.computeIfAbsent(p.tech+p.band,k->new Band(p.tech,p.band));
@@ -380,6 +399,8 @@ final class DriveStats {
             if(five!=null)note(NrCheck.weight(s.five),n+five);
             String why=s.speaks?NrCheck.causes(s.why):null;
             if(why!=null)note(s.why[NrCheck.NOT_GIVEN]>=.2*NrCheck.connected(s.why)?2:1,n+why);
+            for(Power w:s.power)if(w.time>=20&&w.part()>=5)
+                note(w.part()>=20?2:1,n+net(w.tech)+", телефон на пределе мощности "+w.text()+"."+(w.heard()?f(" Приём при этом хороший (%.0f дБм): слабое место — передача от телефона к соте.",w.level.mean()):""));
             if(s.dl.time>=20)note(1,n+f("скорость DL при передаче: средняя %.1f, в 90 %% времени не ниже %.1f, наибольшая %.1f Мбит/с.",s.dl.mean(),s.dl.part(.1),s.dl.most()));
         }
         for(int i=0;i<Math.min(3,odd.size());i++)note(2,"SIM "+(odd.get(i).slot+1)+", сектор "+odd.get(i).sector+": "+odd.get(i).text+".");
