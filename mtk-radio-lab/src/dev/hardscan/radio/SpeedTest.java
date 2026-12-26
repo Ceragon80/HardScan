@@ -10,7 +10,7 @@ import java.util.regex.*;
 
 /**
  * One run of the speed test, in its own threads: nothing here waits for the capture or holds it. Limited by time, not by
- * the size of a file. Down: a file over HTTPS, else iperf3; up: iperf3. Rates leave out the start of TCP.
+ * the size of a file. Both ways over HTTPS with Yandex, else other files and iperf3. Rates leave out the start of TCP.
  */
 final class SpeedTest implements Runnable {
     /** Sockets of the mobile network, also while Wi-Fi is on. */
@@ -25,7 +25,7 @@ final class SpeedTest implements Runnable {
 
     static final class Result {
         long timeMs;
-        String downServer,upServer,error;
+        String downServer,upServer,error,note;
         /** Mbit/s and ms, NaN when not measured. */
         double down=Double.NaN,up=Double.NaN,downPeak=Double.NaN,upPeak=Double.NaN,ping=Double.NaN,jitter=Double.NaN,downPing=Double.NaN,upPing=Double.NaN;
         long bytes;
@@ -49,6 +49,8 @@ final class SpeedTest implements Runnable {
     /** Servers of a test: the internet is not asked. */
     private final boolean isolated;
     private final String[] files;
+    /** Where Yandex names its servers; null: without them. */
+    private final String config;
     private final List<SpeedServers.Server> servers;
     private final Runnable changed;
     private final AtomicLong moved=new AtomicLong(),total=new AtomicLong();
@@ -56,13 +58,13 @@ final class SpeedTest implements Runnable {
     private final Set<Closeable> open=ConcurrentHashMap.newKeySet();
     private final ExecutorService pool=Executors.newCachedThreadPool(r->{ Thread t=new Thread(r,"speed");t.setDaemon(true);return t; });
     /** host and port that answer a connection at once: the time of one round trip. */
-    private String echoHost;private int echoPort;private InetAddress echo;
+    private int echoPort;private InetAddress echo;
     /** The order of the last search, nearest first: used for an hour. */
-    private static List<SpeedServers.Server> near;private static long nearAt;private static final Map<String,Integer> echoPorts=new ConcurrentHashMap<>();
+    private static List<SpeedServers.Server> near;private static long nearAt;
 
-    SpeedTest(Net net,SpeedServers.Server chosen,int seconds,int ways,Runnable changed) { this(net,chosen,seconds,ways,changed,SpeedServers.FILES,SpeedServers.IPERF); }
-    SpeedTest(Net net,SpeedServers.Server chosen,int seconds,int ways,Runnable changed,String[] files,List<SpeedServers.Server> servers) {
-        isolated=servers!=SpeedServers.IPERF;this.net=net;this.chosen=chosen;this.seconds=seconds;this.ways=ways;this.changed=changed;this.files=files;this.servers=servers;result.timeMs=System.currentTimeMillis();
+    SpeedTest(Net net,SpeedServers.Server chosen,int seconds,int ways,Runnable changed) { this(net,chosen,seconds,ways,changed,SpeedServers.FILES,SpeedServers.IPERF,SpeedServers.YANDEX); }
+    SpeedTest(Net net,SpeedServers.Server chosen,int seconds,int ways,Runnable changed,String[] files,List<SpeedServers.Server> servers,String config) {
+        this.config=config;isolated=servers!=SpeedServers.IPERF;this.net=net;this.chosen=chosen;this.seconds=seconds;this.ways=ways;this.changed=changed;this.files=files;this.servers=servers;result.timeMs=System.currentTimeMillis();
     }
 
     void start() { pool.execute(this); }
@@ -77,21 +79,55 @@ final class SpeedTest implements Runnable {
     @Override public void run() {
         String downWhy=null,upWhy=null;
         try {
-            List<SpeedServers.Server> order=chosen!=null?Collections.singletonList(chosen):ways==ONLY_DOWN&&files.length>0?new ArrayList<>():nearest();
-            target(order);
+            if(chosen==null)yandex();
+            target();
             if(!stop) { phase(PING);ping(); }
-            if(!stop&&ways!=ONLY_UP)downWhy=down(order);
-            if(!stop&&ways!=ONLY_DOWN) {
-                if(chosen==null&&order.isEmpty())order=nearest();
-                upWhy=iperf(order,false);
-            }
+            if(!stop&&ways!=ONLY_UP)downWhy=down();
+            if(!stop&&ways!=ONLY_DOWN)upWhy=up();
         } catch(RuntimeException e) { downWhy="ошибка: "+e; }
         result.stopped=stop;result.bytes=total.get();
         String why=downWhy==null?upWhy:upWhy==null||upWhy.equals(downWhy)?downWhy:downWhy+", "+upWhy;
         if(!stop&&why!=null&&!result.any()&&!isolated)why=probe();
         result.error=stop&&!result.any()?"остановлено":stop?null:why;
+        if(chosen!=null&&result.any()&&(result.downServer!=null&&!chosen.name.equals(result.downServer)||result.upServer!=null&&!chosen.name.equals(result.upServer)))
+            result.note=chosen.name+" не отвечает, взят "+(result.downServer!=null&&!chosen.name.equals(result.downServer)?result.downServer:result.upServer);
         phase(DONE);
         pool.shutdown();
+    }
+
+    // Yandex: its page names the nearest servers for this phone. No key; the format is not documented (docs/speed-329.md).
+
+    private static final Pattern PROBE=Pattern.compile("\"(url|fallbackUrl)\":\"(https?://[^\"]+)\"");
+    private final List<String> yandexDown=new ArrayList<>(),yandexUp=new ArrayList<>();
+    private boolean asked;
+    /** Addresses for the download and for the upload: the direct ones first, then the common ones. */
+    static void probes(String json,List<String> down,List<String> up) {
+        for(String kind:new String[]{"url","fallbackUrl"}) {
+            Matcher m=PROBE.matcher(json.replace("\\u0026","&").replace("\\/","/"));
+            while(m.find()) {
+                String u=m.group(2);
+                if(!m.group(1).equals(kind)||u.contains("timeout="))continue;
+                List<String> l=u.contains("/probes/50mb")?down:u.contains("/upload?")?up:null;
+                // One address for a host is enough: the others differ by their number only.
+                if(l!=null) { boolean known=false;for(String x:l)known|=host(x).equals(host(u));if(!known)l.add(u); }
+            }
+        }
+    }
+    private void yandex() {
+        if(asked||config==null||stop)return;
+        asked=true;
+        for(int i=0;i<2&&!stop&&yandexDown.isEmpty();i++) {
+            HttpURLConnection c=null;Closeable off=null;
+            try {
+                c=net.open(new URL(config));final HttpURLConnection it=c;off=it::disconnect;open.add(off);
+                c.setConnectTimeout(4000);c.setReadTimeout(5000);c.setUseCaches(false);
+                if(c.getResponseCode()!=200)return;
+                ByteArrayOutputStream b=new ByteArrayOutputStream();byte[] x=new byte[8192];InputStream in=c.getInputStream();
+                for(int n;b.size()<1<<20&&(n=in.read(x))>0;)b.write(x,0,n);
+                probes(new String(b.toByteArray(),StandardCharsets.UTF_8),yandexDown,yandexUp);
+            } catch(IOException|RuntimeException e) { failed(e); }
+            finally { if(off!=null)open.remove(off);if(c!=null)c.disconnect(); }
+        }
     }
 
     /** What the first refusal of each kind was: in words, without addresses. */
@@ -139,7 +175,7 @@ final class SpeedTest implements Runnable {
                 try {
                     if(stop)return;
                     InetAddress a=net.find(s.host);
-                    for(int port:new int[]{8080,443}) { double t=connect(a,port,900);if(!Double.isNaN(t)) { time.put(s,t);echoPorts.put(s.host,port);break; } }
+                    for(int port:new int[]{8080,443}) { double t=connect(a,port,900);if(!Double.isNaN(t)) { time.put(s,t);break; } }
                 } finally { few.release(); }
             } catch(IOException|InterruptedException|RuntimeException e) { /* the last places */ }
             finally { left.countDown(); }
@@ -151,16 +187,14 @@ final class SpeedTest implements Runnable {
         if(!got.isEmpty()&&servers==SpeedServers.IPERF)synchronized(SpeedTest.class) { near=new ArrayList<>(order);nearAt=System.nanoTime(); }
         return order;
     }
-    private void target(List<SpeedServers.Server> order) {
+    private void target() {
         List<String[]> l=new ArrayList<>();
-        if(!order.isEmpty()) {
-            String h=order.get(0).host;Integer known=echoPorts.get(h);
-            for(int port:known!=null?new int[]{known}:new int[]{8080,443})l.add(new String[]{h,""+port});
-        }
-        for(String f:files)try { URL u=new URL(f);l.add(new String[]{u.getHost(),""+(u.getPort()>0?u.getPort():u.getDefaultPort())}); } catch(MalformedURLException e) { /* never */ }
+        if(chosen!=null)for(String port:new String[]{"8080","443"})l.add(new String[]{chosen.host,port});
+        List<String> web=new ArrayList<>(yandexDown);web.addAll(Arrays.asList(files));
+        for(String f:web)try { URL u=new URL(f);l.add(new String[]{u.getHost(),""+(u.getPort()>0?u.getPort():u.getDefaultPort())}); } catch(MalformedURLException e) { /* never */ }
         for(String[] x:l) {
             if(stop)return;
-            try { InetAddress a=net.find(x[0]);int port=Integer.parseInt(x[1]);if(!Double.isNaN(connect(a,port,1500))) { echo=a;echoHost=x[0];echoPort=port;return; } }
+            try { InetAddress a=net.find(x[0]);int port=Integer.parseInt(x[1]);if(!Double.isNaN(connect(a,port,1500))) { echo=a;echoPort=port;return; } }
             catch(IOException e) { /* the next one */ }
         }
     }
@@ -202,10 +236,12 @@ final class SpeedTest implements Runnable {
             if(marks.size()>5)peak=Math.max(peak,live);
             changed.run();
         }
+        if(!stop&&System.nanoTime()-dead>3e9)causes.add("передача данных замерла");
         over[0]=true;
         if(down)result.downPing=median(new ArrayList<>(loaded));else result.upPing=median(new ArrayList<>(loaded));
         double r=steady(marks);
-        return Double.isNaN(r)?null:new double[]{r,Math.max(peak,r)};
+        // Only the queue of the phone was filled and nothing went on: no measurement.
+        return Double.isNaN(r)||r<.005&&!stop?null:new double[]{r,Math.max(peak,r)};
     }
     /** Mean rate without the first 30 % of the time, not more than 2 s. */
     static double steady(List<long[]> marks) {
@@ -221,27 +257,69 @@ final class SpeedTest implements Runnable {
 
     // Down.
 
-    private String down(List<SpeedServers.Server> order) {
-        if(chosen==null)for(String f:files) {
+    /** The chosen server first; a silent one is no reason to end without a result. */
+    private String down() {
+        if(chosen!=null&&iperf(Collections.singletonList(chosen),true)==null)return null;
+        yandex();
+        List<String> web=new ArrayList<>(yandexDown);web.addAll(Arrays.asList(files));
+        for(String f:web) {
             if(stop)return null;
-            double[] r=file(f);
-            if(r!=null) { keep(true,host(f),r);return null; }
+            double[] r=file(f,true);
+            if(r!=null) { keep(true,name(f),r);return null; }
         }
-        if(chosen==null&&order.isEmpty())order.addAll(nearest());
-        return iperf(order,true);
+        return stop?null:iperf(nearest(),true);
     }
+    private String up() {
+        if(chosen!=null&&iperf(Collections.singletonList(chosen),false)==null)return null;
+        yandex();
+        for(String f:yandexUp) {
+            if(stop)return null;
+            double[] r=file(f,false);
+            if(r!=null) { keep(false,name(f),r);return null; }
+        }
+        return stop?null:iperf(nearest(),false);
+    }
+    private String name(String f) { return yandexDown.contains(f)||yandexUp.contains(f)?"Яндекс":host(f); }
     private static String host(String f) { try { return new URL(f).getHost(); } catch(MalformedURLException e) { return f; } }
 
-    private double[] file(String address) {
-        moved.set(0);serverName=host(address);phase(DOWN);
+    /** One request of the upload; long enough not to end often, the time ends it. */
+    private static final int POST=32<<20;
+    private void post(HttpURLConnection c,byte[] b,boolean[] over) throws IOException {
+        if(c instanceof javax.net.ssl.HttpsURLConnection) { javax.net.ssl.HttpsURLConnection h=(javax.net.ssl.HttpsURLConnection)c;h.setSSLSocketFactory(new Short(h.getSSLSocketFactory())); }
+        c.setDoOutput(true);c.setRequestMethod("POST");c.setRequestProperty("Content-Type","application/octet-stream");c.setFixedLengthStreamingMode(POST);
+        new Random().nextBytes(b);
+        OutputStream out=c.getOutputStream();int part=16384;
+        for(int sent=0;sent<POST;sent+=part) { if(over[0]||stop)return;out.write(b,0,part);count(part); }
+        out.flush();
+        if(c.getResponseCode()!=200)throw new IOException("refused");
+    }
+    /** What waits in the phone is not sent yet: a short queue keeps the count honest. */
+    private static final class Short extends javax.net.ssl.SSLSocketFactory {
+        private final javax.net.ssl.SSLSocketFactory to;
+        Short(javax.net.ssl.SSLSocketFactory to) { this.to=to; }
+        private static Socket cut(Socket s) throws IOException { s.setSendBufferSize(1<<18);return s; }
+        @Override public String[] getDefaultCipherSuites() { return to.getDefaultCipherSuites(); }
+        @Override public String[] getSupportedCipherSuites() { return to.getSupportedCipherSuites(); }
+        @Override public Socket createSocket() throws IOException { return cut(to.createSocket()); }
+        @Override public Socket createSocket(Socket s,String host,int port,boolean close) throws IOException { return to.createSocket(cut(s),host,port,close); }
+        @Override public Socket createSocket(String host,int port) throws IOException { return cut(to.createSocket(host,port)); }
+        @Override public Socket createSocket(String host,int port,InetAddress me,int mine) throws IOException { return cut(to.createSocket(host,port,me,mine)); }
+        @Override public Socket createSocket(InetAddress host,int port) throws IOException { return cut(to.createSocket(host,port)); }
+        @Override public Socket createSocket(InetAddress host,int port,InetAddress me,int mine) throws IOException { return cut(to.createSocket(host,port,me,mine)); }
+    }
+
+    private double[] file(String address,boolean down) {
+        moved.set(0);serverName=name(address);phase(down?DOWN:UP);
+        String to=down?address:address.replaceAll("([?&]size=)\\d+","$1"+POST);
         boolean[] over={false};AtomicInteger working=new AtomicInteger(STREAMS);
         for(int i=0;i<STREAMS;i++)pool.execute(()->{
             byte[] b=new byte[65536];
             try { for(int turn=0;turn<200&&!over[0]&&!stop;turn++) {
                 HttpURLConnection c=null;Closeable off=null;
                 try {
-                    c=net.open(new URL(address));final HttpURLConnection it=c;off=it::disconnect;open.add(off);
+                    c=net.open(new URL(to));final HttpURLConnection it=c;off=it::disconnect;open.add(off);
                     c.setConnectTimeout(4000);c.setReadTimeout(5000);c.setUseCaches(false);c.setRequestProperty("Accept-Encoding","identity");
+                    if(!down) { post(c,b,over);continue; }
                     // A page of an operator or of a portal instead of the file is no measurement.
                     if(c.getResponseCode()!=200||c.getContentLengthLong()<5000000) { causes.add("вместо файла пришла страница");return; }
                     InputStream in=c.getInputStream();
@@ -250,7 +328,7 @@ final class SpeedTest implements Runnable {
                 finally { if(off!=null)open.remove(off);if(c!=null)c.disconnect(); }
             } } finally { working.decrementAndGet(); }
         });
-        double[] r=watch(true,working);
+        double[] r=watch(down,working);
         over[0]=true;
         return r;
     }

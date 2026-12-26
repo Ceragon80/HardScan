@@ -270,7 +270,7 @@ final class SpeedPanel {
         }
         host.tiles(box,t,high,gap);
     }
-    private String serverText() { SpeedServers.Server s=SpeedServers.find(prefs.getString(SERVER,""));return s==null?"Авто: файл Selectel ▼, ближайший iperf3 ▲":s.name; }
+    private String serverText() { SpeedServers.Server s=SpeedServers.find(prefs.getString(SERVER,""));return s==null?"Авто: Яндекс, запасные Selectel и iperf3":s.name; }
     private void pick(TextView tile) {
         List<SpeedServers.Server> l=new ArrayList<>(SpeedServers.IPERF);
         String[] names=new String[l.size()+1];names[0]="Авто (рекомендуется)";for(int i=0;i<l.size();i++)names[i+1]=l.get(i).name;

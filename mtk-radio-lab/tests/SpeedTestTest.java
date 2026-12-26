@@ -29,6 +29,19 @@ public final class SpeedTestTest {
             s.getOutputStream().write(("HTTP/1.1 200 OK\r\nContent-Length: "+length+"\r\n\r\n").getBytes());slow(s.getOutputStream());
         });
     }
+    static final String PROBES="{\"latency\":{\"probes\":[{\"url\":\"http://@/ping?mid=1\"}]},\"download\":{\"probes\":[{\"url\":\"http://@/probes/50mb?lid=1&mid=1\",\"fallbackUrl\":\"http://f.c/probes/50mb?mid=1\"},"
+        +"{\"url\":\"http://@/probes/100kb?mid=1&timeout=100\"},{\"url\":\"http://@/probes/50mb?lid=2&mid=1\"}]},\"upload\":{\"probes\":[{\"size\":30720,\"url\":\"http://@/upload?mid=1&size=30720\"},{\"size\":1,\"url\":\"http://@/upload?mid=1&size=1&timeout=100\"}]}}";
+    private static volatile String posted="";
+    private static int yandex() throws IOException {
+        int[] me={0};
+        return me[0]=serve(s->{
+            StringBuilder b=new StringBuilder();InputStream in=s.getInputStream();while(b.indexOf("\r\n\r\n")<0)b.append((char)in.read());
+            String q=b.substring(0,b.indexOf("\r"));OutputStream out=s.getOutputStream();
+            if(q.contains("/get-probes")) { byte[] j=PROBES.replace("@","127.0.0.1:"+me[0]).getBytes();out.write(("HTTP/1.1 200 OK\r\nContent-Length: "+j.length+"\r\n\r\n").getBytes());out.write(j); }
+            else if(q.startsWith("POST")) { posted=q;byte[] x=new byte[20000];while(in.read(x)>0)Thread.sleep(20); }
+            else { out.write("HTTP/1.1 200 OK\r\nContent-Length: 52428800\r\n\r\n".getBytes());slow(out); }
+        });
+    }
     private static String params;
     private static int iperf(boolean refuse) throws IOException {
         List<Socket> data=Collections.synchronizedList(new ArrayList<>());String[] cookie={null};
@@ -68,21 +81,35 @@ public final class SpeedTestTest {
         String[] two={"http://127.0.0.1:"+page+"/x","http://127.0.0.1:"+good+"/1GB"};
         List<SpeedServers.Server> l=Arrays.asList(new SpeedServers.Server("занят","127.0.0.1",busy,busy),new SpeedServers.Server("свободен","127.0.0.1",iperf,iperf));
         AtomicInteger calls=new AtomicInteger();
-        SpeedTest t=run(new SpeedTest(HERE,null,3,SpeedTest.BOTH,calls::incrementAndGet,two,l));
+        SpeedTest t=run(new SpeedTest(HERE,null,3,SpeedTest.BOTH,calls::incrementAndGet,two,l,null));
         check(t.result.error==null&&!t.result.stopped,"both ways: "+t.result.error);
         check(Math.abs(t.result.down-31)<6&&t.result.downPeak>=t.result.down,"file, not the page of a portal: "+t.result.down);
         check(t.result.up>10&&t.result.up<60&&"свободен".equals(t.result.upServer),"upload past the busy server: "+t.result.up);
         check(t.result.ping<50&&t.result.downPing<100&&calls.get()>10&&t.received==75,"ping, calls, results of the server");
         check(t.result.bytes>=20000000&&t.result.bytes<60000000,"traffic "+t.result.bytes);
 
-        t=run(new SpeedTest(HERE,l.get(1),2,SpeedTest.ONLY_DOWN,()->{},two,l));
+        t=run(new SpeedTest(HERE,l.get(1),2,SpeedTest.ONLY_DOWN,()->{},two,l,null));
         check(Math.abs(t.result.down-31)<6&&"свободен".equals(t.result.downServer)&&Double.isNaN(t.result.up)&&params.contains("\"parallel\":4"),"a chosen server: "+t.result.down);
-        t=run(new SpeedTest(HERE,l.get(0),2,SpeedTest.ONLY_UP,()->{},two,l));
+        t=run(new SpeedTest(HERE,l.get(0),2,SpeedTest.ONLY_UP,()->{},two,l.subList(0,1),null));
         check("передача: серверы заняты".equals(t.result.error)&&!t.result.any(),t.result.error);
-        t=run(new SpeedTest(HERE,null,2,SpeedTest.ONLY_DOWN,()->{},new String[]{"http://127.0.0.1:"+page+"/x"},Collections.emptyList()));
+        t=run(new SpeedTest(HERE,l.get(0),2,SpeedTest.ONLY_UP,()->{},two,l,null));
+        check("свободен".equals(t.result.upServer)&&"занят не отвечает, взят свободен".equals(t.result.note)&&SpeedLog.line(t.result).endsWith(t.result.note),"past a silent chosen server: "+t.result.note);
+
+        int stuck=serve(s->Thread.sleep(20000)); // takes what fits into the queues and says nothing
+        String cfg=PROBES.replace("@","127.0.0.1:"+stuck).replace("f.c/","127.0.0.1:"+iperf+"/");int answer=serve(s->{ StringBuilder b=new StringBuilder();while(b.indexOf("\r\n\r\n")<0)b.append((char)s.getInputStream().read());s.getOutputStream().write(("HTTP/1.1 200 OK\r\nContent-Length: "+cfg.length()+"\r\n\r\n"+cfg).getBytes()); });
+        t=run(new SpeedTest(HERE,null,3,SpeedTest.ONLY_UP,()->{},two,l,"http://127.0.0.1:"+answer+"/get-probes"));
+        check("свободен".equals(t.result.upServer)&&t.result.up>10,"a stalled upload is no result: "+t.result.upServer+" "+t.result.up);
+        int near=yandex();
+        t=run(new SpeedTest(HERE,null,2,SpeedTest.BOTH,()->{},two,l,"http://127.0.0.1:"+near+"/get-probes"));
+        check("Яндекс".equals(t.result.downServer)&&"Яндекс".equals(t.result.upServer)&&Math.abs(t.result.down-31)<6&&t.result.up>10&&t.result.up<60&&t.result.error==null,"Yandex both ways: "+t.result.down+" "+t.result.up+" "+t.result.error);
+        check(posted.contains("size="+(32<<20))&&posted.contains("mid=1"),"the length is named to the server: "+posted);
+        List<String> d=new ArrayList<>(),u=new ArrayList<>();SpeedTest.probes(PROBES.replace("@","a.b").replace("&","\\u0026"),d,u);
+        check(d.size()==2&&d.get(1).startsWith("http://f.")&&u.size()==1&&u.get(0).endsWith("&size=30720"),"addresses: "+d+u);
+        SpeedTest.probes("<html>",d,u);check(d.size()==2,"a page instead of the answer");
+        t=run(new SpeedTest(HERE,null,2,SpeedTest.ONLY_DOWN,()->{},new String[]{"http://127.0.0.1:"+page+"/x"},Collections.emptyList(),null));
         check("приём: серверы не отвечают".equals(t.result.error),t.result.error);
 
-        SpeedTest s=new SpeedTest(HERE,null,30,SpeedTest.BOTH,()->{},two,l);s.start();
+        SpeedTest s=new SpeedTest(HERE,null,30,SpeedTest.BOTH,()->{},two,l,null);s.start();
         while(s.phase!=SpeedTest.DOWN||s.live==0)Thread.sleep(10);
         Thread.sleep(700);long at=System.nanoTime();s.stop();while(s.phase!=SpeedTest.DONE)Thread.sleep(5);
         check(System.nanoTime()-at<1500000000L&&s.result.stopped&&s.result.down>10&&s.result.error==null,"stopped at once with what was measured");

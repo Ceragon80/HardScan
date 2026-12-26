@@ -20,7 +20,7 @@ final class SpeedLog {
     static String row(SpeedTest.Result r) {
         String[] v={new java.text.SimpleDateFormat("dd.MM.yyyy HH:mm:ss",Locale.ROOT).format(new Date(r.timeMs)),r.net,r.sim<0?"":""+(r.sim+1),r.cell,number(r.rsrp,0),number(r.sinr,0),
             number(r.down,2),number(r.downPeak,2),number(r.up,2),number(r.upPeak,2),number(r.ping,0),number(r.jitter,0),number(r.downPing,0),number(r.upPing,0),
-            number(r.modem,2),number(r.efficiency,2),number(r.bytes/1e6,1),r.downServer,r.upServer,number(r.lat,6),number(r.lon,6),r.stopped?"остановлен":r.error};
+            number(r.modem,2),number(r.efficiency,2),number(r.bytes/1e6,1),r.downServer,r.upServer,number(r.lat,6),number(r.lon,6),r.stopped?"остановлен":r.error!=null?r.error:r.note};
         StringBuilder b=new StringBuilder();
         for(int i=0;i<v.length;i++)b.append(i>0?";":"").append(v[i]==null?"":v[i].replaceAll("[;\\r\\n\"]"," "));
         return b.toString();
@@ -36,7 +36,7 @@ final class SpeedLog {
     static String line(SpeedTest.Result r) {
         if(!r.any())return "Скорость не измерена: "+(r.error==null?"нет ответа":r.error);
         return (Double.isNaN(r.down)?"":"▼ "+rate(r.down)+"  ")+(Double.isNaN(r.up)?"":"▲ "+rate(r.up)+" ")+"Мбит/с"
-            +(Double.isNaN(r.ping)?"":" · пинг "+Math.round(r.ping)+" мс")+" · "+traffic(r.bytes)+(r.stopped?" · остановлен":r.error!=null?" · "+r.error:"");
+            +(Double.isNaN(r.ping)?"":" · пинг "+Math.round(r.ping)+" мс")+" · "+traffic(r.bytes)+(r.stopped?" · остановлен":r.error!=null?" · "+r.error:r.note!=null?" · "+r.note:"");
     }
 
     static synchronized List<String> read(File f) {
@@ -60,7 +60,7 @@ final class SpeedLog {
         String[] v=row.split(";",-1);
         if(v.length<22)return row;
         boolean any=!v[6].isEmpty()||!v[8].isEmpty();
-        return v[0].substring(0,Math.min(16,v[0].length()))+" · "+v[1]+(v[3].isEmpty()?"":" · "+v[3])+"\n"
+        return v[0].substring(0,Math.min(16,v[0].length()))+(v[1].isEmpty()?"":" · "+v[1])+(v[3].isEmpty()?"":" · "+v[3])+"\n"
             +(any?"▼ "+short1(v[6])+"  ▲ "+short1(v[8])+" Мбит/с"+(v[10].isEmpty()?"":" · пинг "+v[10]+" мс"):v[21])
             +(v[4].isEmpty()?"":"\nRSRP "+v[4]+(v[5].isEmpty()?"":" · SINR "+v[5])+(v[15].isEmpty()?"":" · "+v[15]+" бит/с/Гц"));
     }
