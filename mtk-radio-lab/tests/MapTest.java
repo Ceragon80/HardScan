@@ -28,6 +28,8 @@ public final class MapTest {
                 +with.apply(new String[]{"Диапазон",b?"2100":"UMTS2100","№ сектора","2","CellID","12346","CGI","250991212346","Азимут","120","ARFCN/BCCH","10700","LAC/TAC","12","SC/PCI","205"})
                 +with.apply(new String[]{"Диапазон",b?"1800":"LTE1800","№ сектора","3","CellID","3","CGI","250-99-1001-3","eNodeB_ID","1001","Азимут","240","ARFCN/BCCH","1300","LAC/TAC","100","SC/PCI","303","Ширина полосы(LTE)","20"})
                 +with.apply(new String[]{"Диапазон",b?"2600":"LTE2600","№ сектора","1","CellID","77001","eNodeB_ID","1001","ARFCN/BCCH","3100","LAC/TAC","100","SC/PCI","304"});
+            SiteBase.Sector five=SiteBase.parse((String.join(";",REPORT)+"\r\n"+with.apply(new String[]{"Диапазон",b?"2100":"NR2100","№ сектора","1","CellID","9","eNodeB_ID","1001","ARFCN/BCCH","428000","SC/PCI","77"})).getBytes("windows-1251")).sectors.get(0);
+            check(five.tech.equals("NR")&&five.channel==428000&&five.pci==77,"report 5G "+five.tech);
             SiteBase.Import in=SiteBase.parse(t.getBytes("windows-1251"));List<SiteBase.Sector> l=in.sectors;
             check(l.size()==4&&in.skipped==0&&in.columns.contains("№ сектора")&&!in.columns.contains("Имя соты"),"report "+in.columns);
             SiteBase.Sector g=l.get(0),u=l.get(1),e=l.get(2);

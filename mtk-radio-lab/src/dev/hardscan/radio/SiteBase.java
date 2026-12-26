@@ -93,6 +93,12 @@ final class SiteBase {
                 x->(x.cell<65536||cell<65536)&&(area==NONE||x.area==NONE||x.area==area)&&same.test(x));
             if(s!=null)return match(s,false,"по номеру соты",lat,lon);
         }
+        // The table may name the centre of the 5G channel, the phone names the SSB inside of it: up to 50 MHz apart.
+        if("NR".equals(tech)&&pci!=NONE&&channel!=NONE&&!Double.isNaN(lat)) {
+            double f=NrScan.mhz(channel);
+            Sector s=nearest(codes.get(tech+pci),lat,lon,FAR,x->x.channel!=NONE&&Math.abs(NrScan.mhz(x.channel)-f)<=50&&(cell<0||x.cell<0));
+            if(s!=null)return match(s,false,"по каналу и PCI, ближайшая",lat,lon);
+        }
         // A sector with another number is another cell, however near it is.
         if(pci!=NONE&&channel!=NONE&&!Double.isNaN(lat)) {
             Sector s=nearest(codes.get(tech+pci),lat,lon,FAR,x->x.channel==channel&&(cell<0||x.cell<0)&&(cell<0||!"LTE".equals(tech)||x.enb<0||x.enb==cell>>8));
@@ -309,6 +315,8 @@ final class SiteBase {
         s.tech=tech(named.matches("[2-5]")?named+"G":named);
         if(s.tech.isEmpty())s.tech=tech(s.band);
         if(s.tech.isEmpty())s.tech=hint;
+        // No other standard has channel numbers as large as these.
+        if(s.channel!=NONE&&s.channel>=100000||arfcn!=NONE&&arfcn>=100000)s.tech="NR";
         // One table for all standards with a bare "1800" for the band: only LTE has an eNodeB.
         if(s.tech.isEmpty()&&at[ENB]>=0&&enb!=NONE)s.tech="LTE";
         if(s.tech.isEmpty()&&at[ENB]>=0&&at[NCC]>=0)s.tech=bsic.isEmpty()?s.pci==NONE?"":"3G":"2G";

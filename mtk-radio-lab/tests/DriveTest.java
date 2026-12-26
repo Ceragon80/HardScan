@@ -153,6 +153,25 @@ public final class DriveTest {
         MapDraw m=view(MapDraw.BOTH,0);DriveLog.Point p=m.track.get(0);StringBuilder at=new StringBuilder();for(String[] x:m.at(m.px(p.lat,p.lon),m.py(p.lat,p.lon)))at.append(x[0]).append(x[1]);check(at.indexOf("SIM 1")>=0&&at.indexOf("SIM 2")>=0,"both under the finger");
         m.draw(k);check(m.onLegend(20,1300-92-20)&&!m.onLegend(700,20),"legend");
     }
+    /** An LTE anchor with 5G: seen in the plate, by a tap, on the site, with the 5G sector in the table and without it. */
+    private static void nsa() {
+        MapDraw m=view(0,DriveLog.LEVEL);DriveLog.Point p=m.track.get(1400);
+        SiteBase.Sector home=m.sites.all().get(0);
+        p.tech="LTE";p.cell=home.cell;p.channel=home.channel;p.pci=home.pci;
+        DriveLog.Leg q=new DriveLog.Leg();q.tech="NR";q.band="n1";q.channel=429000;q.pci=77;q.level=-90;p.legs=new ArrayList<>(Arrays.asList(q));
+        for(DriveLog.Point x:m.track)if(x.slot==p.slot&&x.tech.equals("LTE")&&Math.abs(x.timeMs-p.timeMs)<60000)x.legs=p.legs;
+        check(DriveLog.net(p).equals("4G + 5G NSA")&&DriveLog.describe(p).contains("5G NSA · n1 · 429000/77 · -90 дБм\nЯкорь LTE"),DriveLog.describe(p));
+        List<MapDraw.Five> f=m.fives();MapDraw.Five own=null;for(MapDraw.Five x:f)if(x.lat==home.lat&&x.lon==home.lon)own=x;check(own!=null&&own.guess,"by the anchor");
+        String at="";for(String[] x:m.at(m.px(p.lat,p.lon),m.py(p.lat,p.lon)))at+=x[0]+"\n";check(at.contains("Замер · SIM "+(p.slot+1)+" · 4G + 5G NSA"),at);
+        at="";for(String[] x:m.at(m.px(home.lat,home.lon),m.py(home.lat,home.lon)))at+=x[0]+"\n";check(at.contains("5G по замерам · сектора 5G нет в таблице\nn1 · 429000/77"),at);
+        m.mode=MapDraw.BOTH;m.now[p.slot].point=p;Ink k=new Ink();k.inside=true;m.draw(k);String said=k.said.toString();
+        check(said.contains("≈5G")&&said.contains("+ 5G NSA n1 · 429000/77")&&said.contains("4G + 5G\n"),"drawn "+said);
+        // The table has the centre of the channel, the phone the SSB.
+        List<SiteBase.Sector> l=new ArrayList<>(m.sites.all());SiteBase.Sector n=sector("Пример-5G",home.lat+.003,home.lon,60,5,77);n.tech="NR";n.cell=-1;n.channel=428000;l.add(n);
+        SiteBase b=new SiteBase();b.set(l);m.sites=b;f=m.fives();check(!f.isEmpty(),"found");for(MapDraw.Five x:f)check(!x.guess&&x.lat==n.lat,"its own sector");
+        DriveLog.Point a=way(0,0,-90).get(0),c=DriveLog.parse(DriveLog.line(a));DriveLog log=new DriveLog();log.add(a);c.timeMs+=1000;check(!log.add(c),"the same");
+        c.legs=p.legs;check(log.add(c)&&DriveLog.five(DriveLog.parse(DriveLog.line(c))).pci==77,"5G comes on the spot, and is in the file");
+    }
     private static void file() throws Exception {
         DriveLog.Point p=way(0,0,-90).get(0);String s=DriveLog.line(p);
         check(DriveLog.HEADER.split(",").length==s.split(",",-1).length&&s.endsWith(",Первый,,,"),"operator in the file");
@@ -160,5 +179,5 @@ public final class DriveTest {
         DriveLog.Point old=DriveLog.parse(s.substring(0,s.indexOf(",Первый")));check(old.five==NrCheck.UNKNOWN&&DriveLog.parse(s.substring(0,s.length()-3)).operator.equals("Первый"),"files before 2.80");RadioState.Sim m=new RadioState.Sim();m.tech="LTE";m.networkCode="250 01";String code=DriveLog.of(m,0,1,1,1).operator;m.plmn=" А, Б ";check(code.equals("МТС")&&DriveLog.of(m,0,1,1,1).operator.equals("А Б"),"one name "+code);
         check(old!=null&&old.operator.isEmpty()&&old.v[DriveLog.LEVEL]==-90,"a line before 2.76");
     }
-    public static void main(String[] a) throws Exception { compare();zones();sectors();file();modes();book();System.out.println("DriveTest OK"); }
+    public static void main(String[] a) throws Exception { nsa(); compare();zones();sectors();file();modes();book();System.out.println("DriveTest OK"); }
 }

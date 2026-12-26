@@ -34,6 +34,19 @@ final class DriveLog {
         boolean five() { return tech.equals("NR"); }
         String role() { return five()?"5G NSA":"вторая несущая"; }
     }
+    /** The 5G cell under an LTE anchor; null when there is none. */
+    static Leg five(Point p) { for(Leg q:p.legs)if(q.five())return q;return null; }
+    /** «4G + 5G NSA» with an anchor. */
+    static String net(Point p) { String n=DriveStats.net(p.tech);return five(p)!=null?n+" + 5G NSA":n.equals("5G")?"5G SA":n; }
+    /** «n1 · 429000/77 · −90 дБм · SINR 12». */
+    static String text(Leg q) {
+        StringBuilder b=new StringBuilder(q.band).append(" · ").append(q.channel==NONE?"?":q.channel+"").append('/').append(q.pci==NONE?"?":q.pci+"");
+        if(!Double.isNaN(q.level))b.append(String.format(Locale.ROOT," · %.0f дБм",q.level));
+        if(!Double.isNaN(q.sinr))b.append(String.format(Locale.ROOT," · SINR %.0f",q.sinr));
+        if(!Double.isNaN(q.dl))b.append(String.format(Locale.ROOT," · DL %.1f",q.dl));
+        return b.toString();
+    }
+    private static String fiveKey(Point p) { Leg q=five(p);return q==null?"":q.channel+"/"+q.pci; }
     static List<Leg> legs(RadioState.Snap s,int slot) {
         RadioState.Sim m=s.sims[slot];
         List<Leg> l=new ArrayList<>();
@@ -51,7 +64,8 @@ final class DriveLog {
             l.add(q);
         }
         RadioState.NrCell c=s.nr[slot];NrNative.View n=s.nrNative[slot];
-        if(c==null||!c.known()||c.sa||c.ss[0]==NONE)return l;
+        // The phone is on the cell also before its level is measured.
+        if(c==null||!c.known()||c.sa||c.ss[0]==NONE&&(c.arfcn==NONE||c.pci==NONE))return l;
         Leg q=new Leg();q.tech="NR";q.channel=c.arfcn;q.pci=c.pci;
         int number=c.band!=NONE?c.band:n!=null&&n.config!=null?n.config.band:NONE;
         q.band=number==NONE?"n?":"n"+number;
@@ -159,7 +173,7 @@ final class DriveLog {
         Point o=last[p.slot];
         if(points.size()>=LIMIT)return false;
         if(o!=null&&p.timeMs-o.timeMs<10000&&p.timeMs>=o.timeMs&&MapGeo.metres(o.lat,o.lon,p.lat,p.lon)<5
-            &&o.tech.equals(p.tech)&&o.channel==p.channel&&o.pci==p.pci&&o.cell==p.cell)return false;
+            &&o.tech.equals(p.tech)&&o.channel==p.channel&&o.pci==p.pci&&o.cell==p.cell&&fiveKey(o).equals(fiveKey(p)))return false;
         last[p.slot]=p;points.add(p);
         return true;
     }
@@ -181,7 +195,7 @@ final class DriveLog {
     static double value(Point p,int metric) {
         if(metric<COUNT)return p.v[metric];
         double best=Double.NaN;
-        for(Leg q:p.legs)if(q.five()==(metric==FIVE_LEVEL)&&!(best>=q.level))best=q.level;
+        for(Leg q:p.legs)if(q.five()==(metric==FIVE_LEVEL)&&!Double.isNaN(q.level)&&!(best>=q.level))best=q.level;
         return best;
     }
     static String text(Point p,int metric) {
@@ -221,19 +235,16 @@ final class DriveLog {
 
     static String describe(Point p) {
         StringBuilder b=new StringBuilder(new java.text.SimpleDateFormat("dd.MM.yyyy HH:mm:ss",Locale.ROOT).format(new Date(p.timeMs)));
-        b.append("\nSIM ").append(p.slot+1).append(p.operator.isEmpty()?"":" · "+p.operator).append(" · ").append(p.tech);
+        b.append("\nSIM ").append(p.slot+1).append(p.operator.isEmpty()?"":" · "+p.operator).append(" · ").append(net(p));
+        Leg five=five(p);
+        if(five!=null)b.append("\n5G NSA · ").append(text(five)).append("\nЯкорь LTE");
         if(!p.band.isEmpty())b.append(" · ").append(p.band);
         if(p.channel!=NONE)b.append(p.tech.equals("2G")?"\nARFCN ":"\nКанал ").append(p.channel);
         if(p.pci!=NONE)b.append(p.tech.equals("2G")?" · ":" · PCI ").append(name(p,PCI));
         if(p.cell>=0)b.append("\nСота ").append(p.cellName());
         if(p.area!=NONE)b.append(p.tech.equals("2G")||p.tech.equals("3G")?" · LAC ":" · TAC ").append(p.area);
         for(int i=0;i<COUNT;i++)if(!Double.isNaN(p.v[i]))b.append('\n').append(TITLES[i]).append(": ").append(text(p,i));
-        for(Leg q:p.legs) {
-            b.append(q.five()?"\n5G NSA · ":"\nВторая несущая · ").append(q.band).append(" · ").append(q.channel==NONE?"?":q.channel+"").append('/').append(q.pci==NONE?"?":q.pci+"");
-            if(!Double.isNaN(q.level))b.append(String.format(Locale.ROOT," · %.0f дБм",q.level));
-            if(!Double.isNaN(q.sinr))b.append(String.format(Locale.ROOT," · SINR %.0f",q.sinr));
-            if(!Double.isNaN(q.dl))b.append(String.format(Locale.ROOT," · DL %.1f",q.dl));
-        }
+        for(Leg q:p.legs)if(!q.five())b.append("\nВторая несущая · ").append(text(q));
         if(p.five>0)b.append("\nПроверка 5G: ").append(name(p,FIVE));
         if(p.link>=0)b.append("\nЧто мешает: ").append(p.link<=LinkCheck.FAIR?"ничего, условия — ":"").append(name(p,LIMIT_BY).toLowerCase(Locale.ROOT));
         if(p.speed>=0)b.append(String.format(Locale.ROOT,"\nДвижение %.0f км/ч",p.speed*3.6));

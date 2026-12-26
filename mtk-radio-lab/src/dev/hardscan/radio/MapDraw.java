@@ -79,6 +79,10 @@ final class MapDraw {
         q.station=sites.find(now.tech,now.cell,now.area,now.channel,now.pci,lat,lon);
         if(Double.isNaN(lat))return;
         SiteBase.Match serving=q.serving=q.station;
+        for(DriveLog.Leg c:now.legs)if(c.five()&&c.channel!=NONE&&c.pci!=NONE) {
+            SiteBase.Match m=sites.find("NR",-1,NONE,c.channel,c.pci,serving==null?lat:serving.sector.lat,serving==null?lon:serving.sector.lon);
+            if(m!=null) { m.metres=MapGeo.metres(lat,lon,m.sector.lat,m.sector.lon);q.others.add(m); }
+        }
         if(s==null||!s.lte())return;
         for(RadioState.Carrier c:s.carriers) {
             if(c.primary||!c.active||c.channel==NONE||c.pci==NONE||c.channel==now.channel&&c.pci==now.pci)continue;
@@ -113,6 +117,7 @@ final class MapDraw {
         for(DriveStats.Zone z:zones)zone(p,z);
         if(!print)for(int i=1;i>=0;i--)if(shows(i))lines(p,i);
         if(showSites&&showNames)names(p);
+        if(showSites)five(p);
         if(showFaults)faults(p);
         for(DriveStats.Zone z:zones)badge(p,z);
         if(!print) { me(p);header(p); }
@@ -121,6 +126,8 @@ final class MapDraw {
 
     /** Shapes of the networks. */
     static final int CIRCLE=0,SQUARE=1,TRIANGLE=2,DIAMOND=3,OCTAGON=4,PENTAGON=5;
+    /** Added to the shape of the anchor while a 5G cell works beside it: a violet ring. */
+    private static final int WITH_FIVE=16;
     static int shape(String tech) { return tech.equals("2G")?TRIANGLE:tech.equals("3G")?SQUARE:tech.equals("NR")?DIAMOND:CIRCLE; }
     static final int[] FAULTS={OCTAGON,TRIANGLE,SQUARE,PENTAGON};
     /** All the shapes have about the same area. */
@@ -155,7 +162,8 @@ final class MapDraw {
         float[] lx={Float.NaN,Float.NaN},ly=new float[2],ux={0,0},uy={-1,-1},wx={Float.NaN,Float.NaN},wy=new float[2];int[] color=new int[2],form={-1,-1};
         for(DriveLog.Point q:track) {
             if(!shows(q.slot))continue;
-            int c=palette.color(q),s=q.slot,k=shape(q.tech); // before the cut: the colours of names keep their order
+            boolean five=DriveLog.five(q)!=null;
+            int c=palette.color(q),s=q.slot,k=shape(q.tech)+(five?WITH_FIVE:0); // before the cut: the colours of names keep their order
             float x=px(q.lat,q.lon),y=py(q.lat,q.lon);
             if(side) {
                 if(Float.isNaN(wx[s])) { wx[s]=x;wy[s]=y; }
@@ -166,7 +174,9 @@ final class MapDraw {
             if(x<-r||y<-r||x>w+r||y>h+r)continue;
             // Apart enough for the shape to be seen; a change of the colour comes sooner.
             if(Math.hypot(x-lx[s],y-ly[s])<r*(c==color[s]&&k==form[s]?2.3f:1.3f))continue;
-            dot(p,k,s,x,y,r,c);shapes.add(k);
+            if(five) { mark(p,k-WITH_FIVE,x,y,r+3.4f*d,FIVE);mark(p,k-WITH_FIVE,x,y,r+1.3f*d,EDGES[s]);mark(p,k-WITH_FIVE,x,y,r,c); }
+            else dot(p,k,s,x,y,r,c);
+            shapes.add(k);
             lx[s]=x;ly[s]=y;color[s]=c;form[s]=k;
         }
         shown=palette;
@@ -230,6 +240,43 @@ final class MapDraw {
             if(!named.add(s.site+s.lat+s.lon))continue;
             label(p,s.site,px(s.lat,s.lon),py(s.lat,s.lon)+16*d,11,TEXT);
         }
+    }
+    /** A site where the phone was on 5G: by the 5G sector of the table, or by the anchor when the table has no such sector. */
+    static final class Five { double lat,lon;boolean guess;final Map<String,String> cells=new LinkedHashMap<>(); }
+    private final List<Five> fives=new ArrayList<>();private final Set<String> asked=new HashSet<>();
+    private List<DriveLog.Point> fiveOf;private SiteBase fiveIn;private int fiveAt,fiveSites;
+    private static final int FIVE=0xffc07cff;
+    List<Five> fives() {
+        if(fiveOf!=track||fiveIn!=sites||fiveSites!=sites.size()||fiveAt>track.size()) { fives.clear();asked.clear();fiveOf=track;fiveIn=sites;fiveSites=sites.size();fiveAt=0; }
+        for(;fiveAt<track.size();fiveAt++) {
+            DriveLog.Point p=track.get(fiveAt);DriveLog.Leg q=DriveLog.five(p);
+            if(q==null||fiveSites==0||!asked.add(p.cell+"|"+p.channel+"|"+p.pci+"|"+q.channel+"|"+q.pci))continue;
+            SiteBase.Match anchor=sites.find(p.tech,p.cell,p.area,p.channel,p.pci,p.lat,p.lon);
+            SiteBase.Match m=sites.find("NR",-1,NONE,q.channel,q.pci,anchor==null?p.lat:anchor.sector.lat,anchor==null?p.lon:anchor.sector.lon);
+            boolean guess=m==null;
+            if(guess)m=anchor;
+            if(m==null||guess&&m.by.contains("ближайшая"))continue;
+            Five at=null;
+            for(Five f:fives)if(f.guess==guess&&MapGeo.metres(f.lat,f.lon,m.sector.lat,m.sector.lon)<=30)at=f;
+            if(at==null) { fives.add(at=new Five());at.lat=m.sector.lat;at.lon=m.sector.lon;at.guess=guess; }
+            at.cells.putIfAbsent(q.band+" · "+q.channel+"/"+q.pci,m.siteOnly?m.sector.site:title(m.sector));
+        }
+        return fives;
+    }
+    private void five(GraphPainter p) {
+        if(zoom<11)return;
+        Set<String> done=new HashSet<>();
+        for(Five f:fives())sign(p,f.lat,f.lon,f.guess,done);
+        List<SiteBase.Sector> list=visible();
+        if(list.size()<=1500)for(SiteBase.Sector s:list)if(s.tech.equals("NR"))sign(p,s.lat,s.lon,false,done);
+    }
+    /** ≈ stands where only the anchor tells the site. */
+    private void sign(GraphPainter p,double lat,double lon,boolean guess,Set<String> done) {
+        float x=px(lat,lon),y=py(lat,lon);
+        if(x<0||y<0||x>w||y>h||!done.add(Math.round(x/(6*d))+"/"+Math.round(y/(6*d))))return;
+        String t=guess?"≈5G":"5G";float n=p.measure(t,11*d,true)/2+3.5f*d;x+=n+5*d;y-=10*d;
+        p.rect(x-n-d,y-8*d,x+n+d,y+8*d,5*d,0xff101214);p.rect(x-n,y-7*d,x+n,y+7*d,4*d,FIVE);
+        p.text(t,x,y+4*d,11*d,true,0xff101214,GraphPainter.CENTER);
     }
     /** Lower bands under the higher ones: all the sectors of one azimuth stay visible. */
     private static float scale(SiteBase.Sector s) {
@@ -338,6 +385,8 @@ final class MapDraw {
                 b.append(DriveLog.text(now,i).replace(" Мбит/с",i==DriveLog.UL||Double.isNaN(now.v[DriveLog.UL])?" Мбит/с":""));
             }
             if(b.length()>0)l.add(b.toString());
+            DriveLog.Leg five=DriveLog.five(now);
+            if(five!=null)l.add("+ 5G NSA "+DriveLog.text(five));
         }
         if(serving!=null) {
             SiteBase.Sector s=serving.sector;
@@ -363,7 +412,7 @@ final class MapDraw {
             String s=l.get(i);float size=(s.startsWith("SIM ")?14:13)*d,wide=p.measure(s,size,s.startsWith("SIM "));
             if(wide>w-28*d)size*=(w-28*d)/wide;
             boolean head=s.startsWith("SIM ");
-            p.text(s,14*d,20*d+i*18*d,size,head,s.startsWith("▶")?LINE:head?mode==BOTH?SIMS[s.startsWith("SIM 2")?1:0]:TEXT:DIM,GraphPainter.LEFT);
+            p.text(s,14*d,20*d+i*18*d,size,head,s.startsWith("▶")?LINE:s.startsWith("+ 5G")?FIVE:head?mode==BOTH?SIMS[s.startsWith("SIM 2")?1:0]:TEXT:DIM,GraphPainter.LEFT);
         }
     }
 
@@ -371,7 +420,7 @@ final class MapDraw {
     private List<Object[]> shapeRows() {
         List<Object[]> l=new ArrayList<>();
         String[] net={"4G","3G","2G","5G"};
-        if(metric!=DriveLog.BEST)for(int k:shapes)l.add(new Object[]{net[k],k,ALIKE,EDGES[0],null});
+        if(metric!=DriveLog.BEST)for(int k:shapes)l.add(k<WITH_FIVE?new Object[]{net[k],k,ALIKE,EDGES[0],null}:new Object[]{net[k-WITH_FIVE]+" + 5G",k-WITH_FIVE,ALIKE,FIVE,null});
         if(apart2()) { l.add(new Object[]{"SIM 1 · слева",CIRCLE,ALIKE,EDGES[0],null});l.add(new Object[]{"SIM 2 · справа",CIRCLE,0xff5c6570,EDGES[1],null}); }
         if(showFaults) {
             boolean[] have=new boolean[FAULTS.length];
@@ -455,7 +504,7 @@ final class MapDraw {
             for(SiteBase.Match m:l)if(!Double.isNaN(lat)&&q.point!=null&&onLine(x,y,px(lat,lon),py(lat,lon),px(m.sector.lat,m.sector.lon),py(m.sector.lat,m.sector.lon))) {
                 boolean own=m==q.serving;
                 String head=(own?"Наша сота":"Доп. несущая")+" · SIM "+(i+1);
-                out.add(new String[]{head+" · "+net(m.sector)+(m.sector.band.isEmpty()?"":" · "+m.sector.band)+"\n"+title(m.sector),
+                out.add(new String[]{head+" · "+(own?DriveLog.net(q.point):net(m.sector))+(m.sector.band.isEmpty()?"":" · "+m.sector.band)+"\n"+title(m.sector),
                     head+"\n"+title(m.sector)+"\n"+m.by+" · GPS "+MapGeo.length(m.metres)+(m.siteOnly?"\nСектора нет в таблице, известна только площадка":"\n"+describe(m.sector))
                         +(own?"\n\nЗамер\n"+DriveLog.describe(q.point):"")});
                 if(!m.siteOnly)told.add(m.sector);
@@ -473,9 +522,21 @@ final class MapDraw {
             b.append(String.format(Locale.ROOT,"\n%.6f, %.6f\n\n",s.lat,s.lon)).append(describe(s));
             out.add(new String[]{t+"\n"+title(s),b.toString()});
         }
+        if(showSites)for(Five f:fives())if(Math.hypot(px(f.lat,f.lon)-x,py(f.lat,f.lon)-y)<24*d) {
+            StringBuilder t=new StringBuilder();
+            for(Map.Entry<String,String> e:f.cells.entrySet())t.append("\n").append(e.getKey()).append(f.guess?"\n   якорь LTE: ":"\n   ").append(e.getValue());
+            out.add(new String[]{"5G по замерам"+(f.guess?" · сектора 5G нет в таблице":"")+t.toString().split("\n   ")[0],
+                "5G по замерам"+t+(f.guess?"\n\nСектора 5G в таблице нет. Площадка названа по соте-якорю LTE, на которой телефон работал с 5G: обычно 5G стоит там же, но это не доказано.":"")});
+        }
         DriveLog.Point[] near=new DriveLog.Point[2];double[] best={22*d,22*d};
         for(DriveLog.Point q:track)if(shows(q.slot)) { double r=Math.hypot(px(q.lat,q.lon)-x,py(q.lat,q.lon)-y);if(r<best[q.slot]) { best[q.slot]=r;near[q.slot]=q; } }
-        for(DriveLog.Point q:near)if(q!=null)out.add(new String[]{"Замер · SIM "+(q.slot+1),DriveLog.describe(q)});
+        // On one spot lie many points: the last of them tells what is there now, and the last one with 5G is not lost under it.
+        DriveLog.Point[] spot=near.clone(),five=new DriveLog.Point[2];
+        for(DriveLog.Point q:track)if(spot[q.slot]!=null&&Math.hypot(px(q.lat,q.lon)-px(spot[q.slot].lat,spot[q.slot].lon),py(q.lat,q.lon)-py(spot[q.slot].lat,spot[q.slot].lon))<=3*d) {
+            if(q.timeMs>near[q.slot].timeMs)near[q.slot]=q;
+            if(DriveLog.five(q)!=null&&(five[q.slot]==null||q.timeMs>five[q.slot].timeMs))five[q.slot]=q;
+        }
+        for(DriveLog.Point q:new DriveLog.Point[]{near[0],five[0]==near[0]?null:five[0],near[1],five[1]==near[1]?null:five[1]})if(q!=null)out.add(new String[]{"Замер · SIM "+(q.slot+1)+" · "+DriveLog.net(q)+new java.text.SimpleDateFormat(" · HH:mm",Locale.ROOT).format(new Date(q.timeMs)),DriveLog.describe(q)});
         return out;
     }
     /** Near the line between the phone and the site, its ends too. */

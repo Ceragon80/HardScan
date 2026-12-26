@@ -160,10 +160,10 @@ final class MapPage extends FrameLayout {
             DriveLog.Point p=DriveLog.of(snap.sims[i],i,now,draw.lat,draw.lon);
             draw.now[i].point=p;
             if(p==null)continue;
+            p.legs=DriveLog.legs(snap,i);
             // A new fix only, and not a guess by the network a block away.
             if(!fresh||fix.getTime()==lastFix||fix.hasAccuracy()&&fix.getAccuracy()>100)continue;
             p.acc=draw.acc;p.speed=fix.hasSpeed()?fix.getSpeed():-1;
-            p.legs=DriveLog.legs(snap,i);
             if(log.add(p))pending.add(p);
         }
         if(fresh)lastFix=fix.getTime();
