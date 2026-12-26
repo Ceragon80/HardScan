@@ -217,6 +217,8 @@ final class LinkCheck {
             // Another channel does not disturb: it tells that the change of the cell is late.
             if(!Double.isNaN(best))l.judge(OVERLAP,"Отрыв от соседа",f("%+.0f дБ",level-best),level-best,0,-8);
         }
+        if(g.quality>0)l.info("Качество в ожидании",g.quality+" из 31");
+        if(g.paging>=0&&g.pagingMax>0)l.judge(NOISE,"Счётчик пейджинга",g.paging+" из "+g.pagingMax,100.*g.paging/g.pagingMax,75,55);
         if(g.rlt>=0&&g.rltMax>0)l.v.rows.add(new Row("Счётчик обрыва",g.rlt+" из "+g.rltMax,3*g.rlt>=2*g.rltMax?0:3*g.rlt>=g.rltMax?1:2));
         if(g.antennas!=null)l.info("Разница антенн",Math.abs(g.antennas[0]-g.antennas[1])+" дБ");
         l.v.rows.add("Передача");

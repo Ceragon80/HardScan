@@ -97,6 +97,8 @@ final class GsmIdleScan {
         /** When each neighbour ARFCN entered the modem's list of strongest cells: the T of the C2 penalty timer. */
         final Map<Integer, Long> seenMs = new HashMap<>();
         /** 0x1524 in dedicated mode: C/I (dB), maximum MS power (dBm), two unnamed quality bytes, time. */
+        int idleQ = -1, idleQRow = -1;
+        long idleQMs = -1;
         int l1Ci = -1, l1MaxDbm = -1, l1Q = -1, l1S = -1;
         long l1Ms = -1;
     }
@@ -162,6 +164,9 @@ final class GsmIdleScan {
         } else if (msg == 0x1523 && len >= b + 6) {
             int v = (short) u16(r, b + 4);
             if (v == 1 || v == 0) return;
+            // @8 u16, 0 on a packet channel: the same scale as @30 of 0x1524, which falls as RxQual rises (six calls, correlation −0.4 … −0.8).
+            int q = len >= b + 10 ? u16(r, b + 8) : 0;
+            if (q > 0 && q <= 31) { s.idleQ = q; s.idleQMs = nowMs; if (q != s.idleQRow) row(slot, "gsm_idle_quality", ",\"arfcn\":" + s.arfcn + ",\"quality31\":" + q, nowMs); s.idleQRow = q; }
             s.rxlev = v / 4.0;
             s.rxMs = nowMs;
             decoded++;
@@ -202,7 +207,7 @@ final class GsmIdleScan {
                 si3Control(c, r, p + 7);
                 rach(c, r, p + 13);
                 if (p + 20 <= len) restOctets(c, r, p + 16);
-                s.byCi.put(c.ci, c);c.readMs = nowMs;
+                s.byCi.put(c.ci, c);c.readMs = nowMs;SI3_CACHE.put(key(c), c);
                 decoded++;
                 if (ch == 5 && arfcn != s.arfcn && s.arfcn >= 0)
                     row(slot, "gsm_bcch_neighbour", ",\"arfcn\":" + arfcn + ",\"plmn\":\"" + plmn(c) + "\",\"lac\":" + c.lac + ",\"cid\":" + c.ci, nowMs);
@@ -490,6 +495,7 @@ final class GsmIdleScan {
         Sim s = sims[slot];
         if (s.traced == null || s.traced.ci != c.ci || s.traced.lac != c.lac) s.tracedGprs = null;
         s.traced = c;
+        SI3_CACHE.put(key(c), c);
         s.tracedMs = nowMs;
     }
 
@@ -498,6 +504,14 @@ final class GsmIdleScan {
         Sim s = sims[slot];
         if (s.traced != null && nowMs - s.tracedMs <= 2000) s.tracedGprs = GsmSysInfo.si13(r, p, end - p);
     }
+
+    /** Quality of the reception in idle mode, 1 … 31, the more the better; −1 unknown. */
+    int idleQuality(int slot, long nowMs) { Sim s = sims[slot]; return s.idleQMs >= 0 && nowMs >= s.idleQMs && nowMs - s.idleQMs <= 15000 ? s.idleQ : -1; }
+
+    /** SI3 of the cells read while the app runs: the phone does not read it again when a recording starts on the same cell. */
+    private static final Map<String, Cell> SI3_CACHE = new java.util.concurrent.ConcurrentHashMap<>();
+    private static String key(Cell c) { return c.mcc + "-" + c.mnc + "/" + c.lac + "/" + c.ci; }
+    Cell knownCell(int mcc, int mnc, int lac, int ci) { return SI3_CACHE.get(mcc + "-" + mnc + "/" + lac + "/" + ci); }
 
     /** Parameters of the serving 2G cell of this SIM, or null while its SI3 has not been read. */
     Cell servingCell(int slot, int ci, int lac) {
@@ -566,7 +580,8 @@ final class GsmIdleScan {
 
     int dedicatedCi(int slot, long nowMs) {
         Sim s = sims[slot];
-        return s.l1Ms >= 0 && nowMs - s.l1Ms <= FRESH_MS ? s.l1Ci : RadioState.NONE;
+        // Zero stands for "not measured yet" in the first seconds of a call.
+        return s.l1Ms >= 0 && nowMs - s.l1Ms <= FRESH_MS && s.l1Ci > 0 ? s.l1Ci : RadioState.NONE;
     }
 
     /** The SIM's idle GSM cell for the graphic screen. */
@@ -584,7 +599,7 @@ final class GsmIdleScan {
         if (!Double.isNaN(s.rxlev)) m.rxlev = (int) Math.round(s.rxlev);
         int c1 = c1(s);
         if (c1 != Integer.MIN_VALUE) m.c1 = c1;
-        if (s.l1Ms >= 0 && nowMs - s.l1Ms <= FRESH_MS) m.ci = s.l1Ci;
+        if (s.l1Ms >= 0 && nowMs - s.l1Ms <= FRESH_MS && s.l1Ci > 0) m.ci = s.l1Ci;
     }
 
     void overview(StringBuilder t, int slot, long nowMs) {

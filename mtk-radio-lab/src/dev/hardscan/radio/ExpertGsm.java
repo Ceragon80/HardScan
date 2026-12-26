@@ -41,7 +41,10 @@ final class ExpertGsm {
         float c=w/4;
         if(!Double.isNaN(level))bar(2*c+4*d,y+17*d,c-8*d,18*d,levelPart(level),levelColor(level));
         if(!Double.isNaN(g.ci))bar(3*c+4*d,y+17*d,c-8*d,18*d,ciPart(g.ci),ciColor(g.ci));
-        grid(38,"ARFCN",number(arfcn),"BSIC",bsic(bsic),"RxLev",rx,"C/I",ci);
+        // C/I is measured on a dedicated channel only: in idle mode the quality of the modem stands in its place.
+        boolean idle=Double.isNaN(g.ci)&&g.quality>0;
+        if(idle)bar(3*c+4*d,y+17*d,c-8*d,18*d,g.quality/31f,0xff3b78b4);
+        grid(38,"ARFCN",number(arfcn),"BSIC",bsic(bsic),"RxLev",rx,idle?"Quality":"C/I",idle?g.quality+" / 31":ci);
         p.observation("rxlev",rx,y-9*d);p.observation("ci",ci,y-9*d);
         String network=g.mcc>=0?g.mcc+" / "+String.format(Locale.ROOT,"%02d",g.mnc):s.networkCode==null?NA:s.networkCode.replace(" "," / ");
         String lac=number(g.lac),cid=number(g.cid);
@@ -189,7 +192,8 @@ final class ExpertGsm {
         p.observation("rxlev_full",full,y-8*d);
         bars("RxQual Full/Sub",new String[]{number(g.qFull),number(g.qSub)},new float[]{g.qFull/7f,g.qSub/7f},new int[]{quality(g.qFull),quality(g.qSub)});
         p.observation("rxqual_full",number(g.qFull),y-8*d);p.observation("rxqual",number(g.qSub),y-8*d);
-        bars("RLT Current/Max",new String[]{number(g.rlt),number(g.rltMax)},new float[]{-1,-1},new int[]{0,0});
+        boolean wait=g.rlt<0&&g.paging>=0;
+        bars(wait?"DSC Current/Max":"RLT Current/Max",new String[]{number(wait?g.paging:g.rlt),number(wait?g.pagingMax:g.rltMax)},new float[]{-1,-1},new int[]{0,0});
         p.observation("rlt",number(g.rlt),y-8*d);
         title(TITLES[4]);
         cell(DIM,"","ARFCN","BSIC","Rxlev","C1","C2",Double.NaN);

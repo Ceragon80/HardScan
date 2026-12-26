@@ -34,6 +34,7 @@ public final class LinkCheckTest {
         RadioState.Sim mute=new RadioState.Sim();mute.tech="2G";mute.earfcn=77;mute.gsm=new GsmView();mute.gsm.rxlev=-90;mute.gsm.txDbm=33;mute.gsm.access.unanswered=3;
         check(code(mute)==LinkCheck.SILENCE&&LinkCheck.of(snap(mute,1000),0).why.startsWith("Доступ без ответа 3"),"the network does not answer");
         mute.gsm.access.unanswered=1;check(code(mute)==LinkCheck.POWER,"once is bad luck");
+        mute.gsm.access.unanswered=0;mute.gsm.txDbm=RadioState.NONE;mute.gsm.rxlev=-80;mute.gsm.paging=23;mute.gsm.pagingMax=45;check(code(mute)==LinkCheck.NOISE,"half of the paging is lost");
         RadioState.Sim g=new RadioState.Sim();g.tech="2G";g.earfcn=77;GsmView q=g.gsm=new GsmView();q.rxlev=-90;q.ci=20;q.bcch=77;q.txDbm=33;
         LinkCheck.View v=LinkCheck.of(snap(g,1000),0);
         check(v.code==LinkCheck.POWER&&text(v).contains("33 дБм из 33"),"2G at its most "+text(v));

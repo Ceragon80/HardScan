@@ -539,7 +539,7 @@ final class OtaScan {
             if (type == 0x1f4) flow(s, "2G", "Dedicated Channel", null, nowMs);
             if (name.equals("Ciphering Mode Command")) flow(s, "MM", "Security Started", null, nowMs);
         } else if (type == 0xc9 && name.equals("Packet Resource Request")) flow(slot, "2G", name, null, nowMs);
-        else if (type == 0xc8 && name.equals("Packet Uplink Assignment") && extra.contains("\"own\":true")) flow(slot, "2G", "Own Uplink Assignment", null, nowMs);
+        else if (type == 0xc8 && (name.equals("Packet Uplink Assignment") || name.equals("Packet Uplink Ack/Nack")) && extra.contains("\"own\":true")) flow(slot, "2G", "Own Uplink Assignment", null, nowMs);
         if (type == 0x1a2) umts.session(slot, java.util.Arrays.copyOfRange(r, d, d + n));
         if (events != null && slot >= 0 && slot < 2 && (type == 0x1f4 || type == 0x1a2 || type >= 0x191 && type <= 0x194))
             if (type != 0x1f4 && in3g[slot]) events.lte.umts(nowMs, slot, name, cause != null ? cause : detail);

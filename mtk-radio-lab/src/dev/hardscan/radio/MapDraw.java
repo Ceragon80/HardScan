@@ -446,7 +446,23 @@ final class MapDraw {
     /** Everything under the finger as {line of a list, full text}: sectors of all the networks, then the points of the track. */
     List<String[]> at(float x,float y) {
         List<String[]> out=new ArrayList<>();
+        Set<SiteBase.Sector> told=new HashSet<>();
+        for(int i=0;i<2;i++)if(shows(i)) {
+            Now q=now[i];
+            List<SiteBase.Match> l=new ArrayList<>();
+            if(q.serving!=null)l.add(q.serving);
+            if(mode!=BOTH)l.addAll(q.others);
+            for(SiteBase.Match m:l)if(!Double.isNaN(lat)&&q.point!=null&&onLine(x,y,px(lat,lon),py(lat,lon),px(m.sector.lat,m.sector.lon),py(m.sector.lat,m.sector.lon))) {
+                boolean own=m==q.serving;
+                String head=(own?"Наша сота":"Доп. несущая")+" · SIM "+(i+1);
+                out.add(new String[]{head+" · "+net(m.sector)+(m.sector.band.isEmpty()?"":" · "+m.sector.band)+"\n"+title(m.sector),
+                    head+"\n"+title(m.sector)+"\n"+m.by+" · GPS "+MapGeo.length(m.metres)+(m.siteOnly?"\nСектора нет в таблице, известна только площадка":"\n"+describe(m.sector))
+                        +(own?"\n\nЗамер\n"+DriveLog.describe(q.point):"")});
+                if(!m.siteOnly)told.add(m.sector);
+            }
+        }
         for(SiteBase.Sector s:sectorsAt(x,y)) {
+            if(told.contains(s))continue;
             StringBuilder t=new StringBuilder(net(s));
             if(!s.band.isEmpty())t.append(" · ").append(s.band);
             if(s.channel!=NONE)t.append(" · ").append(s.channel);
@@ -461,6 +477,11 @@ final class MapDraw {
         for(DriveLog.Point q:track)if(shows(q.slot)) { double r=Math.hypot(px(q.lat,q.lon)-x,py(q.lat,q.lon)-y);if(r<best[q.slot]) { best[q.slot]=r;near[q.slot]=q; } }
         for(DriveLog.Point q:near)if(q!=null)out.add(new String[]{"Замер · SIM "+(q.slot+1),DriveLog.describe(q)});
         return out;
+    }
+    /** Near the line between the phone and the site, its ends too. */
+    private boolean onLine(float x,float y,float a,float b,float u,float v) {
+        double l=Math.hypot(u-a,v-b),t=l<1?0:Math.max(0,Math.min(1,((x-a)*(u-a)+(y-b)*(v-b))/(l*l)));
+        return Math.hypot(a+(u-a)*t-x,b+(v-b)*t-y)<16*d;
     }
     private static String net(SiteBase.Sector s) { return s.tech.equals("LTE")?"4G":s.tech.equals("NR")?"5G":s.tech.isEmpty()?"Сота":s.tech; }
     /** At the dot of a site all the sectors of the place, whatever the name of the site in each network; aside of it those whose beam is under the finger. */

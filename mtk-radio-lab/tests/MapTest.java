@@ -117,7 +117,12 @@ public final class MapTest {
             l=m.at(x+(float)Math.sin(t)*30,y-(float)Math.cos(t)*30);
             check(l.size()==3&&l.get(0)[0].contains("B3")&&l.get(1)[0].contains("B7")&&l.get(2)[1].contains("ARFCN 70"),"one beam over another, turned by "+up+": "+l.size());
         }
-        m.up=0;check(m.at(x+150,y).isEmpty(),"beyond the beams");m.showSites=false;check(m.at(x,y).isEmpty(),"hidden sites");
+        m.up=0;check(m.at(x+150,y).isEmpty(),"beyond the beams");
+        double[] me=MapGeo.away(55,37,90,250);m.lat=me[0];m.lon=me[1];
+        SiteBase.Match n=new SiteBase.Match();n.sector=m.sites.within(54,56,36,38).get(0);n.by="по номеру соты";n.metres=250;m.now[0].serving=n;m.now[0].point=DriveLog.of(lte(),0,1000,m.lat,m.lon);
+        l=m.at((x+m.px(m.lat,m.lon))/2,(y+m.py(m.lat,m.lon))/2+8);
+        check(l.size()==1&&l.get(0)[0].startsWith("Наша сота · SIM 1")&&l.get(0)[1].contains("Замер"),"the line to the serving cell");
+        check(m.at(x,y).size()==5,"told once");m.lat=Double.NaN;m.showSites=false;check(m.at(x,y).isEmpty(),"hidden sites");
     }
 
     private static void geo() {

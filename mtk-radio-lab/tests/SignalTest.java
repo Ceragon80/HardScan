@@ -83,6 +83,8 @@ public final class SignalTest {
         g.message(0,"4G","RRC Connection Setup",27000,null,1);
         check(row(g,0,"2G Channel Access").all()==1&&row(g,0,"2G Channel Access").last==1600,"repeats are one access");
         check(row(g,0,"2G Packet Access").silent==1&&row(g,0,"2G Packet Access").all()==1,"any message ends the waiting");
+        g.message(1,"2G","Packet Channel Request",10000,null,1);g.message(1,"2G","Packet Channel Request",15700,null,1);g.message(1,"2G","Packet Assignment",15850,null,1);
+        check(row(g,1,"2G Packet Access").silent==1&&row(g,1,"2G Packet Access").last==150,"a request after a pause is a new access");
         g.message(0,"MM","GPRS Attach Request",30000,null,1);g.message(0,"4G","RRC Connection Request",31000,null,1);g.message(0,"4G","RRC Connection Setup",31050,null,1);g.message(0,"4G","x",47000,null,1);
         check(g.view(0).last.get(0).name.equals("RRC Connection"),"by the time of the request");
         StringBuilder order=new StringBuilder();SignalFlow.draw(painter(order,390),g.view(0),"2G",390,1,0);

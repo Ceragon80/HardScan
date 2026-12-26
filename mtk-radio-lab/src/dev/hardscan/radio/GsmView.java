@@ -23,6 +23,8 @@ final class GsmView {
     EmGsmScan.Select select;
     int[] mobility,located,routed;
     GsmRrScan.Quality last;
+    /** Idle mode: quality 1 … 31 and the counter of the read paging blocks with its most; −1 unknown. */
+    int quality=-1,paging=-1,pagingMax=-1;
     /** Changes of the serving cell in the last minute, and its cells that share one channel. */
     int moves;
     List<GsmWatch.Cell> pair=Collections.emptyList();
@@ -92,6 +94,13 @@ final class GsmView {
         v.pdp=em.pdp[slot];v.mobility=em.mobility[slot];v.located=em.located[slot];v.routed=em.routed[slot];
         if(cells.gsm.last!=null&&cells.gsm.last.slot==slot)v.last=cells.gsm.last;
         v.cell=cells.gsmIdle.servingCell(slot,v.cid,v.lac);
+        if(v.cell==null&&v.cid>0)v.cell=cells.gsmIdle.knownCell(v.mcc,v.mnc,v.lac,v.cid);
+        if(!v.call) {
+            v.quality=cells.gsmIdle.idleQuality(slot,now);
+            // TS 45.008 6.5: the counter begins at 90 / BS_PA_MFRMS, loses 4 with every paging block that was not read, gains 1 with a good one.
+            EmGsmScan.Link k=em.link[slot];
+            if(k!=null&&v.cell!=null&&v.cell.bsPaMfrms>0&&k.max==(90+v.cell.bsPaMfrms/2)/v.cell.bsPaMfrms) { v.paging=k.current;v.pagingMax=k.max; }
+        }
         if(v.cell==null&&em.select[slot]!=null&&EmGsmScan.fresh(em.select[slot].at,now))v.select=em.select[slot];
         String packet=cells.gsmIdle.gprs(slot,v.bcch,v.cell);
         v.t3168=number(packet,"t3168Ms");v.t3192=number(packet,"t3192Ms");

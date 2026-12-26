@@ -79,7 +79,7 @@ final class SignalFlow {
     }
     static final class Done { String net,name,clock,cause;int result;double ms;long at; }
     static final class View { final List<Row> rows=new ArrayList<>();final List<Done> last=new ArrayList<>(); }
-    private static final class Sum { double open=-1,total,longest,last;int ok,fail,silent;String cause; }
+    private static final class Sum { double open=-1,again,total,longest,last;int ok,fail,silent;String cause; }
 
     /** Every procedure as the page writes it. */
     static List<String> names() { List<String> l=new ArrayList<>();for(Kind k:KINDS)l.add(k.net+" · "+k.name);return l; }
@@ -106,10 +106,10 @@ final class SignalFlow {
             if(s==null)s=sums[slot][i]=new Sum();
             if(s.open>=0) {
                 // The same request in two layers of the trace, or a repeat without an answer. Reconfigurations may overlap.
-                if(ms-s.open<100||k.frequent()||k.repeats)continue;
+                if(ms-s.open<100||k.frequent()||k.repeats&&ms-s.again<3000) { s.again=ms;continue; }
                 end(slot,i,SILENT,ms-s.open,null,nowMs);
             }
-            s.open=ms;
+            s.open=s.again=ms;
         }
     }
     /** ms: since the request. */
