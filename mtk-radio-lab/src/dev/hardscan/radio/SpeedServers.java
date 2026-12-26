@@ -4,14 +4,17 @@ import java.util.*;
 
 /** Public servers in Russia for the speed test: files over HTTPS (download only) and iperf3 (both ways). docs/speed-329.md. */
 final class SpeedServers {
+    /** Files to choose by hand: name, address. */
+    static final String[][] BIG={{"Selectel · 10 ГБ","https://speedtest.selectel.ru/10GB"},{"serv.host, Москва · 10 ГБ","https://msk.lg.serv.host/files/10GB"},
+        {"Зеркало Яндекса · 1,3 ГБ","https://mirror.yandex.ru/archlinux/iso/latest/archlinux-x86_64.iso"}};
     static final class Server {
         final String name, host;
         final int from, to;
         Server(String name, String host, int from, int to) { this.name=name;this.host=host;this.from=from;this.to=to; }
     }
     static final String YANDEX="https://yandex.ru/internet/api/v0/get-probes";
-    /** After Yandex: the first one that answers with a real file is taken. */
-    static final String[] FILES={"https://speedtest.selectel.ru/1GB","https://msk.lg.serv.host/files/100MB","https://speedtest.wcloud.ru/100MB",
+    /** Beside Yandex, all at once. */
+    static final String[] FILES={"https://speedtest.selectel.ru/1GB","https://msk.lg.serv.host/files/1GB",
         "https://mirror.yandex.ru/archlinux/iso/latest/archlinux-x86_64.iso"};
     static final List<Server> IPERF;
     static {

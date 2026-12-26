@@ -83,10 +83,10 @@ public final class SpeedTestTest {
         AtomicInteger calls=new AtomicInteger();
         SpeedTest t=run(new SpeedTest(HERE,null,3,SpeedTest.BOTH,calls::incrementAndGet,two,l,null));
         check(t.result.error==null&&!t.result.stopped,"both ways: "+t.result.error);
-        check(Math.abs(t.result.down-31)<6&&t.result.downPeak>=t.result.down,"file, not the page of a portal: "+t.result.down);
+        check(Math.abs(t.result.down-62)<12&&t.result.downPeak>=t.result.down,"file, not the page of a portal: "+t.result.down);
         check(t.result.up>10&&t.result.up<60&&"свободен".equals(t.result.upServer),"upload past the busy server: "+t.result.up);
         check(t.result.ping<50&&t.result.downPing<100&&calls.get()>10&&t.received==75,"ping, calls, results of the server");
-        check(t.result.bytes>=20000000&&t.result.bytes<60000000,"traffic "+t.result.bytes);
+        check(t.result.bytes>=20000000&&t.result.bytes<90000000,"traffic "+t.result.bytes);
 
         t=run(new SpeedTest(HERE,l.get(1),2,SpeedTest.ONLY_DOWN,()->{},two,l,null));
         check(Math.abs(t.result.down-31)<6&&"свободен".equals(t.result.downServer)&&Double.isNaN(t.result.up)&&params.contains("\"parallel\":4"),"a chosen server: "+t.result.down);
@@ -101,7 +101,7 @@ public final class SpeedTestTest {
         check("свободен".equals(t.result.upServer)&&t.result.up>10,"a stalled upload is no result: "+t.result.upServer+" "+t.result.up);
         int near=yandex();
         t=run(new SpeedTest(HERE,null,2,SpeedTest.BOTH,()->{},two,l,"http://127.0.0.1:"+near+"/get-probes"));
-        check("Яндекс".equals(t.result.downServer)&&"Яндекс".equals(t.result.upServer)&&Math.abs(t.result.down-31)<6&&t.result.up>10&&t.result.up<60&&t.result.error==null,"Yandex both ways: "+t.result.down+" "+t.result.up+" "+t.result.error);
+        check(t.result.downServer.contains("Яндекс")&&"Яндекс".equals(t.result.upServer)&&Math.abs(t.result.down-62)<12&&t.result.up>10&&t.result.up<120&&t.result.error==null,"Yandex both ways: "+t.result.down+" "+t.result.up+" "+t.result.error);
         check(posted.contains("size="+(32<<20))&&posted.contains("mid=1"),"the length is named to the server: "+posted);
         List<String> d=new ArrayList<>(),u=new ArrayList<>();SpeedTest.probes(PROBES.replace("@","a.b").replace("&","\\u0026"),d,u);
         check(d.size()==2&&d.get(1).startsWith("http://f.")&&u.size()==1&&u.get(0).endsWith("&size=30720"),"addresses: "+d+u);
@@ -109,6 +109,18 @@ public final class SpeedTestTest {
         t=run(new SpeedTest(HERE,null,2,SpeedTest.ONLY_DOWN,()->{},new String[]{"http://127.0.0.1:"+page+"/x"},Collections.emptyList(),null));
         check("приём: серверы не отвечают".equals(t.result.error),t.result.error);
 
+        // By volume, from an address of one's own; then with a server that breaks off for two seconds.
+        t=new SpeedTest(HERE,null,10,SpeedTest.ONLY_DOWN,()->{},new String[0],Collections.emptyList(),null);t.own=two[1];t.volume=12000000;run(t);
+        check(t.result.bytes>=12000000&&t.result.bytes<17000000&&Math.abs(t.result.down-62)<14&&t.result.note==null&&t.result.idleMs==0,"by volume: "+t.result.bytes+" "+t.result.down+" "+t.result.note);
+        long[] born={0};int holes=serve(z->{
+            BufferedReader q=new BufferedReader(new InputStreamReader(z.getInputStream()));while(!q.readLine().isEmpty());
+            synchronized(born) { if(born[0]==0)born[0]=System.nanoTime(); }
+            z.getOutputStream().write("HTTP/1.1 200 OK\r\nContent-Length: 1000000000\r\n\r\n".getBytes());
+            for(byte[] b=new byte[20000];;) { double at=(System.nanoTime()-born[0])/1e9;if(at>2&&at<4)return;z.getOutputStream().write(b);Thread.sleep(20); }
+        });
+        t=new SpeedTest(HERE,null,21,SpeedTest.ONLY_DOWN,()->{},new String[0],Collections.emptyList(),null);t.own="http://127.0.0.1:"+holes+"/x";t.start();
+        long till=System.nanoTime()+7000000000L;while(System.nanoTime()<till)Thread.sleep(20);t.stop();while(t.phase!=SpeedTest.DONE)Thread.sleep(5);
+        check(t.result.gaps>=1&&t.result.idleMs>1000&&t.result.idleMs<4000&&t.live>=0&&t.result.down>20,"a long test goes on after a break: "+t.result.gaps+" "+t.result.idleMs+" "+t.result.down);
         SpeedTest s=new SpeedTest(HERE,null,30,SpeedTest.BOTH,()->{},two,l,null);s.start();
         while(s.phase!=SpeedTest.DOWN||s.live==0)Thread.sleep(10);
         Thread.sleep(700);long at=System.nanoTime();s.stop();while(s.phase!=SpeedTest.DONE)Thread.sleep(5);
@@ -126,6 +138,9 @@ public final class SpeedTestTest {
         for(int i=0;i<SpeedLog.KEEP+3;i++)if(i<2||i>SpeedLog.KEEP) { r.bytes=i;SpeedLog.add(f,r); }
         check(SpeedLog.read(f).size()==4&&SpeedLog.read(new File("/nowhere")).isEmpty(),"table");f.delete();
         SpeedTestEvents e=new SpeedTestEvents();e.add(j);StringWriter w=new StringWriter();e.writeTo(w);e.writeTo(w);check(w.toString().equals(j+"\n"),"one line in the journal");
+        check(SpeedPanel.own("7,5",0)==450&&SpeedPanel.own("2",2)==2000&&SpeedPanel.own("3",1)==-1&&SpeedPanel.own("x",0)==-1&&SpeedPanel.own("121",0)==-1,"one's own amount");
+        check(SpeedPanel.clock(75).equals("1:15")&&SpeedPanel.clock(9).equals("9 с"),"clock");
+        for(String[] big:SpeedServers.BIG)check(big.length==2&&big[1].startsWith("https://"),big[0]);
         System.out.println("Speed test: all checks passed");
         System.exit(0);
     }
