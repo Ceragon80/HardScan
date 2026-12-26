@@ -30,6 +30,17 @@ final class SpeedTestEvents {
         if (!closed) pending.addLast(new Mark(event, timeMs, elapsedMs));
     }
 
+    private final StringBuilder results = new StringBuilder();
+    /** A line of the built-in speed test: start and result, numbers only. */
+    synchronized void add(String line) {
+        if (!closed && results.length() < 65536) results.append(line).append('\n');
+    }
+    private synchronized String drainResults() {
+        String s = results.toString();
+        results.setLength(0);
+        return s;
+    }
+
     synchronized void close() {
         closed = true;
     }
@@ -41,6 +52,8 @@ final class SpeedTestEvents {
     }
 
     void writeTo(Writer log) throws IOException {
+        String lines = drainResults();
+        if (!lines.isEmpty()) log.write(lines);
         for (Mark mark : drain()) {
             log.write("{\"source\":\"android.speedtest.navigation\",\"event\":\"" + mark.event.label +
                 "\",\"timeMs\":" + mark.timeMs + ",\"elapsedMs\":" + mark.elapsedMs + "}\n");

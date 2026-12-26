@@ -72,6 +72,8 @@ final class LiveSession {
         speedTestEvents.add(event,System.currentTimeMillis(),SystemClock.elapsedRealtime());
     }
 
+    void markSpeedTest(String line){speedTestEvents.add(line);}
+
     synchronized void requestStop(String reason){
         if(finished || stopRequestedBy!=null)return;
         stopRequestedBy=reason;

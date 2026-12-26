@@ -7,6 +7,11 @@
 Версия 1.99: [источники и поля LTE RACH](docs/lte-199-rach.md).
 Версия 1.98: [RB, PMI0 и раздельный RSRQ](docs/lte-198.md).
 
+## 3.29 · Измерение скорости
+
+- `SpeedTest` — чистая Java, свои потоки, клиент iperf3 внутри; `SpeedPanel` — кнопка, строка, окно; `SpeedServers` — список; `SpeedLog` — `speed.csv` и строки журнала.
+- Старая страница Яндекса открывается из окна скорости. [docs/speed-329.md](docs/speed-329.md).
+
 ## 3.28 · Аудит 4G
 
 - `UeCapability.read()/pack()`: разбор текста UE-EUTRA-Capability; хранение `UeProfile.caps`. `IcdNative.Cc.sub/subWide/subAt`: CQI по частям полосы.

@@ -61,7 +61,7 @@ public final class RadioActivity extends Activity {
             }
         });
     }
-    private static final int PERMS=1, SAVE=2, TRACE=3, SAVE_RAW=4, AUTO_PERMS=5, NOTIFY=6, SAVE_KML=7, SAVE_CSV=8, SAVE_PARTS=9;
+    private static final int PERMS=1, SAVE=2, TRACE=3, SAVE_RAW=4, AUTO_PERMS=5, NOTIFY=6, SAVE_KML=7, SAVE_CSV=8, SAVE_PARTS=9, SAVE_SPEED=10;
     private File splitSource;
     private static final String LIVE_START="Живой MTK · запись до остановки";
     private static final String[] NEEDED={Manifest.permission.ACCESS_FINE_LOCATION,Manifest.permission.ACCESS_COARSE_LOCATION,Manifest.permission.READ_PHONE_STATE};
@@ -213,17 +213,24 @@ public final class RadioActivity extends Activity {
         stationLine.setGravity(Gravity.CENTER);stationLine.setPadding((int)(8*dp),(int)(3*dp),(int)(8*dp),(int)(3*dp));stationLine.setVisibility(View.GONE);
         stationLine.setOnClickListener(v->showMap(true));
         normalPage.addView(stationLine,new LinearLayout.LayoutParams(-1,-2));
+        // The speed test: a line of its own only while it runs and shortly after.
+        TextView speedLine=new TextView(this);speedLine.setTextSize(Look.large?15:13);speedLine.setFontFeatureSettings("tnum");speedLine.setMaxLines(2);
+        speedLine.setGravity(Gravity.CENTER);speedLine.setPadding((int)(8*dp),(int)(3*dp),(int)(8*dp),(int)(3*dp));
+        normalPage.addView(speedLine,new LinearLayout.LayoutParams(-1,-2));
         // Nothing above the page: the controls are in the panel behind ☰, in one line with the dots.
         LinearLayout foot=new LinearLayout(this);foot.setBaselineAligned(false);
         int high=(int)(36*dp);
         menuButton=footer("☰",20);menuButton.setOnClickListener(v->showPanel());
-        foot.addView(menuButton,new LinearLayout.LayoutParams((int)(64*dp),high));
+        foot.addView(menuButton,new LinearLayout.LayoutParams((int)(60*dp),high));
         expertDots=new PageDots(this,this::pickDot);
         expertDots.setOnClickListener(v->chooseRadioPanel());
         foot.addView(expertDots,new LinearLayout.LayoutParams(0,high,1));
+        TextView speedButton=footer("▼▲",14);speedButton.setFontFeatureSettings("tnum");speedButton.setMaxLines(2);
+        foot.addView(speedButton,new LinearLayout.LayoutParams((int)(52*dp),high));
+        speed=new SpeedPanel(this,speedHost,speedButton,speedLine);
         simButton=footer("SIM 1",12);simButton.setFontFeatureSettings("tnum");simButton.setMaxLines(2);
         simButton.setOnClickListener(v->pickSim(1-shownSim));
-        foot.addView(simButton,new LinearLayout.LayoutParams((int)(64*dp),high));
+        foot.addView(simButton,new LinearLayout.LayoutParams((int)(60*dp),high));
         normalPage.addView(foot,new LinearLayout.LayoutParams(-1,-2));
         buildPanel(dp);
         selectSim(getPreferences(0).getInt("displaySlot",0)==1?1:0);
@@ -234,6 +241,22 @@ public final class RadioActivity extends Activity {
         showMap(getPreferences(0).getBoolean("map",false));
         arrange(getResources().getConfiguration());
     }
+
+    private SpeedPanel speed;
+    private final SpeedPanel.Host speedHost=new SpeedPanel.Host() {
+        public TextView chip(String text) { return RadioActivity.this.chip(text); }
+        public TextView heading(LinearLayout box,String title,float dp) { return RadioActivity.this.heading(box,title,dp); }
+        public void tiles(LinearLayout box,TextView[] items,int height,int gap) { RadioActivity.this.tiles(box,items,height,gap); }
+        public void mark(TextView t,boolean selected) { RadioActivity.this.mark(t,selected); }
+        public RadioState.Snap snap() { return resumed&&!devMode?shownSnap:liveSession==null?null:liveSession.snapshot(root.isChecked()); }
+        public android.location.Location place() { return androidRadio==null?null:androidRadio.place(); }
+        public void journal(String line) { if(liveSession!=null)liveSession.markSpeedTest(line); }
+        public void portal() { showSpeedTest(); }
+        public void export(File table) {
+            Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("text/csv").addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE,"speed-"+System.currentTimeMillis()+".csv");
+            try { startActivityForResult(i,SAVE_SPEED); } catch(android.content.ActivityNotFoundException e) { note("На телефоне нет приложения для выбора файла"); }
+        }
+    };
 
     private FrameLayout mapSide;
     /** The map stands beside the pages and is not one of them. */
@@ -477,7 +500,7 @@ public final class RadioActivity extends Activity {
         lockTile=chip("Блокировки модема");lockTile.setOnClickListener(v->{panel.dismiss();new LockPage(this,getPreferences(0).getInt("displaySlot",0)==1?1:0).show();});
         LinearLayout.LayoutParams lockSize=new LinearLayout.LayoutParams(-1,(int)(38*dp));lockSize.topMargin=gap;box.addView(lockTile,lockSize);
         heading(box,"Файлы и сервис",dp);
-        String[] names={"Режим разработчика","Тест скорости · Яндекс","Сохранить журнал (.jsonl)","Сохранить сырой поток (.bin.gz)","Сохранить трек GPS (.kml / .csv)","Google Диск · отправить вручную","Облако · режим и очередь","Диагностика DSP · 20 с","Словарь модема (MDDB)","Выход · остановить модем"};
+        String[] names={"Режим разработчика","Скорость: замер и таблица","Сохранить журнал (.jsonl)","Сохранить сырой поток (.bin.gz)","Сохранить трек GPS (.kml / .csv)","Google Диск · отправить вручную","Облако · режим и очередь","Диагностика DSP · 20 с","Словарь модема (MDDB)","Выход · остановить модем"};
         TextView[] service=new TextView[names.length];
         for(int i=0;i<names.length;i++) {
             final int action=i;
@@ -675,7 +698,7 @@ public final class RadioActivity extends Activity {
     private void service(int action){
         switch(action){
             case 0: setDevMode(true); break;
-            case 1: speedTestButton.performClick(); break;
+            case 1: speed.open(); break;
             case 2: if(saveButtons()&&export.isEnabled())export.performClick();else note(busyLog()?"Идёт запись: сначала завершите её":"Журнала ещё нет: ☰ → «Запись»"); break;
             case 3: if(saveButtons()&&exportRaw.isEnabled())exportRaw.performClick();else note(busyLog()?"Идёт запись: сначала завершите её":"Сырого потока ещё нет: ☰ → «Запись»"); break;
             case 4: exportTrack.performClick(); break;
@@ -714,6 +737,7 @@ public final class RadioActivity extends Activity {
     private void leave(){
         if(leaving)return;
         leaving=true;connectNext=false;
+        if(speed!=null)speed.stop();
         stop();
         if(liveSession==null){finishAndRemoveTask();return;}
         leavingDialog=new android.app.AlertDialog.Builder(this).setMessage("Останавливаем модем…").setCancelable(false).show();
@@ -823,6 +847,7 @@ public final class RadioActivity extends Activity {
         String station=silent?hint:map.station();
         stationLine.setVisibility(station==null?View.GONE:View.VISIBLE);
         if(station!=null) { if(!station.contentEquals(stationLine.getText()))stationLine.setText(station);stationLine.setTextColor(Look.ink(!silent&&map.found()?MapDraw.LINE:0xff8a93a0)); }
+        speed.show();
         shownSnap=snap;shownHint=hint;shownSource=displaySource;
         if(driveView!=null)driveView.invalidate();
         if(!mapShown)graph.show(snap,hint,displaySource);
@@ -1128,6 +1153,7 @@ public final class RadioActivity extends Activity {
     @Override protected void onDestroy(){
         cloud.destroy();
         if(panel!=null)panel.dismiss();
+        if(speed!=null)speed.close();
         if(drive!=null)drive.dismiss();
         if(open.get()==this)open.clear();
         if(leavingDialog!=null)leavingDialog.dismiss();
@@ -1288,8 +1314,8 @@ public final class RadioActivity extends Activity {
         if(map.result(code,intent.getData()))return;
         if(code==TRACE){importTrace(intent.getData());return;}
         if(code==SAVE_PARTS){saveParts(intent.getData());return;}
-        if(code!=SAVE && code!=SAVE_RAW && code!=SAVE_KML && code!=SAVE_CSV)return;
-        File source=code==SAVE_RAW?rawFile():code==SAVE_KML?trackFile(true):code==SAVE_CSV?trackFile(false):log;
+        if(code!=SAVE && code!=SAVE_RAW && code!=SAVE_KML && code!=SAVE_CSV && code!=SAVE_SPEED)return;
+        File source=code==SAVE_SPEED?new File(getFilesDir(),"speed.csv"):code==SAVE_RAW?rawFile():code==SAVE_KML?trackFile(true):code==SAVE_CSV?trackFile(false):log;
         if(source==null)return;
         files.execute(()->{try(OutputStream out=getContentResolver().openOutputStream(intent.getData(),"wt")){
             if(out==null)throw new IOException("Файл недоступен");Files.copy(source.toPath(),out);
