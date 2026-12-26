@@ -178,9 +178,26 @@ public final class NrNativeTest {
         check(w.toString().split("\n").length==7&&w.toString().contains("\"source\":\"nsg.nr_check\""),"one row for a change "+w);
         truth.promise(0,1300,5,"upperLayerIndication-r15: true");check(run(1,0,leg(true,true,0,0),false).promised==1,"SIB2");
         truth.promise(0,1300,6,"upperLayerIndication-r15: true");check(run(1,0,leg(true,true,0,0),false).promised==-1,"of another cell");
+        reasons();
         RadioState.Sim phone=new RadioState.Sim();phone.tech="LTE";phone.icon="5G NSA";phone.networkCode="001 01";
         check(NrCheck.phone(phone).code==NrCheck.UNKNOWN,"Android alone does not tell the way of the data");
         phone.tech="NR";check(NrCheck.phone(phone).code==NrCheck.SA,"but SA it does");
+    }
+    /** Why there is no 5G, and how long it was there. */
+    private void reasons() {
+        NrCheck c=new NrCheck(events);RadioState.Sim m=lte(0);NrNative.View no=leg(false,true,0,0);m.icdRadio=new IcdNative.Radio();
+        check(c.second(0,m,no,null,true,1000).why==null,"no list of events, no judgement");
+        IcdNative.Event a=new IcdNative.Event(),b=new IcdNative.Event();a.type=3;a.rat=3;b.type=7;b.rat=4;b.channel=429000;b.first="-140 дБм";
+        m.icdRadio.events=new IcdNative.Event[]{a};NrCheck.View o=c.second(0,m,no,null,true,2000);
+        check(o.why.equals("сеть не просит искать 5G")&&o.threshold==null&&NrCheck.detail(o).endsWith(o.why),"icon only "+o.why);
+        m.icdRadio.events=new IcdNative.Event[]{a,b};o=c.second(0,m,no,null,true,3000);check(o.why.endsWith("не слышно")&&o.threshold.equals("-140 дБм"),"asked");
+        m.icdRadio.near5g=new int[][]{{429000,77,-440,-68,NrNative.NONE}};m.icdRadio.near5gAt=3500;
+        check(c.second(0,m,no,null,true,4000).why.endsWith("сеть не дала")&&c.second(0,m,no,null,true,14000).why.endsWith("не слышно"),"heard");
+        c.idle(0,true);o=c.second(0,m,no,null,true,15000);check(o.why.startsWith("нет передачи")&&o.threshold==null,"idle");
+        check(c.second(0,m,leg(true,true,0,0),null,true,16000).why==null,"with a leg there is nothing to explain");
+        NrNative.View v=new NrNative.View();v.leave(500);check(v.legs==0&&v.legLast==-1,"joined before the recording");
+        v.join(10000);v.leave(12000);v.join(13000);v.leave(16000);check(v.legs==1&&v.legLast==6000,"a handover of the anchor");
+        v.join(30000);v.leave(33000);check(v.legs==2&&v.legLast==3000&&v.legBest==6000&&NrNative.time(125000).equals("2 мин 5 с"),"two");
     }
     private static void drive() {
         double[] t=new double[NrCheck.CODES];t[NrCheck.NO]=100;check(NrCheck.conclusion(t)==null,"no 5G in the drive");

@@ -486,6 +486,7 @@ final class RadioState {
             Point q = second ? Point.of(s.nrNative[slot], m, nowMs) : null;
             if (q != null) { five.add(q); trim(five); }
             s.nrHistory[slot].addAll(five);
+            cells.nrCheck.idle(slot, cells.icd.idle(slot));
             if (second || lastCheck[slot] == null) lastCheck[slot] = cells.nrCheck.second(slot, m, s.nrNative[slot], s.nrModem[slot], nowMs);
             s.nrCheck[slot] = lastCheck[slot]; m.five = lastCheck[slot].code;
             if (fresh != null) Timeline.stamp(fresh, m);

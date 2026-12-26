@@ -34,6 +34,11 @@ final class NrCheck {
         /** −1 not known, 0 no, 1 yes. */
         int dss=-1,promised=-1;
         String path;
+        /** Why there is no cell of 5G, null = not known; what level the network asks of it. */
+        String why,threshold;
+        /** Times 5G was joined, the last and the longest, ms; −1 = began before the recording. */
+        int legs;
+        long legLast=-1,legBest=-1;
         /** Packets sent since the start through 5G and all. */
         long upFive,upAll;
         /** Part of the 5G band given to the phone, %. */
@@ -50,6 +55,7 @@ final class NrCheck {
         int due=UNKNOWN,told=UNKNOWN;
         String cell="";
         int promised=-1;
+        boolean idle;
     }
     private final State[] sims={new State(),new State()};
     private final StringBuilder pending=new StringBuilder();
@@ -71,6 +77,18 @@ final class NrCheck {
         s.promised=sib2.contains("upperLayerIndication")?1:sib2.contains("дальше не разобрано")?-1:0;
     }
 
+    synchronized void idle(int slot,boolean idle) { sims[slot].idle=idle; }
+    /**
+     * The network adds 5G after it has asked the phone to measure it: event B1 or B2 with a frequency of NR (0x7616),
+     * so it was before each addition of the recordings and never at an icon alone.
+     */
+    private static void reason(View o,IcdNative.Radio r,boolean idle,long now) {
+        if(idle) { o.why="нет передачи, соединения нет";return; }
+        if(r==null||r.events==null)return;
+        for(IcdNative.Event e:r.events)if(e.rat==4&&(e.type==7||e.type==8)) { o.threshold=e.type==7?e.first:e.second;break; }
+        o.why=o.threshold==null?"сеть не просит искать 5G"
+            :r.near5g!=null&&now-r.near5gAt<=10000?"телефон нашёл 5G, сеть не дала":"сеть просит искать, 5G не слышно";
+    }
     /** Once a second. Rates in Mbit/s, negative when not told. */
     synchronized View second(int slot,RadioState.Sim lte,NrNative.View v,NrScan.View told,long now) { return second(slot,lte,v,told,icon(slot),now); }
     synchronized View second(int slot,RadioState.Sim lte,NrNative.View v,NrScan.View told,boolean icon,long now) {
@@ -107,6 +125,8 @@ final class NrCheck {
             if(c!=null) { o.dss=c.crs;if(o.band==RadioState.NONE)o.band=c.band;if(o.mhz==RadioState.NONE&&!Double.isNaN(c.mhz()))o.mhz=(int)c.mhz(); }
             o.path=told.path;
         }
+        o.legs=v.legs;o.legLast=v.legLast;o.legBest=v.legBest;
+        if(!leg)reason(o,lte.icdRadio,s.idle,now);
         if(s.cell.equals(lte.earfcn+"/"+lte.pci))o.promised=s.promised;
         if(o.code!=s.due) { s.due=o.code;s.since=now; }
         if(o.code!=s.told&&now-s.since>=STEADY_MS) {
@@ -145,12 +165,12 @@ final class NrCheck {
         if(v.code==NO||v.code==UNKNOWN)return "";
         String w=v.code>=IDLE?width(v).trim():"";
         String share=Double.isNaN(v.shareDl)&&Double.isNaN(v.shareUl)?"нагрузка меньше 0.1 Мбит/с":"доля 5G: DL "+percent(v.shareDl)+", UL "+percent(v.shareUl);
-        return w.isEmpty()?share:w+" · "+share;
+        return (w.isEmpty()?share:w+" · "+share)+(v.why==null?"":" · "+v.why);
     }
 
     /** Block on top of the analysis of the signalling; returns the new y. Nothing where there is neither 5G nor its icon. */
     static float draw(GraphPainter p,View v,float w,float d,float y) {
-        if(v==null||v.code==UNKNOWN&&!v.icon||v.code==NO&&v.promised!=1&&v.with==0)return y;
+        if(v==null||v.code==UNKNOWN&&!v.icon||v.code==NO&&v.promised!=1&&v.with==0&&v.legs==0&&v.threshold==null)return y;
         int color=v.code==UNKNOWN?ExpertLte.DIM:v.code==NO?ExpertLte.DIM:v.code==ICON?ExpertLte.BAD:v.code>=PART?ExpertLte.GOOD:ExpertLte.WEAK;
         y+=6*d;
         p.rect(4*d,y,w-4*d,y+30*d,3*d,0xff262626);p.rect(4*d,y,8*d,y+30*d,1*d,color);
@@ -160,6 +180,10 @@ final class NrCheck {
         if(v.code==UNKNOWN)return y;
         boolean leg=v.code>=IDLE;
         y=line(p,w,d,y,"Сота 5G",leg?width(v).isEmpty()?"есть":width(v).trim():"нет",leg?ExpertLte.GOOD:ExpertLte.BAD);
+        if(!leg&&v.why!=null)y=line(p,w,d,y,"Почему нет 5G",v.why,ExpertLte.WEAK);
+        if(!leg&&v.threshold!=null)y=line(p,w,d,y,"Нужный уровень 5G","от "+v.threshold,ExpertLte.DIM);
+        if(v.legs>0)y=line(p,w,d,y,"Подключений 5G за замер",v.legs+(v.legLast<0?"":" · последнее "+NrNative.time(v.legLast)+(v.legBest>v.legLast?", дольше всех "+NrNative.time(v.legBest):"")),
+            v.legBest>=0&&v.legBest<10000&&!leg?ExpertLte.WEAK:ExpertLte.DIM);
         boolean known=!Double.isNaN(v.shareDl)||!Double.isNaN(v.shareUl);
         y=line(p,w,d,y,"Доля 5G в данных, 10 с",known?"DL "+percent(v.shareDl)+" · UL "+percent(v.shareUl)+String.format(Locale.ROOT," из %.1f Мбит/с",v.mbps):"нагрузка меньше 0.1 Мбит/с",
             !known?ExpertLte.DIM:v.works()?ExpertLte.GOOD:ExpertLte.WEAK);

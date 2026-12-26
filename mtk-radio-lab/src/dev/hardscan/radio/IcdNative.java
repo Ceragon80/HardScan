@@ -338,6 +338,7 @@ final class IcdNative {
             case 0x7603: if (v == 1 && n >= 4) radio[slot].lost = u16(b + 1); break;
             case 0x7604: if ((v == 1 || v == 2) && n >= (v == 1 ? 10 : 12)) unread(slot, b, v == 1 ? 16 : 28, nowMs); break;
             case 0x7605: if (v == 1 && n >= 8) unwanted(slot, b, nowMs); break;
+            case 0x7590: if (v == 1 && n >= 2 && events != null) events.add(nowMs, slot, "LTE_SR_Max", (rec[b] & 255) + " запросов без ответа"); break;
             case 0x7628: if (v == 1 && n >= 20) excluded(slot, b, nowMs); break;
             case 0x7687: if (v == 2 && n >= 8 && (rec[b] & 255) == 6 && u32(b + 3) > 0 && u32(b + 3) <= 3600L * 320 * 31) radio[slot].tauPeriod = (int) u32(b + 3); break;
             case 0x7501: if (v == 2 && n >= 12) paging(slot, b); break;
@@ -618,11 +619,10 @@ final class IcdNative {
         pending.append("{\"source\":\"%SRC%.lte_sib_unread\",\"sim\":").append(slot + 1).append(",\"earfcn\":").append(earfcn)
             .append(",\"pci\":").append(pci).append(",\"readMask\":").append(mask).append(",\"elapsedMs\":").append(nowMs).append("}\n");
     }
-    /** 0x7605 v1: PCI 16 @8, EARFCN 32 @24. */
+    /** 0x7605 v1: PCI 16 @8, EARFCN 32 @24. The event is LTE_Cell_Excluded: 0x7628 has always come with it, and with the cause. */
     private void unwanted(int slot, int b, long nowMs) {
         int pci = bits(b, 8, 16), earfcn = bits(b, 24, 32);
         if (pci > 503 || earfcn < 0 || earfcn > 262143) return;
-        if (events != null) events.add(nowMs, slot, "LTE_Cell_Blacklisted", earfcn + ", " + pci);
         pending.append("{\"source\":\"%SRC%.lte_cell_blacklisted\",\"sim\":").append(slot + 1).append(",\"earfcn\":").append(earfcn)
             .append(",\"pci\":").append(pci).append(",\"elapsedMs\":").append(nowMs).append("}\n");
     }

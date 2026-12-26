@@ -295,7 +295,8 @@ public final class IcdNativeTest {
         byte[] sib={2,0,77,0,5,13,0,0,3,0,0,0};
         feed(x,record(0x7604,1,MS,sib),8500);check(x.events.of(0).get(0).detail.equals("3333, 77 · прочитано: MIB, SIB1"),"SIB "+x.events.of(0).get(0).detail);
         sib[8]=0;feed(x,record(0x7604,1,MS,sib),8500);check(x.events.of(0).get(0).detail.endsWith("ничего"),"nothing read");
-        feed(x,record(0x7605,1,MS,new byte[]{1,0,77,0,5,13,0,0}),8500);check(x.events.of(0).get(0).name.equals("LTE_Cell_Blacklisted")&&x.events.of(0).get(0).detail.equals("3333, 77"),"blacklist");
+        feed(x,record(0x7605,1,MS,new byte[]{1,0,77,0,5,13,0,0}),8500);check(x.events.of(0).get(0).name.equals("LTE_SIB_Read_Failure"),"the exclusion comes on its own");
+        feed(x,record(0x7590,1,MS,new byte[]{1,64,0,0}),8500);check(x.events.of(0).get(0).name.equals("LTE_SR_Max")&&x.events.of(0).get(0).detail.startsWith("64 "),"SR");
         check(r.lost==RadioState.NONE,"not told");feed(x,record(0x7603,1,MS,new byte[]{1,57,44,1}),8500);check(r.lost==300,"losses "+r.lost);
         check(IcdNative.emm(4,50).equals("Registered")&&IcdNative.emm(5,50).equals("TAU in progress")&&IcdNative.emm(0,0)==null,"an unknown detail");
     }

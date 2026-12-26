@@ -1122,6 +1122,9 @@ final class IcdScan {
         return halfDb % 2 == 0 ? Integer.toString(halfDb / 2) : String.format(Locale.ROOT, "%.1f", halfDb / 2.0);
     }
 
+    /** The modem has said that this SIM is without a connection. */
+    boolean idle(int slot) { return rrc[slot] == 2; }
+
     private final String[] measConfigText = new String[2], lastConfig = new String[2];
 
     /** 0x1d859: RRC measurement configuration. u8 version | u8 items | u16, then items of 28 bytes:
@@ -1143,7 +1146,7 @@ final class IcdScan {
             int offset = (int) u32(r, o + 24);
             if (k > 0) row.append(',');
             String ev = event >= 1 && event <= 6 ? "A" + event : event == 7 ? "B1" : event == 8 ? "B2" : "E" + event;
-            String ratName = rat == 3 ? "LTE" : rat == 0 ? "GERAN" : rat == 1 ? "UTRA" : "rat" + rat;
+            String ratName = rat == 3 ? "LTE" : rat == 0 ? "GERAN" : rat == 1 ? "UTRA" : rat == 4 ? "NR" : "rat" + rat;
             row.append("{\"measId\":").append(r[o] & 255).append(",\"event\":\"").append(ev).append('"');
             if (event >= 1 && event <= 8) conditions.put(r[o] & 255, ev + "|" + (thr1 == null ? "" : ((r[o + 17] & 255) == 1 ? "rsrp" : "rsrq") + (thr2 == null ? "" : "1") + ": " + thr1.replaceFirst(" .*", "") + ", ")
                 + (thr2 == null ? "" : rat == 3 ? ((r[o + 21] & 255) == 1 ? "rsrp2: " : "rsrq2: ") + thr2.replaceFirst(" .*", "") + ", " : thr2.replace("дБм", "dBm") + ", ")
@@ -1184,8 +1187,8 @@ final class IcdScan {
     private static String threshold(byte[] r, int o) {
         int q = r[o + 1] & 255, v = u16(r, o + 2);
         if ((r[o] & 255) == 0 || q == 0) return null;
-        if (q == 1) return (v - 140) + " дБм";
-        if (q == 2) return q2(v - 40) + " дБ";
+        if (q == 1) return (v - ((r[o] & 255) == 4 ? 156 : 140)) + " дБм";   // NR has its own scale, TS 38.133
+        if (q == 2) return q2(v - ((r[o] & 255) == 4 ? 87 : 40)) + " дБ";
         return "q" + q + ":" + v;
     }
     static final int CELL = 0x5c401, CA_CONFIG = 0x5c415, DL_RATE = 0x5c241, UL_RATE = 0x5c245, PDN = 0x1da01;

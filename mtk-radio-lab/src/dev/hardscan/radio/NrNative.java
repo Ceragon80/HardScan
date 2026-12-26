@@ -87,6 +87,19 @@ final class NrNative {
         String state, cause;
         long stateAt, since;
         int added, released, failed;
+        /** Times 5G was joined; a change of the anchor within GAP is the same one. Its start, −1 = before the recording, and how long the last and the longest were, ms. */
+        int legs;
+        long legSince = -1, legGone = -1, legLast = -1, legBest = -1;
+        static final long GAP = 2000;
+        void join(long now) {
+            if (legGone < 0 || now - legGone > GAP || now < legGone) { legs++; legSince = now; }
+            legGone = -1;
+        }
+        void leave(long now) {
+            legGone = now;
+            if (legSince < 0) return;
+            legLast = now - legSince; legBest = Math.max(legBest, legLast);
+        }
         final Cc[] cc = new Cc[CARRIERS];
         Config config;
         Mib mib;
@@ -506,12 +519,16 @@ final class NrNative {
             s.v.failed++;
             int why = n(24, 8);
             cell += why == 2 ? " · неверная конфигурация" : why == 3 ? " · T304" : why == 4 ? " · доступ" : "";
-        } else if (out) s.v.released++;
-        else if ((type & 1) != 0) s.v.added++;
+        } else if (out) {
+            s.v.released++; s.v.leave(now);
+            if (s.v.legSince >= 0) cell += " · работала " + time(s.v.legLast);
+        } else if ((type & 1) != 0) { s.v.added++; s.v.join(now); }
         pending.append("{\"source\":\"%SRC%.nr_scg\",\"sim\":").append(slot + 1).append(",\"type\":").append(type).append(",\"status\":").append(status)
             .append(",\"cause\":").append(n(24, 8)).append(",\"cell\":\"").append(cell.split(" ")[0]).append("\",\"elapsedMs\":").append(now).append("}\n");
         if (events != null) events.lte.add(now, slot, "NR " + what + (status == 2 ? " Failure" : " Success"), cell);
     }
+
+    static String time(long ms) { return ms < 60000 ? Math.round(ms / 1000.) + " с" : ms / 60000 + " мин " + ms / 1000 % 60 + " с"; }
 
     private void timer(State s, int slot, int timer, int status, long now) {
         if (timer > 4) return;
@@ -528,6 +545,7 @@ final class NrNative {
         View o = s.v, v = new View();
         v.known = o.known; v.nsa = o.nsa; v.state = o.state; v.cause = o.cause; v.stateAt = o.stateAt; v.since = o.since;
         v.added = o.added; v.released = o.released; v.failed = o.failed; v.rach = o.rach;
+        v.legs = o.legs; v.legSince = o.legSince; v.legGone = o.legGone; v.legLast = o.legLast; v.legBest = o.legBest;
         v.beamFailures = o.beamFailures; System.arraycopy(o.ranOut, 0, v.ranOut, 0, v.ranOut.length);
         v.active = !s.gone && now - s.servedAt <= FRESH;
         System.arraycopy(o.rlcUl, 0, v.rlcUl, 0, 3); System.arraycopy(o.pdcpDl, 0, v.pdcpDl, 0, 2);
