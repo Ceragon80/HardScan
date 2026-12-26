@@ -18,6 +18,8 @@ final class GsmView {
     EmGsmScan.Burst burst;
     /** Level at both antennas, dBm; null when the modem is silent about them. */
     int[] antennas;
+    /** How much the phone lowered its own power, dB: several timeslots of GPRS up, or a limit. */
+    int txCut=RadioState.NONE;
     EmGsmScan.Speech speech;
     EmGsmScan.Pdp pdp;
     EmGsmScan.Select select;
@@ -53,6 +55,8 @@ final class GsmView {
         long[] two=em.antennas[from];
         if(own&&two!=null&&now>=two[0]&&now-two[0]<=3000)v.antennas=new int[]{(int)two[1],(int)two[2]};
         if(m.rxlev!=RadioState.NONE)v.rxlev=m.rxlev;
+        EmGsmScan.Path way=own&&em.path[from]!=null&&now>=em.path[from].at&&now-em.path[from].at<=3000?em.path[from]:null;
+        if(way!=null) { v.txCut=way.cut;if(!v.call)v.ci=way.snr; }
         if(m.ci!=RadioState.NONE)v.ci=m.ci;
         if(m.rxqual!=RadioState.NONE)v.qSub=m.rxqual;
         v.arfcn=v.bcch=cells.gsmIdle.servingArfcn(slot);
@@ -87,6 +91,7 @@ final class GsmView {
             if(b.rx[0]!=RadioState.NONE)v.rxlev=b.rx[0];
             if(!Double.isNaN(b.ci[0]))v.ci=b.ci[0];
         }
+        if(way!=null&&!v.call&&v.txDbm==RadioState.NONE)v.txDbm=way.txDbm;
         if(v.call) {
             if(em.link[from]!=null&&em.link[from].at>=cells.gsm.sessionMs) { v.rlt=em.link[from].current;v.rltMax=em.link[from].max;if(em.loss[from].dedicated)v.lost=em.loss[from].of(cells.gsm.sessionMs,480,now); }
             else v.rltMax=cells.gsm.rltSacch;

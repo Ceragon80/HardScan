@@ -231,7 +231,8 @@ final class LinkCheck {
             int most=ExpertGsm.bandClass(own(g,m)).contains("1800")?30:33;
             // Near the station many cells leave the phone at its most: this limits nothing.
             if(level>=-85)l.info("Мощность передачи",g.txDbm+" дБм из "+most);
-            else l.judge(POWER,"Мощность передачи",g.txDbm+" дБм из "+most,most-g.txDbm,6,1);
+            else l.judge(POWER,"Мощность передачи",g.txDbm+" дБм из "+most,most-g.txDbm-(g.txCut==NONE?0:g.txCut),6,1);
+            if(g.txCut!=NONE&&g.txCut>0)l.info("Телефон снизил мощность",g.txCut+" дБ");
         }
         if(g.ta>=0)l.info("Удаление по TA",f("около %.1f км",g.ta*DriveLog.GSM_TA/1000));
         if(m.codec!=null&&g.call)l.info("Кодек речи",m.codec);

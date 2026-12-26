@@ -57,6 +57,9 @@ public final class GsmScreenTest {
         for(int m=4;m<=64;m+=4)check(EmGsmScan.pagingPeriod(m)==0,"limit of a channel "+m);
         check(EmGsmScan.pagingPeriod(45)==2&&EmGsmScan.pagingPeriod(23)==4&&EmGsmScan.pagingPeriod(10)==9,"period by the counter");
         n=s.loss[0].of(-1,470.77,81000);check(n[0]==2&&n[1]==127,"a minute "+n[0]+" of "+n[1]);
+        byte[] f=frame(16557,373+1,1,180);f[60]=1;put(f,82,-98,2);put(f,84,-91,2);put(f,68,320,4);put(f,114,33,2);put(f,130,29,2);put(f,148,4,4);feed(s,f,85000);
+        check(s.path[0].snr==5&&s.path[0].txDbm==29&&s.path[0].cut==4,"path of a transfer");
+        put(f,68,11904,4);put(f,130,43,2);feed(s,f,85600);check(s.path[0].snr==40&&s.path[0].txDbm==RadioState.NONE,"clean signal, no power");
         link(s,16,16,90000);for(int i=1;i<=7;i++)link(s,16,16-i,90000+480*i);
         n=s.loss[0].of(-1,480,93360);check(s.loss[0].dedicated&&n[0]==7&&n[1]==7,"SACCH "+n[0]+" of "+n[1]);
         check(s.loss[0].emptied<0,"not at zero");link(s,16,0,94000);

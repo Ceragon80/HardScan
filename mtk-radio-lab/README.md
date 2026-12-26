@@ -1,5 +1,12 @@
-# MTK Radio Lab 3.12 · Radio Lab 2
+# MTK Radio Lab 3.13 · Radio Lab 2
 Тестовый регистратор LTE/NR для Android 11+. Пакет `dev.hardscan.radio.lab2`.
+
+## 3.13 · C/I при передаче данных 2G
+
+- C/I теперь есть и при GPRS/EDGE: шапка, график, Link Check, карта, отчёт заезда.
+- Мощность передачи при GPRS/EDGE и на сколько телефон её снизил.
+- Отчёт заезда: C/I 2G берётся из того же источника, что и экран.
+- Подробно: [docs/packet-2g-313.md](docs/packet-2g-313.md).
 
 ## 3.12 · Плохой 2G и MIB соты 5G
 

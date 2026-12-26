@@ -41,7 +41,7 @@ final class ExpertGsm {
         float c=w/4;
         if(!Double.isNaN(level))bar(2*c+4*d,y+17*d,c-8*d,18*d,levelPart(level),levelColor(level));
         if(!Double.isNaN(g.ci))bar(3*c+4*d,y+17*d,c-8*d,18*d,ciPart(g.ci),ciColor(g.ci));
-        // C/I is measured on a dedicated channel only: in idle mode the quality of the modem stands in its place.
+        // C/I is measured on a channel only, of speech or of data: in idle mode the quality of the modem stands in its place.
         boolean idle=Double.isNaN(g.ci)&&g.quality>0;
         if(idle)bar(3*c+4*d,y+17*d,c-8*d,18*d,g.quality/31f,0xff3b78b4);
         grid(38,"ARFCN",number(arfcn),"BSIC",bsic(bsic),"RxLev",rx,idle?"Quality":"C/I",idle?g.quality+" / 31":ci);
@@ -185,6 +185,7 @@ final class ExpertGsm {
         String tx=metric(g.txDbm," dBm"),ta=number(g.ta);
         bars("MS TxPower",new String[]{tx},new float[]{(g.txDbm+4)/39f},new int[]{g.txDbm>=30?BAD:g.txDbm>=22?WEAK:g.txDbm>=10?FAIR:GOOD});
         p.observation("tx_dbm",tx,y-8*d);
+        if(g.txCut!=RadioState.NONE&&g.txCut>0)bars("TxPower Reduction",new String[]{g.txCut+" dB"},new float[]{g.txCut/10f},new int[]{WEAK});
         bars("Timing Advance",new String[]{g.ta<0?NA:g.ta+(g.ta==0?" · до 550 м":String.format(Locale.ROOT," · ≈%.1f км",g.ta*.5535))},new float[]{-1},new int[]{0});
         p.observation("ta_2g",ta,y-8*d);
         String full=level(g.full),sub=level(g.sub);

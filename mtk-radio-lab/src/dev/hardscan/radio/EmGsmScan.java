@@ -70,6 +70,9 @@ final class EmGsmScan {
     final Link[] link=new Link[2];
     /** Time and level at both receive antennas, dBm. */
     final long[][] antennas=new long[2][];
+    /** Signal to noise and power of the serving channel, also in a transfer of data, where 16558 does not come. */
+    static final class Path { long at;double snr=Double.NaN;int txDbm=RadioState.NONE,cut=RadioState.NONE; }
+    final Path[] path=new Path[2];
     final Select[] select=new Select[2];
     final Pdp[] pdp=new Pdp[2];
     /**
@@ -221,8 +224,15 @@ final class EmGsmScan {
     private void antennas(int s,long now) {
         if(u8(60)!=1)return;
         if(s16(82)>=-120&&s16(82)<=-20&&s16(84)>=-120&&s16(84)<=-20)antennas[s]=new long[]{now,s16(82),s16(84)};
+        Path p=path[s]=new Path();p.at=now;
+        // 1/64 dB. On a strong signal the noise of the estimate goes to zero and values up to 186 dB come: 40 stands for «clean».
+        int snr=(int)u32(68);
+        if(snr!=0&&snr>-64*30)p.snr=Math.min(40,snr/64.);
+        // The first of eight is the antenna in use; 43 and −1 stand for no power.
+        int full=s16(114),power=s16(130),cut=(int)u32(148);
+        if(full>0&&full<=39&&cut>=0&&cut<=20&&power==full-cut) { p.txDbm=power;p.cut=cut; }
         row("gsm_em_antennas",s,now).append(",\"active\":").append(u8(72)).append(",\"rx0Dbm\":").append(s16(82)).append(",\"rx1Dbm\":").append(s16(84))
-            .append(",\"snrRaw\":").append(s16(98)).append(",\"txDbm\":").append(s16(130)).append("}\n");
+            .append(",\"snrRaw\":").append(s16(98)).append(",\"txDbm\":").append(s16(130)).append(",\"txCutDb\":").append(cut).append("}\n");
     }
     private void link(int s,long now) {
         int max=u16(60),current=u16(62);

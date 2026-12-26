@@ -114,7 +114,7 @@ final class DriveLog {
             if(g!=null&&g.cid>=0) { p.cell=g.cid;if(g.lac>=0)p.area=g.lac; }
             else identity(p,s.cell,"LAC (\\d+) · CID (\\d+)",2,1);
             put(p,LEVEL,g!=null&&!Double.isNaN(g.rxlev)?g.rxlev:value(s.rxlev));
-            put(p,SINR,value(s.ci));
+            put(p,SINR,g!=null&&!Double.isNaN(g.ci)?g.ci:value(s.ci));
             p.band=ExpertGsm.bandClass(p.channel).replace("M","");
             if(!p.band.matches("\\d+"))p.band="";else p.band="GSM"+p.band;
             double ta=g!=null&&g.ta>=0?g.ta:first(s.ta);put(p,DISTANCE,ta*GSM_TA);
