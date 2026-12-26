@@ -145,6 +145,8 @@ final class ExpertGsm {
         grid(44,"CCH_BS_AG_BLKS_RES",c==null?NA:number(c.bsAgBlksRes),"BS_PA_MFRMS",c==null?NA:number(c.bsPaMfrms));
         grid(44,"Channel Requests",a.requests>0?Integer.toString(a.requests):NA,"Assignment Delay",a.delayMs<0?NA:a.delayMs+" ms");
         if(a.unanswered>0||g.moves>0)grid(44,"Без ответа подряд",number(a.unanswered),"Смен соты за минуту",number(g.moves));
+        if(g.last!=null) { note("Последний выделенный канал");grid(44,"RxQual",g.last.quality(),"RxLev",g.last.level()); }
+        if(g.mobility!=null&&g.mobility.length>2&&g.mobility[2]>0)line("Попыток GPRS Attach",g.mobility[2]+" из 5");
         if(g.located!=null)line("LU: всего / удачно / сбой",counts(g.located));
         if(g.routed!=null)line("RAU: всего / удачно / сбой",counts(g.routed));
     }

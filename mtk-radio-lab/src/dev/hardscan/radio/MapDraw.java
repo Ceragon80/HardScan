@@ -206,10 +206,13 @@ final class MapDraw {
         double k=world(),m=60*d;double[] r=reach();
         return sites.within(MapGeo.lat(Math.min(1,cy+(r[2]+m)/k)),MapGeo.lat(Math.max(0,cy-(r[1]+m)/k)),MapGeo.lon(cx-(r[0]+m)/k),MapGeo.lon(cx+(r[0]+m)/k));
     }
+    private boolean wedges(List<SiteBase.Sector> list) { return zoom>=11&&list.size()<=1500; }
     private void sectors(GraphPainter p) {
         List<SiteBase.Sector> list=visible();
         if(list.isEmpty())return;
-        boolean wedges=zoom>=11&&list.size()<=1500;
+        boolean wedges=wedges(list);
+        // The large beams first, or they hide the small ones.
+        if(wedges)list.sort((a,b)->Float.compare(scale(b),scale(a)));
         Set<Long> dots=new HashSet<>();
         for(SiteBase.Sector s:list) {
             float x=px(s.lat,s.lon),y=py(s.lat,s.lon);
@@ -440,23 +443,44 @@ final class MapDraw {
         if(showFaults)for(FaultLog.Fault f:faults)if(shows(f.slot)&&Math.hypot(px(f.lat,f.lon)+side(f)-x,py(f.lat,f.lon)-y)<18*d)l.add(0,f);
         return l;
     }
-    /** Sectors of the site or the points of the track under the finger; null for none. */
-    String at(float x,float y) {
-        if(showSites) {
-            SiteBase.Sector near=null;double best=24*d;
-            for(SiteBase.Sector s:visible()) { double r=Math.hypot(px(s.lat,s.lon)-x,py(s.lat,s.lon)-y);if(r<best) { best=r;near=s; } }
-            if(near!=null) {
-                StringBuilder b=new StringBuilder(near.site);
-                if(!Double.isNaN(lat))b.append(" · ").append(MapGeo.length(MapGeo.metres(lat,lon,near.lat,near.lon)));
-                b.append(String.format(Locale.ROOT,"\n%.6f, %.6f",near.lat,near.lon));
-                for(SiteBase.Sector s:sites.within(near.lat,near.lat,near.lon,near.lon))if(s.site.equals(near.site))
-                    b.append("\n\n").append(s.name.isEmpty()?"":s.name+" · ").append(describe(s));
-                return b.toString();
-            }
+    /** Everything under the finger as {line of a list, full text}: sectors of all the networks, then the points of the track. */
+    List<String[]> at(float x,float y) {
+        List<String[]> out=new ArrayList<>();
+        for(SiteBase.Sector s:sectorsAt(x,y)) {
+            StringBuilder t=new StringBuilder(net(s));
+            if(!s.band.isEmpty())t.append(" · ").append(s.band);
+            if(s.channel!=NONE)t.append(" · ").append(s.channel);
+            if(s.pci!=NONE)t.append(s.tech.equals("2G")?" · BSIC "+ExpertGsm.bsic(s.pci):(s.tech.equals("3G")?" · PSC ":" · PCI ")+s.pci);
+            if(!Double.isNaN(s.azimuth))t.append(String.format(Locale.ROOT," · %.0f°",s.azimuth));
+            StringBuilder b=new StringBuilder(title(s));
+            if(!Double.isNaN(lat))b.append(" · ").append(MapGeo.length(MapGeo.metres(lat,lon,s.lat,s.lon)));
+            b.append(String.format(Locale.ROOT,"\n%.6f, %.6f\n\n",s.lat,s.lon)).append(describe(s));
+            out.add(new String[]{t+"\n"+title(s),b.toString()});
         }
         DriveLog.Point[] near=new DriveLog.Point[2];double[] best={22*d,22*d};
         for(DriveLog.Point q:track)if(shows(q.slot)) { double r=Math.hypot(px(q.lat,q.lon)-x,py(q.lat,q.lon)-y);if(r<best[q.slot]) { best[q.slot]=r;near[q.slot]=q; } }
-        if(near[0]!=null&&near[1]!=null)return DriveLog.describe(near[0])+"\n\n"+DriveLog.describe(near[1]);
-        return near[0]!=null?DriveLog.describe(near[0]):near[1]!=null?DriveLog.describe(near[1]):null;
+        for(DriveLog.Point q:near)if(q!=null)out.add(new String[]{"Замер · SIM "+(q.slot+1),DriveLog.describe(q)});
+        return out;
+    }
+    private static String net(SiteBase.Sector s) { return s.tech.equals("LTE")?"4G":s.tech.equals("NR")?"5G":s.tech.isEmpty()?"Сота":s.tech; }
+    /** At the dot of a site all the sectors of the place, whatever the name of the site in each network; aside of it those whose beam is under the finger. */
+    private List<SiteBase.Sector> sectorsAt(float x,float y) {
+        List<SiteBase.Sector> out=new ArrayList<>();
+        if(!showSites)return out;
+        List<SiteBase.Sector> list=visible();
+        boolean wedges=showSectors&&wedges(list);
+        SiteBase.Sector near=null;double best=(wedges?14:24)*d;
+        for(SiteBase.Sector s:list) { double r=Math.hypot(px(s.lat,s.lon)-x,py(s.lat,s.lon)-y);if(r<best) { best=r;near=s; } }
+        for(SiteBase.Sector s:list) {
+            if(near!=null) { if(MapGeo.metres(near.lat,near.lon,s.lat,s.lon)<=30)out.add(s);continue; }
+            if(!wedges||Double.isNaN(s.azimuth))continue;
+            double a=x-px(s.lat,s.lon),b=py(s.lat,s.lon)-y;
+            // The serving sector is drawn larger; a finger is no needle either.
+            if(Math.hypot(a,b)>radius()*1.3)continue;
+            double turn=Math.abs(MapGeo.turn(s.azimuth,Math.toDegrees(Math.atan2(a,b))+up));
+            if(turn<=beam(s)/2+5)out.add(s);
+        }
+        out.sort((a,b)->{ int c=net(b).compareTo(net(a));if(c!=0)return c;c=a.band.compareTo(b.band);return c!=0?c:Double.compare(a.azimuth,b.azimuth); });
+        return out;
     }
 }

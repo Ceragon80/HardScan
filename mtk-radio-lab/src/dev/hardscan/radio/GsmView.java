@@ -22,6 +22,7 @@ final class GsmView {
     EmGsmScan.Pdp pdp;
     EmGsmScan.Select select;
     int[] mobility,located,routed;
+    GsmRrScan.Quality last;
     /** Changes of the serving cell in the last minute, and its cells that share one channel. */
     int moves;
     List<GsmWatch.Cell> pair=Collections.emptyList();
@@ -89,6 +90,7 @@ final class GsmView {
             v.mode=cells.gsm.codec();
         }
         v.pdp=em.pdp[slot];v.mobility=em.mobility[slot];v.located=em.located[slot];v.routed=em.routed[slot];
+        if(cells.gsm.last!=null&&cells.gsm.last.slot==slot)v.last=cells.gsm.last;
         v.cell=cells.gsmIdle.servingCell(slot,v.cid,v.lac);
         if(v.cell==null&&em.select[slot]!=null&&EmGsmScan.fresh(em.select[slot].at,now))v.select=em.select[slot];
         String packet=cells.gsmIdle.gprs(slot,v.bcch,v.cell);

@@ -1451,7 +1451,7 @@ final class ExpertLte {
     static float flow(GraphPainter p,RadioState.Snap snap,int slot,float w,float d,float y) {
         if(snap!=null)y=NrCheck.draw(p,snap.nrCheck[slot],w,d,y);
         if(snap!=null&&snap.expertEvents!=null)y=CallPath.draw(p,snap.expertEvents.fallback[slot],w,d,y);
-        return SignalFlow.draw(p,snap==null||snap.expertEvents==null?null:snap.expertEvents.flow(slot),w,d,y);
+        return SignalFlow.draw(p,snap==null||snap.expertEvents==null?null:snap.expertEvents.flow(slot),snap==null?null:snap.sims[slot].tech,w,d,y);
     }
     private void legendAt(String text,float at) { text(text,8*d,at,10,false,DIM,GraphPainter.LEFT,w-16*d); }
     private ExpertLteEvents events() { return snap==null||snap.expertEvents==null?ExpertLteEvents.EMPTY:snap.expertEvents; }

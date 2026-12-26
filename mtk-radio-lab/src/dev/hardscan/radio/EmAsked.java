@@ -25,8 +25,9 @@ final class EmAsked {
         {16750, 935, "4G: время кадра"}, {16755, 940, "4G: Timing Advance"},
         {16837, 975, "VoLTE: потери, джиттер, задержка"},
     };
-    /** Message and the places of TMSI, IMSI, P-TMSI and TLLI in it {from, to}: never written. */
-    private static final int[][] MASKED = {{16514, 73, 77}, {16514, 89, 98}, {16515, 69, 73}, {16515, 84, 88}};
+    /** Message and the places of TMSI, IMSI, P-TMSI and TLLI in it {from, to}: never written. The modem also leaves
+     *  scraps of foreign memory in the unused fields of 16515. */
+    private static final int[][] MASKED = {{16514, 73, 77}, {16514, 89, 98}, {16515, 69, 73}, {16515, 79, 102}, {16515, 103, 116}};
     private static final int HEAD = 28, MAX = 640, KEEP = 40;
 
     /**

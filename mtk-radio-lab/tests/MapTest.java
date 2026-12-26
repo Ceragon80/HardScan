@@ -101,7 +101,24 @@ public final class MapTest {
         check(s.tech.equals("3G")&&s.cell==9,"sheet named after the standard");
     }
 
-    public static void main(String[] args) throws Exception {stations();report(); geo();files();matching();carriers();turned();drive();text();sources();System.out.println("MapTest OK"); }
+    public static void main(String[] args) throws Exception {stations();report(); geo();files();matching();carriers();turned();drive();text();sources();fingers();System.out.println("MapTest OK"); }
+    private static SiteBase.Sector sector(String site,String tech,String band,int channel,double azimuth) {
+        SiteBase.Sector s=new SiteBase.Sector();s.site=s.name=site;s.tech=tech;s.band=band;s.channel=channel;s.lat=55;s.lon=37;s.azimuth=azimuth;s.beam=60;return s;
+    }
+    /** Networks of one place under other names, one over another. */
+    private static void fingers() {
+        MapDraw m=new MapDraw();m.d=1;m.w=400;m.h=600;m.zoom=17;m.centre(55,37);m.sites=new SiteBase();
+        m.sites.set(new ArrayList<>(Arrays.asList(sector("A_G","2G","GSM900",70,60),sector("A_G","2G","GSM900",71,180),sector("A_L","LTE","B3",1300,60),sector("A_L","LTE","B7",2900,60),sector("A_N","NR","n78",640000,300))));
+        float x=m.px(55,37),y=m.py(55,37);
+        List<String[]> l=m.at(x,y);
+        check(l.size()==5&&l.get(0)[0].startsWith("5G · n78")&&l.get(4)[0].startsWith("2G"),"all the networks of the place "+l.size());
+        for(double up:new double[]{0,90}) {
+            m.up=up;double t=Math.toRadians(60-up);
+            l=m.at(x+(float)Math.sin(t)*30,y-(float)Math.cos(t)*30);
+            check(l.size()==3&&l.get(0)[0].contains("B3")&&l.get(1)[0].contains("B7")&&l.get(2)[1].contains("ARFCN 70"),"one beam over another, turned by "+up+": "+l.size());
+        }
+        m.up=0;check(m.at(x+150,y).isEmpty(),"beyond the beams");m.showSites=false;check(m.at(x,y).isEmpty(),"hidden sites");
+    }
 
     private static void geo() {
         near(MapGeo.lat(MapGeo.y(55.5)),55.5,1e-9,"mercator");near(MapGeo.y(0),.5,1e-12,"equator");

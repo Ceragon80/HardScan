@@ -76,6 +76,17 @@ public final class SignalTest {
         f.message(0,"EPS","TAU Request",6000,null,6000);f.message(0,"EPS","TAU Accept",90000,null,90000);check(row(f,0,"EPS TAU").silent==1&&row(f,0,"EPS TAU").ok==0,"late");
         f.message(0,"EPS","TAU Request",91000,null,91000);f.message(0,"EPS","TAU Accept",50,null,50);check(row(f,0,"EPS TAU").all()==1,"clock");
         f.message(0,"3G","RRC Connection Request",100000,null,1);f.message(0,"4G","RRC Connection Setup",100100,null,1);check(row(f,0,"3G RRC Connection")==null,"another network");
+        SignalFlow g=new SignalFlow();
+        for(int t:new int[]{0,20,1200})g.message(0,"2G","Channel Request",10000+t,null,1);
+        g.message(0,"2G","Dedicated Channel",11600,null,1);
+        g.message(0,"2G","Packet Channel Request",20000,null,1);g.message(0,"2G","Packet Channel Request",21200,null,1);
+        g.message(0,"4G","RRC Connection Setup",27000,null,1);
+        check(row(g,0,"2G Channel Access").all()==1&&row(g,0,"2G Channel Access").last==1600,"repeats are one access");
+        check(row(g,0,"2G Packet Access").silent==1&&row(g,0,"2G Packet Access").all()==1,"any message ends the waiting");
+        g.message(0,"MM","GPRS Attach Request",30000,null,1);g.message(0,"4G","RRC Connection Request",31000,null,1);g.message(0,"4G","RRC Connection Setup",31050,null,1);g.message(0,"4G","x",47000,null,1);
+        check(g.view(0).last.get(0).name.equals("RRC Connection"),"by the time of the request");
+        StringBuilder order=new StringBuilder();SignalFlow.draw(painter(order,390),g.view(0),"2G",390,1,0);
+        String page=order.toString();check(page.indexOf("Сейчас · 2G")<page.indexOf("2G · Channel")&&page.indexOf("MM · GPRS")<page.indexOf("Другие сети")&&page.indexOf("Другие сети")<page.indexOf("4G · RRC"),"the network of now is first "+page);
         String j=f.journal();has(j,"\"name\":\"TAU\",\"result\":\"silent\"","\"cause\":\"5 с\"","\"ms\":100");check(f.journal().isEmpty(),"written once");
         check(!j.contains("RRC Reconfiguration\",\"result\":\"ok"),"frequent");
         for(int i=0;i<100;i++) { f.message(1,"EPS","Service Request",1000*i,null,i);f.message(1,"EPS","Radio Bearers",1000*i+90,null,i); }

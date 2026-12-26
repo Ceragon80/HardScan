@@ -531,7 +531,15 @@ final class OtaScan {
             if (name.equals("RRC Connection Reconfiguration Complete")) flow(slot, "EPS", "Radio Bearers", null, nowMs);
         } else if (type == 0x321 && expertNasModule(module)) flow(slot, "EPS", name, cause, nowMs);
         else if (type >= 0x191 && type <= 0x194 || type == 0x1a2) flow(slot, "MM", name, cause, nowMs);
-        else if (type == 0x1f4 || type == 0x1f7) flow(type == 0x1f4 && gsmSlot >= 0 ? gsmSlot : slot, "2G", name, cause != null ? cause : detail, nowMs);
+        else if (type == 0x1f4 || type == 0x1f7 || type == 0x1f5) {
+            int s = type == 0x1f4 && gsmSlot >= 0 ? gsmSlot : slot;
+            boolean packet = name.equals("Channel Request") && detail != null && detail.contains("GPRS") || name.equals("Immediate Assignment") && detail != null && detail.startsWith("TBF");
+            flow(s, "2G", !packet ? name : name.equals("Channel Request") ? "Packet Channel Request" : "Packet Assignment", cause != null ? cause : detail, nowMs);
+            // The assignment itself is not always traced: a message of the channel proves it.
+            if (type == 0x1f4) flow(s, "2G", "Dedicated Channel", null, nowMs);
+            if (name.equals("Ciphering Mode Command")) flow(s, "MM", "Security Started", null, nowMs);
+        } else if (type == 0xc9 && name.equals("Packet Resource Request")) flow(slot, "2G", name, null, nowMs);
+        else if (type == 0xc8 && name.equals("Packet Uplink Assignment") && extra.contains("\"own\":true")) flow(slot, "2G", "Own Uplink Assignment", null, nowMs);
         if (type == 0x1a2) umts.session(slot, java.util.Arrays.copyOfRange(r, d, d + n));
         if (events != null && slot >= 0 && slot < 2 && (type == 0x1f4 || type == 0x1a2 || type >= 0x191 && type <= 0x194))
             if (type != 0x1f4 && in3g[slot]) events.lte.umts(nowMs, slot, name, cause != null ? cause : detail);
@@ -804,6 +812,7 @@ final class OtaScan {
         String name = UmtsRrc.name(type, b), tree = RrcTree.umts == null ? null : RrcTree.umts.text(type, b), detail = umts.message(slot, type, name, tree);
         boolean ul = UmtsRrc.uplink(type);
         flow(slot, "3G", name, detail, nowMs);
+        if (name.equals("Security Mode Command")) flow(slot, "MM", "Security Started", null, nowMs);
         in3g[slot] = true;
         pending.append("{\"source\":\"%SRC%.ota\",\"sim\":").append(slot + 1).append(",\"rat\":\"3G\",\"ch\":\"").append(UmtsRrc.channel(type)).append("\",\"dir\":\"")
             .append(ul ? "ul" : "dl").append("\",\"msg\":\"").append(name).append("\",\"type\":\"0x").append(Integer.toHexString(type))

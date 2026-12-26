@@ -12,7 +12,8 @@ final class SignalFlow {
     private static final int KEEP=30;
 
     private static final class Kind {
-        final String net,name;final Set<String> start,ok,fail;final long limit;
+        final String net,name;final Set<String> start,ok,fail;final long limit;boolean repeats;
+        Kind repeated() { repeats=true;return this; }
         Kind(String net,String name,long limit,String start,String ok,String fail) { this.net=net;this.name=name;this.limit=limit;this.start=set(start);this.ok=set(ok);this.fail=set(fail); }
         private static Set<String> set(String s) { return s.isEmpty()?Collections.<String>emptySet():new HashSet<>(Arrays.asList(s.split("\\|"))); }
         /** Every few seconds under load: counted, but not written down one by one. */
@@ -47,9 +48,17 @@ final class SignalFlow {
         new Kind("3G","Transport Channel Reconf.",6000,"Transport Channel Reconfiguration","Transport Channel Reconfiguration Complete","Transport Channel Reconfiguration Failure"),
         new Kind("3G","Active Set Update",4000,"Active Set Update","Active Set Update Complete","Active Set Update Failure"),
         new Kind("3G","Security Mode",4000,"Security Mode Command","Security Mode Complete","Security Mode Failure"),
+        // The phone repeats a channel request until it is answered: together they are one access.
+        new Kind("2G","Channel Access",6000,"Channel Request","Immediate Assignment|Dedicated Channel","").repeated(),
+        new Kind("2G","Packet Access",6000,"Packet Channel Request","Packet Assignment","").repeated(),
+        new Kind("2G","Packet Resource",5000,"Packet Resource Request","Own Uplink Assignment",""),
+        new Kind("2G","Ciphering",5000,"Ciphering Mode Command","Ciphering Mode Complete",""),
         new Kind("2G","Assignment",5000,"Assignment Command","Assignment Complete","Assignment Failure"),
         new Kind("2G","Handover",5000,"Handover Command","Handover Complete","Handover Failure"),
         new Kind("MM","Location Updating",21000,"Location Updating Request","Location Updating Accept","Location Updating Reject"),
+        // The start of ciphering stands for the acceptance.
+        new Kind("MM","CM Service",12000,"CM Service Request","CM Service Accept|Security Started","CM Service Reject"),
+        new Kind("MM","Paging Response",12000,"Paging Response","Security Started",""),
         new Kind("MM","GPRS Attach",16000,"GPRS Attach Request","GPRS Attach Accept","GPRS Attach Reject"),
         new Kind("MM","Routing Area Update",16000,"Routing Area Update Request","Routing Area Update Accept","Routing Area Update Reject"),
         new Kind("MM","Authentication",7000,"Authentication Request|Authentication and Ciphering Request","Authentication Response|Authentication and Ciphering Response",
@@ -68,7 +77,7 @@ final class SignalFlow {
         String net,name,cause;int ok,fail,silent;double average,longest,last;
         int all() { return ok+fail+silent; }
     }
-    static final class Done { String net,name,clock,cause;int result;double ms; }
+    static final class Done { String net,name,clock,cause;int result;double ms;long at; }
     static final class View { final List<Row> rows=new ArrayList<>();final List<Done> last=new ArrayList<>(); }
     private static final class Sum { double open=-1,total,longest,last;int ok,fail,silent;String cause; }
 
@@ -84,11 +93,12 @@ final class SignalFlow {
         if(slot<0||slot>1)return;
         for(int i=0;i<KINDS.length;i++) {
             Kind k=KINDS[i];
-            if(!k.net.equals(net))continue;
             Sum s=sums[slot][i];
+            // Any message shows that the time for the answer is over.
+            if(s!=null&&s.open>=0&&ms-s.open>k.limit)end(slot,i,SILENT,ms-s.open,null,nowMs);
+            if(!k.net.equals(net))continue;
             if(s!=null&&s.open>=0) {
                 if(ms<s.open-1000)s.open=-1; // The modem has started its clock anew.
-                else if(ms-s.open>k.limit)end(slot,i,SILENT,0,null,nowMs);
                 else if(k.ok.contains(name))end(slot,i,OK,Math.max(0,ms-s.open),null,nowMs);
                 else if(k.fail.contains(name))end(slot,i,FAIL,Math.max(0,ms-s.open),cause!=null?cause:name,nowMs);
             }
@@ -96,12 +106,13 @@ final class SignalFlow {
             if(s==null)s=sums[slot][i]=new Sum();
             if(s.open>=0) {
                 // The same request in two layers of the trace, or a repeat without an answer. Reconfigurations may overlap.
-                if(ms-s.open<100||k.frequent())continue;
-                end(slot,i,SILENT,0,null,nowMs);
+                if(ms-s.open<100||k.frequent()||k.repeats)continue;
+                end(slot,i,SILENT,ms-s.open,null,nowMs);
             }
             s.open=ms;
         }
     }
+    /** ms: since the request. */
     private void end(int slot,int i,int result,double ms,String cause,long nowMs) {
         Sum s=sums[slot][i];Kind k=KINDS[i];
         s.open=-1;
@@ -110,8 +121,12 @@ final class SignalFlow {
         else if(result==FAIL) { s.fail++;s.cause=cause; }
         else s.silent++;
         if(result==OK&&k.frequent())return;
-        Done d=new Done();d.net=k.net;d.name=k.name;d.result=result;d.ms=ms;d.cause=cause;d.clock=clock.format(new Date());
-        ArrayDeque<Done> q=done.get(slot);q.addFirst(d);if(q.size()>KEEP)q.removeLast();
+        Done d=new Done();d.net=k.net;d.name=k.name;d.result=result;d.ms=ms;d.cause=cause;d.at=System.currentTimeMillis()-Math.round(ms);d.clock=clock.format(new Date(d.at));
+        // By the time of the request: that one stayed without an answer is known only later.
+        ArrayDeque<Done> q=done.get(slot),newer=new ArrayDeque<>();
+        while(!q.isEmpty()&&q.peekFirst().at>d.at)newer.push(q.removeFirst());
+        q.addFirst(d);while(!newer.isEmpty())q.addFirst(newer.pop());
+        if(q.size()>KEEP)q.removeLast();
         fresh.get(slot).add(d);if(fresh.get(slot).size()>1000)fresh.get(slot).remove(0);
         journal.append("{\"source\":\"%SRC%.signal_procedure\",\"sim\":").append(slot+1).append(",\"net\":\"").append(k.net).append("\",\"name\":\"").append(k.name)
             .append("\",\"result\":\"").append(result==OK?"ok":result==FAIL?"fail":"silent").append('"');
@@ -139,13 +154,32 @@ final class SignalFlow {
     }
 
     /** The page, the same in every network; returns the new y. */
-    static float draw(GraphPainter p,View v,float w,float d,float y) {
+    static float draw(GraphPainter p,View v,float w,float d,float y) { return draw(p,v,null,w,d,y); }
+    private static boolean of(String tech,String net) {
+        switch(tech) {
+            case "2G": return net.equals("2G")||net.equals("MM");
+            case "3G": return net.equals("3G")||net.equals("MM");
+            case "4G": return net.equals("4G")||net.equals("EPS");
+            default: return !net.equals("2G")&&!net.equals("3G")&&!net.equals("MM");
+        }
+    }
+    /** tech: the network of now, its procedures come first; null when unknown. */
+    static float draw(GraphPainter p,View v,String tech,float w,float d,float y) {
         int dim=ExpertLte.DIM,text=ExpertLte.TEXT;
         y+=6*d;
         ExpertLte.text(p,d,v==null||v.rows.isEmpty()?"Процедур ещё не было":"С начала замера · время по часам модема",w/2,y+12*d,11,false,dim,GraphPainter.CENTER,w-16*d);
         y+=20*d;
         if(v==null)return y;
-        for(Row r:v.rows) {
+        List<Row> rows=v.rows;int own=0;
+        if(tech!=null&&tech.matches("[2-5]G.*")) {
+            String t=tech.substring(0,2);
+            rows=new ArrayList<>();
+            for(Row r:v.rows)if(of(t,r.net))rows.add(own++,r);else rows.add(r);
+        }
+        boolean split=own>0&&own<rows.size();
+        for(int i=0;i<rows.size();i++) {
+            Row r=rows.get(i);
+            if(split&&(i==0||i==own)) { ExpertLte.text(p,d,i==0?"Сейчас · "+tech.substring(0,2):"Другие сети",8*d,y+14*d,13,false,dim,GraphPainter.LEFT,w-16*d);y+=20*d; }
             boolean bad=r.fail>0,quiet=r.silent>0;
             p.rect(7*d,y+5*d,10*d,y+34*d,1*d,bad?ExpertLte.BAD:quiet?ExpertLte.WEAK:ExpertLte.GOOD);
             ExpertLte.text(p,d,r.net+" · "+r.name,16*d,y+16*d,14,false,text,GraphPainter.LEFT,w*.62f);

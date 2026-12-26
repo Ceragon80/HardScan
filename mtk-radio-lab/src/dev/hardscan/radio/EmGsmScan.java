@@ -91,7 +91,7 @@ final class EmGsmScan {
             case ANTENNA: { int s=module-374;if(s==0||s==1)antennas(s,now);break; }
             case BURST: { int s=module-374;if(s==0||s==1)burst(s,now);break; }
             case PDP: { int s=module-307;if(s==0||s==1)pdp[s]=context();break; }
-            case MOBILITY: { int s=module-353;if(s==0||s==1)mobility[s]=new int[]{u16(60),u16(62)};break; }
+            case MOBILITY: { int s=module-353;if(s==0||s==1)mobility[s]=new int[]{u16(60),u16(62),u8(116)};break; }
             case LU: { int s=module-353;if(s==0||s==1)located[s]=counted("gsm_em_lu",s,located[s],now);break; }
             case RAU: { int s=module-353;if(s==0||s==1)routed[s]=counted("gsm_em_rau",s,routed[s],now);break; }
             default: speech(now);

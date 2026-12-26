@@ -446,9 +446,18 @@ final class MapPage extends FrameLayout {
                         new AlertDialog.Builder(host).setTitle("Сбоев здесь: "+n.length).setItems(n,(q,i)->reader.accept(f.get(i).title,f.get(i).text)).setNegativeButton("Закрыть",null).show();
                         return true;
                     }
-                    String s=draw.at(e.getX(),e.getY());
-                    if(s!=null)new AlertDialog.Builder(host).setMessage(s).setPositiveButton("Закрыть",null).show();
+                    under(draw.at(e.getX(),e.getY()));
                     return true;
+                }
+                /** One thing at once, of several a list; from the text the way back to the list. */
+                private void under(List<String[]> l) {
+                    if(l.isEmpty())return;
+                    if(l.size()==1) { new AlertDialog.Builder(host).setMessage(l.get(0)[1]).setPositiveButton("Закрыть",null).show();return; }
+                    String[] n=new String[l.size()];
+                    for(int i=0;i<n.length;i++)n[i]=l.get(i)[0];
+                    new AlertDialog.Builder(host).setTitle("Под пальцем: "+n.length).setItems(n,(q,i)->
+                        new AlertDialog.Builder(host).setMessage(l.get(i)[1]).setPositiveButton("Закрыть",null).setNeutralButton("К списку",(w,k)->under(l)).show())
+                        .setNegativeButton("Закрыть",null).show();
                 }
             });
             // A held finger is there to move the map, not to press long.

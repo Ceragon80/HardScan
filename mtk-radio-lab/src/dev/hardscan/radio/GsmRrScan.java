@@ -378,6 +378,9 @@ final class GsmRrScan {
         qFull = in.get(3);
         qSub = in.get(3);
         int n = in.get(3);
+        int sim = lockedSlot >= 0 ? lockedSlot : slot;
+        if (last == null || last.slot != sim || nowMs - last.at > 3000) { pendingLast = new Quality(); pendingLast.slot = sim; }
+        if (valid) { if (pendingLast != null) { last = pendingLast; pendingLast = null; } last.add(rxSub - 110, qSub, nowMs); }
         decoded++;
         if (!dedicated) sessionMs = nowMs - 3000;   // the channel is a little older than its first report
         mrMs = nowMs; dedicated = true; mrCount++;
@@ -408,6 +411,22 @@ final class GsmRrScan {
         lastMr = t;
         row("gsm_meas_report", t, nowMs);
     }
+
+    /** Quality of the last dedicated channel, a short one of a registration too: it is gone before the screen shows it. */
+    static final class Quality {
+        int slot, n, levelLow, levelHigh, worst, best;
+        long at;
+        void add(int dbm, int q, long now) {
+            levelLow = n == 0 ? dbm : Math.min(levelLow, dbm); levelHigh = n == 0 ? dbm : Math.max(levelHigh, dbm);
+            best = n == 0 ? q : Math.min(best, q); worst = n == 0 ? q : Math.max(worst, q);
+            n++; at = now;
+        }
+        private static String range(int a, int b) { return a == b ? "" + a : a + " … " + b; }
+        String quality() { return range(best, worst); }
+        String level() { return range(levelLow, levelHigh) + " dBm"; }
+    }
+    Quality last;
+    private Quality pendingLast;
 
     static final class Bits {
         final int[] v;
