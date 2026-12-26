@@ -41,21 +41,31 @@ public final class DesignTest {
         check(ChartHand.spread(60,1)==60&&ChartHand.spread(60,2)==30&&ChartHand.spread(60,.5f)==120&&ChartHand.spread(60,.01f)==300&&ChartHand.spread(300,20)==30,"spread");
     }
 
-    /** The history beside the chart: the frame under the finger, the ends of the readings, the way back to the present. */
+    /** The slider: the same second right of it, the whole record left of it. */
     private static void past() {
-        ChartHand.end=-1;
-        check(ChartHand.whole(10000,60)==120&&ChartHand.whole(200000,60)==300&&ChartHand.whole(10000,300)==600&&ChartHand.whole(9000000,60)==900,"length of the history");
-        check(ChartHand.edge(500000,0,60)==500000,"live");
-        ChartHand.Area c=new ChartHand.Area(200,0,800,100,500000,60,true);
-        c.clock=500000;c.first=100000;c.past=new ChartHand.Area(0,0,120,100,500000,600,true);
-        // 5 s for a pixel of the history: the frame is 440…500 s, 108…120 px.
-        check(ChartHand.take(c,114)==30000&&ChartHand.take(c,50)==30000&&ChartHand.take(c,118)==10000,"taken where the finger is");
-        ChartHand.show(c,300000);check(ChartHand.end==300000&&ChartHand.edge(510000,100000,60)==300000,"stands still while the time goes on");
-        ChartHand.show(c,20000);check(ChartHand.end==160000,"not before the first reading");
-        check(ChartHand.edge(900000,200000,60)==260000,"what is no longer kept is not shown");
-        ChartHand.show(c,499000);check(ChartHand.end==-1,"back to the present");
-        ChartHand.end=300000;check(ChartHand.edge(5000,0,60)==5000&&ChartHand.end==-1,"a new record starts live");
-        ChartHand.end=70000;check(ChartHand.edge(50000,0,60)==50000,"less than a chart");ChartHand.end=-1;
+        ChartHand.Area c=new ChartHand.Area(0,0,600,100,1000000,60,true).split(.5f,100000);
+        // Right: 10 px a second. Left: 870 s on 300 px.
+        check(c.pressed()&&c.cut==300&&c.mid==970000&&c.from==100000,"fields");
+        check(c.x(1000000)==600&&c.x(985000)==450&&c.x(970000)==300&&c.x(100000)==0&&Math.abs(c.x(535000)-150)<.1,"both scales meet at the slider");
+        for(float x:new float[]{0,40,150,299,300,301,450,600})check(Math.abs(c.x(c.time(x))-x)<.2,"there and back "+x);
+        check(c.shows(100000)&&!c.shows(99000)&&!c.shows(1000001),"what is on the chart");
+        // A short record is not stretched: it runs through the slider as if there were none.
+        c=new ChartHand.Area(0,0,600,100,1000000,60,true).split(.5f,980000);
+        check(!c.pressed()&&c.x(960000)==200&&c.x(940000)==0,"short record");
+        ChartHand.slide(c,120);check(Math.abs(ChartHand.split-.2f)<.001,"slides");ChartHand.slide(c,-50);check(ChartHand.split==0,"left end");
+        ChartHand.slide(c,900);check(ChartHand.split==ChartHand.SPLIT_MOST,"right end");ChartHand.split=.3f;
+        c=new ChartHand.Area(0,0,600,100,1000000,60,true).split(0,100000);check(c.cut==0&&c.x(940000)==0&&!c.shows(900000),"no left field");
+        List<RadioState.Point> l=new ArrayList<>();
+        for(int i=0;i<20000;i++) { l.add(at(i*1000,Timeline.G4,1,1,-90));RadioState.trim(l); }
+        check(l.size()<=RadioState.HISTORY&&l.get(0).ms==0&&l.get(l.size()-1).ms==19999000,"the whole record is kept "+l.size());
+        // The pressed part is one filled field, however long the record: its steps are not taken for gaps.
+        for(RadioState.Point q:l) { q.rank[0]=60;q.rank[1]=40;q.lte=true; }
+        RadioState.Snap s=new RadioState.Snap();s.nowMs=19999000;s.fromModem=true;s.sims[0].tech="LTE";s.history[0].addAll(l);
+        int[] fills={0};Ink p=new Ink() { public void polygon(float[] a,int n,int k) { fills[0]++;check(a[0]>=7.9f&&a[0]<=121&&a[2*n-6]>=118,"without holes "+a[0]+" "+a[2*n-6]); } };p.w=392;p.h=800;
+        ExpertLte.draw(p,s,null,0,5,392,1,800);check(fills[0]==4,"two fields of two parts "+fills[0]);
+        long most=0;for(int i=1;i<l.size();i++) { long gap=l.get(i).ms-l.get(i-1).ms;most=Math.max(most,gap);check(l.get(i).ms<19999000-590000||gap==1000,"the last minutes are full"); }
+        check(most<=3*20000000L/RadioState.HISTORY_OLD,"evenly thinned "+most);
+        check(ExpertLte.ago(45).equals("45 с")&&ExpertLte.ago(600).equals("10 мин")&&ExpertLte.ago(5400).equals("1 ч 30 мин")&&ExpertLte.ago(65).equals("65 с"),"ago");
     }
     private static void pane() {
         List<RadioState.Point> l=new ArrayList<>();

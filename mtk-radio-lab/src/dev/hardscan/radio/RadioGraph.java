@@ -217,7 +217,7 @@ final class RadioGraph {
             if (!bare || s.gps != null) p.text(s != null && s.gps != null ? s.gps : "GPS: нет свежих координат", width-m,y,12*d,false,DIM,GraphPainter.RIGHT);
             y += 12*d;
             RadioState.Sim sim = s == null ? null : s.sims[selected];
-            List<RadioState.Point> hist = s == null ? java.util.Collections.emptyList() : s.history[selected];
+            List<RadioState.Point> hist = s == null ? java.util.Collections.emptyList() : recent(s.history[selected]);
             boolean empty = sim == null || sim.empty();
             if (empty) {
                 sim = new RadioState.Sim();
@@ -245,7 +245,7 @@ final class RadioGraph {
             for (int slot : order) {
                 RadioState.Sim sim = s.sims[slot];
                 if (sim.empty()) continue;
-                simCard(sim, s.history[slot], m, s.metadata[slot],s.androidReference[slot],false,null);
+                simCard(sim, recent(s.history[slot]), m, s.metadata[slot],s.androidReference[slot],false,null);
                 y += m;
             }
             if (!s.events.isEmpty()) {
@@ -258,6 +258,8 @@ final class RadioGraph {
 
     // ---------- SIM card ----------
 
+    /** The small charts here show five minutes. */
+    private static List<RadioState.Point> recent(List<RadioState.Point> h) { return h.subList(Math.max(0, h.size() - 300), h.size()); }
     private void simCard(RadioState.Sim sim, List<RadioState.Point> hist, float m, RadioState.Sim meta, RadioState.Sim reference, boolean empty,List<String> events) {
         float top = y, l = m, r = width - m, pad = 12 * d;
         float x0 = l + pad, x1 = r - pad;

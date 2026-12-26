@@ -57,15 +57,6 @@ final class RadioGraphView extends View implements GraphPainter {
     java.util.function.Consumer<Help.Entry> explain;
     private final Runnable hold=this::explainPressed;
     private void explainPressed() {
-        if(chart!=null&&chart.zoom&&!chart.past.has(pressX,pressY)&&chart.clock-chart.first>chart.span*1000L) {
-            // The chart is in the hand now; let go without a move it is explained.
-            held=grabbed=true;pressed=null;keep();
-            performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
-            return;
-        }
-        explainNow();
-    }
-    private void explainNow() {
         if(explain==null)return;
         Help.Entry e=Help.at(expert<0||set==GsmSwitch.LTE?"4G":set==GsmSwitch.GSM?"2G":set==GsmSwitch.NR||set==GsmSwitch.NSA?"5G":"3G",words,pressX,pressY,density);
         held=true;
@@ -84,9 +75,11 @@ final class RadioGraphView extends View implements GraphPainter {
     /** The chart under the first finger; the line of the read-out in the hand; fingers on a chart: their distance and the span at the start. */
     private ChartHand.Area chart;
     private boolean led,moved,held;
-    /** The finger moves the chart along the time: held on the chart, or at once in the history beside it, which it took so far from its edge. */
-    private boolean grabbed,past;
-    private long taken;
+    /** The slider is in the hand, taken so far from the finger. */
+    private boolean slides;
+    private float beside;
+    /** The slider was let go. */
+    Runnable slid;
     private float apart;
     private int spanFrom;
     /** The finger is for the chart: neither the page turns nor the list scrolls. */
@@ -97,10 +90,11 @@ final class RadioGraphView extends View implements GraphPainter {
     @Override public boolean onTouchEvent(android.view.MotionEvent e) {
         int a=e.getActionMasked();
         if(a==android.view.MotionEvent.ACTION_DOWN) {
-            pressed=null;pressX=e.getX();pressY=e.getY();chart=null;led=moved=held=grabbed=past=false;apart=0;
+            pressed=null;pressX=e.getX();pressY=e.getY();chart=null;led=moved=held=slides=false;apart=0;
             for(Row r:rows)if(pressY>=r.top&&pressY<r.bottom)pressed=r.item;
-            for(ChartHand.Area c:charts)if(c.has(pressX,pressY)||c.past!=null&&c.past.has(pressX,pressY))chart=c;
-            if(chart!=null&&chart.past!=null&&chart.past.has(pressX,pressY)) { past=true;pressed=null;taken=ChartHand.take(chart,pressX);keep(); }
+            for(ChartHand.Area c:charts)if(c.has(pressX,pressY)||c.zoom&&pressY>=c.top&&pressY<=c.bottom+16*density&&Math.abs(c.cut-pressX)<=22*density)chart=c;
+            float line=chart!=null&&chart.zoom&&chart.shows(ChartHand.at)?Math.abs(chart.x(ChartHand.at)-pressX):Float.MAX_VALUE;
+            if(chart!=null&&chart.zoom&&Math.abs(chart.cut-pressX)<=Math.min(22*density,line)) { slides=true;beside=chart.cut-pressX;keep(); }
             else if(chart!=null&&chart.zoom&&chart.shows(ChartHand.at)&&Math.abs(chart.x(ChartHand.at)-pressX)<=24*density) { led=true;keep(); }
             release();
             if(!led)postDelayed(hold,android.view.ViewConfiguration.getLongPressTimeout());
@@ -108,7 +102,7 @@ final class RadioGraphView extends View implements GraphPainter {
         }
         int slop=android.view.ViewConfiguration.get(getContext()).getScaledTouchSlop();
         if(a==android.view.MotionEvent.ACTION_POINTER_DOWN&&e.getPointerCount()==2&&chart!=null&&chart.zoom) {
-            past=grabbed=false;keep();release();pressed=null;led=false;moved=true;apart=distance(e);spanFrom=ChartHand.span;
+            slides=false;keep();release();pressed=null;led=false;moved=true;apart=distance(e);spanFrom=ChartHand.span;
             return true;
         }
         if(apart>0) {
@@ -120,17 +114,13 @@ final class RadioGraphView extends View implements GraphPainter {
         }
         if(Math.abs(e.getX()-pressX)>slop||Math.abs(e.getY()-pressY)>slop) {
             // Up and down the page scrolls.
-            if(past&&!moved&&Math.abs(e.getY()-pressY)>Math.abs(e.getX()-pressX)&&getParent()!=null) { past=false;getParent().requestDisallowInterceptTouchEvent(false); }
+            if(slides&&!moved&&Math.abs(e.getY()-pressY)>Math.abs(e.getX()-pressX)&&getParent()!=null) { slides=false;getParent().requestDisallowInterceptTouchEvent(false); }
             moved=true;
         }
-        if(past||grabbed) {
-            if(moved)release();
-            if(a==android.view.MotionEvent.ACTION_MOVE&&moved||a==android.view.MotionEvent.ACTION_UP&&past&&!held) {
-                ChartHand.show(chart,past?chart.past.time(e.getX())+taken:chart.now-Math.round((e.getX()-pressX)/(chart.right-chart.left)*chart.span*1000.));
-                invalidate();
-            }
-            if(a==android.view.MotionEvent.ACTION_UP) { release();if(grabbed&&!moved)explainNow(); }
-            else if(a==android.view.MotionEvent.ACTION_CANCEL)release();
+        if(slides&&moved) {
+            release();pressed=null;
+            if(a==android.view.MotionEvent.ACTION_MOVE) { ChartHand.slide(chart,e.getX()+beside);invalidate(); }
+            else if(slid!=null)slid.run();
             return true;
         }
         if(led) {
@@ -142,11 +132,7 @@ final class RadioGraphView extends View implements GraphPainter {
         else if(a==android.view.MotionEvent.ACTION_UP) {
             release();
             if(pressed!=null)performClick();
-            else if(chart!=null&&chart.zoom&&!held) {
-                if(chart.now<chart.clock&&pressX>=chart.right-ChartHand.BACK*density&&pressY<=chart.top+32*density)ChartHand.end=-1;
-                else ChartHand.tap(chart,pressX,24*density);
-                invalidate();
-            }
+            else if(chart!=null&&chart.zoom&&!held) { ChartHand.tap(chart,pressX,24*density);invalidate(); }
         }
         return true;
     }

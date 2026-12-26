@@ -6,39 +6,33 @@ final class ChartHand {
     static int span=ExpertLte.SPAN;
     /** Of the clock of the points; −1 when nothing is read out. */
     static long at=-1;
-    /** The right edge of the charts when an earlier stretch is looked at; −1 = the present. */
-    static long end=-1;
-    /** Width of the button «сейчас» at the top right corner, dp. */
-    static final int BACK=76;
-    private static final int[] WHOLE={120,180,300,600,900};
+    /** Where the slider stands, a share of the width: right of it a second always has the same width, left of it lies all the rest of the record. */
+    static float split=.3f;
+    static final float SPLIT_MOST=.92f;
 
     /** A chart as it was drawn last, for the touch. */
     static final class Area {
         final float left,top,right,bottom;final long now;final int span;final boolean zoom;
-        /** The history beside the chart; the present and the oldest reading. */
-        Area past;long clock,first;
-        Area(float left,float top,float right,float bottom,long now,int span,boolean zoom) { this.left=left;this.top=top;this.right=right;this.bottom=bottom;this.now=now;this.span=span;this.zoom=zoom; }
+        /** The slider, the moment at it and the one at the left edge. */
+        float cut;long mid,from;
+        Area(float left,float top,float right,float bottom,long now,int span,boolean zoom) { this.left=left;this.top=top;this.right=right;this.bottom=bottom;this.now=now;this.span=span;this.zoom=zoom;cut=left;mid=from=now-span*1000L; }
         boolean has(float x,float y) { return x>=left&&x<=right&&y>=top&&y<=bottom; }
-        long time(float x) { return now-Math.round((right-Math.max(left,Math.min(right,x)))/(right-left)*span*1000.); }
-        float x(long at) { return right-(now-at)*(right-left)/(span*1000f); }
-        boolean shows(long at) { return at>=0&&at<=now&&at>=now-span*1000L; }
+        /** The field left of the slider: up to oldest, but never wider for a second than the field right of it. */
+        Area split(float share,long oldest) {
+            cut=left+(right-left)*Math.max(0,Math.min(SPLIT_MOST,share));
+            mid=now-Math.round((right-cut)/(right-left)*span*1000.);
+            from=Math.min(oldest,now-span*1000L);
+            return this;
+        }
+        boolean pressed() { return from<now-span*1000L; }
+        long time(float x) { if(x<cut)return mid-Math.round((cut-Math.max(left,x))/(cut-left)*(mid-from));return now-Math.round((right-Math.max(left,Math.min(right,x)))/(right-left)*span*1000.); }
+        float x(long at) { if(at<mid&&cut>left)return cut-(mid-at)*(cut-left)/(mid-from);return right-(now-at)*(right-left)/(span*1000f); }
+        boolean shows(long at) { return at>=0&&at<=now&&at>=(cut>left?from:now-span*1000L); }
     }
     private ChartHand() {}
 
-    /** Seconds of the history field: all there is, and always twice the chart at the least. */
-    static int whole(long age,int span) { for(int s:WHOLE)if(s*1000L>=age&&s>=2*span)return s;return WHOLE[WHOLE.length-1]; }
-    /** The right edge now: an earlier one stays within the readings kept. */
-    static long edge(long now,long first,int span) {
-        if(end<0||end>=now||first<0||first+span*1000L>=now) { end=-1;return now; }
-        return Math.max(end,first+span*1000L);
-    }
-    /** Look at the stretch that ends here; close to the present it runs on again. */
-    static void show(Area a,long to) { end=to>=a.clock-1500?-1:Math.max(to,Math.min(a.clock,a.first+a.span*1000L)); }
-    /** The press in the history: where the edge is taken by the finger, ms. Beside the frame the frame comes under it. */
-    static long take(Area a,float x) {
-        long t=a.past.time(x);
-        return t<=a.now&&t>=a.now-a.span*1000L?a.now-t:a.span*500L;
-    }
+    /** The slider follows the finger. */
+    static void slide(Area a,float x) { split=Math.max(0,Math.min(SPLIT_MOST,(x-a.left)/(a.right-a.left))); }
 
     /** The span for fingers that have moved apart by this much, from the one it was at the start. */
     static int spread(int from,float ratio) {

@@ -174,14 +174,15 @@ public final class VolteEventsTest {
         Base p=paint(s,5);
         check(p.labels.contains("−20 с")&&p.labels.contains("сейчас")&&p.labels.contains("Rank2 Usage · 50 % · ср. 75 %"),"seconds and legend "+p.labels);
         // The chart and the history beside it, each with the one measured part.
-        check(p.fills.size()==2&&p.steps.isEmpty(),"only the measured part is drawn "+p.fills.size());
-        float wide=304-.21f*304-7;
+        check(p.fills.size()==1&&p.steps.isEmpty(),"only the measured part is drawn "+p.fills.size());
+        float wide=304,cut=8+.3f*304;
+        // 30 seconds are still right of the slider and touch it nowhere: one field alone is filled.
         float[] xy=p.fills.get(0);
-        check(Math.abs(xy[0]-(312-29*wide/60))<1&&most(xy)==312&&most(p.fills.get(1))<312-wide,"the present is on the right "+xy[0]+" "+most(xy));
+        check(Math.abs(xy[0]-(312-29*wide/60))<1&&most(xy)==312,"the present is on the right "+xy[0]+" "+most(xy));
         s.nowMs=110000;p=paint(s,5);float[] later=p.fills.get(0);
         check(Math.abs(xy[0]-later[0]-10*wide/60)<.1,"ten seconds are always as wide");
         check(most(later)<312,"no reading, nothing up to the present");
-        s.nowMs=200000;p=paint(s,5);check(p.fills.size()==1&&most(p.fills.get(0))<312-wide,"older than the chart: in the history only");
+        s.nowMs=200000;p=paint(s,5);check(p.fills.size()==1&&most(p.fills.get(0))<=cut+.1f&&Math.abs(p.fills.get(0)[0]-8)<1.5f,"older than the slider: pressed on its left "+p.fills.size());
         s.nowMs=100000;
         check(paint(s,7).labels.contains("-97.3")||paint(s,7).labels.contains("-97.2"),"tenths in the cell table");
         check(paint(s,5).labels.contains("B07 | 2600"),"band name");

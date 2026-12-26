@@ -10,7 +10,18 @@ import java.util.List;
  */
 final class RadioState {
     static final int NONE = Integer.MIN_VALUE;
-    static final int HISTORY = 900;
+    /** Points kept: all of the last ten minutes, before them evenly thinned ones, so that the charts have the whole record. */
+    static final int HISTORY = 3600, HISTORY_OLD = 1500;
+    private static final long HISTORY_FULL_MS = 600000;
+    static void trim(List<Point> h) {
+        if (h.size() <= HISTORY) return;
+        long first = h.get(0).ms, full = h.get(h.size() - 1).ms - HISTORY_FULL_MS, step = Math.max(1, (full - first) / HISTORY_OLD);
+        List<Point> kept = new ArrayList<>();
+        for (Point p : h) if (p.ms > full || kept.isEmpty() || p.ms / step != kept.get(kept.size() - 1).ms / step) kept.add(p);
+        // The clock may have stood still: never more than allowed.
+        if (kept.size() > HISTORY) kept.subList(0, kept.size() - HISTORY).clear();
+        h.clear(); h.addAll(kept);
+    }
     /** Two measurements of a chart are joined when no longer apart: the modem skips some around a cell change. */
     static final long JOIN_MS = 5000;
 
@@ -466,14 +477,14 @@ final class RadioState {
                 p.expert(m,s.expertEvents.rank(slot),nowMs);
                 fresh = p;
                 h.add(p);
-                while (h.size() > HISTORY) h.remove(0);
+                trim(h);
             }
             s.history[slot].addAll(h);
             List<Point> five = nrModemHist[slot];
             split(cells, m, s.nrNative[slot], slot, nowMs);
             if (s.nrNative[slot] != null && s.nrNative[slot].detail != null) Heat.radio(1, s.nrNative[slot].detail.temperature, nowMs);
             Point q = second ? Point.of(s.nrNative[slot], m, nowMs) : null;
-            if (q != null) { five.add(q); while (five.size() > HISTORY) five.remove(0); }
+            if (q != null) { five.add(q); trim(five); }
             s.nrHistory[slot].addAll(five);
             if (second || lastCheck[slot] == null) lastCheck[slot] = cells.nrCheck.second(slot, m, s.nrNative[slot], s.nrModem[slot], nowMs);
             s.nrCheck[slot] = lastCheck[slot]; m.five = lastCheck[slot].code;
@@ -738,7 +749,7 @@ final class RadioState {
                 p.expert(m,nowMs);
                 Timeline.stamp(p, m);
                 h.add(p);
-                while (h.size() > HISTORY) h.remove(0);
+                trim(h);
             }
             s.history[slot].addAll(h);
         }
@@ -762,7 +773,7 @@ final class RadioState {
             p.ms = s.nowMs;
             for (int i = 0; i < 3; i++) if (c.ss[i] != NONE) p.nr[i] = c.ss[i];
             h.add(p);
-            while (h.size() > HISTORY) h.remove(0);
+            trim(h);
         }
         s.nrHistory[slot].addAll(h);
     }

@@ -107,14 +107,14 @@ final class Timeline {
     static boolean known(List<RadioState.Point> points) { for(RadioState.Point q:points)if(q.net!=NO)return true;return false; }
 
     /** The ribbon and its names; a second without a point is a gap. */
-    static void ribbon(GraphPainter p,List<RadioState.Point> points,long now,float scale,float left,float right,float y,float d) {
+    static void ribbon(GraphPainter p,List<RadioState.Point> points,long now,long join,float scale,float left,float right,float y,float d) {
         p.rect(left,y,right,y+12*d,2*d,0xff1f1f1f);
         int n=points.size();
         for(int i=0;i<n;) {
             RadioState.Point a=points.get(i);
             int k=i+1;
-            while(k<n&&points.get(k).net==a.net&&points.get(k).ms-points.get(k-1).ms<=RadioState.JOIN_MS)k++;
-            long end=Math.min(now,k<n?Math.min(points.get(k).ms,points.get(k-1).ms+RadioState.JOIN_MS):points.get(k-1).ms+RadioState.JOIN_MS);
+            while(k<n&&points.get(k).net==a.net&&points.get(k).ms-points.get(k-1).ms<=join)k++;
+            long end=Math.min(now,k<n?Math.min(points.get(k).ms,points.get(k-1).ms+join):points.get(k-1).ms+join);
             float x=Math.max(left,right-(now-a.ms)*scale),to=Math.min(right,right-(now-end)*scale);
             if(a.net!=NO&&to>x) {
                 p.rect(x,y,to,y+12*d,0,COLORS[a.net]);
