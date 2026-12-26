@@ -14,7 +14,7 @@ public final class EmNetTest {
     private static void digits(ByteBuffer b,int at,int size,String... nets) {
         for(int i=0;i<size;i++)for(int k=0;k<6;k++)b.put(at+6*i+k,(byte)(i<nets.length&&k<nets[i].length()?nets[i].charAt(k)-'0':15));
     }
-    private static void send(EmNetScan s,ByteBuffer b,long now) { for(byte x:b.array())s.accept(x&255,now); }
+    private static void send(EmNetScan s,ByteBuffer b,long now) { s.accept(0x13,now);for(byte x:b.array())s.accept(x&255,now); }
     private static ByteBuffer networks(int module) {
         ByteBuffer b=frame(16529,192,54,module);
         digits(b,63,1,"00101");digits(b,69,5,"00102","001003");digits(b,99,4);digits(b,172,1,"00101");

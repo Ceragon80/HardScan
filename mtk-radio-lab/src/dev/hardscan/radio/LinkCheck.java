@@ -220,6 +220,7 @@ final class LinkCheck {
         if(g.quality>0)l.info("Качество в ожидании",g.quality+" из 31");
         if(g.paging>=0&&g.pagingMax>0)l.judge(NOISE,"Счётчик пейджинга",g.paging+" из "+g.pagingMax,100.*g.paging/g.pagingMax,75,55);
         if(g.rlt>=0&&g.rltMax>0)l.v.rows.add(new Row("Счётчик обрыва",g.rlt+" из "+g.rltMax,3*g.rlt>=2*g.rltMax?0:3*g.rlt>=g.rltMax?1:2));
+        if(g.lost!=null)l.judge(NOISE,g.paging>=0?"Потеряно пейджинга":"Потеряно SACCH",g.lost[0]+" из "+g.lost[1],100.*g.lost[0]/g.lost[1],5,20);
         if(g.antennas!=null)l.info("Разница антенн",Math.abs(g.antennas[0]-g.antennas[1])+" дБ");
         l.v.rows.add("Передача");
         if(!g.call&&g.access.unanswered>0)l.judge(SILENCE,"Доступ без ответа",g.access.unanswered+" подряд",g.access.unanswered,0,GsmAccess.SILENT-1);

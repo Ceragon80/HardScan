@@ -104,6 +104,8 @@ final class Causes {
         if(event.matches("(LTE|NR|UMTS)_RRC_(Connection_)?Reject"))return "Сота не приняла соединение: обычно перегрузка. Телефон ждёт названное сетью время и пробует снова.";
         if(event.equals("LTE_RRC_Reestablishment_Reject"))return "Новая сота не знает этого телефона: хэндовер на неё не готовили. Проверьте соседские связи X2.";
         if(event.equals("GSM_Random_Access_Failure"))return "Сота не ответила на запросы канала: слабый сигнал вверх, занят AGCH или нет свободных каналов.";
+        if(event.equals("GSM_Radio_Link_Timeout"))return "Телефон перестал принимать служебные блоки SACCH и сам закрыл канал: слабый сигнал или помехи вниз.";
+        if(event.equals("GSM_Downlink_Signalling_Failure"))return "Телефон перестал читать вызовы этой соты и ушёл в другую. Пока счётчик падал, звонок мог не дойти.";
         if(c<0)return null;
         if(event.matches("GSM_(Channel_Release|Handover_Failure|Assignment_Failure)"))return radioMeaning(c);
         if(event.matches("SMS_.*"))return smsMeaning(c);

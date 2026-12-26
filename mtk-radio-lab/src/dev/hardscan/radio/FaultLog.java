@@ -64,6 +64,7 @@ final class FaultLog {
         if(name.equals("UMTS_Cell_Update"))return detail.toLowerCase(Locale.ROOT).replaceAll("[^a-z]","").matches(".*(radiolinkfailure|rlcunrecoverableerror).*")?DROP:-1;
         if(name.equals("GSM_Channel_Release"))return detail.matches("#(1|2|3|4|8|9|10) .*")?DROP:-1;
         if(name.matches("NR_[MS]CG_Failure_Information"))return DROP;
+        if(name.equals("GSM_Radio_Link_Timeout")||name.equals("GSM_Downlink_Signalling_Failure"))return DROP;
         if(name.equals("Detach_Request"))return detail.startsWith("#")?REJECT:-1; // Only the network names a cause.
         if(name.startsWith("UMTS_Handover_From_UTRAN")&&!name.endsWith("Failure"))return -1;
         if(name.contains("Handover")&&name.endsWith("_Failure"))return HANDOVER;
@@ -78,6 +79,8 @@ final class FaultLog {
         if(name.equals("LTE_Radio_Link_Failure"))s="Обрыв радиолинии (RLF)";
         else if(name.equals("LTE_Handover_Failure"))s="Хэндовер не удался";
         else if(name.equals("UMTS_Cell_Update"))s="Обрыв радиолинии 3G";
+        else if(name.equals("GSM_Radio_Link_Timeout"))s="Обрыв радиолинии 2G";
+        else if(name.equals("GSM_Downlink_Signalling_Failure"))s="Потеря соты 2G в ожидании";
         else if(name.equals("Detach_Request"))s="Сеть отключила телефон";
         else if(name.equals("GSM_Channel_Release"))s="Аварийное освобождение канала 2G";
         else {

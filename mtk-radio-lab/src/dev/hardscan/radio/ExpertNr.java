@@ -464,6 +464,8 @@ final class ExpertNr {
             grid(44,"P-Max",metric(g.pMax," dBm"),"UE Power Class",number(g.powerClass),"Cyclic Prefix",text(g.cp));
             grid(44,"PUSCH Hopping",g.hopping==NONE?NA:g.hopping==0?"Off":g.hopping==1?"Intra-slot":"Inter-slot","CQI Table",number(one.table));
         }
+        NrNative.Mib b=v.mib;
+        if(b!=null)grid(44,"SIB1 Broadcast",b.sib1()==null?NA:b.sib1()?"Yes":"No · only NSA","MIB Cell Barred",b.barred?"Barred":"Not barred");
         if(nsa) {
             title("LTE Anchor");
             grid(44,"Cell",lte.cell,"Band/Width",lte.width);

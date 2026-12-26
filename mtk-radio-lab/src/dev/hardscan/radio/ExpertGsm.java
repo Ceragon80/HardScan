@@ -195,6 +195,10 @@ final class ExpertGsm {
         boolean wait=g.rlt<0&&g.paging>=0;
         bars(wait?"DSC Current/Max":"RLT Current/Max",new String[]{number(wait?g.paging:g.rlt),number(wait?g.pagingMax:g.rltMax)},new float[]{-1,-1},new int[]{0,0});
         p.observation("rlt",number(g.rlt),y-8*d);
+        if(g.lost!=null) {
+            int share=Math.round(100f*g.lost[0]/g.lost[1]);
+            bars(wait?"Paging Lost":"SACCH Lost",new String[]{g.lost[0]+" из "+g.lost[1]+" · "+share+" %"},new float[]{share/100f},new int[]{share>=20?BAD:share>=5?WEAK:GOOD});
+        }
         title(TITLES[4]);
         cell(DIM,"","ARFCN","BSIC","Rxlev","C1","C2",Double.NaN);
         for(int i=0;i<8;i++) {

@@ -50,7 +50,7 @@ public final class UmtsTest {
     private static ByteBuffer antenna(int slot) {
         return frame(16633,370+slot,96).put(60,(byte)1).putShort(70,(short)11).putShort(82,(short)13).putShort(86,(short)-84).putShort(88,(short)-88).putShort(90,(short)-77).putShort(92,(short)-81);
     }
-    private static void feed(EmUmtsScan s,ByteBuffer b,long at) { for(byte x:b.array())s.accept(x&255,at); }
+    private static void feed(EmUmtsScan s,ByteBuffer b,long at) { s.accept(0x13,at);for(byte x:b.array())s.accept(x&255,at); }
 
     /** Without the frames of the cell: the channel of the carrier report, the level of the antennas; counters of HSPA. */
     private static void asked() throws Exception {

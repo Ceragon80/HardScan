@@ -38,6 +38,13 @@ final class GsmWatch {
     }
     static String text(Cell c) { return "BSIC "+ExpertGsm.bsic(c.bsic)+(c.cid>0?" · CID "+c.cid+" · LAC "+c.lac:""); }
 
+    private long toldEmpty=-1;
+    /** The counter at zero: the phone gives up its channel, or in idle its cell. */
+    synchronized void emptied(LteEvents events,int slot,EmGsmScan.Loss l,long at) {
+        if(l==null||l.emptied<0||l.emptied==toldEmpty)return;
+        toldEmpty=l.emptied;
+        if(at-l.emptied<=5000)events.add(at,slot,l.dedicated?"GSM_Radio_Link_Timeout":"GSM_Downlink_Signalling_Failure",l.dedicated?"RLT = 0":"DSC = 0"+(now==null?"":" · ARFCN "+now.arfcn));
+    }
     /** Events, once for every case. */
     synchronized void events(LteEvents events,int slot,int unanswered,int arfcn,long at) {
         List<Cell> l=pair(at);

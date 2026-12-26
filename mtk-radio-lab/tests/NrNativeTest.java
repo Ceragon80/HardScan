@@ -17,6 +17,10 @@ public final class NrNativeTest {
     }
     private static byte[] rate(int version,int off,int n,int size,long bps) { byte[] b=body(version,size);bits(b,off,n,bps);return b; }
 
+    private static byte[] mib(int pci,int offset,boolean scs30,boolean barred) {
+        byte[] b=body(3,56+64);bits(b,19,5,1);bits(b,56,10,pci);bits(b,66,1,1);bits(b,84,1,scs30?1:0);bits(b,88,4,offset);bits(b,101,1,barred?0:1);
+        return b;
+    }
     private static void records() throws Exception {
         NrNative x=new NrNative();
         check(!x.view(0,0).active&&!x.view(0,0).known,"nothing yet");
@@ -43,7 +47,14 @@ public final class NrNativeTest {
         byte[] off=body(5,16);bits(off,8,8,39);give(x,0x9602,off,1500);
         v=x.view(0,1500);check(!v.active&&v.known&&v.ta==RadioState.NONE&&v.dl[1]==-1,"released at once");
         give(x,0x9001,serving(640000,77,-90,14,true),2000);check(x.view(0,2000).active&&!x.view(0,2000+NrNative.FRESH+1).active,"old records are no cell");
+        check(x.view(0,2000).mib==null,"no broadcast yet");
+        give(x,0x900a,mib(77,15,false,false),2000);NrNative.Mib m=x.view(0,2000).mib;
+        check(Boolean.FALSE.equals(m.sib1())&&!m.barred&&!m.scs30,"only a leg");
+        give(x,0x900a,mib(77,2,false,true),2000);m=x.view(0,2000).mib;check(Boolean.TRUE.equals(m.sib1())&&m.barred,"SIB1 is there");
+        give(x,0x900a,mib(77,15,true,false),2000);check(x.view(0,2000).mib.sib1()==null,"15 or 31 is not decided with 30 kHz");
+        give(x,0x900a,mib(78,3,false,false),2000);check(x.view(0,2000).mib==null,"another cell");
         StringWriter w=new StringWriter();x.flush(w,"mtk.live");String s=w.toString();
+        check(s.contains("\"scsCommon\":15,\"ssbOffset\":15,\"sib1\":false"),"broadcast in the log");
         check(s.contains("\"source\":\"mtk.live.nr_cell\"")&&s.contains("nr_state")&&!s.toLowerCase().contains("rnti"),"log "+s);
     }
 

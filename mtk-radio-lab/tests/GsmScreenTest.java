@@ -11,7 +11,7 @@ public final class GsmScreenTest {
         f[0]=0x13;put(f,1,size,2);put(f,6,em,2);put(f,8,module,2);put(f,16,101,4);put(f,20,id,4);put(f,24,size-52,4);put(f,56,em,4);
         return f;
     }
-    private static void feed(EmGsmScan s,byte[] f,long now) { for(byte b:f)s.accept(b&255,now); }
+    private static void feed(EmGsmScan s,byte[] f,long now) { for(int c:new int[]{0x13,f[1],f[2],0,0x13})s.accept(c&255,now);for(byte b:f)s.accept(b&255,now); } // False heads right before the true one.
     private static byte[] measured(int module,int state) {
         byte[] f=frame(16479,module,6,944);
         f[60]=(byte)state;put(f,62,77,2);f[64]=21;f[65]=1;
@@ -44,6 +44,26 @@ public final class GsmScreenTest {
         c.net=2;c.lte=true;check("CSFB → 2G".equals(MipcScan.domain(c)),"from LTE to 2G");
         c.net=3;check("CSFB → 3G".equals(MipcScan.domain(c)),"from LTE to 3G");
         c.mode=20;check("VoLTE".equals(MipcScan.domain(c)),"VoLTE");
+    }
+
+    private static void link(EmGsmScan s,int max,int current,long now) { byte[] f=frame(16478,273,1,72);put(f,60,max,2);put(f,62,current,2);feed(s,f,now); }
+    /** The steps of the counter tell how many blocks were not read. */
+    private static void lost() {
+        EmGsmScan s=new EmGsmScan();
+        link(s,45,45,1000);for(int[] x:new int[][]{{41,20000},{42,20500},{34,21500}})link(s,45,x[0],x[1]);
+        int[] n=s.loss[0].of(-1,470.77,48077);
+        check(!s.loss[0].dedicated&&n[0]==3&&n[1]==100,"paging "+n[0]+" of "+n[1]);
+        check(s.loss[0].of(47000,470.77,48077)==null,"too soon on this cell");
+        for(int m=4;m<=64;m+=4)check(EmGsmScan.pagingPeriod(m)==0,"limit of a channel "+m);
+        check(EmGsmScan.pagingPeriod(45)==2&&EmGsmScan.pagingPeriod(23)==4&&EmGsmScan.pagingPeriod(10)==9,"period by the counter");
+        n=s.loss[0].of(-1,470.77,81000);check(n[0]==2&&n[1]==127,"a minute "+n[0]+" of "+n[1]);
+        link(s,16,16,90000);for(int i=1;i<=7;i++)link(s,16,16-i,90000+480*i);
+        n=s.loss[0].of(-1,480,93360);check(s.loss[0].dedicated&&n[0]==7&&n[1]==7,"SACCH "+n[0]+" of "+n[1]);
+        check(s.loss[0].emptied<0,"not at zero");link(s,16,0,94000);
+        GsmWatch w=new GsmWatch();LteEvents e=new LteEvents();w.emptied(e,0,s.loss[0],94500);w.emptied(e,0,s.loss[0],95000);
+        check(e.of(0).size()==1&&e.of(0).get(0).name.equals("GSM_Radio_Link_Timeout")&&FaultLog.kind("GSM_Radio_Link_Timeout","")==FaultLog.DROP,"once");
+        link(s,45,4,95500);link(s,45,0,96000);w.serving(700,9,-90,96000);w.emptied(e,0,s.loss[0],96100);
+        check(e.of(0).get(0).name.equals("GSM_Downlink_Signalling_Failure")&&FaultLog.kind("GSM_Downlink_Signalling_Failure","")==FaultLog.DROP,"the cell is given up");
     }
 
     private static void frames() throws Exception {
@@ -156,7 +176,7 @@ public final class GsmScreenTest {
         GsmView g=s.sims[0].gsm;
         EmGsmScan e=new EmGsmScan();feed(e,measured(273,6),8900);
         EmGsmScan.Meas m=e.meas[0];
-        g.arfcn=81;g.bcch=77;g.bsic=21;g.mcc=1;g.mnc=2;g.lac=3;g.cid=4;g.rxlev=-57;g.ci=22.9;g.full=m.full;g.sub=m.sub;g.qFull=5;g.qSub=0;g.ta=2;g.txDbm=17;g.rlt=12;g.rltMax=16;g.cells=m.cells;
+        g.arfcn=81;g.bcch=77;g.bsic=21;g.mcc=1;g.mnc=2;g.lac=3;g.cid=4;g.rxlev=-57;g.ci=22.9;g.full=m.full;g.sub=m.sub;g.qFull=5;g.qSub=0;g.ta=2;g.txDbm=17;g.rlt=12;g.rltMax=16;g.lost=new int[]{4,50};g.cells=m.cells;
         g.burst=new EmGsmScan.Burst();g.burst.arfcn=81;g.burst.rx[0]=-57;g.burst.rx[1]=-72;g.burst.ci[0]=22.9;g.burst.ci[1]=1.6;
         g.access.cause="исходящий голосовой вызов, TCH/H достаточно";g.access.cipher="A5/3 · запрошен IMEISV";
         g.signals=java.util.Arrays.asList(new LteSignal("Measurement Report","12:00:00.000",true,0x1f4,-1,-1,null,new byte[]{6,21}),
@@ -167,7 +187,7 @@ public final class GsmScreenTest {
             check("-57 dBm".equals(p.seen.get("rxlev"))&&"22.9 dB".equals(p.seen.get("ci")),"header "+page);
         }
         Paint p=paint(s,4);
-        check(p.all.toString().contains("77|25|-62|-|-|")&&"5".equals(p.seen.get("rxqual_full"))&&"1.6".equals(p.seen.get("rx1_ci"))&&"17 dBm".equals(p.seen.get("tx_dbm")),"cell table "+p.all);
+        check(p.all.toString().contains("77|25|-62|-|-|")&&"5".equals(p.seen.get("rxqual_full"))&&"1.6".equals(p.seen.get("rx1_ci"))&&"17 dBm".equals(p.seen.get("tx_dbm")),"cell table "+p.all);check(p.all.toString().contains("SACCH Lost|4 из 50 · 8 %|"),"lost blocks");
         check(paint(s,3).all.toString().contains("Originating Speech call|"),"cause");
         check(paint(s,6).all.toString().contains("Ciphering|A5/3|"),"cipher");
         check(paint(s,7).all.toString().contains("CC|")&&g.signals.get(0).details(null).contains("06 15"),"signalling");
@@ -295,5 +315,5 @@ public final class GsmScreenTest {
         check(w.pair(62000).isEmpty()&&w.moves(80000)==0,"a minute later");
         check(FaultLog.kind("GSM_Random_Access_Failure","")==FaultLog.REJECT&&FaultLog.kind("GSM_Two_Cells_One_ARFCN","")<0,"a fault");
     }
-    public static void main(String[] args) throws Exception { silence();frames();switching();pages();broadcast();flows();System.out.println("OK"); }
+    public static void main(String[] args) throws Exception { silence();lost();frames();switching();pages();broadcast();flows();System.out.println("OK"); }
 }

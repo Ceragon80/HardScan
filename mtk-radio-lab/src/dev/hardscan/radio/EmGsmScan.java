@@ -38,12 +38,35 @@ final class EmGsmScan {
     /** Two receive paths of the same bursts; NSG calls them time slots 0 and 1. */
     static final class Burst { long at;int arfcn;final int[] rx=new int[2];final double[] ci=new double[2]; }
     static final class Link { long at;int max,current; }
+    /** BS_PA_MFRMS 2 … 9 of the highest value 90 / BS_PA_MFRMS; 0 when the value is not one of these. */
+    static int pagingPeriod(int max) { for(int n=2;n<=9;n++)if(max==(90+n/2)/n)return n;return 0; }
+    /**
+     * Blocks the phone did not read, from the steps of the counter: 4 down for a paging block, 1 down for a SACCH block
+     * (TS 45.008 5.2, 6.5). At its highest value the counter stands still and every block is good.
+     */
+    static final class Loss {
+        static final long WINDOW=60000;
+        long since;boolean dedicated;long emptied=-1;final java.util.ArrayDeque<Long> at=new java.util.ArrayDeque<>();
+        void step(int from,int to,long now) {
+            for(int i=dedicated?from-to:(from-to+3)/4;i>0;i--)at.addLast(now);
+            if(to==0&&from>0)emptied=now;
+        }
+        /** {lost, all} of the last minute after the given time, block of the given length in ms; null while there are too few. */
+        int[] of(long from,double block,long now) {
+            long begin=Math.max(Math.max(since,from),now-WINDOW);
+            while(!at.isEmpty()&&now-at.peekFirst()>WINDOW)at.removeFirst();
+            int all=(int)Math.round((now-begin)/block),lost=0;
+            for(long x:at)if(x>=begin)lost++;
+            return all<5?null:new int[]{Math.min(lost,all),all};
+        }
+    }
     static final class Select { long at;int crh,txLevel,accessMin;boolean neci; }
     static final class Speech { long at;int ul,dl; }
     static final class Pdp { String apn,ip;final int[] qos=new int[10]; }
 
     final Meas[] meas=new Meas[2];
     final Burst[] burst=new Burst[2];
+    final Loss[] loss=new Loss[2];
     final Link[] link=new Link[2];
     /** Time and level at both receive antennas, dBm. */
     final long[][] antennas=new long[2][];
@@ -71,16 +94,16 @@ final class EmGsmScan {
             length=(frame[1]&255)|c<<8;
             boolean known=false;
             for(int[] f:FRAMES)known|=f[1]==length;
-            if(!known) { restart(c);return; }
+            if(!known) { frame[pos++]=(byte)c;resync(now);return; }
         }
-        if(pos==3&&c!=0) { restart(c);return; }
+        if(pos==3&&c!=0) { frame[pos++]=(byte)c;resync(now);return; }
         frame[pos++]=(byte)c;
         if(pos==32) {
             boolean known=false;
             for(int[] f:FRAMES)known|=f[0]==u32(20)&&f[1]==length;
-            if(!known||u32(16)!=101||u32(24)!=length-52||u32(28)!=0) { restart(c);return; }
+            if(!known||u32(16)!=101||u32(24)!=length-52||u32(28)!=0) { resync(now);return; }
         }
-        if(pos==60&&u32(56)!=u16(6)) { pos=0;return; }
+        if(pos==60&&u32(56)!=u16(6)) { resync(now);return; }
         if(pos<32||pos!=length)return;
         pos=0;
         int module=u16(8);
@@ -105,7 +128,12 @@ final class EmGsmScan {
             .append(",\"type\":").append(u8(66)).append(",\"status\":").append(u8(67)).append(",\"cause\":").append(u8(68)).append("}\n");
         return n;
     }
-    private void restart(int c) { pos=0;if(c==0x13)frame[pos++]=(byte)c; }
+    /** The true head may begin inside a false one: the bytes after it are read again. */
+    private void resync(long now) {
+        byte[] rest=java.util.Arrays.copyOfRange(frame,1,pos);
+        pos=0;
+        for(byte b:rest)accept(b&255,now);
+    }
 
     private void measured(int s,long now) {
         Meas m=new Meas();
@@ -201,6 +229,9 @@ final class EmGsmScan {
         if(max<4||max>64||current>max)return;
         Link l=link[s],k=new Link();
         k.at=now;k.max=max;k.current=current;link[s]=k;
+        // The limit of a channel is a multiple of 4 (RADIO-LINK-TIMEOUT 4 … 64), 90 / BS_PA_MFRMS never is.
+        if(l==null||l.max!=max||now<l.at) { Loss n=loss[s]=new Loss();n.since=now;n.dedicated=pagingPeriod(max)==0; }
+        else loss[s].step(l.current,current,now);
         if(l==null||l.max!=max||l.current!=current)row("gsm_em_link",s,now).append(",\"max\":").append(max).append(",\"current\":").append(current).append("}\n");
     }
     private void select(int s,long now) {

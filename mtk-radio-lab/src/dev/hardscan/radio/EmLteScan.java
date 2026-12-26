@@ -199,14 +199,14 @@ final class EmLteScan {
             else if(c==(PHY_SIZE&255))length=PHY_SIZE;
             else if(c==CELL_SIZE)length=CELL_SIZE;
             else if(c==RAC_SIZE)length=RAC_SIZE;
-            else { restart(c);return; }
+            else { frame[pos++]=(byte)c;resync(now,icd);return; }
         }
-        if((pos==2 && c!=(length>>8)) || (pos==3 && c!=0)) { restart(c);return; }
+        if((pos==2 && c!=(length>>8)) || (pos==3 && c!=0)) { frame[pos++]=(byte)c;resync(now,icd);return; }
         frame[pos++]=(byte)c;
         boolean isPhy=length==PHY_SIZE,isCell=length==CELL_SIZE,isRac=length==RAC_SIZE;
         if(pos==32 && (u32(16)!=MODULE || u32(20)!=(isPhy?PHY_ID:isCell?CELL_ID:isRac?RAC_ID:ID)
-                || u32(24)!=length-52 || u32(28)!=0)) { restart(c);return; }
-        if(pos==60 && u32(56)!=(isPhy?249:isCell?334:isRac?251:245)) { pos=0;return; }
+                || u32(24)!=length-52 || u32(28)!=0)) { resync(now,icd);return; }
+        if(pos==60 && u32(56)!=(isPhy?249:isCell?334:isRac?251:245)) { resync(now,icd);return; }
         if(pos!=length)return;
         pos=0;
         if(isPhy) { acceptPhy(now,icd);return; }
@@ -240,9 +240,11 @@ final class EmLteScan {
         pending.append("}\n");
     }
 
-    private void restart(int c) {
+    /** The true head may begin inside a false one: the bytes after it are read again. */
+    private void resync(long now,IcdScan icd) {
+        byte[] rest=java.util.Arrays.copyOfRange(frame,1,pos);
         pos=0;
-        if(c==0x13)frame[pos++]=(byte)c;
+        for(byte b:rest)accept(b&255,now,icd);
     }
 
     /** Serving cell by RRC, EM_ERRC_SERVING_INFO_IND 16680: sent when a cell is entered, not periodically. */

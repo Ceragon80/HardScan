@@ -78,16 +78,16 @@ final class EmUmtsScan {
             length=(frame[1]&255)|c<<8;
             boolean known=false;
             for(int[] f:FRAMES)known|=f[1]==length;
-            if(!known) { restart(c);return; }
+            if(!known) { frame[pos++]=(byte)c;resync(now);return; }
         }
-        if(pos==3&&c!=0) { restart(c);return; }
+        if(pos==3&&c!=0) { frame[pos++]=(byte)c;resync(now);return; }
         frame[pos++]=(byte)c;
         if(pos==32) {
             boolean known=false;
             for(int[] f:FRAMES)known|=f[0]==i32(20)&&f[1]==length;
-            if(!known||i32(16)!=101||i32(24)!=length-52||i32(28)!=0) { restart(c);return; }
+            if(!known||i32(16)!=101||i32(24)!=length-52||i32(28)!=0) { resync(now);return; }
         }
-        if(pos==60&&i32(56)!=u16(6)) { pos=0;return; }
+        if(pos==60&&i32(56)!=u16(6)) { resync(now);return; }
         if(pos<32||pos!=length)return;
         pos=0;
         int module=u16(8),id=i32(20),slot=module-(id==DCH?163:id==SERVING?167:id==STATE?173:id==ANTENNA?370:186);
@@ -99,7 +99,12 @@ final class EmUmtsScan {
         else counters(id,hspa[slot],now);
         if(id==SERVING&&cell[slot]!=null&&cell[slot].at==0) { cell[slot].at=now;row(slot,now); }
     }
-    private void restart(int c) { pos=0;if(c==0x13)frame[pos++]=(byte)c; }
+    /** The true head may begin inside a false one: the bytes after it are read again. */
+    private void resync(long now) {
+        byte[] rest=java.util.Arrays.copyOfRange(frame,1,pos);
+        pos=0;
+        for(byte b:rest)accept(b&255,now);
+    }
 
     private static boolean level(double rscp,double ecno) { return rscp<=-20&&rscp>=-140&&ecno<=0&&ecno>=-40; }
 

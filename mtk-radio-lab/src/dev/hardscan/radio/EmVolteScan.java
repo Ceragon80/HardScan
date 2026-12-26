@@ -55,16 +55,16 @@ final class EmVolteScan {
             length=(frame[1]&255)|c<<8;
             boolean known=false;
             for(int[] f:FRAMES)known|=f[1]==length;
-            if(!known) { restart(c);return; }
+            if(!known) { frame[pos++]=(byte)c;resync(now,call);return; }
         }
-        if(pos==3&&c!=0) { restart(c);return; }
+        if(pos==3&&c!=0) { frame[pos++]=(byte)c;resync(now,call);return; }
         frame[pos++]=(byte)c;
         if(pos==32) {
             boolean known=false;
             for(int[] f:FRAMES)known|=f[0]==u32(20)&&f[1]==length;
-            if(!known||u32(16)!=101||u32(24)!=length-52||u32(28)!=0) { restart(c);return; }
+            if(!known||u32(16)!=101||u32(24)!=length-52||u32(28)!=0) { resync(now,call);return; }
         }
-        if(pos==60&&u32(56)!=u16(6)) { pos=0;return; }
+        if(pos==60&&u32(56)!=u16(6)) { resync(now,call);return; }
         if(pos<32||pos!=length)return;
         pos=0;
         int id=u32(20),module=u32(8);
@@ -97,7 +97,12 @@ final class EmVolteScan {
         row("ims_quality",call,now,"plr",lost,"jitter",jitter);
     }
 
-    private void restart(int c) { pos=0;if(c==0x13)frame[pos++]=(byte)c; }
+    /** The true head may begin inside a false one: the bytes after it are read again. */
+    private void resync(long now,int call) {
+        byte[] rest=java.util.Arrays.copyOfRange(frame,1,pos);
+        pos=0;
+        for(byte b:rest)accept(b&255,now,call);
+    }
     private int u8(int o) { return frame[o]&255; }
     private int u16(int o) { return u8(o)|u8(o+1)<<8; }
     private int u32(int o) { return u16(o)|u16(o+2)<<16; }

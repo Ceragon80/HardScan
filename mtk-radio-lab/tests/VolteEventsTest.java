@@ -13,7 +13,7 @@ public final class VolteEventsTest {
         f[0]=0x13;put(f,1,size,2);put(f,6,501,2);put(f,8,module,2);put(f,16,101,4);put(f,20,id,4);put(f,24,size-52,4);put(f,56,501,4);
         return f;
     }
-    private static void feed(EmVolteScan s,byte[] f,long now,int call) { for(byte b:f)s.accept(b&255,now,call); }
+    private static void feed(EmVolteScan s,byte[] f,long now,int call) { s.accept(0x13,now,call);for(byte b:f)s.accept(b&255,now,call); }
     private static byte[] sip(int module,boolean response,int method,int status) {
         byte[] f=frame(16817,module,96);
         f[62]=1;f[63]=(byte)(response?1:0);f[64]=1;f[65]=(byte)(response?1:0);f[66]=1;put(f,68,method,2);

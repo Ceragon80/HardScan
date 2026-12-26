@@ -25,6 +25,8 @@ final class GsmView {
     GsmRrScan.Quality last;
     /** Idle mode: quality 1 … 31 and the counter of the read paging blocks with its most; −1 unknown. */
     int quality=-1,paging=-1,pagingMax=-1;
+    /** {not read, all} blocks of the last minute: SACCH on a dedicated channel, paging in idle; null while not known. */
+    int[] lost;
     /** Changes of the serving cell in the last minute, and its cells that share one channel. */
     int moves;
     List<GsmWatch.Cell> pair=Collections.emptyList();
@@ -86,7 +88,7 @@ final class GsmView {
             if(!Double.isNaN(b.ci[0]))v.ci=b.ci[0];
         }
         if(v.call) {
-            if(em.link[from]!=null&&em.link[from].at>=cells.gsm.sessionMs) { v.rlt=em.link[from].current;v.rltMax=em.link[from].max; }
+            if(em.link[from]!=null&&em.link[from].at>=cells.gsm.sessionMs) { v.rlt=em.link[from].current;v.rltMax=em.link[from].max;if(em.loss[from].dedicated)v.lost=em.loss[from].of(cells.gsm.sessionMs,480,now); }
             else v.rltMax=cells.gsm.rltSacch;
             if(em.speech!=null&&now-em.speech.at<=EmGsmScan.FRESH_MS)v.speech=em.speech;
             v.mode=cells.gsm.codec();
@@ -99,7 +101,12 @@ final class GsmView {
             v.quality=cells.gsmIdle.idleQuality(slot,now);
             // TS 45.008 6.5: the counter begins at 90 / BS_PA_MFRMS, loses 4 with every paging block that was not read, gains 1 with a good one.
             EmGsmScan.Link k=em.link[slot];
-            if(k!=null&&v.cell!=null&&v.cell.bsPaMfrms>0&&k.max==(90+v.cell.bsPaMfrms/2)/v.cell.bsPaMfrms) { v.paging=k.current;v.pagingMax=k.max; }
+            int period=k==null?0:EmGsmScan.pagingPeriod(k.max);
+            // The highest value tells the period itself: SI3 is often not read yet on a new, weak cell.
+            if(period>0&&(v.cell==null||v.cell.bsPaMfrms<=0||v.cell.bsPaMfrms==period)) {
+                v.paging=k.current;v.pagingMax=k.max;
+                if(!em.loss[slot].dedicated)v.lost=em.loss[slot].of(em.watch[slot].since(v.bcch,v.bsic),period*51*60/13.,now);
+            }
         }
         if(v.cell==null&&em.select[slot]!=null&&EmGsmScan.fresh(em.select[slot].at,now))v.select=em.select[slot];
         String packet=cells.gsmIdle.gprs(slot,v.bcch,v.cell);
@@ -110,6 +117,7 @@ final class GsmView {
         if(v.ta<0)v.ta=v.access.ta;
         v.moves=em.watch[slot].moves(now);v.pair=em.watch[slot].pair(now);
         em.watch[slot].events(cells.events.lte,slot,v.access.unanswered,v.bcch,now);
+        em.watch[slot].emptied(cells.events.lte,slot,em.loss[slot],now);
         GsmRrScan.Chan c=v.call?cells.gsm.chan:null;
         String first=v.call&&!v.access.released?v.access.assignment:null;
         if(c!=null) {

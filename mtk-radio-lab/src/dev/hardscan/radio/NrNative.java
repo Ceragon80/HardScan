@@ -57,6 +57,19 @@ final class NrNative {
         long at;
     }
 
+    /** What the broadcast channel of a cell says, 0x900a. */
+    static final class Mib {
+        int pci = NONE;
+        boolean scs30, barred;
+        /** The four low bits of k_SSB; the fifth one is not in the record. */
+        int offset;
+        /**
+         * Does the cell send SIB1? Without it no phone can stay on the cell by itself, only as the leg of an LTE anchor. In FR1 a k_SSB
+         * above 23 says no (TS 38.213 13); with 15 kHz a real offset is under 12, with 30 kHz it goes to 23, so there 8 … 15 is not decided.
+         */
+        Boolean sib1() { return offset < 8 ? Boolean.TRUE : !scs30 && offset > 11 ? Boolean.FALSE : null; }
+    }
+
     /** The last random access, 0x9006, 0x9580 … 0x9582. */
     static final class Rach {
         String event, type, result, format;
@@ -76,6 +89,7 @@ final class NrNative {
         int added, released, failed;
         final Cc[] cc = new Cc[CARRIERS];
         Config config;
+        Mib mib;
         Rach rach;
         List<NrScan.Measured> neighbours = Collections.emptyList();
         long neighboursAt;
@@ -155,6 +169,7 @@ final class NrNative {
             case 0x9011: if (v == 9 && bits >= 24) pusch(s, bits, nowMs); break;
             case 0x900e: if (v == 9 && bits >= 24) pucch(s, bits, nowMs); break;
             case 0x9014: if (v == 24 && bits >= 2464) config(s, nowMs); break;
+            case 0x900a: if (v == 3 && bits >= 120) broadcast(s, slot, bits, nowMs); break;
             case 0x9006: if (v == 11 && bits >= 376) access(s, nowMs); break;
             case 0x9580: if (v == 3 && bits >= 144) { Rach a = rach(s, nowMs); a.type = name(REASON, n(21, 3)) + (n(24, 1) == 1 ? " · contention" : ""); a.target = s(120, 16); a.maxAttempts = n(136, 8); } break;
             case 0x9581: if (v == 2 && bits >= 136) finished(s, slot, nowMs); break;
@@ -351,6 +366,20 @@ final class NrNative {
         c.pucch = power; c.pucchFormat = n(o + 17, 4); c.pucchAt = now;
     }
 
+    private void broadcast(State s, int slot, int bits, long now) {
+        for (int i = 0, o = 56; i < n(19, 5) && o + 64 <= bits; i++, o += 64) {
+            // The offset has another meaning in FR2, where the index of the SSB may pass 7.
+            if (n(o + 10, 1) != 1 || n(o, 10) > 1007 || n(o + 22, 6) > 7) continue;
+            Mib m = new Mib();
+            m.pci = n(o, 10); m.scs30 = n(o + 28, 1) == 1; m.offset = n(o + 32, 4); m.barred = n(o + 45, 1) == 0;
+            Mib old = s.v.mib; s.v.mib = m;
+            if (old != null && old.pci == m.pci && old.offset == m.offset && old.barred == m.barred) continue;
+            pending.append("{\"source\":\"%SRC%.nr_mib\",\"sim\":").append(slot + 1).append(",\"pci\":").append(m.pci).append(",\"barred\":").append(m.barred)
+                .append(",\"scsCommon\":").append(m.scs30 ? 30 : 15).append(",\"ssbOffset\":").append(m.offset).append(",\"sib1\":").append(m.sib1())
+                .append(",\"elapsedMs\":").append(now).append("}\n");
+        }
+    }
+
     private void config(State s, long now) {
         Config c = new Config();
         c.pci = n(5, 10); c.ssb = n(24, 22); c.band = n(46, 9);
@@ -493,6 +522,7 @@ final class NrNative {
         if (now - o.phrAt <= FRESH) v.phr = o.phr;
         if (now - o.timeAt <= FRESH) { v.txTime = o.txTime; v.rxTime = o.rxTime; }
         if (now - o.linkAt <= FRESH) { v.t310 = o.t310; v.inSync = o.inSync; v.outSync = o.outSync; }
+        v.mib = o.mib != null && o.cc[0] != null && o.mib.pci == o.cc[0].pci ? o.mib : null;
         v.config = o.config != null && o.cc[0] != null && o.config.pci == o.cc[0].pci ? o.config : null;
         for (int i = 0; i < CARRIERS; i++) if (o.cc[i] != null && (i == 0 || now - o.cc[i].at <= FRESH)) v.cc[i] = copy(o.cc[i], now);
         v.neighbours = new ArrayList<>();

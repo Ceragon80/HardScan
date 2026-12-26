@@ -39,13 +39,13 @@ final class EmNetScan {
 
     void accept(int c,long now) {
         if(pos==0&&c!=0x13)return;
-        if(pos==1) { length=c;if(c!=192&&c!=92&&c!=80) { restart(c);return; } }
-        if((pos==2||pos==3)&&c!=0) { restart(c);return; }
+        if(pos==1) { length=c;if(c!=192&&c!=92&&c!=80) { frame[pos++]=(byte)c;resync(now);return; } }
+        if((pos==2||pos==3)&&c!=0) { frame[pos++]=(byte)c;resync(now);return; }
         frame[pos++]=(byte)c;
         if(pos==32) {
             boolean known=false;
             for(int[] f:FRAMES)known|=f[0]==u32(20)&&f[1]==length;
-            if(!known||u32(16)!=101||u32(24)!=length-52||u32(28)!=0) { restart(c);return; }
+            if(!known||u32(16)!=101||u32(24)!=length-52||u32(28)!=0) { resync(now);return; }
         }
         if(pos<32||pos!=length)return;
         pos=0;
@@ -58,7 +58,12 @@ final class EmNetScan {
         } else if(id==PLMN) { if(module==295||module==296)networks(module-295,now); }
         else if(module==747||module==748)ims(module-747,now);
     }
-    private void restart(int c) { pos=0;if(c==0x13)frame[pos++]=(byte)c; }
+    /** The true head may begin inside a false one: the bytes after it are read again. */
+    private void resync(long now) {
+        byte[] rest=java.util.Arrays.copyOfRange(frame,1,pos);
+        pos=0;
+        for(byte b:rest)accept(b&255,now);
+    }
 
     private void networks(int slot,long now) {
         String registered=list(63,1),equivalent=list(69,5),forbidden=list(99,4),home=list(172,1);
