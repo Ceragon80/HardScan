@@ -113,6 +113,12 @@ public final class IcdNativeTest {
         feed(x,record(0x7016,2,MS,csf),4000);
         c=x.view(1)[0];
         check(c.ri==2&&c.cqi0==12&&c.cqi1==9,"CQI and RI");
+        check(c.sub==null,"no subbands told");
+        bits(csf,4,32,4,8);bits(csf,4,36,4,5);int[] level={0,1,2,3,0};for(int i=0;i<5;i++)bits(csf,4,64+4*i,4,level[i]);
+        feed(x,record(0x7016,2,MS,csf),4100);
+        check(java.util.Arrays.equals(c.sub,new int[]{0,1,2,-1,0})&&c.subWide==12&&c.subSize==8&&c.subAt==4100,"CQI by subbands, 36.213 table 7.2.1-2");
+        bits(csf,4,64,4,7);feed(x,record(0x7016,2,MS,csf),4200);
+        check(c.subAt==4100&&c.cqiAt==4200,"an offset level above 3 is not one");
         byte[] sss=new byte[20];sss[0]=2;bits(sss,1,14,9,77);bits(sss,1,56,18,1300);bits(sss,1,74,1,1);
         feed(x,record(0x7005,2,MS,sss),4000);
         check(x.prefix(1,1300,77)==1&&x.prefix(1,1300,78)==IcdNative.NONE&&x.prefix(0,1300,77)==IcdNative.NONE,"cyclic prefix of its own cell only");

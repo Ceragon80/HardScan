@@ -1,5 +1,14 @@
-# MTK Radio Lab 3.27 · Radio Lab 2
+# MTK Radio Lab 3.28 · Radio Lab 2
 Тестовый регистратор LTE/NR для Android 11+. Пакет `dev.hardscan.radio.lab2`.
+
+## 3.28 · Аудит всех показателей 4G
+
+- Новое: возможности телефона из UE Capability — категории, 4×4 MIMO, 256QAM, сочетания агрегации, диапазоны 5G (Cell Configurations).
+- Новое: CQI по частям полосы (CA Matrix DL).
+- Исправлено: RSRP −140 / SINR −25 сразу после смены соты; RSRP −140 и невозможный RSRQ у отдельных антенн; скорость PCell при 5G.
+- 4G сверен со вторыми источниками модема.
+
+Подробно: [docs/audit-3gpp-328.md](docs/audit-3gpp-328.md).
 
 ## 3.27 · 5G сверен по двум источникам
 

@@ -478,6 +478,11 @@ final class OtaScan {
             String capability = RrcTree.shared.whole(type, java.util.Arrays.copyOfRange(r, d, d + n)), got = RrcTree.bandsOf(capability);
             int ports = RrcTree.ulPorts(capability);
             if (ports > 0) { extra += ",\"ulPorts\":" + ports; ulPorts = ports; if (UeProfile.keepUl(slot, ports)) SibCache.changed(); }
+            UeCapability can = UeCapability.read(capability);
+            if (can != null) {
+                synchronized (recent) { caps[slot] = can.pack(); capsMs[slot] = System.currentTimeMillis(); }
+                if (UeProfile.keepCaps(slot, can.pack(), System.currentTimeMillis())) SibCache.changed();
+            }
             if (got != null) {
                 extra += ",\"bands\":[" + got + "]"; detail = "диапазоны " + got;
                 synchronized (recent) { bands[slot] = got; bandsMs[slot] = System.currentTimeMillis(); }
@@ -673,7 +678,19 @@ final class OtaScan {
     /** Of the phone, see RrcTree.ulPorts. */
     private volatile int ulPorts;
     int expertUlPorts() { return ulPorts > 0 ? ulPorts : UeProfile.ulPorts(); }
-    private final long[] ambrMs = new long[2], bandsMs = new long[2];
+    private final long[] ambrMs = new long[2], bandsMs = new long[2], capsMs = new long[2];
+    private final String[] caps = new String[2];
+    /** {UeCapability.pack(), " ↺ date" of a saved one or ""}, null when never seen. */
+    String[] expertCaps(int slot) {
+        synchronized (recent) {
+            if (caps[slot] != null) {
+                if (UeProfile.keepCaps(slot, caps[slot], capsMs[slot])) SibCache.changed();
+                return new String[]{caps[slot], ""};
+            }
+        }
+        UeProfile old = UeProfile.saved(slot);
+        return old == null || old.caps == null ? null : new String[]{old.caps, stored(old.capsMs)};
+    }
 
     /** One EPS bearer as the NAS messages of this recording left it; its APN and address are not kept. */
     static final class Bearer {

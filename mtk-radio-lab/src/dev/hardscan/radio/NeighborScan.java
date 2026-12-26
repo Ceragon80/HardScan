@@ -33,7 +33,7 @@ final class NeighborScan {
     long messages, cellsDecoded;
 
     static final class Cell {
-        int earfcn, pci, rsrpQ, rsrqQ, rssiQ, sinrQ;
+        int earfcn, pci, rsrpQ, rsrqQ, rssiQ, sinrQ; // rsrpQ 0: no level yet
         boolean serving;
         long ms;
     }
@@ -132,7 +132,7 @@ final class NeighborScan {
             int c = b + first + 22 * k;
             if (c + 22 > b + length) break;
             int pci = u16(r, c), rsrp = s16(r, c + 2);
-            if (pci > 1007 || rsrp == 0x7fff || rsrp >= 0 || rsrp < -180 * 4) continue;
+            if (pci > 1007 || rsrp == 0x7fff || rsrp >= 0 || rsrp <= FLOOR) continue;
             Cell cell = put(slot, earfcn, pci, nowMs);
             cell.rsrpQ = rsrp;
             cell.rsrqQ = s16(r, c + 4);
@@ -142,10 +142,13 @@ final class NeighborScan {
         }
     }
 
+    /** −140 dBm (with RSRQ −19.5 and SINR −25) stands for "not measured yet" in the first moment on a new cell. */
+    private static final int FLOOR = -140 * 4;
+
     /** Variant 95 of 0x59ff: the serving cell in connected mode, without its identity. */
     private void servingConnected(byte[] r, int b, int slot, long nowMs) {
         int rsrp = s16(r, b + 24);
-        if (rsrp >= 0 || rsrp < -180 * 4) return;
+        if (rsrp >= 0 || rsrp <= FLOOR) return;
         boolean known = servingId(slot);
         Cell cell = known ? serve(slot, servEarfcn[slot], servPci[slot], nowMs) : new Cell();
         if (!known) { cell.serving = true; cell.ms = nowMs; }
@@ -202,6 +205,7 @@ final class NeighborScan {
         idlePci[slot] = pci;
         idleMs[slot] = nowMs;
         Cell cell = serve(slot, (int) earfcn, pci, nowMs);
+        if (rsrp <= FLOOR) { cell.rsrpQ = 0; return; } // the cell is right, its level is not there yet
         cell.rsrpQ = rsrp;
         cell.rsrqQ = s16(r, b + 20);
         cell.sinrQ = s16(r, b + 22);
@@ -243,7 +247,7 @@ final class NeighborScan {
         StringBuilder t = new StringBuilder();
         for (int slot = 0; slot < 2; slot++) {
             List<Cell> fresh = new ArrayList<>();
-            for (Cell c : cells[slot].values()) if (nowMs - c.ms <= FRESH_MS) fresh.add(c);
+            for (Cell c : cells[slot].values()) if (nowMs - c.ms <= FRESH_MS && c.rsrpQ < 0) fresh.add(c);
             if (fresh.isEmpty()) continue;
             Collections.sort(fresh, (a, b) -> a.serving != b.serving ? (a.serving ? -1 : 1) : Integer.compare(b.rsrpQ, a.rsrpQ));
             t.append("SIM").append(slot + 1).append(slot == dataSlot ? " (данные)" : "").append('\n');

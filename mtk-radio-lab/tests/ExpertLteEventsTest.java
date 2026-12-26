@@ -431,12 +431,30 @@ public final class ExpertLteEventsTest {
         String cap="supportedBandCombination-r10: 1 элемент\nbandParametersUL-r10: 1 элемент\n";
         if(RrcTree.ulPorts(cap)!=1||RrcTree.ulPorts(cap+"supportedMIMO-CapabilityUL-r10: twoLayers")!=2||RrcTree.ulPorts(cap+"… дальше не разобрано\n")!=0
             ||RrcTree.ulPorts("ue-Category: 4")!=0||RrcTree.ulPorts(null)!=0)throw new AssertionError("UL ports");
+        // Categories, combinations and modulations; indents tell the place, as RrcTree writes them.
+        String can=String.join("\n","ue-Category: 4","rf-Parameters","  supportedBandListEUTRA: 3 элем.","    [0]","      bandEUTRA: 3","    [1]","      bandEUTRA: 7","    [2]","      bandEUTRA: 64",
+            "  supportedBandListEUTRA-v9e0: 3 элем.","    [0]","    [1]","    [2]","      bandEUTRA-v9e0: 66","ue-Category-v1020: 7",
+            "  supportedBandCombination-r10: 2 элем.","    [0]: 1 элемент","      [0]","        bandEUTRA-r10: 3","        bandParametersUL-r10: 1 элемент","          [0]","            ca-BandwidthClassUL-r10: a",
+            "        bandParametersDL-r10: 1 элемент","          [0]","            ca-BandwidthClassDL-r10: a","            supportedMIMO-CapabilityDL-r10: fourLayers",
+            "    [1]: 2 элем.","      [0]","        bandEUTRA-r10: 3","        bandParametersDL-r10: 1 элемент","          [0]","            ca-BandwidthClassDL-r10: c","            supportedMIMO-CapabilityDL-r10: twoLayers",
+            "      [1]","        bandEUTRA-r10: 7","        bandParametersUL-r10: 1 элемент","          [0]","            ca-BandwidthClassUL-r10: a","        bandParametersDL-r10: 1 элемент","          [0]","            ca-BandwidthClassDL-r10: a",
+            "  supportedBandListEUTRA-v1250: 3 элем.","    [0]","      dl-256QAM-r12: supported","    [1]","    [2]","      dl-256QAM-r12: supported","      ul-64QAM-r12: supported",
+            "ue-CategoryDL-r12: 12","ue-CategoryUL-r12: 13","ue-CategoryDL-v1330: 18","ue-CategoryUL-v1430: n18",
+            "  supportedBandCombination-v1430: 2 элем.","    [0]","    [1]","      bandParameterList-v1430: 2 элем.","        [0]","        [1]","          ul-256QAM-r14: supported",
+            "supportedBandListEN-DC-r15: 1 элемент","  [0]","    bandNR-r15: 78");
+        UeCapability uc=UeCapability.read(can);
+        same("18|18|3|3,66|66|7|78|3Au;3C 7Au",uc.pack());same(uc.pack(),UeCapability.unpack(uc.pack()).pack());
+        same("3 3 1",uc.most(0)+" "+uc.most(7)+" "+uc.mostUl());same("[3C+7A]",uc.best(7).toString());
+        if(uc.most(20)!=0||!uc.best(20).isEmpty()||UeCapability.read(can+"\n… дальше не разобрано")!=null||UeCapability.read(null)!=null||UeCapability.unpack("1|2")!=null)throw new AssertionError("capability");
         if(ExpertLteEvents.capture(new L1CellScan(),4).ulAntennas()!=null)throw new AssertionError("UL ports unknown");
         UeProfile.SUBSCRIPTION.set(0,5);
         if(!UeProfile.keepUl(0,1)||UeProfile.keepUl(0,1)||UeProfile.keepUl(1,1)||UeProfile.SAVED.get(5).ambr==null)throw new AssertionError("UL ports kept");
         UeProfile.keep(0,null,0,"1,3",Long.MAX_VALUE);
         same("1",ExpertLteEvents.capture(new L1CellScan(),5).ulAntennas());
         if(!UiScreenTrace.accepts("ul_antennas","1"))throw new AssertionError("UL antennas in the journal");
+        if(!UeProfile.keepCaps(0,uc.pack(),1000)||UeProfile.keepCaps(0,uc.pack(),2000)||UeProfile.keepCaps(1,uc.pack(),1000))throw new AssertionError("capability kept");
+        ExpertLteEvents told=ExpertLteEvents.capture(new L1CellScan(),5);
+        if(told.caps(0).dl!=18||told.capsDate(0).isEmpty()||told.caps(1)!=null||UeProfile.SAVED.get(5).ulPorts!=1)throw new AssertionError("saved capability");
         UeProfile.keepUl(0,2);
         if(ExpertLteEvents.capture(new L1CellScan(),6).ulAntennas()!=null)throw new AssertionError("UL MIMO is not a count");
         UeProfile.SAVED.remove(5);UeProfile.SUBSCRIPTION.set(0,-1);

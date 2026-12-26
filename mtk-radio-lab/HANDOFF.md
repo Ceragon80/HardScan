@@ -7,6 +7,12 @@
 Версия 1.99: [источники и поля LTE RACH](docs/lte-199-rach.md).
 Версия 1.98: [RB, PMI0 и раздельный RSRQ](docs/lte-198.md).
 
+## 3.28 · Аудит 4G
+
+- `UeCapability.read()/pack()`: разбор текста UE-EUTRA-Capability; хранение `UeProfile.caps`. `IcdNative.Cc.sub/subWide/subAt`: CQI по частям полосы.
+- `NeighborScan.FLOOR`: −140 дБм — заглушка; `Cell.rsrpQ==0` — сота есть, уровня нет.
+- Сверка 4G: `ShownDump` → `py/lte_pairs.py`; `Feed` заменил копии цикла в `RowAudit` и `SourcePairs`. [docs/audit-3gpp-328.md](docs/audit-3gpp-328.md).
+
 ## 3.27 · Сверка 5G
 
 - `NrDetail.sender()`, `senderLoss()`: Path Loss 5G + RSRP передающей антенны = `ss-PBCH-BlockPower`.

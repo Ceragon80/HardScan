@@ -46,7 +46,7 @@ python3 -I $T bodies 7604 raw.bin     # какие значения встреч
 python3 -I $T show 7604,7590 raw.bin  # по времени, рядом с другими событиями
 ```
 
-Верность экранов: `tools/offline/RowAudit.java` и `SourcePairs.java` (собрать к классам, путь к которым печатает `check.sh`; запускать из `mtk-radio-lab`). См. `docs/screen-audit-326.md`. Для 5G: `python3 -I tools/offline/py/nr_pairs.py raw.bin`, см. `docs/check-5g-327.md`.
+Сверка 4G со вторым источником: `ShownDump` → `py/lte_pairs.py`. Верность экранов: `tools/offline/RowAudit.java` и `SourcePairs.java` (собрать к классам, путь к которым печатает `check.sh`; запускать из `mtk-radio-lab`). См. `docs/screen-audit-326.md`. Для 5G: `python3 -I tools/offline/py/nr_pairs.py raw.bin`, см. `docs/check-5g-327.md`.
 
 Поле считается найденным, только если:
 - смысл взят из словаря модема, прошивки или стандарта 3GPP, а не угадан по виду числа;

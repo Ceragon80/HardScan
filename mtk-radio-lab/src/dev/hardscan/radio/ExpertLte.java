@@ -669,6 +669,7 @@ final class ExpertLte {
         carrierRow("Thpt Cwd1",cols,null,i->cw(i,1,false));
         carrierRow("RB",cols,null,i->carrierRb(i));
         cqiRow(cols);
+        subbands(cols);
         carrierRow("Mod. 0/1",cols,null,i->combine(carrierMod(i,0),carrierMod(i,1)));
         p.observation("mod_cw0",emMod(0),y-6*d);p.observation("mod_cw1",emMod(1),y-6*d);
         carrierRow("Thpt",cols,null,i->carrierRate(i));
@@ -721,6 +722,30 @@ final class ExpertLte {
         return i==0&&NA.equals(v)?metric(s.pathLoss," dB"):v;
     }
 
+    /** CQI across the band of each carrier: a bar for a subband, from the lowest frequency; TS 36.213 7.2.1. */
+    private void subbands(int[] cols) {
+        boolean any=false;
+        for(int i:cols)any|=subband(i)!=null;
+        if(!any)return;
+        float left=.30f*w,col=(w-left-3*d)/cols.length;
+        text("CQI по полосе",left-7*d,y+20*d,12,false,DIM,GraphPainter.RIGHT,left-10*d);
+        for(int k=0;k<cols.length;k++) {
+            IcdNative.Cc c=subband(cols[k]);if(c==null)continue;
+            float x=left+k*col+3*d,one=(col-6*d)/c.sub.length;
+            for(int i=0;i<c.sub.length;i++) {
+                int v=Math.max(0,Math.min(15,c.subWide+c.sub[i]));
+                float h=(2+20*v/15f)*d;
+                p.rect(x+i*one+.5f*d,y+25*d-h,x+(i+1)*one-.5f*d,y+25*d,0,c.sub[i]<0?RED:c.sub[i]>0?GREEN:CQI);
+            }
+        }
+        y+=29*d;
+        int low=0,n=0;IcdNative.Cc c=subband(cols[0]);
+        if(c!=null) {
+            for(int v:c.sub) { n++;if(v<0)low++; }
+            row("PCell: полос хуже / лучше",low+" / "+java.util.Arrays.stream(c.sub).filter(v->v>0).count()+" из "+n);
+        }
+    }
+    private IcdNative.Cc subband(int i) { IcdNative.Cc c=icd(i);return c==null||c.sub==null||now-c.subAt>5000||c.subWide==0?null:c; }
     private void cqiRow(int[] cols) {
         if(cols.length>2) {
             for(int i:cols)for(int c=0;c<2;c++)p.observation("cc"+i+"_cqi"+c,carrierField(i,3+c,""),y+12*d);
@@ -1007,6 +1032,27 @@ final class ExpertLte {
         for(Object o:rows)if(o instanceof String) { y+=6*d;text((String)o,8*d,y+17*d,15,true,TEXT,GraphPainter.LEFT,w-16*d);y+=25*d; }
             else row(((String[])o)[0],((String[])o)[1]);
     }
+    /** UE Capability Information: what the phone told the network it can do. */
+    private void abilities() {
+        UeCapability c=events().caps(slot);
+        if(c==null)return;
+        legend("Возможности телефона, сообщённые сети"+events().capsDate(slot));
+        row("Категория DL / UL",c.dl+" / "+(c.ul>0?""+c.ul:NA));
+        ability("4×4 MIMO: диапазоны",c.four);ability("256QAM DL: диапазоны",c.dl256);
+        ability("64QAM UL: диапазоны",c.ul64);ability("256QAM UL: диапазоны",c.ul256);
+        if(c.combos.size()>0)row("Агрегация DL / UL, до",c.most(0)+" / "+c.mostUl()+" нес. · сочетаний "+c.combos.size());
+        double[] b=RadioState.lteBand(s.earfcn);int band=b==null?0:(int)b[0],most=band==0?0:c.most(band);
+        if(most>0) {
+            row("CA с этим Band, до",most+" нес. с B"+band);
+            List<String> best=c.best(band);
+            for(int i=0;i<best.size()&&i<4;i++)row(i==0?"CA с этим Band":"",best.get(i)+(i==3&&best.size()>4?" и ещё "+(best.size()-4):""));
+        }
+        ability("5G при LTE (EN-DC)",c.nr);
+    }
+    private void ability(String label,java.util.Set<Integer> bands) {
+        String v=UeCapability.list(bands),every=events().bands(slot);
+        if(v!=null)row(label,every!=null&&bands.size()>4&&every.replaceAll(" .*","").equals(v.replace(" ",""))?"все "+bands.size()+" диапазонов":v);
+    }
     private void config() {
         double[] b=RadioState.lteBand(s.earfcn);
         String duplex=b==null?NA:b[4]==0?"TDD":b[4]>0?"FDD":"SDL";
@@ -1044,6 +1090,7 @@ final class ExpertLte {
         rrcTimers();
         radioSettings();
         features();
+        abilities();
     }
     private static final String[] NB={"4T","2T","T","T/2","T/4","T/8","T/16","T/32"};
     /** What the modem keeps of the networks; a row exists only with its frame. */
@@ -1186,6 +1233,8 @@ final class ExpertLte {
     private static String timer(int ms) { return ms==65535?"∞":ms==0?NA:ms+" мс"; }
     private static String crc(int[] b,int k) { return b[k+1]+" из "+b[k]; }
     private static String algorithm(String kind,int n) { return kind+n+(n==0?" (без шифра)":n==1?" (SNOW 3G)":n==2?" (AES)":" (ZUC)"); }
+    /** With 5G beside LTE the whole of the SIM is not the speed of the PCell. */
+    private boolean split() { return s.lteMbps[0]>=0&&s.lteMbps[0]!=s.dlMbps||s.lteMbps[1]>=0&&s.lteMbps[1]!=s.ulMbps; }
     private void data() {
         grid(new String[]{"Thput DL","Thput UL"},new String[]{heldRate("DL",s.dlMbps),heldRate("UL",s.ulMbps)},null,40);
         if(bare) {
@@ -1203,7 +1252,7 @@ final class ExpertLte {
         for(int i:cols) { // A row per carrier: the second one exists only while the modem reports aggregation.
             String speed=carrierRate(i),loss=carrierBler(i);
             // Without aggregation the SIM total and the PCell are the same thing.
-            if(cols.length==1&&NA.equals(speed))speed=heldRate("DL",s.dlMbps);
+            if(cols.length==1&&NA.equals(speed))speed=split()?rate(s.lteMbps[0]):heldRate("DL",s.dlMbps);
             if(cols.length==1&&NA.equals(loss))loss=held("BLER DL",s.blerDl," %");
             dataRow("D",0xff2f8fc4,positive(frequency(i)),bandWidth(frequency(i),carrierBw(i),"/"),speed,loss);
         }
@@ -1211,7 +1260,7 @@ final class ExpertLte {
         int links=uplinkCarriers().length;
         for(int i:uplinkCarriers()) {
             String speed=ulField(i,4),loss=ulField(i,0);
-            if(links==1&&NA.equals(speed))speed=heldRate("UL",s.ulMbps);
+            if(links==1&&NA.equals(speed))speed=split()?rate(s.lteMbps[1]):heldRate("UL",s.ulMbps);
             if(links==1&&NA.equals(loss))loss=held("BLER UL",s.blerUl," %");
             String channel=ulChannel(i);
             dataRow("U",0xff2cc3e6,channel,NA.equals(channel)?NA:bandWidth(frequency(i),ulWidth(i),"/"),speed,loss);

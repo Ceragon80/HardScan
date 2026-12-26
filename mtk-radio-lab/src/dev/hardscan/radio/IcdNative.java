@@ -39,6 +39,10 @@ final class IcdNative {
         long dlAt;
         int cqi0 = NONE, cqi1 = NONE, ri = NONE;
         long cqiAt;
+        /** CQI of codeword 0 by subbands of the last report on PUSCH, relative to subWide: 0, 1, 2 (2 or more), −1 (−1 or less). */
+        int[] sub;
+        int subWide = NONE, subSize;
+        long subAt;
         /** SRS: the calculated power before the limit; the phone sends min(this, Pcmax), TS 36.213 5.1.3.1. */
         int srs = NONE;
         long srsAt;
@@ -889,6 +893,8 @@ final class IcdNative {
             for (int k = 0; k < 4; k++) x[k][r] = on ? (short) u16(b + 3 + 8 * k + 2 * r) : NONE;
         }
         if (!any) return;
+        // RSRQ is reported from −34 to 2.5 dB (TS 36.133 9.1.7): −42 or 7 is RSRP and RSSI of different moments.
+        for (int r = 0; r < 4; r++) if (x[3][r] != NONE && (x[3][r] < -34 || x[3][r] > 3)) x[3][r] = NONE;
         // The receiver is off and the record repeats its last levels; of an idle SIM only the SINR stands.
         if (!still[slot][cc][0].live(x[0], nowMs)) { radio[slot].paths[cc] = null; return; }
         if (!still[slot][cc][1].live(x[2], nowMs)) java.util.Arrays.fill(x[2], NONE);
@@ -988,6 +994,16 @@ final class IcdNative {
             // The second codeword is reported in modes 1-2, 2-2 and 3-1, and exists from rank 2 on.
             c.cqi1 = (mode == 0 || mode == 2 || mode == 4) && c.ri > 1 ? bits(r, 23, 4) : NONE;
             c.cqiAt = nowMs;
+            // Modes 3-0 and 3-1, TS 36.213 table 7.2.1-2: the offset level of each subband.
+            int n = bits(r, 36, 4);
+            if (mode < 3 || mode > 4 || n < 2 || n > 13) continue;
+            int[] sub = new int[n];
+            for (int k = 0; k < n && sub != null; k++) {
+                int v = bits(r, 64 + 4 * k, 4);
+                if (v > 3) sub = null; else sub[k] = v == 3 ? -1 : v;
+            }
+            if (sub == null) continue;
+            c.sub = sub; c.subWide = c.cqi0; c.subSize = bits(r, 32, 4); c.subAt = nowMs;
         }
     }
 
@@ -1253,7 +1269,7 @@ final class IcdNative {
         boolean any = false;
         for (int i = 0; i < n; i++) {
             int v = (short) u16(e + 2 + 2 * i);
-            level[i] = v >= -140 && v <= -40 ? v : NONE;
+            level[i] = v > -140 && v <= -40 ? v : NONE; // −140 is an antenna without a measurement
             any |= level[i] != NONE;
         }
         Radio x = radio[slot];

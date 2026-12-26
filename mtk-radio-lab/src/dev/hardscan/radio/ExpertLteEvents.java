@@ -88,6 +88,8 @@ final class ExpertLteEvents {
             fill(r11[slot],cells,OtaScan.RACH_R11,slot,now);
             if(cells==null) continue;
             profile[slot]=cells.ota.expertProfile(slot);
+            String[] can=cells.ota.expertCaps(slot);
+            if(can!=null) { caps[slot]=UeCapability.unpack(can[0]);capsDate[slot]=can[1]; }
             OtaScan.Ids own=ids[slot]=cells.ota.expertIds(slot);
             int i=0;
             for (Map.Entry<Integer,OtaScan.Bearer> bearer:cells.ota.expertBearers(slot).entrySet()) {
@@ -300,6 +302,11 @@ final class ExpertLteEvents {
     /** With UL MIMO in the phone the network decides, and nothing here tells how: only a sure 1 is shown. */
     String ulAntennas() { return ulPorts==1?"1":null; }
     String bands(int slot) { return profile[slot][1]; }
+    private final UeCapability[] caps=new UeCapability[2];
+    private final String[] capsDate=new String[2];
+    /** Told to the network by the phone, null when never seen. */
+    UeCapability caps(int slot) { return caps[slot]; }
+    String capsDate(int slot) { return capsDate[slot]; }
     private final String[] turns=new String[2];
     /** SCells added and taken back again and again, or null. */
     String turns(int slot) { return turns[slot]; }

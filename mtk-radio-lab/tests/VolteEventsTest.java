@@ -145,6 +145,15 @@ public final class VolteEventsTest {
         NeighborScan.Cell c=n.servingCell(1-one,2000);
         check(c!=null&&c.earfcn==3250&&c.pci==101,"one SIM never takes the PCell of the other");
         check(n.levels(1-one,2000).get(3250101L)[0]==-89.75&&n.levels(1-one,8000).isEmpty(),"quarters of a dB");
+        // The first moment on a new cell: −140 dBm, −19.5 and −25 dB are no measurement, the cell itself is right.
+        ByteBuffer b=ByteBuffer.allocate(64).order(ByteOrder.LITTLE_ENDIAN);
+        b.putShort(8,(short)(0x2d8+1-one)).putShort(14,(short)0x5bed).putInt(16,32).putInt(40,1800).putShort(44,(short)222).putShort(50,(short)-560).putShort(52,(short)-78).putShort(54,(short)-100);
+        n.record(b.array(),64,3000);c=n.servingCell(1-one,3000);
+        check(c!=null&&c.earfcn==1800&&c.pci==222&&c.rsrpQ==0&&!n.levels(1-one,3000).containsKey(1800222L),"a level not measured yet");
+        b.putShort(50,(short)-440);n.record(b.array(),64,3500);
+        check(n.servingCell(1-one,3500).rsrpQ==-440,"the level came");
+        byte[] none=connected(1-one);ByteBuffer.wrap(none).order(ByteOrder.LITTLE_ENDIAN).putShort(56,(short)-560);
+        n.record(none,132,4000);check(n.servingCell(1-one,4000).rsrpQ==-440,"and is not wiped by a filler");
     }
 
     private static final class Lines extends Base { }

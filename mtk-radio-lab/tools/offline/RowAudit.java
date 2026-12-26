@@ -5,12 +5,8 @@ public class RowAudit {
   static class Row { int n,dash,stale,active,activeStale;int most;double lo=1e18,hi=-1e18;Set<String> seen=new LinkedHashSet<>(); }
   static Map<String,Row> rows=new TreeMap<>();static Map<String,int[]> clash=new TreeMap<>();static Map<String,String> sample=new HashMap<>();
   public static void main(String[] a) throws Exception {
-    RrcTree.shared=new RrcTree(new FileInputStream("assets/lte_rrc.bin"));RrcTree.nr=new RrcTree(new FileInputStream("assets/nr_rrc.bin"));
-    DmfTrace t=new DmfTrace(new StringWriter(){public void write(String s){}public void write(char[] c,int o,int l){}},false);
-    long[] f={-1},q={-1};long until=System.currentTimeMillis()+Integer.parseInt(a[1])*1000L;OverviewHistory h=new OverviewHistory();
-    java.util.function.LongSupplier now=()->{long k=t.cells.ota.tick;if(k<0)return 0;if(f[0]<0)f[0]=k;return Math.max(0,Math.round((k-f[0])/15.625));};
-    try(InputStream in=new BufferedInputStream(new FileInputStream(a[0]),1<<20)) { t.live(in,now::getAsLong,(x,p,l,cc,ca,av,cm,ul,pp,cf,id,s2)->{
-      long z=now.getAsLong();if(z/1000==q[0])return;q[0]=z/1000;RadioState.Snap s=RadioState.merge(RadioState.update(t.cells,null,0,z),null,0,z);
+    long[] q={-1};long until=System.currentTimeMillis()+Integer.parseInt(a[1])*1000L;OverviewHistory h=new OverviewHistory();
+    try { new Feed(a[0],1000,(z,s)->{q[0]=z/1000;
       if(System.currentTimeMillis()>until)throw new RuntimeException("time");
       for(int slot=0;slot<2;slot++) { RadioState.Sim m=s.sims[slot];if(m==null||m.empty())continue;
         boolean five=s.nrNative[slot]!=null&&s.nrNative[slot].active,busy=m.dlMbps>1||m.ulMbps>1;Map<String,String> once=new HashMap<>();
@@ -18,7 +14,7 @@ public class RowAudit {
         if(five) for(int g=0;g<ExpertNr.NSA_KEYS.length;g++) { if(ExpertNr.NSA_KEYS[g].matches("signaling|events|flow|faults|volte|eutra"))continue;page("N "+ExpertNr.NSA_KEYS[g],s,h,slot,g,true,busy,z,once); }
         if(m.gsm())for(int g=0;g<ExpertGsm.KEYS.length;g++) { if(ExpertGsm.KEYS[g].matches("signaling|events|flow|faults"))continue;page("G "+ExpertGsm.KEYS[g],s,h,slot,g,false,busy,z,once); }
         if(m.umts())for(int g=0;g<ExpertUmts.KEYS.length;g++) { if(ExpertUmts.KEYS[g].matches("signaling|events|flow|faults"))continue;page("U "+ExpertUmts.KEYS[g],s,h,slot,g,false,busy,z,once); }
-      } }); } catch(EOFException|RuntimeException e) { System.err.println("end "+e+" at "+q[0]+"s"); if(!(""+e).contains("time"))e.printStackTrace(); }
+      } }); } catch(RuntimeException e) { System.err.println("end "+e+" at "+q[0]+"s"); if(!(""+e).contains("time"))e.printStackTrace(); }
     for(Map.Entry<String,Row> e:rows.entrySet()) { Row r=e.getValue();if(r.n<5)continue;StringBuilder s=new StringBuilder();int k=0;for(String v:r.seen)if(k++<5)s.append(v).append(" ; ");
       System.out.printf(Locale.ROOT,"%s|n%d|dash%d%%|stale%d%%|busyStale%d%%|max%dс|%s|%s%n",e.getKey(),r.n,100*r.dash/r.n,100*r.stale/r.n,r.active==0?0:100*r.activeStale/r.active,r.most,r.lo>r.hi?"":r.lo+".."+r.hi,s); }
     for(Map.Entry<String,int[]> e:clash.entrySet())System.out.println("CLASH "+e.getKey()+" "+e.getValue()[1]+"/"+e.getValue()[0]+" "+sample.get(e.getKey()));

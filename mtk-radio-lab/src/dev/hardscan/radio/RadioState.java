@@ -403,9 +403,11 @@ final class RadioState {
                         (sc.earfcn == m.earfcn && sc.pci == m.pci))) {
                     m.tech = "LTE";
                     if (m.earfcn == NONE && sc.earfcn > 0) { m.earfcn = sc.earfcn; m.pci = sc.pci; } // 0x59ff v95 may lack the identity
-                    m.rsrp = Math.round(sc.rsrpQ / 4f);
-                    m.rsrq = Math.round(sc.rsrqQ / 4f);
-                    m.sinr = Math.round(sc.sinrQ / 4f);
+                    if (sc.rsrpQ < 0) {
+                        m.rsrp = Math.round(sc.rsrpQ / 4f);
+                        m.rsrq = Math.round(sc.rsrqQ / 4f);
+                        m.sinr = Math.round(sc.sinrQ / 4f);
+                    }
                 }
             }
             pcellBw(m);
