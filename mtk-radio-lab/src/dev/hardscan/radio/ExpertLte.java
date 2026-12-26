@@ -1365,8 +1365,8 @@ final class ExpertLte {
             if(snap!=null)for(RadioState.Point q:snap.history[slot])any|=q.ms<=now&&q.rf[k]!=RadioState.NONE;
             if(bare&&!any)continue;
             float x=w/2*(shown%2)+12*d;
-            p.rect(x,y+4*d,x+8*d,y+11*d,1*d,colors[k]);
-            text(names[k]+" · "+(any?units[k]:NA),x+12*d,y+11*d,11,false,TEXT,GraphPainter.LEFT,w/2-28*d);
+            boolean on=swatch(names,k,x,y+4*d,8*d,7*d,colors[k]);
+            text(names[k]+" · "+(any?units[k]:NA),x+12*d,y+11*d,11,false,on?TEXT:OFF,GraphPainter.LEFT,w/2-28*d);
             if(++shown%2==0)y+=16*d;
         }
         if(shown%2==1)y+=16*d;
@@ -1380,8 +1380,22 @@ final class ExpertLte {
      * null when the page has its own; scales: {low, high} of each line, digits of the first one.
      */
     private void plot(String[] names,int[] colors,double[][] scales,double[] digits,Sample v,float least,String note) { plot(names,colors,scales,digits,v,least,note,false); }
+    private static final int OFF=0xff6a6a6a;
+    /** The mark of a line in the legend, an empty one when it is switched off; the half of the row is for the finger. */
+    private boolean swatch(String[] names,int k,float x,float top,float wide,float high,int color) {
+        String key=ChartHand.key(names,k);
+        boolean on=!ChartHand.hidden.contains(key);
+        p.rect(x,top,x+wide,top+high,1*d,on?color:OFF);
+        if(!on)p.rect(x+d,top+d,x+wide-d,top+high-d,.5f*d,BG);
+        p.legend(key,x-4*d,y,x-4*d+w/2,y+16*d);
+        return on;
+    }
     /** whole: the lines are parts of 100 % and lie one upon another. */
-    private void plot(String[] names,int[] colors,double[][] scales,double[] digits,Sample v,float least,String note,boolean whole) {
+    private void plot(String[] names,int[] colors,double[][] scales,double[] digits,Sample all,float least,String note,boolean whole) {
+        String[] keys=names==null?read:names;
+        boolean[] off=new boolean[scales.length];int axis=-1;
+        for(int k=0;k<off.length;k++) { off[k]=keys!=null&&k<keys.length&&ChartHand.hidden.contains(ChartHand.key(keys,k));if(axis<0&&!off[k])axis=k; }
+        Sample v=(q,k)->off[k]?Double.NaN:all.of(q,k);
         java.util.ArrayList<RadioState.Point> points=new java.util.ArrayList<>(),line=new java.util.ArrayList<>();
         long join=zoom?RadioState.JOIN_MS:20000,first=now;
         if(snap!=null)for(RadioState.Point q:snap.history[slot])if(q.ms<=now) { points.add(q);first=Math.min(first,q.ms); }
@@ -1398,19 +1412,19 @@ final class ExpertLte {
         int most=-1;
         for(int k=0;k<lines;k++) {
             last[k]=Double.NaN;
-            for(RadioState.Point q:points)if(q.ms>=start-join) { double x=v.of(q,k);if(!Double.isNaN(x)) { any=seen[k]=true;last[k]=now-q.ms<=join?x:Double.NaN; } }
-            mean[k]=time.average(points,v,k);
-            if(whole&&mean[k]>0&&(most<0||mean[k]>mean[most]))most=k;
+            for(RadioState.Point q:points)if(q.ms>=start-join) { double x=all.of(q,k);if(!Double.isNaN(x)) { any|=!off[k];seen[k]=true;last[k]=now-q.ms<=join?x:Double.NaN; } }
+            mean[k]=time.average(points,all,k);
+            if(whole&&!off[k]&&mean[k]>0&&(most<0||mean[k]>mean[most]))most=k;
         }
         if(names!=null) {
             int shown=0;
             for(int k=0;k<lines;k++) {
                 if(bare&&!seen[k])continue; // Only the lines that are there.
                 float x=w/2*(shown%2)+12*d;
-                p.rect(x,y+5*d,x+9*d,y+12*d,1*d,colors[k]);
+                boolean on=swatch(names,k,x,y+5*d,9*d,7*d,colors[k]);
                 boolean part=names[k].endsWith("(%)");
                 text((part?names[k].substring(0,names[k].length()-3):names[k])+" · "+(Double.isNaN(last[k])?NA:shown(names[k],last[k])+(part?" %":""))
-                    +(part&&!Double.isNaN(mean[k])?" · ср. "+Math.round(mean[k])+" %":""),x+13*d,y+12*d,11,k==most,TEXT,GraphPainter.LEFT,w/2-27*d);
+                    +(part&&!Double.isNaN(mean[k])?" · ср. "+Math.round(mean[k])+" %":""),x+13*d,y+12*d,11,k==most,on?TEXT:OFF,GraphPainter.LEFT,w/2-27*d);
                 if(++shown%2==0)y+=16*d;
             }
             if(shown%2==1)y+=16*d;
@@ -1446,24 +1460,29 @@ final class ExpertLte {
             if(two)old.stack(p,old.samples(points,v,lines,oldStep),lines,scales[0][1],now,colors);
             main.stack(p,main.samples(points,v,lines,step),lines,scales[0][1],now,colors);
         }
-        double low=scales[0][0],high=scales[0][1];
+        // The digits are of the first line; when all the lines of that scale are off, of the first one left.
+        boolean own=true;
+        for(int k=0;k<lines;k++)own&=off[k]||!java.util.Arrays.equals(scales[k],scales[0]);
+        if(!own||axis<0||axis>=lines)axis=0; else digits=digits(scales[axis]);
+        boolean down=axis>0&&keys!=null&&keys[axis].equals("TxPower");
+        double low=scales[axis][0],high=scales[axis][1];
         for(double digit:digits) {
             if(digit<=low||digit>=high)continue;
             float yy=(float)(top+height*(high-digit)/(high-low));
             p.line(left,yy,right,yy,.8f*d,whole?0x30000000:GRID);
-            String s=RadioState.mhz(Math.round(digit*1000)/1000.);
+            String s=RadioState.mhz(Math.round((down?0-digit:digit)*1000)/1000.);
             if(whole)p.rect(left,yy-11*d,left+p.measure(s,10*d,false)+4*d,yy,2*d,0xb0141414);
             text(s,left+2*d,yy-2*d,10,false,DIM,GraphPainter.LEFT,44*d);
         }
         if(whole)marks(marks,area,main,old,pressed,scale);
         else {
             java.util.List<double[]> samples=main.samples(points,v,lines,step),before=two?old.samples(points,v,lines,oldStep):null;
-            for(int k=0;k<lines;k++)if(seen[k]) {
+            for(int k=0;k<lines;k++)if(seen[k]&&!off[k]) {
                 if(two)old.curve(p,before,k,scales[k][0],scales[k][1],now,(pressed?1.3f:1.8f)*d,colors[k]);
                 main.curve(p,samples,k,scales[k][0],scales[k][1],now,1.8f*d,colors[k]);
             }
         }
-        if(!any)text(NA,(left+right)/2,top+height/2,17,false,DIM,GraphPainter.CENTER,w/2);
+        if(!any)text(all(off)?"Все линии выключены":NA,(left+right)/2,top+height/2,all(off)?13:17,false,DIM,GraphPainter.CENTER,w/2);
         if(note!=null)legendAt(note,bottom+strip+29*d);
         // The slider: a plain line.
         if(zoom)p.line(cut,top-4*d,cut,bottom+strip,2.5f*d,TEXT);
@@ -1478,6 +1497,16 @@ final class ExpertLte {
         if(old==null)return;
         if(!pressed) { Timeline.lines(p,marks,a.mid,scale,old.left,old.right,old.top,old.bottom,d);return; }
         for(Timeline.Mark m:marks)if(m.kind==Timeline.DROP&&m.at>=old.from&&m.at<old.to)p.line(old.x(m.at),old.top,old.x(m.at),old.bottom,1*d,0xffff3d3d);
+    }
+    private static boolean all(boolean[] off) { for(boolean o:off)if(!o)return false;return true; }
+    /** Round figures for a scale, three to six of them. */
+    static double[] digits(double[] scale) {
+        double wide=scale[1]-scale[0],step=Math.pow(10,Math.floor(Math.log10(wide/3)));
+        for(double m:new double[]{5,2})if(wide/(step*m)>=3) { step*=m;break; }
+        java.util.List<Double> l=new java.util.ArrayList<>();
+        for(double x=(Math.floor(scale[0]/step)+1)*step;x<scale[1]-step*.05;x+=step)l.add(x);
+        double[] out=new double[l.size()];for(int i=0;i<out.length;i++)out[i]=l.get(i);
+        return out;
     }
     private static final int[] TIMES={10,20,30,60,120,300,600,900,1800,3600,7200,14400,28800,86400};
     /** The axis of the pressed part: round times ago with room for their names. */

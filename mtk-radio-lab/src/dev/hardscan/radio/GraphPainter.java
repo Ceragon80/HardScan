@@ -29,6 +29,8 @@ interface GraphPainter {
 
     /** A chart with the present at its right edge, for the finger. */
     default void chart(ChartHand.Area area) {}
+    /** A name in the legend: a tap switches its line off and on. */
+    default void legend(String key, float left, float top, float right, float bottom) {}
 
     float measure(String s, float size, boolean bold);
 }

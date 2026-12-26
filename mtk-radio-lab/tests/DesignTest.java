@@ -12,7 +12,7 @@ public final class DesignTest {
     private static String text(List<Timeline.Mark> l) { StringBuilder b=new StringBuilder();for(Timeline.Mark m:l)b.append(m.at/1000).append(m.text).append(' ');return b.toString().trim(); }
 
     public static void main(String[] a) {
-        marks();hand();past();pane();look();quality();alerts();screens();
+        marks();hand();past();legend();pane();look();quality();alerts();screens();
         System.out.println("DesignTest OK");
     }
 
@@ -66,6 +66,33 @@ public final class DesignTest {
         long most=0;for(int i=1;i<l.size();i++) { long gap=l.get(i).ms-l.get(i-1).ms;most=Math.max(most,gap);check(l.get(i).ms<19999000-590000||gap==1000,"the last minutes are full"); }
         check(most<=3*20000000L/RadioState.HISTORY_OLD,"evenly thinned "+most);
         check(ExpertLte.ago(45).equals("45 с")&&ExpertLte.ago(600).equals("10 мин")&&ExpertLte.ago(5400).equals("1 ч 30 мин")&&ExpertLte.ago(65).equals("65 с"),"ago");
+    }
+    /** A line switched off by its name: grey in the legend, gone from the chart, its neighbours as they were. */
+    private static void legend() {
+        RadioState.Snap s=new RadioState.Snap();s.nowMs=30000;s.fromModem=true;s.sims[0].tech="LTE";
+        for(int i=0;i<=30;i++) { RadioState.Point q=at(i*1000,Timeline.G4,1,1,-90);q.lte=true;q.rank[0]=70;q.rank[1]=30;s.history[0].add(q); }
+        int[] drawn={0};float[] top={0};Map<String,float[]> names=new LinkedHashMap<>();
+        class Page extends Ink {
+            public void polygon(float[] a,int n,int k) { drawn[0]++; }
+            public void polyline(float[] a,int n,float w,int k) { drawn[0]++; }
+            public void legend(String k,float l,float t,float r,float b) { names.put(k,new float[]{l,t,r,b}); }
+        }
+        Page p=new Page();p.w=392;p.h=800;ExpertLte.draw(p,s,null,0,5,392,1,800);
+        check(drawn[0]==2&&names.size()==4,"two parts, four names "+drawn[0]+" "+names.keySet());
+        String key=names.keySet().iterator().next();
+        ChartHand.toggle(key);drawn[0]=0;p.all.setLength(0);ExpertLte.draw(p,s,null,0,5,392,1,800);
+        check(drawn[0]==1&&p.all.indexOf("Rank1 Usage · 70 %")>=0,"off, but its figure stays");
+        for(String k:names.keySet())ChartHand.hidden.add(k);
+        drawn[0]=0;ExpertLte.draw(p,s,null,0,5,392,1,800);check(drawn[0]==0&&p.all.indexOf("Все линии выключены")>=0,"all off");
+        ChartHand.hidden.clear();
+        // Another chart has its own switches; the digits follow the lines that are left.
+        names.clear();drawn[0]=0;ExpertLte.draw(p,s,null,0,0,392,1,800);
+        check(drawn[0]==1&&names.size()==7&&!names.containsKey(key),"levels "+drawn[0]+names.keySet());
+        for(int k=0;k<4;k++)ChartHand.hidden.add(new ArrayList<>(names.keySet()).get(k));
+        p.all.setLength(0);ExpertLte.draw(p,s,null,0,0,392,1,800);
+        check(p.all.indexOf("\n-100\n")<0&&p.all.indexOf("\n20\n")>=0,"digits of SINR "+p.all);
+        ChartHand.hidden.clear();
+        check(Arrays.equals(ExpertLte.digits(new double[]{-20,35}),new double[]{-10,0,10,20,30})&&Arrays.equals(ExpertLte.digits(new double[]{0,7}),new double[]{2,4,6}),"round figures "+Arrays.toString(ExpertLte.digits(new double[]{0,7})));
     }
     private static void pane() {
         List<RadioState.Point> l=new ArrayList<>();

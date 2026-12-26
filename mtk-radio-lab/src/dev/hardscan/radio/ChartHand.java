@@ -10,6 +10,11 @@ final class ChartHand {
     static float split=.3f;
     static final float SPLIT_MOST=.92f;
 
+    /** Lines switched off by a tap on their name, "first line of the chart/line". */
+    static final java.util.Set<String> hidden=new java.util.HashSet<>();
+    static String key(String[] names,int k) { return names[0]+"/"+names[k]; }
+    static void toggle(String key) { if(!hidden.remove(key))hidden.add(key); }
+
     /** A chart as it was drawn last, for the touch. */
     static final class Area {
         final float left,top,right,bottom;final long now;final int span;final boolean zoom;

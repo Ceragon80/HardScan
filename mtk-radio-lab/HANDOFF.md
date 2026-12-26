@@ -5,6 +5,10 @@
 Версия 1.99: [источники и поля LTE RACH](docs/lte-199-rach.md).
 Версия 1.98: [RB, PMI0 и раздельный RSRQ](docs/lte-198.md).
 
+## 3.21 · Легенда включает и выключает линии
+
+- `ChartHand.hidden` (ключ «первая линия/линия», prefs `chart_hidden`), `GraphPainter.legend` → `RadioGraphView.named`, `ExpertLte.swatch`.
+
 ## 3.20 · Линия-ползунок на графике
 
 - По просьбе владельца вместо рамки 3.19: `ChartHand.split` (доля ширины, prefs `chart_split`), `Area.split/x/time` — кусочная шкала времени; `RadioState.trim` — вся запись в 3600 точках. Описание — [docs/charts-319.md](docs/charts-319.md).

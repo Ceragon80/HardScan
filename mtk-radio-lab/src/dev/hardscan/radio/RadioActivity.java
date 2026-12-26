@@ -71,6 +71,7 @@ public final class RadioActivity extends Activity {
         android.content.SharedPreferences looks=getSharedPreferences(UI_PREFS,0);
         Look.light=looks.getBoolean(LIGHT,false);Look.large=looks.getBoolean(LARGE,false);
         ChartHand.split=looks.getFloat(SPLIT,ChartHand.split);
+        ChartHand.hidden.clear();ChartHand.hidden.addAll(looks.getStringSet(HIDDEN,java.util.Collections.emptySet()));
         open=new java.lang.ref.WeakReference<>(this);
         cloud=new CloudPanel(this);
         cloud.restore(saved);
@@ -132,7 +133,7 @@ public final class RadioActivity extends Activity {
     }
 
     // ---------- normal (graphic) view; the text view above is the developer mode ----------
-    private static final String UI_PREFS="ui", DEV_MODE="dev_mode", AUTO_CONNECT="auto_connect",LIGHT="light",LARGE="large",SPLIT="chart_split";
+    private static final String UI_PREFS="ui", DEV_MODE="dev_mode", AUTO_CONNECT="auto_connect",LIGHT="light",LARGE="large",SPLIT="chart_split",HIDDEN="chart_hidden";
     /** The screen that is there now, for «Выйти» in the notification. */
     private static java.lang.ref.WeakReference<RadioActivity> open=new java.lang.ref.WeakReference<>(null);
     /** False without a screen: the caller stops the modem itself. */
@@ -184,6 +185,7 @@ public final class RadioActivity extends Activity {
             try { Help.load(getAssets().open("help.txt")); }
             catch(java.io.IOException e) { android.util.Log.e("RadioLab","help",e); }
         graph.slid=()->getSharedPreferences(UI_PREFS,0).edit().putFloat(SPLIT,ChartHand.split).apply();
+        graph.toggled=()->getSharedPreferences(UI_PREFS,0).edit().putStringSet(HIDDEN,new java.util.HashSet<>(ChartHand.hidden)).apply();
         graph.explain=this::explain;
         graph.opened=item->{ if(item instanceof LteSignal)showSignal((LteSignal)item);else if(item instanceof FaultLog.Fault)showText(((FaultLog.Fault)item).title,((FaultLog.Fault)item).text); };
         graph.screenAudit=()->liveSession==null?null:liveSession.screenAudit;

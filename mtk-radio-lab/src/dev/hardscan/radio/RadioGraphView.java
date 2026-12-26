@@ -72,6 +72,20 @@ final class RadioGraphView extends View implements GraphPainter {
 
     @Override public void chart(ChartHand.Area area) { if(canvas!=null)charts.add(area); }
     private final java.util.ArrayList<ChartHand.Area> charts=new java.util.ArrayList<>();
+    /** The names of the lines, left, top, right, bottom. */
+    private final java.util.LinkedHashMap<String,float[]> legends=new java.util.LinkedHashMap<>();
+    @Override public void legend(String key,float left,float top,float right,float bottom) { if(canvas!=null)legends.put(key,new float[]{left,top,right,bottom}); }
+    /** The name under the finger, or the nearest one a few points above or below. */
+    private String named(float x,float y) {
+        String best=null;float least=7*density;
+        for(java.util.Map.Entry<String,float[]> e:legends.entrySet()) {
+            float[] b=e.getValue();float off=Math.max(0,Math.max(b[1]-y,y-b[3]));
+            if(x>=b[0]&&x<b[2]&&off<least) { best=e.getKey();least=off; }
+        }
+        return best;
+    }
+    /** A line was switched off or on. */
+    Runnable toggled;
     /** The chart under the first finger; the line of the read-out in the hand; fingers on a chart: their distance and the span at the start. */
     private ChartHand.Area chart;
     private boolean led,moved,held;
@@ -131,7 +145,12 @@ final class RadioGraphView extends View implements GraphPainter {
         if(a==android.view.MotionEvent.ACTION_CANCEL||moved) { pressed=null;release(); }
         else if(a==android.view.MotionEvent.ACTION_UP) {
             release();
-            if(pressed!=null)performClick();
+            String name=held?null:named(pressX,pressY);
+            if(name!=null&&(chart==null||!chart.has(pressX,pressY))) {
+                pressed=null;ChartHand.toggle(name);performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK);
+                if(toggled!=null)toggled.run();
+                invalidate();
+            } else if(pressed!=null)performClick();
             else if(chart!=null&&chart.zoom&&!held) { ChartHand.tap(chart,pressX,24*density);invalidate(); }
         }
         return true;
@@ -220,7 +239,7 @@ final class RadioGraphView extends View implements GraphPainter {
         }
         try {
             canvas = c;
-            rows.clear();words.clear();charts.clear();
+            rows.clear();words.clear();charts.clear();legends.clear();
             c.drawColor(Look.fill(expert>=0?ExpertLte.BG:RadioGraph.BG));
             render(getWidth(), getHeight());
             if(displayed!=null) writeScreen(audit);
