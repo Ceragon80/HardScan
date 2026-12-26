@@ -54,9 +54,33 @@ final class LteEvents {
             handoverStart(at,slot,earfcn,pci,toEarfcn,toPci);
             target[slot]=toEarfcn+"/"+toPci;
         }
-        if(scells!=null) { add(at,slot,"LTE_CA_Init",scells);carriers[slot]=scells; }
+        if(scells!=null) { add(at,slot,"LTE_CA_Init",scells);carriers[slot]=scells;turn(at,slot,scells); }
         if(newGap!=null&&!newGap.equals(gap[slot]))add(at,slot,"LTE_MeasGap_Setup",newGap);
         if(newGap!=null)gap[slot]=newGap;
+    }
+    private static final long TURN_MS=30000;
+    private static final int TURNS=8;
+    private final List<ArrayDeque<Object[]>> tried=java.util.Arrays.asList(new ArrayDeque<>(),new ArrayDeque<>()); // {Long at, EARFCN, PCI}
+    private final boolean[] turning=new boolean[2];
+    private void turn(long at,int slot,String scells) {
+        ArrayDeque<Object[]> a=tried.get(slot);
+        for(String c:scells.split(" \\+ ")) { String[] p=c.split(", ");if(p.length==2)a.addLast(new Object[]{at,p[0],p[1]}); }
+        String t=turns(slot,at);
+        if(t!=null&&!turning[slot])add(at,slot,"LTE_CA_Cycling",t);
+        turning[slot]=t!=null;
+    }
+    /** The base station adds SCells of one channel and takes them back again and again: "38000: 19 за 30 с · PCI 1, 2"; null when it does not. */
+    synchronized String turns(int slot,long now) {
+        ArrayDeque<Object[]> a=tried.get(slot);
+        while(!a.isEmpty()&&(now-(Long)a.peekFirst()[0]>TURN_MS||now<(Long)a.peekFirst()[0]))a.removeFirst();
+        java.util.Map<String,Integer> n=new java.util.TreeMap<>();
+        for(Object[] x:a)n.merge((String)x[1],1,Integer::sum);
+        for(java.util.Map.Entry<String,Integer> e:n.entrySet())if(e.getValue()>=TURNS) {
+            java.util.Set<Integer> pci=new java.util.TreeSet<>();
+            for(Object[] x:a)if(x[1].equals(e.getKey()))pci.add(Integer.parseInt((String)x[2]));
+            return e.getKey()+": "+e.getValue()+" за 30 с · PCI "+pci.toString().replaceAll("[\\[\\]]","");
+        }
+        return null;
     }
     /** SCells of "+SCell1 1724/201 15 МГц … −SCell2 …" that are added, as "1724, 201"; null without one. */
     static String added(String json) {

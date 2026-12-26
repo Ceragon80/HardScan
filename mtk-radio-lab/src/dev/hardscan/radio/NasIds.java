@@ -198,7 +198,8 @@ final class NasIds {
         int sub;
         boolean ims;
         String apn,ip;
-        final List<String> pcscf=new ArrayList<>();
+        final List<String> pcscf=new ArrayList<>(),dns=new ArrayList<>();
+        int mtu;
     }
     private static volatile List<Net> nets=java.util.Collections.emptyList();
     private static volatile long netsAt;
@@ -230,6 +231,9 @@ final class NasIds {
             List<String> ip=addresses(line,"LinkAddresses");
             if(!ip.isEmpty())n.ip=String.join(" · ",ip);
             n.pcscf.addAll(addresses(line,"PcscfAddresses"));
+            n.dns.addAll(addresses(line,"DnsAddresses"));
+            java.util.regex.Matcher mtu=java.util.regex.Pattern.compile("\\bMTU: ([0-9]{3,5})\\b").matcher(line);
+            if(mtu.find())n.mtu=Integer.parseInt(mtu.group(1));
             out.add(n);
         }
         return out;

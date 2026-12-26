@@ -1583,12 +1583,15 @@ final class ExpertLte {
             grid(new String[]{"Context","QCI","BearerID","State"},new String[]{at(b,0),at(b,1),at(b,2),at(b,3)},null,42);
             pair("APN",at(b,4),"AMBR DL/UL",at(b,5));row("PDN IP",at(b,6));
         }
-        QosAsked.Told asked=ids.detached?null:QosAsked.of(slot);
-        if(asked==null)return;
-        for(QosAsked.Bearer b:new QosAsked.Bearer[]{asked.data,asked.ims})if(b!=null) {
-            String who=b==asked.ims?" · IMS":" · данные";
-            if(!b.dns.isEmpty())row("DNS"+who,String.join(" · ",b.dns));
-            if(b.mtu>0)row("MTU"+who,b.mtu+" байт");
+        if(ids.detached)return;
+        QosAsked.Told asked=QosAsked.of(slot);
+        for(boolean ims:new boolean[]{false,true}) {
+            QosAsked.Bearer b=asked==null?null:ims?asked.ims:asked.data;NasIds.Net net=NasIds.net(slot,ims);
+            String who=ims?" · IMS":" · данные";
+            List<String> dns=b!=null&&!b.dns.isEmpty()?b.dns:net==null?java.util.Collections.<String>emptyList():net.dns;
+            int mtu=b!=null&&b.mtu>0?b.mtu:net==null?0:net.mtu;
+            for(int i=0;i<dns.size()&&i<4;i++)row("DNS"+who,dns.get(i));
+            if(mtu>0)row("MTU"+who,mtu+" байт");
         }
     }
     private static String at(String[] a,int i) { return i<a.length?val(a[i]):NA; }

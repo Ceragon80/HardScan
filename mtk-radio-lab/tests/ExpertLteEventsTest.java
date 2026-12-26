@@ -526,7 +526,7 @@ public final class ExpertLteEventsTest {
         e=ExpertLteEvents.capture(cells,1200);
         same("10.0.0.9 · 2001:db8::1",e.sessions(0)[0][6]);same("8",e.sessions(0)[0][1]);
         same("ims",e.sessions(0)[1][4]);same("10.0.0.8",e.sessions(0)[1][6]);same("n/a",e.sessions(0)[2][4]);
-        same("10.5.5.6",NasIds.net(0,true).pcscf.get(1));
+        same("10.5.5.6",NasIds.net(0,true).pcscf.get(1));same("9.9.9.9",NasIds.net(0,false).dns.get(0));
         e=ExpertLteEvents.capture(new L1CellScan(),1);
         same("Active",e.sessions(0)[0][3]);same("5",e.sessions(0)[0][2]);
         NasIds.take("");

@@ -181,6 +181,7 @@ final class LiveSession {
     }
 
     synchronized boolean recording(){return gate.recording();}
+    private boolean qosNoted;
     private long startEpochMs;
     void run(Context context,String executable,File file){
         try(Writer log=gate){
@@ -433,6 +434,9 @@ final class LiveSession {
                 +",\"startupMs\":"+Math.max(0,nowMs-requestedAtMs)+"}\n");
         }
         NasIds.refresh();AndroidTold.refresh();QosAsked.refresh(app);
+        boolean on=recording();
+        if(on&&!qosNoted)for(String n:QosAsked.LAST)if(n!=null&&!QosAsked.NOTES.contains(n))gate.append("{\"source\":\"mtk.live.qos_asked\","+n+",\"beforeRecord\":true,\"elapsedMs\":"+nowMs+"}\n");
+        qosNoted=on;
         for(String n;(n=QosAsked.NOTES.poll())!=null;)gate.append("{\"source\":\"mtk.live.qos_asked\","+n+",\"elapsedMs\":"+nowMs+"}\n");
         if(filesDir!=null)SibCache.saveIfDue(filesDir);
         if(nowMs-lastPowerLog>=5000){

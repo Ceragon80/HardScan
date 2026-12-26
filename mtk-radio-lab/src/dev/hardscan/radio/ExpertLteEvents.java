@@ -131,6 +131,8 @@ final class ExpertLteEvents {
             QosAsked.Told asked=own.detached?null:QosAsked.of(slot);
             QosAsked.fill(sessions[slot],asked);
             if(asked!=null)profile[slot][0]=QosAsked.better(profile[slot][0],asked.data);
+            if(asked!=null&&asked.bands!=null&&(profile[slot][1]==null||profile[slot][1].contains("↺")))profile[slot][1]=asked.bands;
+            turns[slot]=cells.events.lte.turns(slot,now);
             QosAsked.ids(own,asked);
         }
     }
@@ -301,6 +303,9 @@ final class ExpertLteEvents {
     /** With UL MIMO in the phone the network decides, and nothing here tells how: only a sure 1 is shown. */
     String ulAntennas() { return ulPorts==1?"1":null; }
     String bands(int slot) { return profile[slot][1]; }
+    private final String[] turns=new String[2];
+    /** SCells added and taken back again and again, or null. */
+    String turns(int slot) { return turns[slot]; }
 
     SignalFlow.View flow(int slot) { return flow[slot]; }
     /** Newest first. */

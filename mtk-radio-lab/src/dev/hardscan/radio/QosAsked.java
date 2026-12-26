@@ -27,6 +27,10 @@ final class QosAsked {
         /** Of the SIM file: the modem may write it later than the network gives a new one. */
         NasIds.Guti guti;
         String forbidden;
+        /** Bands of 4G in the hardware: the same list as the capability of the phone in the RRC message. */
+        String bands;
+        /** For the journal: which fields of each connection were filled, 1 or 0, without the values. */
+        String shape = "";
         /** Antenna and band of the last record of the SAR limiter, as the modem names them; the time is that of the whole program. */
         int antenna, antennaBand;
         long antennaMs;
@@ -39,15 +43,17 @@ final class QosAsked {
     private static volatile int failed;
     private static volatile long txAsked;
     /** The number of a connection changes when it is opened again: after a restart of the data it was 2 and not 0. */
-    static final String[] ASK = new String[12];
+    static final String[] ASK = new String[13];
     static {
         for (int i = 0; i < 8; i++) ASK[i] = "AT+CGEQOSRDP=" + i;
-        ASK[8] = "AT+CGCONTRDP"; ASK[9] = "AT+CIREP?";
+        ASK[8] = "AT+CGCONTRDP"; ASK[9] = "AT+CIREP?"; ASK[10] = "AT+EPBSEH=?";
         // READ BINARY of EF EPSLOCI (6FE3) and EF FPLMN (6F7B); nothing is written.
-        ASK[10] = "AT+CRSM=176,28643,0,0,18"; ASK[11] = "AT+CRSM=176,28539,0,0,12";
+        ASK[11] = "AT+CRSM=176,28643,0,0,18"; ASK[12] = "AT+CRSM=176,28539,0,0,12";
     }
     /** For the journal: whether each SIM answered. */
     static final java.util.Queue<String> NOTES = new java.util.concurrent.ConcurrentLinkedQueue<>();
+    /** The question is asked at the start of the capture, a recording may begin later. */
+    static final String[] LAST = new String[2];
     private static final Told[] last = {null, null};
     private static final Object MODEM = new Object();
     private static volatile long begun, asked;
@@ -72,7 +78,7 @@ final class QosAsked {
         } catch (RuntimeException e) { return null; }
     }
 
-    static void begin() { begun = System.nanoTime(); asked = 0; failed = 0; txAsked = 0; synchronized (last) { last[0] = last[1] = null; } }
+    static void begin() { begun = System.nanoTime(); asked = 0; failed = 0; txAsked = 0; LAST[0] = LAST[1] = null; synchronized (last) { last[0] = last[1] = null; } }
     /** During a capture, off its thread: soon after the start and every five minutes. */
     static void refresh(Context c) {
         long now = System.nanoTime();
@@ -93,9 +99,10 @@ final class QosAsked {
                     try { told = read(ModemLock.replies(send(c, sim, o, 40, 8192, ASK), error)); }
                     catch (IOException | RuntimeException e) { error[0] = e.getClass().getSimpleName(); }
                     lost |= told == null;
-                    NOTES.add("\"sim\":" + (sim + 1) + ",\"data\":" + (told != null && told.data != null) + ",\"ims\":" + (told != null && told.ims != null)
-                        + (told == null ? "" : ",\"apn\":" + (told.data != null && told.data.apn != null) + ",\"voice\":" + told.voice + ",\"guti\":" + (told.guti != null) + ",\"fplmn\":" + (told.forbidden != null))
-                        + (error[0] == null ? "" : ",\"error\":" + org.json.JSONObject.quote(error[0])));
+                    String note = "\"sim\":" + (sim + 1) + ",\"data\":" + (told != null && told.data != null) + ",\"ims\":" + (told != null && told.ims != null)
+                        + (told == null ? "" : ",\"apn\":" + (told.data != null && told.data.apn != null) + ",\"voice\":" + told.voice + ",\"guti\":" + (told.guti != null) + ",\"fplmn\":" + (told.forbidden != null) + ",\"bands\":" + (told.bands != null) + ",\"contexts\":\"" + told.shape + "\"")
+                        + (error[0] == null ? "" : ",\"error\":" + org.json.JSONObject.quote(error[0]));
+                    NOTES.add(note); LAST[sim] = note;
                     if (told != null) synchronized (last) { last[sim] = told; txAsked = 0; }
                 }
             } finally { failed = lost ? failed + 1 : 0; READING.set(false); }
@@ -114,18 +121,19 @@ final class QosAsked {
                         // For a comparison with the power in the stream: the last number of ERFTASAR and the third of ETHERMAL have no source.
                         for (ModemLock.Reply r : l) for (String x : r.lines) if (x.matches("\\+(ERFTASAR|ETHERMAL): [-A-Z0-9_\", ]{1,150}"))
                             NOTES.add("\"sim\":" + (sim + 1) + ",\"tx\":" + org.json.JSONObject.quote(x));
-                        synchronized (last) { if (last[sim] != null) antenna(last[sim], l, at); }
+                        synchronized (last) { if (last[sim] != null) antenna(last[sim], sim, l, at); }
                     } catch (IOException | RuntimeException e) { /* The next time. */ }
                 }
             } finally { READING.set(false); }
         }, "antennas");
         t.setDaemon(true); t.start();
     }
-    private static final java.util.regex.Pattern ANTENNA_OF = java.util.regex.Pattern.compile("\"TA_SAR_LTE\",\"MMRF_UNI_BAND(\\d{1,3})\",\"MMRFD_ANT_INDEX_(\\d{1,2})\"");
-    static void antenna(Told t, List<ModemLock.Reply> replies, long at) {
+    private static final java.util.regex.Pattern ANTENNA_OF = java.util.regex.Pattern.compile("\"MML1_SIM([12])\",\"TA_SAR_LTE\",\"MMRF_UNI_BAND(\\d{1,3})\",\"MMRFD_ANT_INDEX_(\\d{1,2})\"");
+    static void antenna(Told t, int sim, List<ModemLock.Reply> replies, long at) {
         for (ModemLock.Reply r : replies) for (String l : r.lines) {
             java.util.regex.Matcher m = ANTENNA_OF.matcher(l);
-            if (m.find()) { t.antennaBand = Integer.parseInt(m.group(1)); t.antenna = Integer.parseInt(m.group(2)); t.antennaMs = at; return; }
+            // The record is of the SIM that transmitted last, whichever was asked.
+            if (m.find() && m.group(1).equals("" + (sim + 1))) { t.antennaBand = Integer.parseInt(m.group(2)); t.antenna = Integer.parseInt(m.group(3)); t.antennaMs = at; return; }
         }
     }
     static Told of(int slot) {
@@ -156,11 +164,20 @@ final class QosAsked {
             b.ebi = c.ebi; b.mtu = c.mtu; b.apn = c.apn; b.ip = c.ip; b.dns.addAll(c.dns); b.pcscf.addAll(c.pcscf);
         }
         t.at = System.nanoTime();
-        return t.data == null && t.ims == null && t.voice == null && t.guti == null && t.forbidden == null ? null : t;
+        return t.data == null && t.ims == null && t.voice == null && t.guti == null && t.forbidden == null && t.bands == null ? null : t;
     }
     private static void rest(Told t, ModemLock.Reply r, List<Bearer> contexts) {
         for (String l : r.lines) try {
-            if (l.startsWith("+CGCONTRDP:")) context(l.substring(11).trim(), contexts);
+            if (l.startsWith("+CGCONTRDP:")) {
+                StringBuilder s = new StringBuilder(t.shape.isEmpty() ? "" : " ");
+                for (String f : l.substring(11).split(",", -1)) s.append(f.replace("\"", "").trim().isEmpty() ? '0' : '1');
+                t.shape += s;
+                context(l.substring(11).trim(), contexts);
+            } else if (l.startsWith("+EPBSEH:")) {
+                List<String> f = ModemLock.state(java.util.Collections.singletonList(r)).hardware;
+                java.util.Set<Integer> all = f == null ? null : ModemLock.bandsOf(ModemLock.LTE, f.get(ModemLock.LTE));
+                if (all != null && !all.isEmpty()) t.bands = all.toString().replaceAll("[\\[\\] ]", "");
+            }
             else if (l.startsWith("+CIREP:")) {
                 String[] f = l.substring(7).trim().split("\\s*,\\s*");
                 if (f.length >= 2 && f[1].matches("[01]")) t.voice = f[1].equals("1");

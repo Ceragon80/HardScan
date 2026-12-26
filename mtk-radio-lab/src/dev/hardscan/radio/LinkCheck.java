@@ -63,7 +63,7 @@ final class LinkCheck {
     static View of(RadioState.Snap s,int slot) {
         RadioState.Sim m=s==null?null:s.sims[slot];
         if(m==null||m.empty())return new View();
-        return m.lte()?lte(m,s.nowMs):m.gsm()?gsm(m):m.umts()?umts(m,s.nowMs):new View();
+        return m.lte()?lte(m,s.nowMs,s.expertEvents==null?null:s.expertEvents.turns(slot)):m.gsm()?gsm(m):m.umts()?umts(m,s.nowMs):new View();
     }
     /** The 5G cell of the SIM: the only one in SA, the added one in NSA. */
     static View five(RadioState.Snap s,int slot) {
@@ -91,7 +91,7 @@ final class LinkCheck {
         if(db(own))overlap(l,own,best,close);
     }
 
-    private static View lte(RadioState.Sim m,long now) {
+    private static View lte(RadioState.Sim m,long now,String turns) {
         Leg l=new Leg();
         IcdNative.Cc c=m.icd==null||m.icd[0]==null||m.icd[0].pci!=m.pci?null:m.icd[0];
         boolean level=db(m.rsrp)&&m.rsrp>-140;
@@ -133,6 +133,7 @@ final class LinkCheck {
             int k=c.cfi[0]+c.cfi[1]+c.cfi[2];
             if(k>0)l.info("Канал управления",f("%.1f из 3 символов",(c.cfi[0]+2.*c.cfi[1]+3*c.cfi[2])/k));
         }
+        if(turns!=null)l.v.rows.add(new Row("Перебор SCell базовой",turns,2));
         rates(l,m.dlMbps,m.ulMbps);
         return l.end();
     }

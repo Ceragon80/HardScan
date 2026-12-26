@@ -230,6 +230,13 @@ public final class VolteEventsTest {
             &&ExpertLteTest.paint(s,1,13).labels.containsKey("3 / 0"),"handovers and the call of the second SIM");
     }
     public static void main(String[] args) throws Exception {
+        LteEvents turn=new LteEvents();
+        for(int i=0;i<7;i++)turn.reconfiguration(1000*i,0,1300,1,-1,-1,"38000, "+(11+i%3),null);
+        check(turn.turns(0,7000)==null,"seven are few");
+        for(int i=7;i<20;i++)turn.reconfiguration(1000*i,0,1300,1,-1,-1,"38000, "+(11+i%3),null);
+        check("38000: 20 за 30 с · PCI 11, 12, 13".equals(turn.turns(0,20000)),"cycling "+turn.turns(0,20000));
+        int told=0;for(LteEvents.Event x:turn.of(0))if(x.name.equals("LTE_CA_Cycling"))told++;
+        check(told==1&&turn.turns(0,60000)==null&&turn.turns(1,20000)==null,"told once, over later");
         counters();bearer();ims();events();serving();pages();
         System.out.println("VoLTE and events OK");
     }

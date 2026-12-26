@@ -50,16 +50,20 @@ public final class QosAskedTest {
         String[][] saved = {{"Default", "9", "7", "24.12", "x ↺ 24.12", "n/a", "n/a"}, {"n/a", "n/a", "n/a", "n/a", "n/a", "n/a", "n/a"}};
         QosAsked.fill(saved, t);
         check(saved[0][2].equals("5") && saved[0][3].equals("Active") && saved[0][4].equals("net.example") && saved[1][1].equals("5"), java.util.Arrays.deepToString(saved));
-        QosAsked.antenna(t, java.util.Collections.singletonList(reply(true, "+ERFTASAR: \"MML1_SIM1\",\"TA_SAR_LTE\",\"MMRF_UNI_BAND7\",\"MMRFD_ANT_INDEX_4\",1,2,3")), 5);
+        QosAsked.antenna(t, 0, java.util.Collections.singletonList(reply(true, "+ERFTASAR: \"MML1_SIM1\",\"TA_SAR_LTE\",\"MMRF_UNI_BAND7\",\"MMRFD_ANT_INDEX_4\",1,2,3")), 5);
         check(t.antenna == 4 && t.antennaBand == 7 && t.antennaMs == 5, "antenna");
-        QosAsked.antenna(t, java.util.Collections.singletonList(reply(true, "+ERFTASAR: 1,1,1,3,80")), 6);
-        check(t.antennaMs == 5, "no antenna");
+        QosAsked.antenna(t, 0, java.util.Collections.singletonList(reply(true, "+ERFTASAR: 1,1,1,3,80")), 6);
+        QosAsked.antenna(t, 1, java.util.Collections.singletonList(reply(true, "+ERFTASAR: \"MML1_SIM1\",\"TA_SAR_LTE\",\"MMRF_UNI_BAND3\",\"MMRFD_ANT_INDEX_1\",1,2,3")), 7);
+        check(t.antennaMs == 5, "no antenna, of the other SIM");
         check(IcdNative.bundled(620, 480, true) && IcdNative.bundled(620, 480, false) && !IcdNative.bundled(621, 480, false) && !IcdNative.bundled(620, 60, true) && !IcdNative.bundled(8, 7, false), "bundles");
         check(Math.abs(IcdNative.repeats(620, 480, true) - 9.68) < .01 && IcdNative.repeats(400, 300, true) == 0 && IcdNative.repeats(50, 5, false) == 10, "repeats");
         tai.lines.set(0, "+CRSM: 144,0,\"0BF600F11012340A1122334400F110000101\"");
         bar.lines.set(0, "+CRSM: 106,130");
         check(QosAsked.read(java.util.Arrays.asList(tai, bar, reply(true, "+CIREP: 1"))) == null, "not in use, no file");
-        for (String c : QosAsked.ASK) check(c.matches("AT\\+CGEQOSRDP=[0-7]|AT\\+CGCONTRDP|AT\\+CIREP\\?|AT\\+CRSM=176,\\d+,0,0,\\d+"), c);
+        ModemLock.Reply hard = new ModemLock.Reply("AT+EPBSEH=?"); hard.ok = true; hard.lines.add("+EPBSEH: \"0000009a\",\"000400bb\",\"0000004500000001\",\"00000001\"");
+        check(QosAsked.read(java.util.Collections.singletonList(hard)).bands.equals("1,3,7,33"), "bands");
+        check(QosAsked.read(java.util.Arrays.asList(net, hard)).shape.equals("111111100111 111101 1110000111"), QosAsked.read(java.util.Arrays.asList(net, hard)).shape);
+        for (String c : QosAsked.ASK) check(c.matches("AT\\+EPBSEH=\\?|AT\\+CGEQOSRDP=[0-7]|AT\\+CGCONTRDP|AT\\+CIREP\\?|AT\\+CRSM=176,\\d+,0,0,\\d+"), c);
         System.out.println("QosAskedTest OK");
     }
 }
