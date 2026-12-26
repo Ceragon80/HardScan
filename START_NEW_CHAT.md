@@ -41,6 +41,7 @@ cat raw-*.part?of? | gzip -dc > raw.bin
 T=tools/offline/py/survey.py
 python3 -I $T unread raw.bin          # чего приложение не читает; «---» — нет и в документах
 python3 -I $T layout 7604             # поля кода по словарю модема
+python3 -I $T fields 7604 raw.bin     # значения каждого поля по словарю
 python3 -I $T bodies 7604 raw.bin     # какие значения встречаются
 python3 -I $T show 7604,7590 raw.bin  # по времени, рядом с другими событиями
 ```

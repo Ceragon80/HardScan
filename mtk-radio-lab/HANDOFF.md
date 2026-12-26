@@ -7,6 +7,12 @@
 Версия 1.99: [источники и поля LTE RACH](docs/lte-199-rach.md).
 Версия 1.98: [RB, PMI0 и раздельный RSRQ](docs/lte-198.md).
 
+## 3.25 · Нехватка мощности UL, SAR, единицы MPR
+
+- `PowerNeed` в `IcdNative.Cc.need` (0x7015) и `NrNative.Cc.need` (0x9011), `NrNative.Cc.sar`; `NrDetail.mpr/ampr` — в половинах дБ, на экран через `ExpertNr.half`.
+- `tools/offline/py/survey.py fields КОДЫ raw.bin` — значения каждого поля по словарю.
+- [docs/power-need-325.md](docs/power-need-325.md).
+
 ## 3.24 · Почему нет 5G на карте и в отчёте
 
 - Код причины: `NrCheck.View.cause` → `Sim.noFive` → `DriveLog.Point.why` (CSV `no_5g`). Показатель карты `DriveLog.WHY`; сводка `DriveStats.Sim.why`, соты `DriveReport.whyRows`, страница `DriveBook.why`.

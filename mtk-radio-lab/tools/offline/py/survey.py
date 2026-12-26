@@ -7,6 +7,7 @@
   survey.py show   7604,7590 raw.bin  bodies of these ICD codes in the order of time: ms, SIM, code, bytes from the version on
   survey.py bodies 7604 raw.bin       how often each body came
   survey.py layout 7604               the fields of the code by docs/icd.json.gz (offset and length in bits after the version)
+  survey.py fields 7604 raw.bin [...] every field of the code with the values it took, by the layout; "=" marks one value only
   survey.py emshow 16715 raw.bin      different contents of this EM id, u32 words that change
 
 raw.bin is the recording unpacked; parts are joined with cat first: cat *.part?of? | gzip -dc > raw.bin
@@ -60,6 +61,40 @@ def names():
     d = json.load(gzip.open(ROOT + '/docs/icd.json.gz'))
     return {int(v['info']['Code'], 16): (k, v) for k, v in d.items() if 'info' in v}
 
+def size(table, kind, seen=()):
+    """Bits of one record; None when its length varies."""
+    if kind not in table or kind in seen: return None
+    end = 0
+    for r in table[kind]['Data'].values():
+        try: name, t, n, at, bits = [str(z).strip() for z in list(r)[:5]]; at = int(at)
+        except ValueError: return None
+        if t in table: one = size(table, t, seen + (kind,)); bits = one
+        else: bits = int(bits) if bits.isdigit() else None
+        if bits is None or not n.isdigit(): return None
+        end = max(end, at + bits * (int(n) if t in table else 1))
+    return end
+
+def walk(table, kind, v, total, base, path, out, ctx, depth=0):
+    """Collects (path, value) of all plain fields; returns False where the layout does not fit the body."""
+    for r in table[kind]['Data'].values():
+        q = [str(z).strip() for z in r]
+        try: name, t, n, at, bits = q[:5]; at = base + int(at)
+        except ValueError: return False
+        if t in table and depth < 5:
+            many = int(n) if n.isdigit() else next((ctx[k] for k in reversed(list(ctx)) if re.search(r'number|num ', k, re.I)), None)
+            one = size(table, t)
+            if many is None or one is None and many > 1 or many > 256: return False
+            for i in range(many):
+                if at + (one or 0) * (i + 1) > total: return False
+                if not walk(table, t, v, total, at + (one or 0) * i, path + name + '/', out, dict(ctx), depth + 1): return False
+        elif bits.isdigit() and int(bits) <= 64:
+            if at + int(bits) > total: return False
+            x = v >> at & (1 << int(bits)) - 1
+            if t.startswith(('INT', 'SINT')) and x >> int(bits) - 1: x -= 1 << int(bits)
+            ctx[name] = x
+            if not re.search('reserved|padding', name, re.I): out.append((path + name, x, ' '.join(q[5:])))
+    return True
+
 def text(*globs): return ' '.join(open(f, errors='ignore').read().lower() for g in globs for f in glob.glob(ROOT + g))
 
 def main(a):
@@ -104,6 +139,20 @@ def main(a):
             if what == 'show': print(ms - t0, 'S%d' % sim, '%04x' % c, p[:48].hex())
             else: B['%04x' % c, p.hex()[:200]] += 1
         for (c, p), n in B.most_common(60): print(n, c, p)
+    elif what == 'fields':
+        want = [int(c, 16) for c in a[1].split(',')]; N = names(); V = collections.defaultdict(collections.Counter); T = {}; G = collections.Counter()
+        for f in a[2:]:
+            for _, _, c, _, p in icd(stream(f), want):
+                if c not in N: continue
+                table = N[c][1]['table']; out = []
+                kind = next((str(r[1]).strip() for q in table.values() for r in map(list, q['Data'].values()) if str(r[0]).strip() == str(p[0]) and str(r[1]).strip() in table), None)
+                ok = kind in table and walk(table, kind, int.from_bytes(p[1:], 'little'), 8 * (len(p) - 1), 0, '', out, {})
+                G[c, ok] += 1
+                for name, x, d in out: V[c, p[0], name][x] += 1; T[c, p[0], name] = d
+        for c in want:
+            print('## %04x' % c, N.get(c, ('?',))[0], 'fits', G[c, True], 'does not', G[c, False])
+            for (k, ver, name), n in V.items():
+                if k == c: print(' ', '=' if len(n) == 1 else len(n), 'v%d' % ver, name, dict(n.most_common(6)), '|', T[k, ver, name][:110])
     elif what == 'emshow':
         L = []
         for m, i, p in em(stream(a[2])):

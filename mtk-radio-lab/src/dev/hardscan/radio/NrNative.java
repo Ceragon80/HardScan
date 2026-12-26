@@ -38,8 +38,9 @@ final class NrNative {
         /** Share of the grants of the last full second: QPSK (with BPSK), 16QAM, 64QAM, 256QAM; null without a grant. */
         int[] dlShare, ulShare;
         long shareAt, ulShareAt, grantAt, ulGrantAt;
-        int pusch = NONE, pcmax = NONE, pathLoss = NONE, target = NONE, pucch = NONE, pucchFormat = NONE;
+        int pusch = NONE, pcmax = NONE, pathLoss = NONE, target = NONE, sar = NONE, pucch = NONE, pucchFormat = NONE;
         long puschAt, pucchAt;
+        PowerNeed need = new PowerNeed();
         int cqi0 = NONE, cqi1 = NONE, rank = NONE, table = NONE;
         long cqiAt, rankAt;
         private int[] dlSum = new int[4], ulSum = new int[4];
@@ -374,6 +375,8 @@ final class NrNative {
         Cc c = carrier(s, n(11, 4), n(0, 10));
         if (c == null || power < -60 || power > 33) return;
         c.pusch = power; c.pcmax = max < -10 || max > 33 ? NONE : max; c.target = s(o + 104, 8); c.pathLoss = n(o + 48, 8); c.puschAt = now;
+        int back = n(o + 32, 8); c.sar = back < 40 ? back : NONE;
+        for (int i = 0; i < count; i++) c.need.add(s(24 + 192 * i + 104, 8), s(24 + 192 * i + 96, 8), now);
     }
     private void pucch(State s, int bits, long now) {
         int count = n(19, 5), o = 24 + 160 * (count - 1);
@@ -579,7 +582,8 @@ final class NrNative {
         }
         if (now - a.shareAt <= FRESH) { c.dlShare = a.dlShare; c.shareAt = a.shareAt; }
         if (now - a.ulShareAt <= FRESH) { c.ulShare = a.ulShare; c.ulShareAt = a.ulShareAt; }
-        if (now - a.puschAt <= FRESH) { c.pusch = a.pusch; c.pcmax = a.pcmax; c.pathLoss = a.pathLoss; c.target = a.target; c.puschAt = a.puschAt; }
+        if (now - a.puschAt <= FRESH) { c.pusch = a.pusch; c.pcmax = a.pcmax; c.pathLoss = a.pathLoss; c.target = a.target; c.sar = a.sar; c.puschAt = a.puschAt; }
+        if (a.need.fresh(now)) c.need = a.need;
         if (now - a.pucchAt <= FRESH) { c.pucch = a.pucch; c.pucchFormat = a.pucchFormat; c.pucchAt = a.pucchAt; }
         if (now - a.cqiAt <= FRESH) { c.cqi0 = a.cqi0; c.cqi1 = a.cqi1; c.table = a.table; c.cqiAt = a.cqiAt; }
         if (now - a.rankAt <= 2 * FRESH) { c.rank = a.rank; c.rankAt = a.rankAt; }

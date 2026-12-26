@@ -119,6 +119,7 @@ final class LinkCheck {
         int spare=m.phr!=NONE?m.phr:c!=null&&fresh(c.ulAt,now)&&fresh(c.pcmaxAt,now)&&c.pusch!=NONE&&c.pcmax!=NONE?c.pcmax-c.pusch:NONE;
         if(spare!=NONE)l.judge(POWER,"Запас мощности",spare+" дБ",spare,6,1);
         if(c!=null&&c.pusch!=NONE&&fresh(c.ulAt,now))l.info("Мощность PUSCH",c.pusch+" дБм"+(c.pcmax==NONE?"":" из "+c.pcmax));
+        if(c!=null&&c.need.fresh(now))l.info("Не хватает мощности",c.need.words());
         if(m.pathLoss!=NONE)l.info("Потери на трассе",m.pathLoss+" дБ");
         if(db(m.blerUl)&&m.blerUl>=0&&(c==null||c.ulBlocks>=20))l.judge(ERRORS,"Повторы UL",m.blerUl+" %",m.blerUl,15,30);
 
@@ -154,6 +155,8 @@ final class LinkCheck {
         l.v.rows.add("Передача 5G");
         if(v.phr!=NONE)l.judge(POWER,"Запас мощности",v.phr+" дБ",v.phr,6,1);
         if(c.pusch!=NONE)l.info("Мощность PUSCH",c.pusch+" дБм"+(c.pcmax==NONE?"":" из "+c.pcmax));
+        if(c.need.limited!=NONE)l.info("Не хватает мощности",c.need.words());
+        if(c.sar!=NONE&&c.sar>1&&c.pcmax==22-c.sar)l.info("Мощность снижена (SAR)","предел "+(22-c.sar)+" дБм");
         if(c.pathLoss!=NONE)l.info("Потери на трассе",c.pathLoss+" дБ");
         if(c.ulGrants>=20&&c.ul[0]!=NONE)l.judge(ERRORS,"Повторы UL",c.ul[0]+" %",c.ul[0],15,30);
         if(v.t310!=NONE&&v.t310>0)l.v.rows.add(new Row("Потеря синхронизации","идёт отсчёт T310",2));

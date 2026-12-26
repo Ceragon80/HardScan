@@ -30,6 +30,7 @@ final class IcdNative {
         /** The last PUSCH report was of bundles: each block goes in four subframes. */
         boolean bundled;
         int pucch = NONE;
+        final PowerNeed need = new PowerNeed();
         final int[] ulShare = new int[4];
         long ulAt, pucchAt, mcsAt, pcmaxAt;
         /** PDSCH: mean RB, layers of the last block, mode, blocks and failures, per codeword last MCS and modulation. */
@@ -458,6 +459,7 @@ final class IcdNative {
         Cc c = carrier(slot, bits(b, 9, 3), pci);
         c.pcmax = v;
         c.pcmaxAt = nowMs;
+        for (int i = 0; i < count; i++) { int r = b + 3 + 20 * i; c.need.add((short) bits(r, 112, 16), (short) bits(r, 128, 16), nowMs); }
     }
 
     /** 0x7012 v1: the same head, records of 12 bytes and 4 more for each of the M associated subframes. */

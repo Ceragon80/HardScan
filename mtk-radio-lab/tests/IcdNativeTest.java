@@ -82,6 +82,10 @@ public final class IcdNativeTest {
         byte[] power=head(4,301,0,1,20);power[4+16]=21;
         feed(x,record(0x7015,1,MS,power),2200);
         check(x.view(0)[0].pcmax==21,"Pcmax");
+        // Five blocks of ten ask for 24, 26 and 25 dBm: the limit is 21.
+        power=head(4,301,0,10,200);for(int i=0;i<10;i++) { power[4+20*i+16]=21;power[4+20*i+14]=(byte)(i<5?10:i<7?24:i<9?26:25); }
+        feed(x,record(0x7015,1,MS,power),3300);PowerNeed need=x.view(0)[0].need;
+        check(need.limited==40&&need.lack==3&&need.asked==25&&need.text().equals("40 % · −3 dB")&&need.fresh(8300)&&!need.fresh(8301),"lack of power "+need.text());
         byte[] dci=new byte[4+28];dci[0]=1;bits(dci,1,0,5,1);bits(dci,4,32,1,1);bits(dci,4,33,5,17);
         feed(x,record(0x700a,1,MS,dci),2200);
         check(x.view(0)[0].ulMcs==17,"UL MCS");

@@ -28,6 +28,7 @@ final class NrDetail {
     boolean drxKnown,drx;int onMs=-1,on32=-1,inactivity=-1,cycle=-1,shortCycle=-1;
     Ant[] antennas=new Ant[0];long antAt;
     int temperature=NONE;long tempAt;
+    /** In halves of a dB: Pcmax is 23 − (MPR + A-MPR) / 2 rounded down, and 22 − SAR when that is less. */
     int mpr=NONE,ampr=NONE;long mprAt;
     /** Limits of the radio link failure. */
     int n310=NONE,n311=NONE,t310=NONE;
@@ -274,7 +275,7 @@ final class NrDetail {
     }
     String json() {
         StringBuilder b=new StringBuilder();
-        Object[] all={"k0",k0,"k1",k1,"k2",k2,"ulGrants",grants,"ulRetx",again,"sr",requests,"srRepeat",requestsAgain,"waitMs",waitMean,"waitMaxMs",waitMost,"tempC",temperature,"mpr",mpr,"ampr",ampr,"addMs",addMs};
+        Object[] all={"k0",k0,"k1",k1,"k2",k2,"ulGrants",grants,"ulRetx",again,"sr",requests,"srRepeat",requestsAgain,"waitMs",waitMean,"waitMaxMs",waitMost,"tempC",temperature,"mprHalfDb",mpr,"amprHalfDb",ampr,"addMs",addMs};
         for(int i=0;i<all.length;i+=2)if((Integer)all[i+1]!=NONE)b.append(",\"").append(all[i]).append("\":").append(all[i+1]);
         if(grants!=NONE)b.append(",\"givenBytes\":").append(given).append(",\"usedBytes\":").append(used).append(",\"bufferBytes\":").append(buffer);
         if(legs[0]+legs[1]+legs[2]>0)b.append(",\"ulPacketsLteNrBoth\":").append(Arrays.toString(legs).replace(" ",""));

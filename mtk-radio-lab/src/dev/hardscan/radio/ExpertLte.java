@@ -590,6 +590,7 @@ final class ExpertLte {
             carrierRow("PHR",up,"ul_phr",i->txPower(i,3));
             // Only the native ICD record has it: no row where the modem does not send one.
             if(!NA.equals(pcmax(0)))carrierRow("Pcmax",up,"ul_pcmax",i->pcmax(i));
+            if(!NA.equals(limited(0)))carrierRow("Power Limited",up,null,i->limited(i));
             y+=6*d;
             String rlc=timed(val(s.rlcRetx),s.rlcRetxAt);
             row("Повторы PDU · RLC UL · SIM",rlc);
@@ -776,6 +777,10 @@ final class ExpertLte {
     private String pcmax(int i) {
         IcdNative.Cc c=icd(i);
         return c==null?NA:or(NA,metric(c.pcmax," dBm"),c.pcmaxAt);
+    }
+    private String limited(int i) {
+        IcdNative.Cc c=icd(i);
+        return c==null||c.need.limited==RadioState.NONE?NA:or(NA,c.need.text(),c.need.at);
     }
     private void ulCarriers() {
         int[] cols=uplinkCarriers();

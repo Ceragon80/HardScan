@@ -28,6 +28,10 @@ public final class NrNativeTest {
         give(x,0x9001,serving(640000,77,-90,14,true),1000);
         give(x,0x9080,rate(4,56,40,184,9000000),1100);give(x,0x90aa,rate(2,56,40,120,8000000),1100);give(x,0x90ab,rate(1,24,32,56,1000000),1100);
         byte[] ta=body(3,56);bits(ta,20,2,2);bits(ta,24,32,48);give(x,0x9506,ta,1100);
+        // 20 dBm at most with a step of SAR of 2; three blocks of twelve ask for 26.
+        for(int k=0;k<2;k++) { byte[] pw=body(9,24+192*12);bits(pw,0,10,77);bits(pw,19,5,12);for(int i=0;i<12;i++) { int o=24+192*i;bits(pw,o+32,8,2);bits(pw,o+96,8,20);bits(pw,o+104,8,i<3?26:15);bits(pw,o+112,8,i<3?20:15); }give(x,0x9011,pw,100+1000*k); }
+        NrNative.Cc tx=x.view(0,1100).primary();check(tx.sar==2&&tx.pcmax==20&&tx.need.limited==31&&tx.need.lack==6,"cut by Pcmax "+tx.sar+" "+tx.need.text());
+        check(ExpertNr.half(7).equals("3.5 dB")&&ExpertNr.half(4).equals("2 dB"),"MPR in halves of a dB");
         byte[] phr=body(2,32);bits(phr,0,8,-3);give(x,0x9500,phr,1100);
         byte[] other=body(2,32);bits(other,0,8,30);bits(other,24,2,1);give(x,0x9500,other,1100);
         byte[] time=body(1,120);bits(time,24,32,250000);bits(time,56,32,600000);give(x,0x9512,time,1100);

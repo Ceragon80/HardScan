@@ -219,6 +219,8 @@ final class ExpertNr {
             carrierRow(all,"TxPower","TxPower",x->metric(x.pusch," dBm"));
             carrierRow(all,"PUCCH TxPower","TxPower",x->metric(x.pucch," dBm"));
             carrierRow(all,"Pcmax","",x->metric(x.pcmax," dBm"));
+            if(one.sar!=NONE)carrierRow(all,"SAR Backoff","",x->metric(x.sar," dB"));
+            if(one.need.limited!=NONE)carrierRow(all,"Power Limited","",x->x.need.limited==NONE?NA:x.need.text());
             carrierRow(all,"BLER","BLER",x->percent(x.ul[0]));
             carrierRow(all,"iBLER / rBLER","",x->x.ul[1]==NONE?NA:x.ul[1]+" / "+number(x.ul[2])+" %");
             carrierRow(all,"RB","RB",x->number(x.ulRb));
@@ -341,7 +343,7 @@ final class ExpertNr {
         for(NrDetail.Ant a:t.antennas)four(TEXT,"Ant "+a.index,a.rsrp+" dBm",a.power==NONE?NA:a.power<=-50?"Tx · off":a.power+" dBm",a.power==NONE?"":"Tx");
         if(t.antennas.length==0)four(TEXT,"Ant",NA,NA,"");
         y+=4*d;
-        grid(42,"RF Temperature",metric(t.temperature," °C"),"MPR",metric(t.mpr," dB"),"A-MPR",metric(t.ampr," dB"));
+        grid(42,"RF Temperature",metric(t.temperature," °C"),"MPR",half(t.mpr),"A-MPR",half(t.ampr));
         title("SSB Beams");
         four(DIM,"SSB Index","RSRP","SINR","");
         int shown=0;
@@ -568,6 +570,7 @@ final class ExpertNr {
 
     private static String text(String v) { return v==null||v.isEmpty()?NA:v; }
     private static String number(int v) { return v==NONE||v<0?NA:Integer.toString(v); }
+    static String half(int v) { return v==NONE?NA:(v%2==0?""+v/2:v/2+".5")+" dB"; }
     private static String metric(int v,String unit) { return v==NONE?NA:v+unit; }
     private static String level(double v) { return Double.isNaN(v)?NA:RadioState.mhz(v); }
     private static float part(double v,double low,double high) { return (float)Math.max(0,Math.min(1,(v-low)/(high-low))); }
