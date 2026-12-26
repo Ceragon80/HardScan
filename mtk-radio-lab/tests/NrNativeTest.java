@@ -192,9 +192,14 @@ public final class NrNativeTest {
         check(o.why.equals("сеть не просит искать 5G")&&o.threshold==null&&NrCheck.detail(o).endsWith(o.why),"icon only "+o.why);
         m.icdRadio.events=new IcdNative.Event[]{a,b};o=c.second(0,m,no,null,true,3000);check(o.why.endsWith("не слышно")&&o.threshold.equals("-140 дБм"),"asked");
         m.icdRadio.near5g=new int[][]{{429000,77,-440,-68,NrNative.NONE}};m.icdRadio.near5gAt=3500;
-        check(c.second(0,m,no,null,true,4000).why.endsWith("сеть не дала")&&c.second(0,m,no,null,true,14000).why.endsWith("не слышно"),"heard");
-        c.idle(0,true);o=c.second(0,m,no,null,true,15000);check(o.why.startsWith("нет передачи")&&o.threshold==null,"idle");
-        check(c.second(0,m,leg(true,true,0,0),null,true,16000).why==null,"with a leg there is nothing to explain");
+        check(c.second(0,m,no,null,true,4000).why==null,"the addition takes a moment");
+        m.icdRadio.near5gAt=6300;check(c.second(0,m,no,null,true,6400).why==null&&c.second(0,m,no,null,true,7000).cause==NrCheck.NOT_GIVEN,"heard for three seconds, not added");
+        m.icdRadio.near5g[0][2]=-600;check(c.second(0,m,no,null,true,8000).cause==NrCheck.BELOW,"-150 against -140");
+        check(c.second(0,m,no,null,true,17000).why.endsWith("не слышно"),"heard");
+        c.idle(0,true);o=c.second(0,m,no,null,true,18000);check(o.cause==NrCheck.REST&&o.why.startsWith("нет передачи")&&o.threshold==null,"idle");
+        c.idle(0,false);check(c.second(0,m,no,null,true,20000).why==null&&c.second(0,m,no,null,true,21000).cause==NrCheck.NOT_HEARD,"the list of the last connection is not believed");
+        m.icdRadio.near5gAt=22000;check(c.second(0,m,leg(true,true,0,0),null,true,22000).why==null,"with a leg there is nothing to explain");
+        check(c.second(0,m,no,null,true,25000).cause==NrCheck.NOT_HEARD,"heard before the leg, not after");
         NrNative.View v=new NrNative.View();v.leave(500);check(v.legs==0&&v.legLast==-1,"joined before the recording");
         v.join(10000);v.leave(12000);v.join(13000);v.leave(16000);check(v.legs==1&&v.legLast==6000,"a handover of the anchor");
         v.join(30000);v.leave(33000);check(v.legs==2&&v.legLast==3000&&v.legBest==6000&&NrNative.time(125000).equals("2 мин 5 с"),"two");

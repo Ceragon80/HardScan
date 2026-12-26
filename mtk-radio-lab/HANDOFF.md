@@ -7,6 +7,11 @@
 Версия 1.99: [источники и поля LTE RACH](docs/lte-199-rach.md).
 Версия 1.98: [RB, PMI0 и раздельный RSRQ](docs/lte-198.md).
 
+## 3.24 · Почему нет 5G на карте и в отчёте
+
+- Код причины: `NrCheck.View.cause` → `Sim.noFive` → `DriveLog.Point.why` (CSV `no_5g`). Показатель карты `DriveLog.WHY`; сводка `DriveStats.Sim.why`, соты `DriveReport.whyRows`, страница `DriveBook.why`.
+- [docs/why-no-5g-drive-324.md](docs/why-no-5g-drive-324.md).
+
 ## 3.23 · Почему нет 5G
 
 - `NrCheck.reason`: список событий 0x7616 (`Radio.events`, rat 4, B1/B2), соседи 5G 0x7109, состояние RRC. `NrNative.View.join/leave` — время жизни соты 5G.

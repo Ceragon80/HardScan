@@ -27,7 +27,7 @@ final class DriveBook {
         this.s=s;this.r=r;this.points=points;this.sites=sites;this.ruler=ruler;this.version=version;
         view();
         first();
-        if(!s.empty()) { compare();bands();added();maps();if(charted())pages.add(this::charts);zones(); }
+        if(!s.empty()) { compare();bands();added();why();maps();if(charted())pages.add(this::charts);zones(); }
         faults();cells();
         pages.add(this::method);
     }
@@ -247,6 +247,41 @@ final class DriveBook {
             });
         }
     }
+    /** Why there was no 5G: shares of the time for each SIM and the cells. */
+    private void why() {
+        List<Object[]> all=r.whyRows();
+        if(all.size()<2)return;
+        for(int from=1;from<all.size();from+=36) {
+            boolean head=from==1;List<Object[]> part=all.subList(from,Math.min(all.size(),from+36));
+            pages.add(p->{
+                title(p,"Почему нет 5G");
+                float y=TOP+12;
+                if(head) {
+                    for(DriveStats.Sim x:sims()) {
+                        double sum=NrCheck.connected(x.why);if(sum<=0||!x.speaks)continue;
+                        p.text(x.name()+" · без 5G при соединении "+DriveStats.span(sum),L,y,9.5f,true,INK,GraphPainter.LEFT);
+                        float at=L;y+=5;
+                        for(int i=0;i<NrCheck.REST;i++) {
+                            float n=(float)(W*x.why[i]/sum);if(n<=0)continue;
+                            p.rect(at,y,at+n,y+15,0,NrCheck.CAUSE_COLORS[i]);
+                            String t=NrCheck.CAUSE_SHORT[i]+" "+num(100*x.why[i]/sum,0," %");
+                            if(p.measure(t,8,false)<n-4)p.text(t,at+n/2,y+10.5f,8,false,0xff101010,GraphPainter.CENTER);
+                            at+=n;
+                        }
+                        y+=31;
+                    }
+                    float at=L;
+                    for(int i=0;i<NrCheck.REST;i++) { p.rect(at,y-7,at+7,y,0,NrCheck.CAUSE_COLORS[i]);p.text(NrCheck.CAUSE_SHORT[i],at+9,y,8,false,INK,GraphPainter.LEFT);at+=p.measure(NrCheck.CAUSE_SHORT[i],8,false)+22; }
+                    y+=12;
+                }
+                List<String[]> rows=new ArrayList<>();
+                for(Object[] b:part)rows.add(new String[]{"SIM "+b[0],b[1]+"",b[2]+"",b[3]+"",clock((Long)b[6]),show(b[7],""),show(b[8],""),show(b[9],""),show(b[10],"")});
+                y=table(p,y,8.5f,15,new float[]{.6f,1.1f,1.7f,1.05f,.85f,1.15f,1.2f,.95f,.95f},new String[]{"SIM","Сота LTE","Площадка","Диапазон","Время","Не просит","Не слышно","Слабее","Не дала"},rows,null,3)+16;
+                p.text("Доли, % времени соты без 5G при соединении. Без передачи причина не видна, это время не входит.",L,y,8,false,DIM,GraphPainter.LEFT);
+                p.text("«Не просит» — сеть не просила измерить 5G. «Слабее» — 5G слышно, но ниже порога сети. Правило выведено по одной сети.",L,y+12,8,false,DIM,GraphPainter.LEFT);
+            });
+        }
+    }
     private static String show(Object v,String unit) { return v instanceof Double&&Double.isNaN((Double)v)?"—":v+unit; }
     private interface Value { String of(DriveStats.Sim x); }
     private static void row(List<String[]> rows,List<DriveStats.Sim> l,String name,Value v) {
@@ -292,6 +327,7 @@ final class DriveBook {
     private boolean has(int slot,int metric) {
         // A map where 5G never was says nothing.
         if(metric==DriveLog.FIVE) { for(DriveLog.Point q:points)if(q.slot==slot&&q.five>0)return true;return false; }
+        if(metric==DriveLog.WHY)return s.sims[slot].speaks&&NrCheck.connected(s.sims[slot].why)>0;
         for(DriveLog.Point q:points)if(q.slot==slot&&(DriveLog.named(metric)?!DriveLog.name(q,metric).isEmpty():!Double.isNaN(DriveLog.value(q,metric))))return true;
         return false;
     }
@@ -300,8 +336,8 @@ final class DriveBook {
         if(!s.pairs.isEmpty())all.add(new Object[]{"Кто лучше: "+s.sims[0].name()+" или "+s.sims[1].name(),map(DriveLog.BEST,MapDraw.BOTH)});
         MapDraw bad=map(DriveLog.TECH,MapDraw.BOTH);bad.showFaults=true;bad.zones=s.zones.subList(0,Math.min(s.zones.size(),ZONES));
         all.add(new Object[]{"Сбои и плохие участки (номера — из таблицы участков)",bad});
-        int[][] metrics={{DriveLog.LEVEL},{DriveLog.SINR},{DriveLog.DL},{DriveLog.LIMIT_BY},{DriveLog.BAND},{DriveLog.FIVE},{DriveLog.FIVE_LEVEL},{DriveLog.SECOND_LEVEL}};
-        String[] names={"Уровень сигнала","SINR / C/I","Скорость DL","Что мешает связи","Диапазон","5G: настоящая или нет","Уровень 5G","Уровень второй несущей"};
+        int[][] metrics={{DriveLog.LEVEL},{DriveLog.SINR},{DriveLog.DL},{DriveLog.LIMIT_BY},{DriveLog.BAND},{DriveLog.FIVE},{DriveLog.WHY},{DriveLog.FIVE_LEVEL},{DriveLog.SECOND_LEVEL}};
+        String[] names={"Уровень сигнала","SINR / C/I","Скорость DL","Что мешает связи","Диапазон","5G: настоящая или нет","Почему нет 5G","Уровень 5G","Уровень второй несущей"};
         for(int i=0;i<names.length;i++) {
             if(all.size()%2==1&&has(0,metrics[i][0])&&has(1,metrics[i][0]))all.add(null); // The two SIMs stand on one page.
             for(DriveStats.Sim x:sims())if(has(x.slot,metrics[i][0]))all.add(new Object[]{names[i]+" · "+x.name(),map(metrics[i][0],x.slot)});
@@ -439,6 +475,7 @@ final class DriveBook {
         String[] t={"Источник: точки трека с GPS (раз в секунду в движении, раз в 10 секунд на месте), сообщения сети и карточки сбоев. Без GPS точка не пишется.",
             "Все доли взвешены по времени. Разрыв трека больше 15 секунд считается за одну секунду.",
             "Слабый сигнал: RSRP ниже −115 дБм (4G, 5G), RSCP ниже −105 дБм (3G), RxLev ниже −100 дБм (2G).",
+            "Почему нет 5G: только 4G и только при соединении. «Не дала» — 5G не слабее порога сети, но за 3 с не добавлена.",
             "Помехи: уровень на 10 дБ и больше выше границы слабого, при этом SINR ниже 0 дБ (4G, 5G), Ec/N0 ниже −14 дБ (3G), C/I ниже 9 дБ (2G).",
             "Участок: не короче 10 секунд или 100 метров; улучшение до 5 секунд его не прерывает.",
             "Кто лучше: сравниваются обе SIM в одном месте. Более новая сеть лучше старой; в одинаковой сети решает разница уровня от 3 дБ. Скорость не сравнивается: данные обычно идут через одну SIM.",

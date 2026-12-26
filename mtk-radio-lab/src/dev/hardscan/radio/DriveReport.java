@@ -89,6 +89,8 @@ final class DriveReport {
         long first=Long.MAX_VALUE;double seconds,metres,lat=Double.NaN,lon=Double.NaN;
         double level,levelTime,worst=Double.NaN,weakTime,sinr,sinrTime,fiveTime,fiveLeg,fiveWorks,fiveIcon,dl,dlTime,dlMost=Double.NaN,ulMost=Double.NaN;
         final int[] faults=new int[FaultLog.KINDS.length];
+        /** Seconds by the cause of no 5G. */
+        final double[] why=new double[NrCheck.CAUSES];
         final Map<String,Count> procs=new LinkedHashMap<>();
         String name() { return !cell.isEmpty()?cell:channel.isEmpty()?"не определена":channel+"/"+(pci.isEmpty()?"?":pci); }
         int broken() { int n=0;for(int f:faults)n+=f;return n; }
@@ -103,6 +105,8 @@ final class DriveReport {
     /** The worst first: by failures, then by refusals, then by time. */
     final List<Cell> cells=new ArrayList<>();
     final List<FaultLog.Fault> faults=new ArrayList<>();
+    /** Was there anything of 5G for the SIM. */
+    private final boolean[] speaks=new boolean[2];
     private final List<Id> faultIds=new ArrayList<>();
     private final Map<String,Cell> index=new LinkedHashMap<>();
     /** Cells by channel and code; null when the drive met two of one pair. */
@@ -162,6 +166,8 @@ final class DriveReport {
         if(!Double.isNaN(l)) { c.level+=l*t;c.levelTime+=t;if(l<FaultLog.weak(p.tech))c.weakTime+=t;c.worst=Double.isNaN(c.worst)?l:Math.min(c.worst,l); }
         if(!Double.isNaN(q)) { c.sinr+=q*t;c.sinrTime+=t; }
         if(p.five>=0) { c.fiveTime+=t;if(p.five>=NrCheck.IDLE)c.fiveLeg+=t;if(p.five>=NrCheck.PART)c.fiveWorks+=t;if(p.five==NrCheck.ICON)c.fiveIcon+=t; }
+        speaks[p.slot]|=DriveLog.speaks(p);
+        if(p.why>=0&&p.why<NrCheck.CAUSES&&DriveLog.nsa(p)<DriveLog.JOINED)c.why[p.why]+=t;
         if(!Double.isNaN(d)) { c.dl+=d*t;c.dlTime+=t;c.dlMost=Double.isNaN(c.dlMost)?d:Math.max(c.dlMost,d); }
         if(!Double.isNaN(u))c.ulMost=Double.isNaN(c.ulMost)?u:Math.max(c.ulMost,u);
     }
@@ -187,6 +193,8 @@ final class DriveReport {
     private static String span(double s) { long t=Math.round(s);return t<3600?String.format(Locale.ROOT,"%d:%02d",t/60,t%60):String.format(Locale.ROOT,"%d:%02d:%02d",t/3600,t/60%60,t%60); }
     private static String cut(String s,int n) { return s.length()>n?s.substring(0,n-1)+"…":s; }
     private static String date(long ms,String form) { return new java.text.SimpleDateFormat(form,Locale.ROOT).format(new Date(ms)); }
+    /** « 80 %» of the most frequent cause in a row of whyRows. */
+    static String share(Object[] row) { double m=0;for(int i=7;i<11;i++)m=Math.max(m,(Double)row[i]);return " "+Math.round(m)+" %"; }
     private static String share(int[] n) { int all=n[0]+n[1]+n[2];return all==0?"—":Math.round(100.*n[0]/all)+" %"; }
     /** Conclusions of DriveStats, for the screen and the first sheet. */
     List<String> notes=Collections.emptyList();
@@ -225,6 +233,11 @@ final class DriveReport {
         if(added.size()>1) {
             t.append("\nВторая несущая и 5G · соты\n").append(String.format(Locale.ROOT,"%-4s %-7s %-11s %6s %7s %6s %6s %11s  %s%n","SIM","Диап.","Канал/PCI","Время%","Уров.","Мин.","SINR","DL ср/макс","При соте"));
             for(Object[] b:added.subList(1,added.size()))t.append(String.format(Locale.ROOT,"%-4s %-7s %-11s %6s %7s %6s %6s %11s  %s%n",b[0],b[1]+" "+b[3],dash(b[4])+"/"+dash(b[5]),b[7],dash(b[9]),dash(b[10]),dash(b[11]),dash(b[12])+"/"+dash(b[13]),b[16]).replaceAll("[ ]+\n","\n"));
+        }
+        List<Object[]> why=whyRows();
+        if(why.size()>1) {
+            t.append("\nПочему нет 5G · соты\n").append(String.format(Locale.ROOT,"%-4s %-13s %7s  %s%n","SIM","Сота LTE","Время","Чаще всего"));
+            for(Object[] b:why.subList(1,why.size()))t.append(String.format(Locale.ROOT,"%-4s %-13s %7s  %s%n",b[0],cut(b[1]+"",13),span((Long)b[6]),b[11]+share(b)));
         }
         for(int s=0;s<2;s++) {
             boolean head=false;
@@ -265,6 +278,18 @@ final class DriveReport {
         return l;
     }
     private static Object five(double t,Cell c) { return c.fiveTime==0?"":(Object)round(100*t/c.fiveTime,1); }
+    /** Why there was no 5G, cell by cell, the longest first; only the heading when 5G was never near. */
+    List<Object[]> whyRows() {
+        List<Object[]> l=new ArrayList<>();
+        l.add(new Object[]{"SIM","Сота LTE","Площадка","Диапазон","Канал","PCI","Без 5G при соединении, с",NrCheck.CAUSE_SHORT[0]+", %",NrCheck.CAUSE_SHORT[1]+", %",NrCheck.CAUSE_SHORT[2]+", %",NrCheck.CAUSE_SHORT[3]+", %","Чаще всего","С сотой 5G, % времени"});
+        List<Cell> q=new ArrayList<>();for(Cell c:cells)if(speaks[c.slot]&&NrCheck.connected(c.why)>=1)q.add(c);
+        q.sort((a,b)->a.slot!=b.slot?a.slot-b.slot:Double.compare(NrCheck.connected(b.why),NrCheck.connected(a.why)));
+        for(Cell c:q) {
+            double all=NrCheck.connected(c.why);
+            l.add(new Object[]{c.slot+1,c.name(),c.site,c.band,value(c.channel),value(c.pci),Math.round(all),round(100*c.why[0]/all,1),round(100*c.why[1]/all,1),round(100*c.why[2]/all,1),round(100*c.why[3]/all,1),NrCheck.CAUSE[NrCheck.most(c.why)],five(c.fiveLeg,c)});
+        }
+        return l;
+    }
     private List<Object[]> procRows() {
         List<Object[]> l=new ArrayList<>();
         l.add(new Object[]{"SIM","Стандарт","Сота","Площадка","Уровень","Процедура","Всего","Успешных","Отказов","Без ответа","Успешных, %","Среднее время, мс","Макс. время, мс","Последняя причина"});
@@ -295,6 +320,7 @@ final class DriveReport {
         List<List<Object[]>> sheets=new ArrayList<>(Arrays.asList(top,cellRows(),procRows(),faultRows()));
         if(bands.size()>1) { sheets.add(bands);named.add("Диапазоны"); }
         if(added.size()>1) { sheets.add(added);named.add("Вторая несущая и 5G"); }
+        List<Object[]> why=whyRows();if(why.size()>1) { sheets.add(why);named.add("Почему нет 5G"); }
         String[] names=named.toArray(new String[0]);
         String x="<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>\n",main="http://schemas.openxmlformats.org/spreadsheetml/2006/main",rel="http://schemas.openxmlformats.org/officeDocument/2006/relationships",
             pack="http://schemas.openxmlformats.org/package/2006/",type="application/vnd.openxmlformats-officedocument.spreadsheetml.";

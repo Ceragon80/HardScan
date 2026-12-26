@@ -179,12 +179,34 @@ public final class DriveTest {
         DriveLog.Point a=way(0,0,-90).get(0),c=DriveLog.parse(DriveLog.line(a));DriveLog log=new DriveLog();log.add(a);c.timeMs+=1000;check(!log.add(c),"the same");
         c.legs=p.legs;check(log.add(c)&&DriveLog.five(DriveLog.parse(DriveLog.line(c))).pci==77,"5G comes on the spot, and is in the file");
     }
+    /** Why there was no 5G: on the map, by a tap, in the file, in the notes, the table and the pages of the report. */
+    private static void why() throws Exception {
+        List<DriveLog.Point> l=way(0,0,flat(100,-80));
+        for(int i=0;i<100;i++) { DriveLog.Point p=l.get(i);p.five=i<90?NrCheck.ICON:NrCheck.MOST;p.why=i<60?NrCheck.NOT_ASKED:i<80?NrCheck.NOT_GIVEN:i<90?NrCheck.REST:-1;if(i>=50)p.cell=25602; }
+        DriveLog.Point a=l.get(0),b=DriveLog.parse(DriveLog.line(a));check(b.why==NrCheck.NOT_ASKED&&!b.icon&&DriveLog.line(b).equals(DriveLog.line(a)),"in the file");
+        String s=DriveLog.line(a);check(DriveLog.parse(s.substring(0,s.lastIndexOf(','))).why==-1,"files before 3.24");
+        check(DriveLog.describe(a).contains("Почему нет 5G: сеть не просит искать 5G")&&DriveLog.whyText(l.get(95))==null,"by a tap");
+        check(DriveLog.text(a,DriveLog.WHY).equals("Сеть не просит")&&DriveLog.text(l.get(95),DriveLog.WHY).equals("5G есть")&&DriveLog.named(DriveLog.WHY),"colours of the map");
+        DriveLog.Palette c=new DriveLog.Palette(DriveLog.WHY);for(DriveLog.Point p:l)c.color(p);check(c.legend().size()==4,"legend "+c.legend());
+        MapDraw m=view(0,DriveLog.LEVEL);m.now[0].point=a;Ink k=new Ink();k.inside=true;m.draw(k);check(k.said.toString().contains("Почему нет 5G: сеть не просит искать 5G"),"the plate");
+        DriveStats t=stats(l);check(notes(t).contains("без 5G при соединении 1 мин 20 с: сеть не просит искать 5G — 75 %, телефон нашёл 5G, сеть не дала — 25 %."),notes(t));
+        DriveReport r=new DriveReport(l,new ArrayList<>(),new ArrayList<>(),null);List<Object[]> q=r.whyRows();
+        check(q.size()==3&&q.get(1)[1].equals("100-1")&&(Long)q.get(1)[6]==50&&(Double)q.get(2)[10]==66.7&&q.get(2)[11].equals(NrCheck.CAUSE[NrCheck.NOT_GIVEN])&&r.text().contains("Почему нет 5G · соты"),"cells "+Arrays.deepToString(q.toArray()));
+        java.io.ByteArrayOutputStream o=new java.io.ByteArrayOutputStream();r.xlsx(o);int n=0;
+        try(java.util.zip.ZipInputStream z=new java.util.zip.ZipInputStream(new java.io.ByteArrayInputStream(o.toByteArray()))) { for(java.util.zip.ZipEntry e;(e=z.getNextEntry())!=null;)if(e.getName().contains("worksheets/sheet"))n++; }
+        check(n==5,"a sheet "+n);
+        k=new Ink();DriveBook d=new DriveBook(t,r,l,new SiteBase(),k,"т");for(int i=0;i<d.size();i++)d.draw(i,k);
+        s=k.said.toString();check(s.contains("Не просит")&&s.contains("Почему нет 5G · SIM 1"),"pages");
+        // Where 5G never was, nobody asks.
+        for(DriveLog.Point p:l) { p.five=NrCheck.NO;p.why=NrCheck.NOT_ASKED; }
+        check(new DriveReport(l,new ArrayList<>(),new ArrayList<>(),null).whyRows().size()==1&&!notes(stats(l)).contains("без 5G"),"no 5G at all");
+    }
     private static void file() throws Exception {
         DriveLog.Point p=way(0,0,-90).get(0);String s=DriveLog.line(p);
-        check(DriveLog.HEADER.split(",").length==s.split(",",-1).length&&s.endsWith(",Первый,,,,"),"operator in the file");
+        check(DriveLog.HEADER.split(",").length==s.split(",",-1).length&&s.endsWith(",Первый,,,,,"),"operator in the file");
         check(DriveLog.line(DriveLog.parse(s)).equals(s),"back");
-        DriveLog.Point old=DriveLog.parse(s.substring(0,s.indexOf(",Первый")));check(old.five==NrCheck.UNKNOWN&&DriveLog.parse(s.substring(0,s.length()-4)).operator.equals("Первый"),"files before 2.80");RadioState.Sim m=new RadioState.Sim();m.tech="LTE";m.networkCode="250 01";String code=DriveLog.of(m,0,1,1,1).operator;m.plmn=" А, Б ";check(code.equals("МТС")&&DriveLog.of(m,0,1,1,1).operator.equals("А Б"),"one name "+code);
+        DriveLog.Point old=DriveLog.parse(s.substring(0,s.indexOf(",Первый")));check(old.five==NrCheck.UNKNOWN&&DriveLog.parse(s.substring(0,s.length()-5)).operator.equals("Первый"),"files before 2.80");RadioState.Sim m=new RadioState.Sim();m.tech="LTE";m.networkCode="250 01";String code=DriveLog.of(m,0,1,1,1).operator;m.plmn=" А, Б ";check(code.equals("МТС")&&DriveLog.of(m,0,1,1,1).operator.equals("А Б"),"one name "+code);
         check(old!=null&&old.operator.isEmpty()&&old.v[DriveLog.LEVEL]==-90,"a line before 2.76");
     }
-    public static void main(String[] a) throws Exception { nsa(); compare();zones();sectors();file();modes();book();System.out.println("DriveTest OK"); }
+    public static void main(String[] a) throws Exception { nsa(); why(); compare();zones();sectors();file();modes();book();System.out.println("DriveTest OK"); }
 }

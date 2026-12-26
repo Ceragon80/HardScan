@@ -17,11 +17,18 @@ final class NrCheck {
         "5G работает: несёт часть данных","5G работает: несёт основные данные","Самостоятельная сеть 5G (SA)"};
     static final String[] SHORT={"5G нет","Только значок","Значок, без нагрузки","5G без нагрузки","5G есть, данные по LTE","5G: часть данных","5G: основные данные","5G SA"};
     static final int[] COLORS={0xff8a8a8a,0xfff03030,0xffff9020,0xff29b6f6,0xffab47bc,0xff9be01e,0xff18c418,0xff00c8a0};
+    /** Why there is no cell of 5G: the network never asked to measure it, it is not heard, it is below the level the network asks for, the network did not add it; no connection. */
+    static final int NOT_ASKED=0,NOT_HEARD=1,BELOW=2,NOT_GIVEN=3,REST=4,CAUSES=5;
+    static final String[] CAUSE={"сеть не просит искать 5G","сеть просит искать, 5G не слышно","5G слышно, но слабее порога сети","телефон нашёл 5G, сеть не дала","нет передачи, соединения нет"};
+    static final String[] CAUSE_SHORT={"Сеть не просит","5G не слышно","5G слабее порога","Сеть не дала","Нет соединения"};
+    static final int[] CAUSE_COLORS={0xffab47bc,0xff29b6f6,0xffffc020,0xfff03030,0xff607d8b};
     /** Seconds of the window, and the mean load below which the shares say nothing. */
     private static final int WINDOW=10;
     private static final double LOAD=.1,FEW=.05,HALF=.5;
     /** The leg comes back within half a second at a handover of the anchor. */
     private static final long LEG_MS=2000,STEADY_MS=5000,ICON_MS=10000;
+    /** After a connection begins the list of events is still the old one; from the report of a 5G cell to its addition goes under a second. */
+    private static final long SETTLE_MS=3000,HEARD_MS=10000;
 
     static final class View {
         int code=UNKNOWN;
@@ -35,7 +42,7 @@ final class NrCheck {
         int dss=-1,promised=-1;
         String path;
         /** Why there is no cell of 5G, null = not known; what level the network asks of it. */
-        String why,threshold;
+        String why,threshold;int cause=UNKNOWN;
         /** Times 5G was joined, the last and the longest, ms; −1 = began before the recording. */
         int legs;
         long legLast=-1,legBest=-1;
@@ -51,7 +58,7 @@ final class NrCheck {
         int at,filled;
         boolean leg;
         double lte,five;
-        long with,all,legAt=-1,since,last=-1;
+        long with,all,legAt=-1,since,last=-1,idleAt=-1,heardAt=-1;
         int due=UNKNOWN,told=UNKNOWN;
         String cell="";
         int promised=-1;
@@ -82,12 +89,25 @@ final class NrCheck {
      * The network adds 5G after it has asked the phone to measure it: event B1 or B2 with a frequency of NR (0x7616),
      * so it was before each addition of the recordings and never at an icon alone.
      */
-    private static void reason(View o,IcdNative.Radio r,boolean idle,long now) {
-        if(idle) { o.why="нет передачи, соединения нет";return; }
-        if(r==null||r.events==null)return;
+    private static void reason(View o,State s,IcdNative.Radio r,long now) {
+        if(s.idle) { s.idleAt=now;s.heardAt=-1;because(o,REST);return; }
+        // What was heard before the leg is not heard after it.
+        boolean heard=r!=null&&r.near5g!=null&&r.near5g.length>0&&now-r.near5gAt<=HEARD_MS&&r.near5gAt>s.legAt;
+        if(!heard)s.heardAt=-1;else if(s.heardAt<0)s.heardAt=r.near5gAt;
+        if(r==null||r.events==null||s.idleAt>=0&&now-s.idleAt<SETTLE_MS)return;
         for(IcdNative.Event e:r.events)if(e.rat==4&&(e.type==7||e.type==8)) { o.threshold=e.type==7?e.first:e.second;break; }
-        o.why=o.threshold==null?"сеть не просит искать 5G"
-            :r.near5g!=null&&now-r.near5gAt<=10000?"телефон нашёл 5G, сеть не дала":"сеть просит искать, 5G не слышно";
+        if(o.threshold==null)because(o,NOT_ASKED);
+        else if(!heard)because(o,NOT_HEARD);
+        else if(below(r.near5g,o.threshold))because(o,BELOW);
+        else if(now-s.heardAt>=SETTLE_MS)because(o,NOT_GIVEN);
+    }
+    private static void because(View o,int cause) { o.cause=cause;o.why=CAUSE[cause]; }
+    /** Only against a level of RSRP; cells hold it in quarters of dBm. */
+    private static boolean below(int[][] near,String threshold) {
+        if(!threshold.endsWith(" дБм"))return false;
+        double need;try { need=Double.parseDouble(threshold.substring(0,threshold.length()-4)); } catch(NumberFormatException e) { return false; }
+        for(int[] c:near)if(c[2]/4.>=need)return false;
+        return true;
     }
     /** Once a second. Rates in Mbit/s, negative when not told. */
     synchronized View second(int slot,RadioState.Sim lte,NrNative.View v,NrScan.View told,long now) { return second(slot,lte,v,told,icon(slot),now); }
@@ -96,7 +116,7 @@ final class NrCheck {
         View o=new View();
         o.icon=icon;
         if(v==null||lte==null||!v.known&&!lte.lte()) { o.code=UNKNOWN;return o; }
-        if(now<s.last) { s.filled=0;s.legAt=-1;s.last=-1;s.due=UNKNOWN; }
+        if(now<s.last) { s.filled=0;s.legAt=s.idleAt=s.heardAt=-1;s.last=-1;s.due=UNKNOWN; }
         boolean alone=v.active&&!v.nsa;
         if(v.active)s.legAt=now;
         boolean leg=v.active||s.legAt>=0&&now-s.legAt<=LEG_MS;
@@ -126,7 +146,7 @@ final class NrCheck {
             o.path=told.path;
         }
         o.legs=v.legs;o.legLast=v.legLast;o.legBest=v.legBest;
-        if(!leg)reason(o,lte.icdRadio,s.idle,now);
+        if(!leg)reason(o,s,lte.icdRadio,now);
         if(s.cell.equals(lte.earfcn+"/"+lte.pci))o.promised=s.promised;
         if(o.code!=s.due) { s.due=o.code;s.since=now; }
         if(o.code!=s.told&&now-s.since>=STEADY_MS) {
@@ -134,7 +154,7 @@ final class NrCheck {
             s.told=o.code;
             if(!first) {
                 if(events!=null)events.lte.add(now,slot,"5G Check: "+SHORT[o.code],detail(o));
-                pending.append("{\"source\":\"%SRC%.nr_check\",\"sim\":").append(slot+1).append(",\"code\":").append(o.code).append(",\"icon\":").append(icon)
+                pending.append("{\"source\":\"%SRC%.nr_check\",\"sim\":").append(slot+1).append(",\"code\":").append(o.code).append(",\"icon\":").append(icon).append(o.cause<0?"":",\"no5g\":"+o.cause)
                     .append(",\"mbps\":").append(String.format(Locale.ROOT,"%.2f",o.mbps)).append(Double.isNaN(o.shareDl)?"":String.format(Locale.ROOT,",\"shareDl\":%.2f",o.shareDl))
                     .append(Double.isNaN(o.shareUl)?"":String.format(Locale.ROOT,",\"shareUl\":%.2f",o.shareUl)).append(",\"elapsedMs\":").append(now).append("}\n");
             }
@@ -219,6 +239,16 @@ final class NrCheck {
         if(t[ICON]>0)b.append(String.format(Locale.ROOT,"; только значок при передаче по LTE — %.0f %%",100*t[ICON]/all));
         return b.append('.').toString();
     }
+    /** For the notes of a drive: seconds by the cause, with a connection. Null when too little was seen. */
+    static String causes(double[] t) {
+        double all=connected(t);if(all<10)return null;
+        StringBuilder b=new StringBuilder("без 5G при соединении ").append(DriveStats.span(all)).append(": ");boolean next=false;
+        Integer[] o={0,1,2,3};java.util.Arrays.sort(o,(x,y)->Double.compare(t[y],t[x]));
+        for(int i:o)if(t[i]>=.005*all) { b.append(next?", ":"").append(CAUSE[i]).append(String.format(Locale.ROOT," — %.0f %%",100*t[i]/all));next=true; }
+        return b.append('.').toString();
+    }
+    static double connected(double[] t) { return t[NOT_ASKED]+t[NOT_HEARD]+t[BELOW]+t[NOT_GIVEN]; }
+    static int most(double[] t) { int k=0;for(int i=1;i<REST;i++)if(t[i]>t[k])k=i;return k; }
     static int weight(double[] t) {
         double works=t[PART]+t[MOST]+t[SA],loaded=works+t[VIA_LTE]+t[ICON];
         return loaded<10?1:works>=.8*loaded?0:works>=.4*loaded?1:2;

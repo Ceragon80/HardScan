@@ -53,6 +53,8 @@ final class DriveStats {
         final Series dl=new Series(),ul=new Series();
         /** Seconds by the answer of NrCheck. */
         final double[] five=new double[NrCheck.CODES];
+        /** Seconds by the cause of no 5G; whether there was anything of 5G. */
+        final double[] why=new double[NrCheck.CAUSES];boolean speaks;
         /** Seconds by the answer of LinkCheck; the measures of each band. */
         final double[] link=new double[LinkCheck.CODES];
         final LinkedHashMap<String,Band> byBand=new LinkedHashMap<>();
@@ -188,6 +190,8 @@ final class DriveStats {
             if(!Double.isNaN(p.v[DriveLog.LEVEL])) { s.known+=t;if(weak(p))s.weak+=t; }
             if(noisy(p))s.noisy+=t;
             if(p.five>=0&&p.five<NrCheck.CODES)s.five[p.five]+=t;
+            if(p.why>=0&&p.why<NrCheck.CAUSES&&DriveLog.nsa(p)<DriveLog.JOINED)s.why[p.why]+=t;
+            s.speaks|=DriveLog.speaks(p);
             if(p.link>=0&&p.link<LinkCheck.CODES)s.link[p.link]+=t;
             if(!p.band.isEmpty()) {
                 Band b=s.byBand.computeIfAbsent(p.tech+p.band,k->new Band(p.tech,p.band));
@@ -374,6 +378,8 @@ final class DriveStats {
             if(link!=null)note(LinkCheck.weight(s.link),n+link);
             String five=NrCheck.conclusion(s.five);
             if(five!=null)note(NrCheck.weight(s.five),n+five);
+            String why=s.speaks?NrCheck.causes(s.why):null;
+            if(why!=null)note(s.why[NrCheck.NOT_GIVEN]>=.2*NrCheck.connected(s.why)?2:1,n+why);
             if(s.dl.time>=20)note(1,n+f("скорость DL при передаче: средняя %.1f, в 90 %% времени не ниже %.1f, наибольшая %.1f Мбит/с.",s.dl.mean(),s.dl.part(.1),s.dl.most()));
         }
         for(int i=0;i<Math.min(3,odd.size());i++)note(2,"SIM "+(odd.get(i).slot+1)+", сектор "+odd.get(i).sector+": "+odd.get(i).text+".");

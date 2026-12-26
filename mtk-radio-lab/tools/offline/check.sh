@@ -1,5 +1,5 @@
 #!/bin/bash
-# All checks before a commit, side by side; about a minute on four cores.
+# All checks before a commit, side by side; about a minute and a half on four cores.
 #   bash tools/offline/check.sh [raw.bin]
 # With raw.bin (an unpacked recording of 30 MB or more) also a session with three breaks of the link is played.
 # Needs JDK 21 and python3. The two framework jars (300 MB) come from Maven Central once, into $CACHE.

@@ -118,6 +118,8 @@ final class RadioState {
         NrCell nr;
         /** Answer of NrCheck: does the 5G of the icon work. */
         int five = NrCheck.UNKNOWN;
+        /** Why there is no 5G, a cause of NrCheck. */
+        int noFive = NrCheck.UNKNOWN;
         /** Answer of LinkCheck. */
         int link = LinkCheck.UNKNOWN;
         int slot;
@@ -488,7 +490,7 @@ final class RadioState {
             s.nrHistory[slot].addAll(five);
             cells.nrCheck.idle(slot, cells.icd.idle(slot));
             if (second || lastCheck[slot] == null) lastCheck[slot] = cells.nrCheck.second(slot, m, s.nrNative[slot], s.nrModem[slot], nowMs);
-            s.nrCheck[slot] = lastCheck[slot]; m.five = lastCheck[slot].code;
+            s.nrCheck[slot] = lastCheck[slot]; m.five = lastCheck[slot].code; m.noFive = lastCheck[slot].cause;
             if (fresh != null) Timeline.stamp(fresh, m);
         }
         if (second) {
@@ -717,6 +719,7 @@ final class RadioState {
                 if (r.plmn == null) r.plmn = seen.plmn;
             }
             r.five = s.nrCheck[slot] == null ? NrCheck.UNKNOWN : s.nrCheck[slot].code;
+            r.noFive = s.nrCheck[slot] == null ? NrCheck.UNKNOWN : s.nrCheck[slot].cause;
             r.data = slot == s.dataSlot;
             s.sims[slot] = r;
             if (android != null) s.androidReference[slot] = android[slot];
