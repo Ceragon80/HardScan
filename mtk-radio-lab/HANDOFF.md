@@ -5,6 +5,12 @@
 Версия 1.99: [источники и поля LTE RACH](docs/lte-199-rach.md).
 Версия 1.98: [RB, PMI0 и раздельный RSRQ](docs/lte-198.md).
 
+## 3.16 · Потери вверх и ошибки CRC в 4G
+
+- `EmLteScan.thrown`: EM 16715, `disc_tmout` @1740 и `disc_tmr_val` @1840 по 10 каналам, CRC @3640/@3644, блоки @3620/@3624.
+- Просмотрены все меняющиеся поля 16715 и 16735; что не взято и почему — в документе.
+- Подробно: [docs/lte-pdcp-discard-316.md](docs/lte-pdcp-discard-316.md).
+
 ## 3.15 · Настоящая 5G и только значок
 
 - `DriveLog.nsa(Point)`: NO_FIVE, FAKE, JOINED, BY_LTE, REAL по коду `NrCheck` в точке; без него — по соте 5G и значку. Настоящая только при PART и MOST.

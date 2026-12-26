@@ -1,5 +1,12 @@
-# MTK Radio Lab 3.15 · Radio Lab 2
+# MTK Radio Lab 3.16 · Radio Lab 2
 Тестовый регистратор LTE/NR для Android 11+. Пакет `dev.hardscan.radio.lab2`.
+
+## 3.16 · Потери вверх и ошибки CRC в 4G
+
+- 4G, Data Metrics: «Выброшено телефоном UL» — пакеты, которые не ушли за время PDCP discardTimer, с начала замера.
+- Там же «Ошибки CRC в MAC DL» — ошибочных блоков из всех, отдельно SCell.
+- Событие `LTE_PDCP_UL_Discard`, если разом потеряно от 10 пакетов, с объяснением.
+- Подробно: [docs/lte-pdcp-discard-316.md](docs/lte-pdcp-discard-316.md).
 
 ## 3.15 · Настоящая 5G и только значок
 

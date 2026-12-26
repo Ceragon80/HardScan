@@ -1165,6 +1165,7 @@ final class ExpertLte {
         }
     }
     private static String timer(int ms) { return ms==65535?"∞":ms==0?NA:ms+" мс"; }
+    private static String crc(int[] b,int k) { return b[k+1]+" из "+b[k]; }
     private static String algorithm(String kind,int n) { return kind+n+(n==0?" (без шифра)":n==1?" (SNOW 3G)":n==2?" (AES)":" (ZUC)"); }
     private void data() {
         grid(new String[]{"Thput DL","Thput UL"},new String[]{heldRate("DL",s.dlMbps),heldRate("UL",s.ulMbps)},null,40);
@@ -1218,6 +1219,9 @@ final class ExpertLte {
             String v=timed(wait.wait+" / "+wait.waitMax+" мс",wait.waitAt);
             row("Ожидание в буфере UL: ср. / макс.",v);p.observation("pdcp_ul_wait",v,y-8*d);
         }
+        if(wait!=null&&(wait.timed||wait.thrown>0))
+            row("Выброшено телефоном UL",wait.thrown+" пак."+(wait.thrown==0?"":" · не ушли за "+timer(wait.thrownTimer)));
+        if(wait!=null&&wait.blocks[0]>0)row("Ошибки CRC в MAC DL",crc(wait.blocks,0)+(wait.blocks[2]>0?" · SCell "+crc(wait.blocks,2):""));
         IcdScan.UlGrant grant=s.ulGrant;
         if(grant!=null&&grant.at>=s.displaySince&&now-grant.at<=RadioState.STREAM_TIMEOUT&&grant.granted>0)
             row("Гранты UL: использовано",timed(share(100.0*grant.used/grant.granted)+" из "+grant.granted+" Б",grant.at));

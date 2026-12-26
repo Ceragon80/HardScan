@@ -340,7 +340,42 @@ final class EmLteScan {
         /** Time in the uplink buffer, mean and greatest, ms. */
         int wait=RadioState.NONE,waitMax;long waitAt;
         long scellDelayAt,scellActiveAt;
+        /** Uplink packets the phone threw away since the start, unsent within the PDCP discard timer; the timer of the last ones, ms, 0 when none had it. */
+        int thrown,thrownTimer;
+        /** The bearers have a discard timer now. */
+        boolean timed;
+        /** Blocks the MAC received since the start and those with a wrong CRC: PCell, then SCells. */
+        int[] blocks=new int[4];
     }
+    private final int[][] thrownWas=new int[2][],blocksWas=new int[2][];
+    /** The counters go on through a handover and begin with nought in a new connection. */
+    private void thrown(int slot,Mac a,Mac old,long now,LteEvents list) {
+        if(old!=null) { a.thrown=old.thrown;a.thrownTimer=old.thrownTimer;a.blocks=old.blocks.clone(); }
+        int[] was=thrownWas[slot];boolean first=was==null;
+        if(first)was=thrownWas[slot]=new int[10];
+        int more=0;
+        for(int i=0;i<10;i++) {
+            int timer=u32(1840+4*i),n=u32(1740+4*i);
+            // Without a timer the place holds a leftover. The same number stands in the counters of the bearer.
+            if(timer<=0||timer>65535||n<0||n!=u32(1920+68*i))continue;
+            if(timer<65535)a.timed=true;
+            int add=n>=was[i]?n-was[i]:n;
+            was[i]=n;
+            if(first||add<=0||add>100000)continue;
+            more+=add;a.thrownTimer=timer;
+        }
+        a.thrown+=more;
+        if(more>0)event(slot,now,"pdcpThrown",more);
+        if(more>=THROWN_EVENT)list.add(now,slot,"LTE_PDCP_UL_Discard",more+" пакетов, таймер "+(a.thrownTimer==65535?"∞":a.thrownTimer+" мс"));
+        int[] c={u32(3620),u32(3640),u32(3624)+u32(3628)+u32(3632)+u32(3636),u32(3644)+u32(3648)+u32(3652)+u32(3656)},w=blocksWas[slot];
+        blocksWas[slot]=c;
+        if(w==null)return;
+        for(int k=0;k<4;k+=2) {
+            int all=c[k]-w[k],bad=c[k+1]-w[k+1];
+            if(all>=0&&all<1<<20&&bad>=0&&bad<=all) { a.blocks[k]+=all;a.blocks[k+1]+=bad; }
+        }
+    }
+    private static final int THROWN_EVENT=10;
     private final int[][] accessBase=new int[2][];
     private final Mac[] mac=new Mac[2];
     private final java.util.List<java.util.ArrayDeque<int[]>> phich=java.util.Arrays.asList(new java.util.ArrayDeque<>(),new java.util.ArrayDeque<>());
@@ -396,6 +431,7 @@ final class EmLteScan {
             list.add(now,slot,"LTE_CA_Deactivation","active: "+a.scellActive+" ms");
         }
         scellCnt[slot]=count;scellSum[slot]=sum;scellOn[slot]=on;
+        thrown(slot,a,old,now,list);
         mac[slot]=a;
         if(known&&last!=null&&(c[0]!=last[0]||c[1]!=last[1]||c[2]!=last[2]||c[3]!=last[3]))
             pending.append("{\"source\":\"%SRC%.lte_em_phich\",\"sim\":").append(slot+1).append(",\"elapsedMs\":").append(now)

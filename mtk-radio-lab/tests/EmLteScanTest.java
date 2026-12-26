@@ -361,6 +361,20 @@ public final class EmLteScanTest {
         send(c,accesses(1,1,1,1,0,0,0),2000);
         check(c.em.mac(1).accesses[0]==0,"counters started anew");
     }
+    /** Packets thrown away by the discard timer: over a new connection, without the past and without a leftover. */
+    private static void thrown() throws IOException {
+        L1CellScan c=new L1CellScan();cc(c,1,3048,432,1000);
+        int[][] steps={{300,88,1000,2,0},{300,152,2000,4,64},{300,0,2300,4,64},{300,12,2400,4,76},{0,1,2400,4,76},{300,14,2401,5,78}};
+        long t=1010;
+        for(int[] x:steps) {
+            send(c,accesses(500,400,900,600,0,0,0).putInt(1848,x[0]).putInt(1748,x[1]).putInt(2056,x[1]).putInt(3620,x[2]).putInt(3640,x[3]),t+=500);
+            check(c.em.mac(1).thrown==x[4],"thrown "+x[1]+": "+c.em.mac(1).thrown);
+        }
+        EmLteScan.Mac m=c.em.mac(1);check(m.thrownTimer==300&&m.timed&&m.blocks[0]==1401&&m.blocks[1]==3,"timer and blocks "+m.blocks[0]+" "+m.blocks[1]);
+        ExpertLteTest.Painter p=ExpertLteTest.paint(RadioState.update(c,null,1,(int)t+10),1,9);
+        check(p.labels.toString().contains("78 пак. · не ушли за 300 мс")&&p.labels.toString().contains("3 из 1401"),"on the screen "+p.labels.keySet());
+        send(c,accesses(500,400,900,600,0,0,0).putInt(1848,300).putInt(1748,90).putInt(2056,91),t+500);check(c.em.mac(1).thrown==78,"two counters disagree");
+    }
     /** The screen is closed for 19 s while the reader goes on; power comes from the EM frame. */
     private static void chartHistory() throws IOException {
         RadioState.reset();
@@ -686,7 +700,7 @@ public final class EmLteScanTest {
 
     public static void main(String[] args) throws Exception {
         phyAndRx();
-        aggregation();powers();hopping();layout();namedFields();servingCell();registration();macCounters();schedulingRequests();counters();chartHistory();delays();
+        aggregation();powers();hopping();layout();namedFields();servingCell();registration();macCounters();schedulingRequests();counters();thrown();chartHistory();delays();
         partialAggregation();phyDetails();
         namedSim();
         secondaryCarrierRefresh();
