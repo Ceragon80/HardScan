@@ -92,6 +92,8 @@ public final class SpeedTestTest {
         check(SpeedLog.row(r).split(";",-1).length==SpeedLog.HEAD.split(";").length&&SpeedLog.row(r).contains(";a b;"),"columns: "+SpeedLog.row(r));
         check(SpeedLog.shown(SpeedLog.row(r)).endsWith("▼ 87,4  ▲ 7,42 Мбит/с · пинг 34 мс\nRSRP -90 · SINR 12"),SpeedLog.shown(SpeedLog.row(r)));
         String j=SpeedLog.json(r,5);check(j.contains("\"dlMbps\":87.42,\"ulMbps\":7.42")&&!j.contains("1/2")&&!j.contains("1.5")&&!j.contains("NaN"),"no cell and no place: "+j);
+        check(SpeedTest.cause(new SocketException("Binding socket to network 101 failed: EPERM (Operation not permitted)")).startsWith("Android не пускает")
+            &&SpeedTest.cause(new SocketTimeoutException()).equals("нет ответа")&&SpeedTest.cause(new UnknownHostException("x")).equals("адрес сервера не найден"),"causes");
         r.down=r.up=Double.NaN;r.error="нет мобильного интернета";check(SpeedLog.line(r).equals("Скорость не измерена: нет мобильного интернета"),"a failure");
         File f=File.createTempFile("speed",".csv");f.delete();
         for(int i=0;i<SpeedLog.KEEP+3;i++)if(i<2||i>SpeedLog.KEEP) { r.bytes=i;SpeedLog.add(f,r); }

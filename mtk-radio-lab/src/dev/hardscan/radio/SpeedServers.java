@@ -10,7 +10,8 @@ final class SpeedServers {
         Server(String name, String host, int from, int to) { this.name=name;this.host=host;this.from=from;this.to=to; }
     }
     /** The first one that answers with a real file is taken. */
-    static final String[] FILES={"https://speedtest.selectel.ru/1GB","https://msk.lg.serv.host/files/100MB","https://speedtest.wcloud.ru/100MB"};
+    static final String[] FILES={"https://speedtest.selectel.ru/1GB","https://msk.lg.serv.host/files/100MB","https://speedtest.wcloud.ru/100MB",
+        "https://mirror.yandex.ru/archlinux/iso/latest/archlinux-x86_64.iso"};
     static final List<Server> IPERF;
     static {
         List<Server> l=new ArrayList<>();

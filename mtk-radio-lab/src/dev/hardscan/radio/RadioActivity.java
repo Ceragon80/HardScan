@@ -145,7 +145,7 @@ public final class RadioActivity extends Activity {
     }
     private LinearLayout devPage, normalPage;
     private RadioGraphView graph;
-    private TextView startButton, recordButton, menuButton, simButton, panelStatus;
+    private TextView startButton, recordButton, menuButton, simButton, panelStatus, footRecord;
     private PageDots expertDots;
     private final java.util.List<Integer> dotPages=new java.util.ArrayList<>();
     private final TextView[] simTabs=new TextView[2];
@@ -168,6 +168,8 @@ public final class RadioActivity extends Activity {
 
     /** Connect as soon as the capture that is being stopped has given the modem back. */
     private boolean connectNext;
+    /** The recording was asked for before the modem was connected. */
+    private boolean recordNext;
     private long liveStartedMs;
     private boolean devMode, resumed;
     private AndroidRadio androidRadio;
@@ -221,7 +223,9 @@ public final class RadioActivity extends Activity {
         LinearLayout foot=new LinearLayout(this);foot.setBaselineAligned(false);
         int high=(int)(36*dp);
         menuButton=footer("☰",20);menuButton.setOnClickListener(v->showPanel());
-        foot.addView(menuButton,new LinearLayout.LayoutParams((int)(60*dp),high));
+        foot.addView(menuButton,new LinearLayout.LayoutParams((int)(46*dp),high));
+        footRecord=footer("●",20);footRecord.setFontFeatureSettings("tnum");footRecord.setMaxLines(2);footRecord.setOnClickListener(v->recordFromFoot());
+        foot.addView(footRecord,new LinearLayout.LayoutParams((int)(52*dp),high));
         expertDots=new PageDots(this,this::pickDot);
         expertDots.setOnClickListener(v->chooseRadioPanel());
         foot.addView(expertDots,new LinearLayout.LayoutParams(0,high,1));
@@ -230,7 +234,7 @@ public final class RadioActivity extends Activity {
         speed=new SpeedPanel(this,speedHost,speedButton,speedLine);
         simButton=footer("SIM 1",12);simButton.setFontFeatureSettings("tnum");simButton.setMaxLines(2);
         simButton.setOnClickListener(v->pickSim(1-shownSim));
-        foot.addView(simButton,new LinearLayout.LayoutParams((int)(60*dp),high));
+        foot.addView(simButton,new LinearLayout.LayoutParams((int)(56*dp),high));
         normalPage.addView(foot,new LinearLayout.LayoutParams(-1,-2));
         buildPanel(dp);
         selectSim(getPreferences(0).getInt("displaySlot",0)==1?1:0);
@@ -252,6 +256,9 @@ public final class RadioActivity extends Activity {
         public android.location.Location place() { return androidRadio==null?null:androidRadio.place(); }
         public void journal(String line) { if(liveSession!=null)liveSession.markSpeedTest(line); }
         public void portal() { showSpeedTest(); }
+        public void record() { recordFromFoot(); }
+        public boolean recording() { return liveSession!=null&&liveSession.recording(); }
+        public String recordText() { return recording()?recordButton.getText().toString():recordNext?"● Ждём модем…":"● Начать запись"; }
         public void export(File table) {
             Intent i=new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("text/csv").addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_TITLE,"speed-"+System.currentTimeMillis()+".csv");
             try { startActivityForResult(i,SAVE_SPEED); } catch(android.content.ActivityNotFoundException e) { note("На телефоне нет приложения для выбора файла"); }
@@ -453,7 +460,7 @@ public final class RadioActivity extends Activity {
                 if(leaving||isDestroyed()||liveSession!=null||loop!=null)return;
                 noRoot=!ok;
                 if(ok) { live(true);note("Режим: модем"); }
-                else { state.setText("root не предоставлен");note("Режим: Android · root не предоставлен"); }
+                else { state.setText("root не предоставлен");note(recordNext?"Запись не начата: root не предоставлен":"Режим: Android · root не предоставлен");recordNext=false; }
                 refreshGraph();
             });
         },"root-check").start();
@@ -736,7 +743,7 @@ public final class RadioActivity extends Activity {
     /** The screen closes only when the capture has given the modem back, so NSG can take it at once. */
     private void leave(){
         if(leaving)return;
-        leaving=true;connectNext=false;
+        leaving=true;connectNext=recordNext=false;
         if(speed!=null)speed.stop();
         stop();
         if(liveSession==null){finishAndRemoveTask();return;}
@@ -750,12 +757,21 @@ public final class RadioActivity extends Activity {
     }
 
     private void connectToggle(){
-        if(liveSession!=null){connectNext=false;liveSession.requestStop("user");liveButton.setEnabled(false);refreshGraph();return;}
+        if(liveSession!=null){connectNext=recordNext=false;liveSession.requestStop("user");liveButton.setEnabled(false);refreshGraph();return;}
         root.setChecked(true);
         connect();
     }
 
     private void recordToggle(){recordToggle(false);}
+
+    /** One tap: with no connection the modem is connected first and the recording starts by itself. */
+    private void recordFromFoot(){
+        if(liveSession!=null&&!liveSession.stopping()){recordNext=false;recordToggle();return;}
+        if(recordNext){recordNext=false;refreshGraph();return;}
+        if(loop!=null){note("Сначала остановите замер Android");return;}
+        if(!root.isChecked()){note("Для записи модема включите root в режиме разработчика");return;}
+        recordNext=true;note("Подключаемся к модему, запись начнётся сама");connect();refreshGraph();
+    }
 
     private void recordToggle(boolean dspWindow){
         LiveSession session=liveSession;
@@ -812,8 +828,11 @@ public final class RadioActivity extends Activity {
         recordButton.setText(rec?"■ Завершить "+clock:"● Запись");
         outline(recordButton,rec?RadioGraph.RED:RadioGraph.TEXT,running);
         menuButton.setTextColor(Look.ink(rec?RadioGraph.RED:running?RadioGraph.GREEN:RadioGraph.TEXT));
-        menuButton.setText(rec?"● "+clock:"☰");menuButton.setTextSize(rec?12:20);
-        menuButton.setContentDescription("Панель управления · "+(rec?"идёт запись, "+clock:running?"модем подключён":"модем не подключён"));
+        String mark=rec?"■\n"+clock:recordNext?"●\nждём":"●";
+        if(!mark.contentEquals(footRecord.getText()))footRecord.setText(mark);
+        footRecord.setTextSize(mark.length()>1?11:20);footRecord.setTextColor(Look.ink(rec||recordNext?RadioGraph.RED:RadioGraph.DIM));
+        footRecord.setContentDescription(rec?"Завершить запись, "+clock:"Начать запись журнала");
+        menuButton.setContentDescription("Панель управления · "+(running?"модем подключён":"модем не подключён"));
         if(androidRadio==null)androidRadio=new AndroidRadio(getApplicationContext());
         RadioState.Sim[] android=androidRadio.read(SystemClock.elapsedRealtime());
         RadioState.Snap modem=running?liveSession.snapshot(root.isChecked()):null;
@@ -1233,6 +1252,7 @@ public final class RadioActivity extends Activity {
         File target=file;Context app=getApplicationContext();
         // Its own thread: the capture may outlive this screen.
         new Thread(()->session.run(app,helper,target),"mtk-live").start();
+        if(recordNext){recordNext=false;if(monitor)recordToggle();}
     }
 
     private final LiveSession.Observer screen=new LiveSession.Observer(){

@@ -30,6 +30,11 @@ final class SpeedPanel {
         android.location.Location place();
         void journal(String line);
         void portal();
+        /** Starts or ends the recording, connects to the modem first when needed. */
+        void record();
+        /** What the button of the recording says now. */
+        String recordText();
+        boolean recording();
         void export(File table);
     }
     private static final String PREFS="speed",SECONDS="seconds",WAYS="ways",REPEAT="repeat",SERVER="server",KNOWN="known",FILE="speed.csv";
@@ -46,7 +51,7 @@ final class SpeedPanel {
     private boolean waiting,closed;
     private long doneAt,nextAt;
     private String last;
-    private Dialog sheet;private TextView big,small,go;private LinearLayout history;
+    private Dialog sheet;private TextView big,small,go,rec;private LinearLayout history;
     private ConnectivityManager.NetworkCallback asked;
     // Radio while the download goes.
     private final List<Double> rsrp=new ArrayList<>(),sinr=new ArrayList<>(),modem=new ArrayList<>(),efficiency=new ArrayList<>();
@@ -83,7 +88,7 @@ final class SpeedPanel {
         ConnectivityManager cm=(ConnectivityManager)activity.getSystemService(Context.CONNECTIVITY_SERVICE);
         ConnectivityManager.NetworkCallback mine=new ConnectivityManager.NetworkCallback() {
             private boolean used;
-            @Override public void onAvailable(Network n) { ui.post(()->{ if(used||asked!=this||!waiting)return;used=true;run(n); }); }
+            @Override public void onAvailable(Network n) { ui.post(()->{ if(used||asked!=this||!waiting)return;used=true;enter(n); }); }
             @Override public void onUnavailable() { ui.post(()->{ if(asked==this&&waiting)failed("нет мобильного интернета"); }); }
         };
         asked=mine;
@@ -91,6 +96,21 @@ final class SpeedPanel {
             cm.requestNetwork(new NetworkRequest.Builder().addTransportType(NetworkCapabilities.TRANSPORT_CELLULAR)
                 .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET).build(),mine,8000);
         } catch(RuntimeException e) { asked=null;failed("Android не дал мобильную сеть"); }
+    }
+    /**
+     * Under a VPN Android may forbid the way around it. Then the test goes through the VPN when the VPN itself is on the
+     * mobile network; over Wi-Fi it would measure Wi-Fi, so it says what to do instead.
+     */
+    private void enter(Network mobile) {
+        String refused=null;
+        try(Socket s=new Socket()) { mobile.bindSocket(s); }
+        catch(IOException|RuntimeException e) { refused=SpeedTest.cause(e); }
+        if(refused==null) { run(mobile,false);return; }
+        ConnectivityManager cm=(ConnectivityManager)activity.getSystemService(Context.CONNECTIVITY_SERVICE);
+        Network now=cm.getActiveNetwork();NetworkCapabilities c=now==null?null:cm.getNetworkCapabilities(now);
+        if(c==null||!c.hasTransport(NetworkCapabilities.TRANSPORT_VPN))failed(refused);
+        else if(c.hasTransport(NetworkCapabilities.TRANSPORT_WIFI))failed("VPN работает через Wi‑Fi и закрывает мобильную сеть. Выключите Wi‑Fi или VPN либо добавьте Радиолаб в исключения VPN");
+        else run(now,true);
     }
     private void release() {
         ConnectivityManager.NetworkCallback old=asked;asked=null;
@@ -102,8 +122,9 @@ final class SpeedPanel {
         SpeedTest.Result r=new SpeedTest.Result();r.timeMs=System.currentTimeMillis();r.error=why;
         finished(r);
     }
-    private void run(Network n) {
-        waiting=false;rsrp.clear();sinr.clear();modem.clear();efficiency.clear();net=cell="";sim=-1;
+    private boolean vpn;
+    private void run(Network n,boolean vpn) {
+        waiting=false;this.vpn=vpn;rsrp.clear();sinr.clear();modem.clear();efficiency.clear();net=cell="";sim=-1;
         SpeedTest.Net way=new SpeedTest.Net() {
             public Socket socket() throws IOException { return n.getSocketFactory().createSocket(); }
             public InetAddress find(String name) throws IOException { return n.getByName(name); }
@@ -148,7 +169,7 @@ final class SpeedPanel {
         }
     }
     private void radio(SpeedTest.Result r) {
-        r.net=net;r.cell=cell;r.sim=sim;r.rsrp=SpeedTest.median(rsrp);r.sinr=SpeedTest.median(sinr);r.modem=mean(modem);r.efficiency=mean(efficiency);
+        r.net=net+(vpn?(net.isEmpty()?"":" · ")+"VPN":"");r.cell=cell;r.sim=sim;r.rsrp=SpeedTest.median(rsrp);r.sinr=SpeedTest.median(sinr);r.modem=mean(modem);r.efficiency=mean(efficiency);
         android.location.Location l=host.place();
         if(l!=null&&System.currentTimeMillis()-l.getTime()<30000) { r.lat=l.getLatitude();r.lon=l.getLongitude(); }
     }
@@ -173,7 +194,7 @@ final class SpeedPanel {
             int p=t.phase;String who=t.serverName.isEmpty()?"":" · "+t.serverName;
             long gone=(System.nanoTime()-t.phaseAt)/1000000000L;
             text=p==SpeedTest.SEARCH?"Скорость: ищу ближайший сервер…":p==SpeedTest.PING?"Скорость: пинг…"
-                :(p==SpeedTest.UP&&!Double.isNaN(t.result.down)?"▼ "+SpeedLog.rate(t.result.down)+"  ":"")+(p==SpeedTest.UP?"▲ ":"▼ ")+SpeedLog.rate(t.live)+" Мбит/с · "+Math.min(gone,t.seconds)+" из "+t.seconds+" с"+who;
+                :(p==SpeedTest.UP&&!Double.isNaN(t.result.down)?"▼ "+SpeedLog.rate(t.result.down)+"  ":"")+(p==SpeedTest.UP?"▲ ":"▼ ")+SpeedLog.rate(t.live)+" Мбит/с · "+Math.min(gone,t.seconds)+" из "+t.seconds+" с"+(vpn?" · через VPN":"")+who;
             face=p==SpeedTest.DOWN||p==SpeedTest.UP?(p==SpeedTest.UP?"▲ ":"▼ ")+SpeedLog.rate(t.live)+"\nстоп":"…\nстоп";color=RadioGraph.TEXT;
         } else if(last!=null&&now-doneAt<SHOWN)text=last;
         if(t==null&&!waiting&&nextAt>0) {
@@ -187,7 +208,7 @@ final class SpeedPanel {
         if(sheet!=null&&sheet.isShowing()) {
             set(big,t!=null||waiting?text:last!=null?last:"Замера ещё не было");
             set(go,running()?"■ Остановить":"Измерить скорость");
-            set(small,note());
+            set(small,note());set(rec,host.recordText());host.mark(rec,host.recording());
         }
     }
     private static void set(TextView v,String s) { if(!s.contentEquals(v.getText()))v.setText(s); }
@@ -207,6 +228,9 @@ final class SpeedPanel {
         big=new TextView(activity);big.setTextSize(17);big.setTextColor(Look.ink(RadioGraph.TEXT));big.setMinLines(2);box.addView(big);
         go=host.chip("Измерить скорость");go.setOnClickListener(v->{ if(running())stop();else begin(); });
         LinearLayout.LayoutParams wide=new LinearLayout.LayoutParams(-1,(int)(46*dp));wide.topMargin=gap;box.addView(go,wide);
+        rec=host.chip(host.recordText());rec.setOnClickListener(v->{ host.record();show(); });
+        TextView portal=host.chip("Яндекс Интернетометр");portal.setOnClickListener(v->{ sheet.dismiss();host.portal(); });
+        host.tiles(box,new TextView[]{rec,portal},high,gap);
         small=new TextView(activity);small.setTextSize(12);small.setTextColor(Look.ink(RadioGraph.DIM));small.setPadding(0,gap,0,0);box.addView(small);
         host.heading(box,"Длительность каждого направления",dp);
         choice(box,new String[]{"5 с · экономно","10 с","20 с · точнее"},TIMES,SECONDS,10,high,gap);
@@ -218,10 +242,9 @@ final class SpeedPanel {
         TextView server=host.chip(serverText());server.setOnClickListener(v->pick(server));
         LinearLayout.LayoutParams one=new LinearLayout.LayoutParams(-1,high);one.topMargin=gap;box.addView(server,one);
         host.heading(box,"Результаты",dp);
-        TextView save=host.chip("Сохранить таблицу (.csv)"),portal=host.chip("Яндекс Интернетометр");
+        TextView save=host.chip("Сохранить таблицу (.csv)");
         save.setOnClickListener(v->{ if(table.isFile())host.export(table);else Toast.makeText(activity,"Замеров ещё нет",Toast.LENGTH_SHORT).show(); });
-        portal.setOnClickListener(v->{ sheet.dismiss();host.portal(); });
-        host.tiles(box,new TextView[]{save,portal},high,gap);
+        host.tiles(box,new TextView[]{save},high,gap);
         TextView legend=new TextView(activity);legend.setTextSize(12);legend.setTextColor(Look.ink(RadioGraph.DIM));legend.setPadding(0,gap,0,0);
         legend.setText("▼ приём, ▲ передача. Пинг — время ответа сервера в покое; в таблице есть и пинг под нагрузкой: сильный рост говорит об очереди в сети. "
             +"бит/с/Гц — скорость LTE на 1 Гц полосы: чем больше, тем лучше радиоканал или свободнее сота.");box.addView(legend);

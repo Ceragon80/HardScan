@@ -46,6 +46,8 @@ final class SpeedTest implements Runnable {
     final int seconds,ways;
     private final SpeedServers.Server chosen;
     private final Net net;
+    /** Servers of a test: the internet is not asked. */
+    private final boolean isolated;
     private final String[] files;
     private final List<SpeedServers.Server> servers;
     private final Runnable changed;
@@ -60,7 +62,7 @@ final class SpeedTest implements Runnable {
 
     SpeedTest(Net net,SpeedServers.Server chosen,int seconds,int ways,Runnable changed) { this(net,chosen,seconds,ways,changed,SpeedServers.FILES,SpeedServers.IPERF); }
     SpeedTest(Net net,SpeedServers.Server chosen,int seconds,int ways,Runnable changed,String[] files,List<SpeedServers.Server> servers) {
-        this.net=net;this.chosen=chosen;this.seconds=seconds;this.ways=ways;this.changed=changed;this.files=files;this.servers=servers;result.timeMs=System.currentTimeMillis();
+        isolated=servers!=SpeedServers.IPERF;this.net=net;this.chosen=chosen;this.seconds=seconds;this.ways=ways;this.changed=changed;this.files=files;this.servers=servers;result.timeMs=System.currentTimeMillis();
     }
 
     void start() { pool.execute(this); }
@@ -85,10 +87,31 @@ final class SpeedTest implements Runnable {
             }
         } catch(RuntimeException e) { downWhy="ошибка: "+e; }
         result.stopped=stop;result.bytes=total.get();
-        String why=downWhy==null?upWhy:upWhy==null||upWhy.equals(downWhy)?downWhy:downWhy+"; "+upWhy;
+        String why=downWhy==null?upWhy:upWhy==null||upWhy.equals(downWhy)?downWhy:downWhy+", "+upWhy;
+        if(!stop&&why!=null&&!result.any()&&!isolated)why=probe();
         result.error=stop&&!result.any()?"остановлено":stop?null:why;
         phase(DONE);
         pool.shutdown();
+    }
+
+    /** What the first refusal of each kind was: in words, without addresses. */
+    private final Set<String> causes=Collections.synchronizedSet(new LinkedHashSet<>());
+    static String cause(Throwable e) {
+        String m=String.valueOf(e.getMessage()).toLowerCase(Locale.ROOT);
+        if(m.contains("eperm")||m.contains("eacces")||m.contains("not permitted"))return "Android не пускает в мобильную сеть";
+        if(e instanceof UnknownHostException)return "адрес сервера не найден";
+        if(e instanceof SocketTimeoutException||m.contains("timed out"))return "нет ответа";
+        if(e instanceof ConnectException)return m.contains("refused")?"соединение отклонено":"нет пути к серверу";
+        if(e instanceof javax.net.ssl.SSLException)return "защищённое соединение не установлено";
+        return "соединение оборвано";
+    }
+    private void failed(Throwable e) { if(!stop)causes.add(cause(e)); }
+    /** Nothing answered: does the internet work at all? */
+    private String probe() {
+        double t=Double.NaN;
+        try { t=connect(net.find("yandex.ru"),443,3000); } catch(IOException|RuntimeException e) { failed(e); }
+        String why;synchronized(causes) { why=String.join(", ",causes); }
+        return (Double.isNaN(t)?"интернет через эту сеть не работает":"yandex.ru отвечает, а серверы скорости нет: их не пропускает сеть или VPN")+(why.isEmpty()?"":" ("+why+")");
     }
 
     // The nearest server and the round trip.
@@ -220,10 +243,10 @@ final class SpeedTest implements Runnable {
                     c=net.open(new URL(address));final HttpURLConnection it=c;off=it::disconnect;open.add(off);
                     c.setConnectTimeout(4000);c.setReadTimeout(5000);c.setUseCaches(false);c.setRequestProperty("Accept-Encoding","identity");
                     // A page of an operator or of a portal instead of the file is no measurement.
-                    if(c.getResponseCode()!=200||c.getContentLengthLong()<5000000)return;
+                    if(c.getResponseCode()!=200||c.getContentLengthLong()<5000000) { causes.add("вместо файла пришла страница");return; }
                     InputStream in=c.getInputStream();
                     for(int n;!over[0]&&!stop&&(n=in.read(b))>0;)count(n);
-                } catch(IOException|RuntimeException e) { if(turn>2)return; }
+                } catch(IOException|RuntimeException e) { if(!over[0])failed(e);if(turn>2)return; }
                 finally { if(off!=null)open.remove(off);if(c!=null)c.disconnect(); }
             } } finally { working.decrementAndGet(); }
         });
@@ -247,9 +270,9 @@ final class SpeedTest implements Runnable {
                     double[] r=session(s,s.from+(first+k)%n,down);
                     if(r!=null) { keep(down,s.name,r);return null; }
                 } catch(Busy e) { busy=true; }
-                catch(ConnectException e) { /* the next port */ }
-                catch(SocketTimeoutException e) { break; }
-                catch(IOException|RuntimeException e) { if(k>=1)break; }
+                catch(ConnectException e) { failed(e); }
+                catch(SocketTimeoutException e) { failed(e);break; }
+                catch(IOException|RuntimeException e) { failed(e);if(k>=1)break; }
             }
         }
         return (down?"приём":"передача")+": "+(busy?"серверы заняты":"серверы не отвечают");
