@@ -120,8 +120,8 @@ final class DriveLog {
     static final String[] SHORT={"Уровень","RSRQ","SINR","DL","UL","CQI","Rank","MCS","Несущие","TA, м","Диапазон","Канал","PCI","Сота","Стандарт","Кто лучше","5G","Что мешает","5G RSRP","RSRP 2-й"};
     private static final String[] UNITS={" дБм"," дБ"," дБ"," Мбит/с"," Мбит/с","","",""," "," м"};
     /** From the best to the worst: at least this; the last colour is for what is below. */
-    private static final double[][] STEPS={{-80,-90,-100,-110},{-10,-12,-15,-18},{20,13,5,0},{100,50,20,5},{30,15,5,1},{12,9,6,3},{4,3,2,1},{24,17,10,5},{4,3,2,1},null};
-    static final int[] COLORS={0xff18c418,0xff9be01e,0xfff5e02a,0xffff9020,0xfff03030};
+    private static final double[][] STEPS={Quality.steps("LTE",Quality.LEVEL),Quality.steps("LTE",Quality.RSRQ),Quality.steps("LTE",Quality.NOISE),{100,50,20,5},{30,15,5,1},{12,9,6,3},{4,3,2,1},{24,17,10,5},{4,3,2,1},null};
+    static final int[] COLORS=Quality.COLORS;
     private static final int[] NAMES={0xff29b6f6,0xffffa726,0xffab47bc,0xff66bb6a,0xffef5350,0xffffee58,0xff26a69a,0xffec407a,0xff8d6e63,0xff7e57c2,0xffd4e157,0xff78909c};
     static final int EMPTY=0xff8a8a8a;
     static final double LTE_TA=AndroidLteTa.METERS_PER_UNIT,GSM_TA=553.5;
@@ -233,24 +233,34 @@ final class DriveLog {
         for(int i=0;i<s.length;i++)if(v>=s[i])return i;
         return s.length;
     }
+    /** With the scale of the network of the point, as on its pages. */
+    static int step(String tech,double v,int metric) { return metric==LEVEL||metric==QUALITY||metric==SINR?Quality.grade(tech,metric,v):step(v,metric); }
     /** Names get their colours in the order they were met, so the first twelve differ. */
     static final class Palette {
         private final Map<String,Integer> seen=new LinkedHashMap<>();
         private final int metric;
         Palette(int metric) { this.metric=metric; }
         int color(Point p) {
-            if(!named(metric)) { double v=value(p,metric);return Double.isNaN(v)?EMPTY:COLORS[step(v,metric)]; }
+            if(!p.tech.isEmpty())techs.add(p.tech);
+            if(!named(metric)) { double v=value(p,metric);return Double.isNaN(v)?EMPTY:COLORS[step(p.tech,v,metric)]; }
             String n=name(p,metric);
             if(n.isEmpty())return EMPTY;
             Integer c=seen.get(n);
             if(c==null)seen.put(n,c=metric==FIVE?NrCheck.COLORS[p.five]:metric==LIMIT_BY?LinkCheck.COLORS[p.link]:NAMES[seen.size()%NAMES.length]);
             return c;
         }
+        /** The networks that were coloured: 2G and 3G have steps of their own. */
+        private final java.util.TreeSet<String> techs=new java.util.TreeSet<>();
         LinkedHashMap<String,Integer> legend() {
+            boolean low=techs.contains("2G")||techs.contains("3G"),high=techs.contains("LTE")||techs.contains("5G");
+            return legend(!low||high||techs.size()>1?"LTE":techs.first());
+        }
+        LinkedHashMap<String,Integer> legend(String tech) {
             LinkedHashMap<String,Integer> l=new LinkedHashMap<>();
             if(named(metric)) { l.putAll(seen);return l; }
             if(metric==DISTANCE) { String[] t={"< 500 м","< 1 км","< 2 км","< 5 км","≥ 5 км"};for(int i=0;i<5;i++)l.put(t[i],COLORS[i]);return l; }
-            double[] s=STEPS[scale(metric)];
+            int kind=scale(metric);
+            double[] s=kind<=SINR?Quality.steps(tech,kind):STEPS[kind];
             for(int i=0;i<s.length;i++)l.put("≥ "+(int)s[i],COLORS[i]);
             if(metric!=RANK&&metric!=CARRIERS)l.put("< "+(int)s[s.length-1],COLORS[s.length]);
             return l;

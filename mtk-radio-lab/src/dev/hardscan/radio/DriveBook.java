@@ -199,7 +199,7 @@ final class DriveBook {
             for(int m:new int[]{DriveLog.LEVEL,DriveLog.SINR})for(DriveStats.Sim x:l) {
                 DriveStats.Series v=x.of(m==DriveLog.LEVEL?x.level:x.sinr);
                 if(v.empty()||y>END-34)continue;
-                y=bar(p,x,m,v.steps(m),y);
+                y=bar(p,x,m,v.steps(x.tech(),m),y);
             }
         });
     }
@@ -258,7 +258,7 @@ final class DriveBook {
     private static float bar(GraphPainter p,DriveStats.Sim x,int metric,double[] v,float y) {
         String net=x.tech();
         p.text((metric==DriveLog.LEVEL?DriveStats.levelName(net):net.equals("2G")?"C/I":"SINR")+" · "+x.name()+" · "+DriveStats.net(net)+", % времени",L,y,9.5f,true,INK,GraphPainter.LEFT);
-        String[] names=new DriveLog.Palette(metric).legend().keySet().toArray(new String[0]);
+        String[] names=new DriveLog.Palette(metric).legend(net).keySet().toArray(new String[0]);
         float at=L;y+=5;
         for(int i=0;i<5;i++) {
             float n=(float)(W*v[i]/100);if(n<=0)continue;

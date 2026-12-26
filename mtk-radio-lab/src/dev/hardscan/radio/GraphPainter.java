@@ -27,5 +27,8 @@ interface GraphPainter {
     /** The full-width row between top and bottom opens the details of the item. */
     default void touch(Object item, float top, float bottom) {}
 
+    /** A chart with the present at its right edge, for the finger. */
+    default void chart(ChartHand.Area area) {}
+
     float measure(String s, float size, boolean bold);
 }

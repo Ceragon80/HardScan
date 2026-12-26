@@ -43,6 +43,7 @@ final class ExpertUmts {
         if(!Double.isNaN(rscp))bar(2*q+4*d,y+17*d,q-8*d,18*d,power(rscp),powerColor(rscp));
         if(!Double.isNaN(ecno))bar(3*q+4*d,y+17*d,q-8*d,18*d,quality(ecno),qualityColor(ecno));
         grid(38,"UARFCN",number(s.earfcn),"PSC",number(s.pci),"RSCP",one(rscp," dBm"),"Ec/N0",one(ecno," dB"));
+        ExpertLte.trends(p,snap==null?null:snap.history[slot],snap==null?0:snap.nowMs,w,d,y-38*d,(z,k)->k==0?z.umts[1]:Double.NaN);
         p.observation("rscp",one(rscp," dBm"),y-9*d);p.observation("ecno",one(ecno," dB"),y-9*d);
         String lac=NA,cell=NA;
         java.util.regex.Matcher id=java.util.regex.Pattern.compile("LAC (\\d+) · CID (\\d+)").matcher(s.cell==null?"":s.cell);
@@ -296,7 +297,7 @@ final class ExpertUmts {
     private static String rate(double mbps) { return mbps<0?NA:mbps<1?Math.round(mbps*1000)+" kbps":String.format(Locale.ROOT,"%.2f Mbps",mbps); }
     // Lengths and colours as in the NSG recording of 24.12.2026: −109 dBm is 0.3 of the bar, −15 dB is half of it.
     private static float power(double v) { return (float)Math.max(0,Math.min(1,(v+140)/100)); }
-    private static int powerColor(double v) { return v>=-60?0xff1f9e3e:v>=-80?ExpertLte.GOOD:v>=-100?ExpertLte.FAIR:v>=-120?ExpertLte.WEAK:ExpertLte.BAD; }
+    private static int powerColor(double v) { return Quality.color("3G",Quality.LEVEL,v); }
     private static float quality(double v) { return (float)Math.max(0,Math.min(1,(v+30)/30)); }
-    private static int qualityColor(double v) { return v>=-8?ExpertLte.GOOD:v>-15.5?ExpertLte.FAIR:ExpertLte.WEAK; }
+    private static int qualityColor(double v) { return Quality.color("3G",Quality.RSRQ,v); }
 }

@@ -68,6 +68,9 @@ public final class RadioActivity extends Activity {
 
     @Override public void onCreate(Bundle saved){
         super.onCreate(saved);
+        android.content.SharedPreferences looks=getSharedPreferences(UI_PREFS,0);
+        Look.light=looks.getBoolean(LIGHT,false);Look.large=looks.getBoolean(LARGE,false);
+        open=new java.lang.ref.WeakReference<>(this);
         cloud=new CloudPanel(this);
         cloud.restore(saved);
         if(new UploadQueue(getFilesDir()).files().length>0) CloudJob.schedule(this);
@@ -114,7 +117,7 @@ public final class RadioActivity extends Activity {
         screens=new FrameLayout(this);
         screens.addView(radioPage,new FrameLayout.LayoutParams(-1,-1));
         setContentView(screens);
-        screens.setOnApplyWindowInsetsListener((v,in)->{int q=devMode?p:0;v.setPadding(q,q+in.getSystemWindowInsetTop(),q,q+in.getSystemWindowInsetBottom());return in;});
+        screens.setOnApplyWindowInsetsListener((v,in)->{int q=devMode?p:0;v.setPadding(q+in.getSystemWindowInsetLeft(),q+in.getSystemWindowInsetTop(),q+in.getSystemWindowInsetRight(),q+in.getSystemWindowInsetBottom());return in;});
         String last=getPreferences(0).getString("last",null);
         if(last!=null) log=new File(getFilesDir(),last);
         saveButtons();
@@ -128,7 +131,16 @@ public final class RadioActivity extends Activity {
     }
 
     // ---------- normal (graphic) view; the text view above is the developer mode ----------
-    private static final String UI_PREFS="ui", DEV_MODE="dev_mode", AUTO_CONNECT="auto_connect";
+    private static final String UI_PREFS="ui", DEV_MODE="dev_mode", AUTO_CONNECT="auto_connect",LIGHT="light",LARGE="large";
+    /** The screen that is there now, for «Выйти» in the notification. */
+    private static java.lang.ref.WeakReference<RadioActivity> open=new java.lang.ref.WeakReference<>(null);
+    /** False without a screen: the caller stops the modem itself. */
+    static boolean leaveNow() {
+        RadioActivity a=open.get();
+        if(a==null||a.isDestroyed()||a.isFinishing())return false;
+        a.leave();
+        return true;
+    }
     private LinearLayout devPage, normalPage;
     private RadioGraphView graph;
     private TextView startButton, recordButton, menuButton, simButton, panelStatus;
@@ -161,7 +173,7 @@ public final class RadioActivity extends Activity {
 
     private void buildNormalPage(){
         float dp=getResources().getDisplayMetrics().density;
-        normalPage=new LinearLayout(this);normalPage.setOrientation(1);normalPage.setBackgroundColor(RadioGraph.BG);
+        normalPage=new LinearLayout(this);normalPage.setOrientation(1);normalPage.setBackgroundColor(Look.fill(RadioGraph.BG));
         radioPage.addView(normalPage,new LinearLayout.LayoutParams(-1,-1));
         ScrollView sc=new ScrollView(this);
         sc.setFillViewport(true);
@@ -188,9 +200,14 @@ public final class RadioActivity extends Activity {
         middle.addView(sc,new FrameLayout.LayoutParams(-1,-1));
         map=new MapPage(this,files,version());map.reader=this::showText;map.setVisibility(View.GONE);
         middle.addView(map,new FrameLayout.LayoutParams(-1,-1));
-        normalPage.addView(middle,new LinearLayout.LayoutParams(-1,0,1));
+        // Lying on its side the phone shows the map to the left of the pages.
+        LinearLayout both=new LinearLayout(this);both.setBaselineAligned(false);
+        mapSide=new FrameLayout(this);mapSide.setVisibility(View.GONE);
+        both.addView(mapSide,new LinearLayout.LayoutParams(0,-1,1));
+        both.addView(middle,new LinearLayout.LayoutParams(0,-1,1));
+        normalPage.addView(both,new LinearLayout.LayoutParams(-1,0,1));
         // The station the phone is on, under every page; without a base it takes no room.
-        stationLine=new TextView(this);stationLine.setTextSize(12);stationLine.setBreakStrategy(android.text.Layout.BREAK_STRATEGY_BALANCED);
+        stationLine=new TextView(this);stationLine.setTextSize(Look.large?14:12);stationLine.setBreakStrategy(android.text.Layout.BREAK_STRATEGY_BALANCED);
         stationLine.setGravity(Gravity.CENTER);stationLine.setPadding((int)(8*dp),(int)(3*dp),(int)(8*dp),(int)(3*dp));stationLine.setVisibility(View.GONE);
         stationLine.setOnClickListener(v->showMap(true));
         normalPage.addView(stationLine,new LinearLayout.LayoutParams(-1,-2));
@@ -213,6 +230,65 @@ public final class RadioActivity extends Activity {
         int saved=getPreferences(0).getInt("radioPanel",0);
         setRadioPanel(Math.max(0,Math.min(ExpertLte.TITLES.length-1,saved)));
         showMap(getPreferences(0).getBoolean("map",false));
+        arrange(getResources().getConfiguration());
+    }
+
+    private FrameLayout mapSide;
+    /** The map stands beside the pages and is not one of them. */
+    private boolean wide;
+    @Override public void onConfigurationChanged(android.content.res.Configuration to) { super.onConfigurationChanged(to);arrange(to); }
+    private void arrange(android.content.res.Configuration to) {
+        boolean lying=to.orientation==android.content.res.Configuration.ORIENTATION_LANDSCAPE;
+        if(lying==wide)return;
+        swipe.finish();
+        ((ViewGroup)map.getParent()).removeView(map);
+        map.setTranslationX(0);graphScroll.setTranslationX(0);
+        if(lying) {
+            boolean asPage=mapShown;
+            mapShown=false;wide=true;
+            mapSide.addView(map,new FrameLayout.LayoutParams(-1,-1));
+            mapSide.setVisibility(View.VISIBLE);map.setVisibility(View.VISIBLE);graphScroll.setVisibility(View.VISIBLE);
+            getPreferences(0).edit().putBoolean("map",asPage).apply();
+            dots(network.set,shownPage());
+        } else {
+            wide=false;
+            swipe.addView(map,new FrameLayout.LayoutParams(-1,-1));mapSide.setVisibility(View.GONE);
+            showMap(getPreferences(0).getBoolean("map",false));
+        }
+        if(resumed)refreshGraph();
+    }
+
+    /** «За рулём»: over everything, a touch or «назад» closes it. */
+    private android.app.Dialog drive;
+    private void showDrive() {
+        final CanvasPainter ink=new CanvasPainter();
+        View page=new View(this) {
+            @Override protected void onDraw(android.graphics.Canvas c) {
+                ink.canvas=c;
+                String place=shownSnap==null||shownSnap.sims[shownSim].empty()?null:map.station();
+                DriveScreen.draw(ink,shownSnap,shownSim,place,liveSession!=null&&liveSession.recording(),getWidth(),getHeight(),getResources().getDisplayMetrics().density);
+                ink.canvas=null;
+            }
+        };
+        page.setKeepScreenOn(true);page.setContentDescription("За рулём. Касание закрывает");
+        drive=new android.app.Dialog(this,android.R.style.Theme_Black_NoTitleBar_Fullscreen);
+        drive.setContentView(page);page.setOnClickListener(v->drive.dismiss());
+        drive.setOnDismissListener(x->{ driveView=null; });
+        driveView=page;drive.show();
+    }
+    private View driveView;
+
+    /** The colours are set when the views are made: they are made anew. The capture goes on. */
+    private void look(String key,boolean on) {
+        getSharedPreferences(UI_PREFS,0).edit().putBoolean(key,on).apply();
+        panel.dismiss();recreate();
+    }
+    private void alert(TextView tile,String key,boolean loud) {
+        android.content.SharedPreferences p=getSharedPreferences(UI_PREFS,0);
+        boolean on=!p.getBoolean(key,false);
+        p.edit().putBoolean(key,on).apply();mark(tile,on);
+        if(!on)return;
+        if(loud)CaptureService.sound(Alerts.DROP);else CaptureService.vibrate(this,Alerts.DROP);
     }
 
     private MapPage map;
@@ -222,6 +298,7 @@ public final class RadioActivity extends Activity {
     }
     /** The map is the last page of every set; the page under it stays chosen. */
     private void showMap(boolean on) {
+        if(wide)return;
         mapShown=on;
         getPreferences(0).edit().putBoolean("map",on).apply();
         map.setVisibility(on?View.VISIBLE:View.GONE);
@@ -242,7 +319,7 @@ public final class RadioActivity extends Activity {
         int set=network.set,page=shownPage(),last=GsmSwitch.titles(set).length;
         if(goTo!=null)besideTo=goTo;
         else if(mapShown)besideTo=way>0?GsmSwitch.step(set,-1,1,bare):GsmSwitch.step(set,last,-1,bare);
-        else { besideTo=GsmSwitch.step(set,page,way,bare);if(besideTo==page)besideTo=MAP; }
+        else { besideTo=GsmSwitch.step(set,page,way,bare);if(besideTo==page)besideTo=!wide?MAP:way>0?GsmSwitch.step(set,-1,1,bare):GsmSwitch.step(set,last,-1,bare); }
         if(besideTo==MAP) { map.setVisibility(View.VISIBLE);return map; }
         side.selectSlot(shownSim);
         side.showExpert(besideTo,set);
@@ -271,11 +348,11 @@ public final class RadioActivity extends Activity {
             }
         }
         sideScroll.setVisibility(View.INVISIBLE);
-        if(!mapShown)map.setVisibility(View.GONE);
+        if(!mapShown&&!wide)map.setVisibility(View.GONE);
     }
 
     private TextView footer(String text,int size) {
-        TextView t=new TextView(this);t.setText(text);t.setTextColor(RadioGraph.DIM);t.setTextSize(size);
+        TextView t=new TextView(this);t.setText(text);t.setTextColor(Look.ink(RadioGraph.DIM));t.setTextSize(size);
         t.setGravity(Gravity.CENTER);t.setMaxLines(1);
         return t;
     }
@@ -315,7 +392,7 @@ public final class RadioActivity extends Activity {
         int at=t.length();
         t.append(mode);
         t.setSpan(new android.text.style.RelativeSizeSpan(.8f),at,t.length(),0);
-        t.setSpan(new android.text.style.ForegroundColorSpan(modemShown?RadioGraph.GREEN:0xffffbc41),at,t.length(),0);
+        t.setSpan(new android.text.style.ForegroundColorSpan(Look.ink(modemShown?RadioGraph.GREEN:0xffffbc41)),at,t.length(),0);
         if(!t.toString().contentEquals(simButton.getText()))simButton.setText(t);
         simButton.setContentDescription("Показана SIM "+(shownSim+1)+", режим: "+mode+". Переключить SIM");
     }
@@ -362,7 +439,7 @@ public final class RadioActivity extends Activity {
         int gap=(int)(6*dp),side=(int)(14*dp);
         LinearLayout box=new LinearLayout(this);box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(side,(int)(12*dp),side,(int)(14*dp));
-        panelStatus=new TextView(this);panelStatus.setTextColor(RadioGraph.DIM);panelStatus.setTextSize(13);panelStatus.setMinLines(2);panelStatus.setMaxLines(4);
+        panelStatus=new TextView(this);panelStatus.setTextColor(Look.ink(RadioGraph.DIM));panelStatus.setTextSize(13);panelStatus.setMinLines(2);panelStatus.setMaxLines(4);
         box.addView(panelStatus);
         // «Подключиться» streams the modem to the screen without saving; «Запись» saves while connected.
         startButton=chip("Подключиться к модему");startButton.setOnClickListener(v->{panel.dismiss();connectToggle();});
@@ -383,6 +460,17 @@ public final class RadioActivity extends Activity {
         mapTile=chip("Карта");mapTile.setOnClickListener(v->{panel.dismiss();showMap(!mapShown);});
         TextView sites=chip("Импорт сот 2G/3G/4G");sites.setOnClickListener(v->{panel.dismiss();map.importSites();});
         tiles(box,new TextView[]{mapTile,sites},(int)(38*dp),gap);
+        heading(box,"Экран",dp);
+        TextView road=chip("За рулём"),light=chip("Светлая тема"),large=chip("Крупный шрифт");
+        road.setOnClickListener(v->{panel.dismiss();showDrive();});
+        light.setOnClickListener(v->look(LIGHT,!Look.light));large.setOnClickListener(v->look(LARGE,!Look.large));
+        mark(light,Look.light);mark(large,Look.large);
+        tiles(box,new TextView[]{road,light,large},(int)(38*dp),gap);
+        heading(box,"Сигнал: обрыв, потеря 5G, уход в 2G",dp);
+        TextView loud=chip("Звук"),shake=chip("Вибрация");
+        loud.setOnClickListener(v->alert(loud,CaptureService.SOUND,true));shake.setOnClickListener(v->alert(shake,CaptureService.VIBRATE,false));
+        mark(loud,getSharedPreferences(UI_PREFS,0).getBoolean(CaptureService.SOUND,false));mark(shake,getSharedPreferences(UI_PREFS,0).getBoolean(CaptureService.VIBRATE,false));
+        tiles(box,new TextView[]{loud,shake},(int)(38*dp),gap);
         heading(box,"Блокировка сети, диапазона, частоты и соты",dp);
         lockTile=chip("Блокировки модема");lockTile.setOnClickListener(v->{panel.dismiss();new LockPage(this,getPreferences(0).getInt("displaySlot",0)==1?1:0).show();});
         LinearLayout.LayoutParams lockSize=new LinearLayout.LayoutParams(-1,(int)(38*dp));lockSize.topMargin=gap;box.addView(lockTile,lockSize);
@@ -402,14 +490,14 @@ public final class RadioActivity extends Activity {
         panel.setCanceledOnTouchOutside(true);
         Window window=panel.getWindow();
         android.graphics.drawable.GradientDrawable back=new android.graphics.drawable.GradientDrawable();
-        float r=16*dp;back.setCornerRadii(new float[]{r,r,r,r,0,0,0,0});back.setColor(RadioGraph.CARD);
+        float r=16*dp;back.setCornerRadii(new float[]{r,r,r,r,0,0,0,0});back.setColor(Look.fill(RadioGraph.CARD));
         window.setBackgroundDrawable(back);
         window.setGravity(Gravity.BOTTOM);
         window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT);
     }
 
     private void showPanel() {
-        mark(mapTile,mapShown);mapTile.setText(mapShown?"Закрыть карту":"Карта");
+        mark(mapTile,mapShown);mapTile.setText(wide?"Карта слева":mapShown?"Закрыть карту":"Карта");
         String locks=LockPage.active(this);
         lockTile.setText(locks.isEmpty()?"Блокировки модема":"Включено: "+locks);outline(lockTile,locks.isEmpty()?RadioGraph.TEXT:0xffffb74d,true);
         refreshGraph();
@@ -417,7 +505,7 @@ public final class RadioActivity extends Activity {
     }
 
     private TextView heading(LinearLayout box,String title,float dp) {
-        TextView t=new TextView(this);t.setText(title);t.setTextColor(RadioGraph.DIM);t.setTextSize(12);
+        TextView t=new TextView(this);t.setText(title);t.setTextColor(Look.ink(RadioGraph.DIM));t.setTextSize(12);
         t.setPadding((int)(2*dp),(int)(12*dp),0,0);
         box.addView(t);
         return t;
@@ -442,18 +530,18 @@ public final class RadioActivity extends Activity {
     /** Thin outline, regular weight; the text shrinks before it is cut. */
     private TextView chip(String text) {
         float dp=getResources().getDisplayMetrics().density;
-        TextView t=new TextView(this);t.setText(text);t.setTextColor(RadioGraph.TEXT);t.setTextSize(14);t.setGravity(Gravity.CENTER);
+        TextView t=new TextView(this);t.setText(text);t.setTextColor(Look.ink(RadioGraph.TEXT));t.setTextSize(14);t.setGravity(Gravity.CENTER);
         t.setPadding((int)(8*dp),0,(int)(8*dp),0);t.setMaxLines(2);
         android.graphics.drawable.GradientDrawable d=new android.graphics.drawable.GradientDrawable();
-        d.setColor(0);d.setCornerRadius(8*dp);d.setStroke(Math.max(1,(int)dp),0xff3a424e);
+        d.setColor(0);d.setCornerRadius(8*dp);d.setStroke(Math.max(1,(int)dp),Look.ink(0xff3a424e));
         t.setBackground(d);
         return t;
     }
 
     private void outline(TextView t,int color,boolean enabled) {
-        t.setEnabled(enabled);t.setAlpha(enabled?1f:0.45f);t.setTextColor(color);
+        t.setEnabled(enabled);t.setAlpha(enabled?1f:0.45f);t.setTextColor(Look.ink(color));
         ((android.graphics.drawable.GradientDrawable)t.getBackground()).setStroke(Math.max(1,(int)getResources().getDisplayMetrics().density),
-            color==RadioGraph.TEXT?0xff3a424e:color);
+            Look.ink(color==RadioGraph.TEXT?0xff3a424e:color));
     }
 
     private void mark(TextView t,boolean selected) { outline(t,selected?0xff13c5dd:RadioGraph.TEXT,true); }
@@ -511,14 +599,14 @@ public final class RadioActivity extends Activity {
         TextView body=new TextView(this);
         body.setTypeface(Typeface.MONOSPACE);
         body.setTextSize(12);
-        body.setTextColor(RadioGraph.TEXT);
+        body.setTextColor(Look.ink(RadioGraph.TEXT));
         body.setTextIsSelectable(true);
         body.setPadding(pad,pad,pad,pad);
         body.setText(details);
         android.widget.HorizontalScrollView wide=new android.widget.HorizontalScrollView(this);
         wide.addView(body);
         android.widget.ScrollView tall=new android.widget.ScrollView(this);
-        tall.setBackgroundColor(RadioGraph.BG);
+        tall.setBackgroundColor(Look.fill(RadioGraph.BG));
         tall.addView(wide);
         android.app.AlertDialog box=new android.app.AlertDialog.Builder(this).setView(tall)
             .setPositiveButton("Копировать",(d,w)->{
@@ -563,7 +651,7 @@ public final class RadioActivity extends Activity {
             if(!GsmSwitch.open(set,i,bare))continue;
             dotPages.add(i);names.add(GsmSwitch.title(set,i));
         }
-        dotPages.add(MAP);names.add("Карта");
+        if(!wide) { dotPages.add(MAP);names.add("Карта"); }
         expertDots.set(names.toArray(new String[0]),Math.max(0,dotPages.indexOf(mapShown?MAP:page)));
     }
 
@@ -602,12 +690,12 @@ public final class RadioActivity extends Activity {
         getSharedPreferences(UI_PREFS,0).edit().putBoolean(DEV_MODE,on).apply();
         devPage.setVisibility(on?View.VISIBLE:View.GONE);
         normalPage.setVisibility(on?View.GONE:View.VISIBLE);
-        int bg=on?Color.WHITE:RadioGraph.BG;
+        int bg=on?Color.WHITE:Look.fill(RadioGraph.BG);
         radioPage.setBackgroundColor(bg);screens.setBackgroundColor(bg);
         getWindow().setStatusBarColor(bg);getWindow().setNavigationBarColor(bg);
         View decor=getWindow().getDecorView();
         int f=decor.getSystemUiVisibility();
-        f=on?f|View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR:f&~(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+        f=on||Look.light?f|View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR:f&~(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
         decor.setSystemUiVisibility(f);
         screens.requestApplyInsets();
         ui.removeCallbacks(graphTick);
@@ -697,7 +785,7 @@ public final class RadioActivity extends Activity {
         String clock=t>=3600?String.format(java.util.Locale.ROOT,"%d:%02d:%02d",t/3600,t/60%60,t%60):String.format(java.util.Locale.ROOT,"%02d:%02d",t/60,t%60);
         recordButton.setText(rec?"■ Завершить "+clock:"● Запись");
         outline(recordButton,rec?RadioGraph.RED:RadioGraph.TEXT,running);
-        menuButton.setTextColor(rec?RadioGraph.RED:running?RadioGraph.GREEN:RadioGraph.TEXT);
+        menuButton.setTextColor(Look.ink(rec?RadioGraph.RED:running?RadioGraph.GREEN:RadioGraph.TEXT));
         menuButton.setText(rec?"● "+clock:"☰");menuButton.setTextSize(rec?12:20);
         menuButton.setContentDescription("Панель управления · "+(rec?"идёт запись, "+clock:running?"модем подключён":"модем не подключён"));
         if(androidRadio==null)androidRadio=new AndroidRadio(getApplicationContext());
@@ -732,8 +820,9 @@ public final class RadioActivity extends Activity {
         boolean silent=snap.sims[shownSim].empty();
         String station=silent?hint:map.station();
         stationLine.setVisibility(station==null?View.GONE:View.VISIBLE);
-        if(station!=null) { if(!station.contentEquals(stationLine.getText()))stationLine.setText(station);stationLine.setTextColor(!silent&&map.found()?MapDraw.LINE:0xff8a93a0); }
+        if(station!=null) { if(!station.contentEquals(stationLine.getText()))stationLine.setText(station);stationLine.setTextColor(Look.ink(!silent&&map.found()?MapDraw.LINE:0xff8a93a0)); }
         shownSnap=snap;shownHint=hint;shownSource=displaySource;
+        if(driveView!=null)driveView.invalidate();
         if(!mapShown)graph.show(snap,hint,displaySource);
     }
     /** Shows which emdlogger filter is installed and offers the full one or the stock one back. */
@@ -1037,6 +1126,8 @@ public final class RadioActivity extends Activity {
     @Override protected void onDestroy(){
         cloud.destroy();
         if(panel!=null)panel.dismiss();
+        if(drive!=null)drive.dismiss();
+        if(open.get()==this)open.clear();
         if(leavingDialog!=null)leavingDialog.dismiss();
         ui.removeCallbacks(graphTick);
         if(androidRadio!=null)androidRadio.release();

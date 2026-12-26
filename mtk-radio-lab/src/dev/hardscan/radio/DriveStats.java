@@ -25,9 +25,9 @@ final class DriveStats {
         }
         double most() { return part(1); }
         /** Shares of the time, %, by the steps of the colours of the map: the best first. */
-        double[] steps(int metric) {
+        double[] steps(String tech,int metric) {
             double[] s=new double[5];
-            for(double[] x:all)s[DriveLog.step(x[0],metric)]+=x[1];
+            for(double[] x:all)s[DriveLog.step(tech,x[0],metric)]+=x[1];
             for(int i=0;i<5;i++)s[i]=time==0?0:100*s[i]/time;
             return s;
         }

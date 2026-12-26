@@ -1,0 +1,129 @@
+package dev.hardscan.radio;
+
+import java.util.*;
+
+/** The ribbon and the marks of a chart, the read-out, the light colours, one scale of quality, the line of the shade and the signals. */
+public final class DesignTest {
+    private static void check(boolean ok,String what) { if(!ok)throw new AssertionError(what); }
+    private static RadioState.Point at(long ms,int net,int channel,int pci,int rsrp) {
+        RadioState.Point p=new RadioState.Point();p.ms=ms;p.net=(byte)net;p.channel=channel;p.pci=pci;p.rf[0]=rsrp;return p;
+    }
+    private static LteEvents.Event event(long at,String name,String detail) { return new LteEvents.Event(at,name,"",detail); }
+    private static String text(List<Timeline.Mark> l) { StringBuilder b=new StringBuilder();for(Timeline.Mark m:l)b.append(m.at/1000).append(m.text).append(' ');return b.toString().trim(); }
+
+    public static void main(String[] a) {
+        marks();hand();look();quality();alerts();screens();
+        System.out.println("DesignTest OK");
+    }
+
+    private static void marks() {
+        List<RadioState.Point> l=new ArrayList<>();
+        for(int s=0;s<60;s++) {
+            int net=s<10?Timeline.G4:s<20?Timeline.REAL:s==20?Timeline.G4:s<30?Timeline.JOINED:s<45?Timeline.G4:s<50?Timeline.G2:Timeline.G4;
+            l.add(at(s*1000,net,net==Timeline.G2?50:1300,net==Timeline.G2?8:s<5?1:s<15?2:3,-90));
+        }
+        List<LteEvents.Event> e=Arrays.asList(event(44000,"LTE_Radio_Link_Failure","T310"),event(43000,"LTE_Radio_Link_Failure","T310"),event(14600,"LTE_Handover_Complete",""));
+        // The absence of one second is a handover of the anchor; 5G that has gone is marked where it went.
+        check(text(Timeline.marks(l,e)).equals("5сота 10+5G 15HO 30−5G 43обрыв 45→2G 50→4G"),text(Timeline.marks(l,e)));
+        check(Timeline.marks(new ArrayList<>(),e).isEmpty(),"no points, no marks");
+        check(!Timeline.known(Arrays.asList(new RadioState.Point())),"a chart without a network has no ribbon");
+        l.clear();for(int s=0;s<12;s++)l.add(at(s*1000,Timeline.G4,1300,1,s<8?-90:-84));
+        ExpertLte.Sample v=(q,k)->q.rf[0];
+        check(Timeline.trend(l,11000,v,0,3)==1&&Timeline.trend(l,7000,v,0,3)==0&&Timeline.trend(l,11000,(q,k)->-q.rf[0],0,3)==-1,"trend");
+        check(Timeline.trend(l,60000,v,0,3)==0,"old points say nothing");
+    }
+
+    private static void hand() {
+        ChartHand.Area c=new ChartHand.Area(10,0,610,100,100000,60,true);
+        check(c.time(610)==100000&&c.time(10)==40000&&c.time(-50)==40000&&Math.abs(c.x(70000)-310)<.01,"axis");
+        ChartHand.at=-1;ChartHand.tap(c,310,20);check(ChartHand.at==70000,"read");
+        ChartHand.tap(c,400,20);check(ChartHand.at==79000,"moved");ChartHand.tap(c,410,20);check(ChartHand.at==-1,"away");
+        check(ChartHand.spread(60,1)==60&&ChartHand.spread(60,2)==30&&ChartHand.spread(60,.5f)==120&&ChartHand.spread(60,.01f)==300&&ChartHand.spread(300,20)==30,"spread");
+    }
+
+    private static double shine(int c) { return .299*(c>>16&255)+.587*(c>>8&255)+.114*(c&255); }
+    private static void look() {
+        int[] colors={ExpertLte.BG,ExpertLte.CARD,ExpertLte.TEXT,ExpertLte.DIM,Quality.GOOD};
+        for(int c:colors)check(Look.fill(c)==c&&Look.ink(c)==c,"the dark look is as it was");
+        Look.light=true;
+        try {
+            check(shine(Look.fill(ExpertLte.BG))>235&&shine(Look.fill(ExpertLte.CARD))>200&&shine(Look.fill(ExpertLte.CARD))<shine(Look.fill(ExpertLte.BG)),"light page");
+            check(shine(Look.ink(ExpertLte.TEXT))<40&&shine(Look.ink(ExpertLte.DIM))<90,"dark letters");
+            for(int c:Quality.COLORS)check(Look.fill(c)==c,"a fill keeps its colour");
+            for(int c:new int[]{Quality.GOOD,0xffffbc41,0xffe6cf3f,0xff53bfe3,0xffab6cd0})check(shine(Look.ink(c))<165,"seen on white "+Integer.toHexString(Look.ink(c)));
+            check((Look.fill(0x90ffffff)>>>24)==0x90,"transparency stays");
+        } finally { Look.light=false; }
+    }
+
+    private static void quality() {
+        check(Quality.grade("LTE",Quality.LEVEL,-90)==1&&Quality.grade("2G",Quality.LEVEL,-90)==2&&Quality.grade("LTE",Quality.LEVEL,Double.NaN)==-1&&Quality.grade("5G",Quality.NOISE,-3)==4,"steps");
+        // The page and the map have one colour for one reading.
+        for(int v=-130;v<-60;v++) {
+            DriveLog.Point p=new DriveLog.Point();p.tech="LTE";p.v[DriveLog.LEVEL]=v;
+            check(new DriveLog.Palette(DriveLog.LEVEL).color(p)==ExpertLte.level("RSRP",v+" dBm"),"map "+v);
+        }
+        DriveLog.Palette two=new DriveLog.Palette(DriveLog.LEVEL);
+        DriveLog.Point g=new DriveLog.Point();g.tech="2G";g.v[DriveLog.LEVEL]=-75;
+        check(two.color(g)==Quality.GOOD&&two.legend().containsKey("≥ -80")&&!two.legend().containsKey("≥ -85"),"2G alone has its own legend");
+    }
+
+    private static RadioState.Snap snap(long now,int five,String rrc,LteEvents.Event... e) {
+        RadioState.Snap s=new RadioState.Snap();s.nowMs=now;s.dataSlot=0;
+        RadioState.Sim m=s.sims[0];m.tech="LTE";m.band=3;m.rsrp=-88;m.sinr=9;m.five=five;m.rrc=rrc;m.earfcn=1300;m.pci=1;
+        s.expertEvents=events(e);
+        return s;
+    }
+    private static ExpertLteEvents events(LteEvents.Event... e) {
+        LteEvents l=new LteEvents();
+        for(LteEvents.Event x:e)l.add(x.at,0,x.name,x.detail);
+        try {
+            java.lang.reflect.Constructor<ExpertLteEvents> make=ExpertLteEvents.class.getDeclaredConstructor(L1CellScan.class,long.class);make.setAccessible(true);
+            java.lang.reflect.Field list=ExpertLteEvents.class.getDeclaredField("events");list.setAccessible(true);
+            ExpertLteEvents x=make.newInstance(null,0L);
+            list.set(x,Arrays.asList(l.of(0),l.of(1)));
+            return x;
+        } catch(ReflectiveOperationException e1) { throw new AssertionError(e1); }
+    }
+    private static RadioState.Snap low(long now) { RadioState.Snap s=snap(now,NrCheck.NO,null);s.sims[0]=new RadioState.Sim();s.sims[0].tech="2G";return s; }
+
+    private static void alerts() {
+        String on="соединение";
+        Alerts x=new Alerts();
+        LteEvents.Event before=event(500,"LTE_Radio_Link_Failure","T310"),drop=event(30000,"LTE_Radio_Link_Failure","T310");
+        check(x.update(snap(1000,NrCheck.MOST,on,before))==Alerts.NONE,"what was before the start is silent");
+        for(int t=2;t<10;t++)check(x.update(snap(t*1000,t==5?NrCheck.NO:NrCheck.MOST,on,before))==Alerts.NONE,"a handover");
+        int got=0;for(int t=10;t<20;t++)if(x.update(snap(t*1000,NrCheck.NO,on))==Alerts.NO_FIVE)got++;
+        check(got==1,"5G lost once: "+got);
+        for(int t=20;t<24;t++)check(x.update(snap(t*1000,NrCheck.MOST,on))==Alerts.NONE,"back");
+        for(int t=24;t<30;t++)check(x.update(snap(t*1000,NrCheck.NO,"ожидание"))==Alerts.NONE,"the end of the traffic is no loss");
+        check(x.update(snap(31000,NrCheck.NO,on,drop))==Alerts.DROP&&x.update(snap(32000,NrCheck.NO,on,drop))==Alerts.NONE,"a drop once");
+        got=0;for(int t=33;t<40;t++)if(x.update(low(t*1000))==Alerts.TO_2G)got++;
+        check(got==1,"2G once: "+got);
+        x=new Alerts();for(int t=1;t<9;t++)check(x.update(low(t*1000))==Alerts.NONE,"started in 2G");
+    }
+
+    private static final class Ink implements GraphPainter {
+        final StringBuilder all=new StringBuilder();float w,h,most;
+        public void rect(float l,float t,float r,float b,float q,int c) {}
+        public void line(float a,float b,float c,float d,float w,int k) {}
+        public void polyline(float[] p,int n,float w,int c) {}
+        public void polygon(float[] p,int n,int c) {}
+        public float measure(String s,float size,boolean bold) { return s.length()*size*.56f; }
+        public float text(String s,float x,float y,float size,boolean bold,int c,int align) {
+            float n=measure(s,size,bold),l=align==CENTER?x-n/2:align==RIGHT?x-n:x;
+            check(l>=-1&&l+n<=w+1&&y-size*.8f>=-1&&y<=h+1,"«"+s+"» is cut: "+l+"…"+(l+n)+" of "+w+", "+y+" of "+h);
+            all.append(s).append('\n');return n;
+        }
+    }
+    private static void screens() {
+        RadioState.Snap s=snap(5000,NrCheck.MOST,null);
+        check(DriveScreen.line(s,0).equals("4G B3 · −88 дБм · SINR 9 · 5G передаёт"),DriveScreen.line(s,0));
+        check(DriveScreen.line(s,1).equals("нет сети"),"empty SIM");
+        s.sims[0].five=NrCheck.IDLE;check(DriveScreen.line(s,0).endsWith("5G без данных"),"idle leg");
+        for(float[] z:new float[][]{{320,560},{392,850},{850,392},{640,320}})for(int i=0;i<3;i++) {
+            Ink p=new Ink();p.w=z[0];p.h=z[1];
+            DriveScreen.draw(p,i==2?null:s,i,"≈ Площадка 1 · сектор 2 · азимут 120° · 1,2 км\nдлинный адрес площадки, улица и дом 10",true,z[0],z[1],1);
+            check(i>0||p.all.indexOf("−88")>=0&&p.all.indexOf("4G + 5G без данных")>=0&&p.all.indexOf("Площадка 1")>=0,p.all.toString());
+        }
+    }
+}

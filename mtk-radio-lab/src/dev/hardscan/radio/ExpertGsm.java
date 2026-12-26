@@ -11,7 +11,7 @@ final class ExpertGsm {
     /** The pages Android has something for. */
     static final int[] ANDROID={0,4,11,12};
     private static final int DIM=ExpertLte.DIM,TEXT=ExpertLte.TEXT,GRID=ExpertLte.GRID;
-    private static final int STRONG=0xff1f9e3e,GOOD=ExpertLte.GOOD,FAIR=ExpertLte.FAIR,WEAK=ExpertLte.WEAK,BAD=ExpertLte.BAD;
+    private static final int STRONG=Quality.STRONG,GOOD=ExpertLte.GOOD,FAIR=ExpertLte.FAIR,WEAK=ExpertLte.WEAK,BAD=ExpertLte.BAD;
     private static final int[] LINES={0xffab6cd0,0xffff9c32,0xff88b324,0xffe34d51};
     private final GraphPainter p;
     private final float w,d,screen;
@@ -45,6 +45,7 @@ final class ExpertGsm {
         boolean idle=Double.isNaN(g.ci)&&g.quality>0;
         if(idle)bar(3*c+4*d,y+17*d,c-8*d,18*d,g.quality/31f,0xff3b78b4);
         grid(38,"ARFCN",number(arfcn),"BSIC",bsic(bsic),"RxLev",rx,idle?"Quality":"C/I",idle?g.quality+" / 31":ci);
+        ExpertLte.trends(p,snap==null?null:snap.history[slot],now,w,d,y-38*d,(z,k)->z.gsm[k]);
         p.observation("rxlev",rx,y-9*d);p.observation("ci",ci,y-9*d);
         String network=g.mcc>=0?g.mcc+" / "+String.format(Locale.ROOT,"%02d",g.mnc):s.networkCode==null?NA:s.networkCode.replace(" "," / ");
         String lac=number(g.lac),cid=number(g.cid);
@@ -346,8 +347,8 @@ final class ExpertGsm {
     static String bandClass(int arfcn) { return "DCS".equals(band(arfcn))?"1800M":"GSM".equals(band(arfcn))?"900M":NA; }
     // Lengths and colours are read off the NSG recording of 23.12.2026.
     private static float levelPart(double v) { return Double.isNaN(v)?-1:(float)Math.max(0,Math.min(1,(v+130)/88)); }
-    private static int levelColor(double v) { return v>=-69.5?STRONG:v>=-80?GOOD:v>=-90?FAIR:v>=-100?WEAK:BAD; }
+    private static int levelColor(double v) { return Quality.color("2G",Quality.LEVEL,v); }
     private static float ciPart(double v) { return (float)Math.max(0,Math.min(1,(v+8)/41)); }
-    private static int ciColor(double v) { return v>=25?STRONG:v>=15?GOOD:v>=9?FAIR:v>=0?WEAK:BAD; }
+    private static int ciColor(double v) { return Quality.color("2G",Quality.NOISE,v); }
     private static int quality(int v) { return v<=2?STRONG:v<=4?FAIR:v<=5?WEAK:BAD; }
 }

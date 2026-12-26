@@ -61,6 +61,7 @@ final class ExpertLte {
         String rsrp=held("RSRP",s.rsrp," dBm"), sinr=held("SINR",s.sinr," dB");
         grid(new String[]{"EARFCN","PCI","RSRP","SINR"},new String[]{positive(s.earfcn),pci(s.pci),
             rsrp,sinr},new int[]{0,0,1,1},38);
+        trends(p,snap==null?null:snap.history[slot],now,w,d,y-38*d,(z,k)->known(z.rf[k==0?0:4]));
         p.observation("rsrp",rsrp,y-9*d);p.observation("sinr",sinr,y-9*d);
         grid(new String[]{"PLMN","Band","TAC","ECellID"},new String[]{plmn().replace(" "," / "),band(),positive(tac()),cellId()},null,40);
         y+=10*d;
@@ -170,12 +171,14 @@ final class ExpertLte {
         for(int i=parts-1;i>=0;i--)p.rect(x,y,x+full*(i+1)/parts,y+height,0,shade(color,1-.55f*i/parts));
     }
     private static int shade(int c,float k) {
+        // On the light page the bar fades to white, or the figure on it would not be read.
+        if(Look.light) { k=.35f+.4f*k;return 0xff000000|255-(int)((255-(c>>16&255))*k)<<16|255-(int)((255-(c>>8&255))*k)<<8|255-(int)((255-(c&255))*k); }
         return 0xff000000|(int)((c>>16&255)*k)<<16|(int)((c>>8&255)*k)<<8|(int)((c&255)*k);
     }
     private static final java.util.Set<String> BARS=new java.util.HashSet<>(java.util.Arrays.asList(
         "RB","MCS","Rx/Tx Error","SINR","BLER","TxPower","ReTx Rate","Rank3 Usage","Rank4 Usage","16Q Usage","64Q Usage","256Q Usage",
         "RSSI #0/1","SINR #0/1","RSRP #0/1","RSRQ #0/1","RSSI #2/3","SINR #2/3","RSRP #2/3"));
-    static final int GOOD=0xff1fdc22,FAIR=0xffdcdc2e,WEAK=0xffee7c1e,BAD=0xffc02a2c,COUNT=0xff0f7fe2,CQI=0xfff2b02e;
+    static final int GOOD=Quality.GOOD,FAIR=Quality.FAIR,WEAK=Quality.WEAK,BAD=Quality.BAD,COUNT=0xff0f7fe2,CQI=0xfff2b02e;
     /** Number at the start of a shown value, NaN when there is none. */
     private static float leading(String v) {
         if(v==null||NA.equals(v)||v.contains(" / "))return Float.NaN;
@@ -208,14 +211,18 @@ final class ExpertLte {
     static int level(String label,String shown) {
         float v=leading(shown);
         switch(kind(label)) {
-            case "RSRP": return v>=-95?GOOD:v>=-105?FAIR:v>=-115?WEAK:BAD;
+            case "RSRP": return Quality.color("LTE",Quality.LEVEL,v);
             case "RSSI": return v>=-85?GOOD:v>=-95?FAIR:v>=-105?WEAK:BAD;
-            case "RSRQ": return v>=-10?GOOD:v>=-15?FAIR:v>=-20?WEAK:BAD;
-            case "SINR": return v>=15?GOOD:v>=10?FAIR:v>=0?WEAK:BAD;
+            case "RSRQ": return Quality.color("LTE",Quality.RSRQ,v);
+            case "SINR": return Quality.color("LTE",Quality.NOISE,v);
             case "TxPower": return v<0?GOOD:v<10?FAIR:v<20?WEAK:BAD;
             case "loss": return v<=10?GOOD:v<30?FAIR:v<50?WEAK:BAD;
             default: return COUNT;
         }
+    }
+    /** Arrows beside the names of the third and fourth cell of the card on top: up or down by 3 dB and more. */
+    static void trends(GraphPainter p,java.util.List<RadioState.Point> points,long now,float w,float d,float y,Sample v) {
+        if(points!=null)for(int k=0;k<2;k++)Timeline.arrow(p,Timeline.trend(points,now,v,k,3),(k+3)*w/4-8*d,y+9*d,4*d);
     }
     private void heads(String... names) { row("",names); }
     private void legend(String caption) { text(caption,9*d,y+13*d,11,false,DIM,GraphPainter.LEFT,w-18*d); y+=21*d; }
@@ -1340,7 +1347,10 @@ final class ExpertLte {
     private static final int CYAN=0xff53bfe3,YELLOW=0xffe6cf3f,LEAF=0xff6fbf3a;
     /** Seconds a chart shows, and the time its speed scale is taken from. */
     static final int SPAN=60,KEPT=300;
-    private int span=SPAN;
+    private int span=ChartHand.span;
+    private boolean zoom=true;
+    /** Names of the lines for the read-out when the page draws its own legend. */
+    private String[] read;
     interface Sample { double of(RadioState.Point q,int k); }
     private static double known(int v) { return v==RadioState.NONE?Double.NaN:v; }
 
@@ -1352,7 +1362,7 @@ final class ExpertLte {
         for(int k=0;k<7;k++) {
             scale[k]=k<4?new double[]{-140,-40}:k<6?new double[]{-20,35}:new double[]{-30,26};
             boolean any=false;
-            if(snap!=null)for(RadioState.Point q:snap.history[slot])any|=q.ms<=now&&q.ms>=now-SPAN*1000L&&q.rf[k]!=RadioState.NONE;
+            if(snap!=null)for(RadioState.Point q:snap.history[slot])any|=q.ms<=now&&q.ms>=now-span*1000L&&q.rf[k]!=RadioState.NONE;
             if(bare&&!any)continue;
             float x=w/2*(shown%2)+12*d;
             p.rect(x,y+4*d,x+8*d,y+11*d,1*d,colors[k]);
@@ -1360,6 +1370,7 @@ final class ExpertLte {
             if(++shown%2==0)y+=16*d;
         }
         if(shown%2==1)y+=16*d;
+        read=names;
         plot(null,colors,scale,new double[]{-60,-80,-100,-120},(q,k)->known(q.rf[k]),250,"RSRP/RSSI −140…−40 dBm · SINR −20…35 dB"+(bare?"":" · Tx −30…26 dBm"));
     }
 
@@ -1370,8 +1381,11 @@ final class ExpertLte {
      */
     private void plot(String[] names,int[] colors,double[][] scales,double[] digits,Sample v,float least,String note) {
         java.util.ArrayList<RadioState.Point> points=new java.util.ArrayList<>();
-        long start=now-span*1000L,join=span>SPAN?20000:RadioState.JOIN_MS;
+        long start=now-span*1000L,join=zoom?RadioState.JOIN_MS:20000;
         if(snap!=null)for(RadioState.Point q:snap.history[slot])if(q.ms<=now&&q.ms>=start-join)points.add(q);
+        java.util.List<RadioState.Point> line=new java.util.ArrayList<>();
+        if(zoom&&snap!=null)for(RadioState.Point q:snap.line!=null?snap.line:snap.history[slot])if(q.ms<=now&&q.ms>=start-join)line.add(q);
+        boolean ribbon=Timeline.known(line);
         int lines=names==null?scales.length:Math.min(names.length,scales.length);
         boolean any=false;
         boolean[] seen=new boolean[lines];double[] last=new double[lines];
@@ -1386,14 +1400,14 @@ final class ExpertLte {
                 float x=w/2*(shown%2)+12*d;
                 p.rect(x,y+5*d,x+9*d,y+12*d,1*d,colors[k]);
                 boolean part=names[k].endsWith("(%)");
-                text((part?names[k].substring(0,names[k].length()-3):names[k])+" · "+(Double.isNaN(last[k])?NA:figure(last[k])+(part?" %":"")),x+13*d,y+12*d,11,false,TEXT,GraphPainter.LEFT,w/2-29*d);
+                text((part?names[k].substring(0,names[k].length()-3):names[k])+" · "+(Double.isNaN(last[k])?NA:shown(names[k],last[k])+(part?" %":"")),x+13*d,y+12*d,11,false,TEXT,GraphPainter.LEFT,w/2-29*d);
                 if(++shown%2==0)y+=16*d;
             }
             if(shown%2==1)y+=16*d;
         }
-        float left=8*d,right=w-8*d,top=y+8*d,tail=(note==null?20:38)*d,height=Math.max(least*d,screen-1-top-tail-14*d);
+        float left=8*d,right=w-8*d,top=y+8*d,tail=(note==null?20:38)*d,strip=ribbon?16*d:0,height=Math.max(least*d,screen-1-top-tail-strip-14*d);
         float scale=(right-left)/(span*1000f);
-        int parts=span>SPAN?span/60:6;
+        int parts=span>120?span/60:6;
         for(int i=0;i<=parts;i++) {
             float x=left+(right-left)*i/parts;
             p.line(x,top,x,top+height,.8f*d,GRID);
@@ -1401,6 +1415,11 @@ final class ExpertLte {
             if(i>0)text(back==0?"сейчас":span>SPAN&&back%60==0?"−"+back/60+" мин":"−"+back+" с",i==parts?right:x,top+height+12*d,10,false,DIM,i==parts?GraphPainter.RIGHT:GraphPainter.CENTER,46*d);
         }
         p.line(left,top,right,top,.8f*d,GRID);p.line(left,top+height,right,top+height,.8f*d,GRID);
+        // The marks lie under the lines of the readings.
+        if(ribbon) {
+            Timeline.lines(p,Timeline.marks(line,snap.expertEvents==null?java.util.Collections.emptyList():snap.expertEvents.events(slot)),now,scale,left,right,top,top+height,d);
+            Timeline.ribbon(p,line,now,scale,left,right,top+height+17*d,d);
+        }
         double low=scales[0][0],high=scales[0][1];
         for(double digit:digits) {
             if(digit<=low||digit>=high)continue;
@@ -1427,9 +1446,42 @@ final class ExpertLte {
             if(n>1)p.polyline(xy,n,1.8f*d,colors[k]);
         }
         if(!any)text(NA,w/2,top+height/2,17,false,DIM,GraphPainter.CENTER,w-10*d);
-        if(note!=null)legendAt(note,top+height+29*d);
-        y=top+height+tail;
+        if(note!=null)legendAt(note,top+height+strip+29*d);
+        ChartHand.Area area=new ChartHand.Area(left,top,right,top+height,now,span,zoom);
+        p.chart(area);
+        if(any&&zoom&&area.shows(ChartHand.at))readOut(area,points,line,names==null?read:names,lines,colors,v);
+        y=top+height+strip+tail;
     }
+    /** The moment under the finger: its time, the network and the readings nearest to it. */
+    private void readOut(ChartHand.Area a,java.util.List<RadioState.Point> points,java.util.List<RadioState.Point> line,String[] names,int lines,int[] colors,Sample v) {
+        long at=ChartHand.at;
+        float x=a.x(at);
+        p.line(x,a.top,x,a.bottom,1.5f*d,0xffffffff);
+        java.util.List<String> rows=new java.util.ArrayList<>();java.util.List<Integer> ink=new java.util.ArrayList<>();
+        rows.add(new java.text.SimpleDateFormat("HH:mm:ss",Locale.ROOT).format(new java.util.Date(System.currentTimeMillis()-(now-at)))+" · −"+(now-at)/1000+" с");ink.add(TEXT);
+        RadioState.Point net=near(line,at,null,0);
+        if(net!=null&&net.net!=Timeline.NO) { rows.add(Timeline.SHORT[net.net]+(net.pci==RadioState.NONE?"":" · "+(net.net==Timeline.G2?"BSIC "+Integer.toString(net.pci,8):net.net==Timeline.G3?"PSC "+net.pci:"PCI "+net.pci)));ink.add(DIM); }
+        for(int k=0;k<lines&&names!=null&&k<names.length;k++) {
+            RadioState.Point q=near(points,at,v,k);
+            if(q==null)continue;
+            boolean part=names[k].endsWith("(%)");
+            rows.add((part?names[k].substring(0,names[k].length()-3):names[k])+": "+shown(names[k],v.of(q,k))+(part?" %":""));ink.add(colors[k]);
+        }
+        if(rows.size()==1) { rows.add("нет данных");ink.add(DIM); }
+        float wide=0;for(String r:rows)wide=Math.max(wide,p.measure(r,11*d,false));
+        wide+=12*d;
+        float l=x+8*d+wide>a.right?x-8*d-wide:x+8*d,t=a.top+26*d;
+        l=Math.max(a.left,l);
+        p.rect(l-d,t-d,l+wide+d,t+(rows.size()*15+7)*d,5*d,DIM);p.rect(l,t,l+wide,t+(rows.size()*15+6)*d,4*d,0xff262626);
+        for(int i=0;i<rows.size();i++)p.text(rows.get(i),l+6*d,t+(15*i+14)*d,11*d,false,ink.get(i),GraphPainter.LEFT);
+    }
+    private static RadioState.Point near(java.util.List<RadioState.Point> points,long at,Sample v,int k) {
+        RadioState.Point best=null;
+        for(RadioState.Point q:points)if((v==null||!Double.isNaN(v.of(q,k)))&&Math.abs(q.ms-at)<=3000&&(best==null||Math.abs(q.ms-at)<Math.abs(best.ms-at)))best=q;
+        return best;
+    }
+    /** The power of 2G and 3G is drawn downwards, with the opposite sign: the figure is the true one. */
+    private static String shown(String name,double v) { return figure(name.equals("TxPower")?0-v:v); }
     private static String figure(double v) { return String.format(Locale.ROOT,v==Math.rint(v)||Math.abs(v)>=100?"%.0f":"%.1f",v); }
     /** {step of the grid, top of the scale} for a speed: the top is one of 0.4, 0.8, 2, 4, 8, 20 … and so changes seldom. */
     static double[] speedScale(double max) {
@@ -1442,7 +1494,7 @@ final class ExpertLte {
         return plot(p,snap,slot,w,d,screen,y,SPAN,names,colors,scales,digits,v);
     }
     static float plot(GraphPainter p,RadioState.Snap snap,int slot,float w,float d,float screen,float y,int seconds,String[] names,int[] colors,double[][] scales,double[] digits,Sample v) {
-        ExpertLte e=new ExpertLte(p,snap,null,slot,w,d);e.y=y;e.screen=screen;e.span=seconds;
+        ExpertLte e=new ExpertLte(p,snap,null,slot,w,d);e.y=y;e.screen=screen;if(seconds!=SPAN) { e.span=seconds;e.zoom=false; }
         e.plot(names,colors,scales,digits,v,300,null);
         return e.y;
     }

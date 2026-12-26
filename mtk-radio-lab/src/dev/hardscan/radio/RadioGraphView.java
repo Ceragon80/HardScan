@@ -17,7 +17,7 @@ final class RadioGraphView extends View implements GraphPainter {
     private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG), stroke = new Paint(Paint.ANTI_ALIAS_FLAG), text = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final RectF rect = new RectF();
     private final Path path = new Path();
-    private final float density;
+    private float density;
     private Canvas canvas;
     private RadioState.Snap snap;
     private String hint;
@@ -59,6 +59,7 @@ final class RadioGraphView extends View implements GraphPainter {
     private void explainPressed() {
         if(explain==null)return;
         Help.Entry e=Help.at(expert<0||set==GsmSwitch.LTE?"4G":set==GsmSwitch.GSM?"2G":set==GsmSwitch.NR||set==GsmSwitch.NSA?"5G":"3G",words,pressX,pressY,density);
+        held=true;
         if(e==null)return;
         pressed=null; // The release must not open the row as well.
         performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
@@ -69,19 +70,53 @@ final class RadioGraphView extends View implements GraphPainter {
 
     @Override public void touch(Object item,float top,float bottom) { if(canvas!=null)rows.add(new Row(item,top,bottom)); }
 
+    @Override public void chart(ChartHand.Area area) { if(canvas!=null)charts.add(area); }
+    private final java.util.ArrayList<ChartHand.Area> charts=new java.util.ArrayList<>();
+    /** The chart under the first finger; the line of the read-out in the hand; fingers on a chart: their distance and the span at the start. */
+    private ChartHand.Area chart;
+    private boolean led,moved,held;
+    private float apart;
+    private int spanFrom;
+    /** The finger is for the chart: neither the page turns nor the list scrolls. */
+    private void keep() { if(getParent()!=null)getParent().requestDisallowInterceptTouchEvent(true); }
+    private static float distance(android.view.MotionEvent e) { return (float)Math.max(1,Math.hypot(e.getX(0)-e.getX(1),e.getY(0)-e.getY(1))); }
+
     /** The item under the finger at the moment of the press: the list may have moved by the release. */
     @Override public boolean onTouchEvent(android.view.MotionEvent e) {
         int a=e.getActionMasked();
         if(a==android.view.MotionEvent.ACTION_DOWN) {
-            pressed=null;pressX=e.getX();pressY=e.getY();
+            pressed=null;pressX=e.getX();pressY=e.getY();chart=null;led=moved=held=false;apart=0;
             for(Row r:rows)if(pressY>=r.top&&pressY<r.bottom)pressed=r.item;
+            for(ChartHand.Area c:charts)if(c.has(pressX,pressY))chart=c;
+            if(chart!=null&&chart.zoom&&chart.shows(ChartHand.at)&&Math.abs(chart.x(ChartHand.at)-pressX)<=24*density) { led=true;keep(); }
             release();
-            postDelayed(hold,android.view.ViewConfiguration.getLongPressTimeout());
+            if(!led)postDelayed(hold,android.view.ViewConfiguration.getLongPressTimeout());
             return true;
         }
         int slop=android.view.ViewConfiguration.get(getContext()).getScaledTouchSlop();
-        if(a==android.view.MotionEvent.ACTION_CANCEL||Math.abs(e.getX()-pressX)>slop||Math.abs(e.getY()-pressY)>slop) { pressed=null;release(); }
-        else if(a==android.view.MotionEvent.ACTION_UP) { release();if(pressed!=null)performClick(); }
+        if(a==android.view.MotionEvent.ACTION_POINTER_DOWN&&e.getPointerCount()==2&&chart!=null&&chart.zoom) {
+            keep();release();pressed=null;led=false;moved=true;apart=distance(e);spanFrom=ChartHand.span;
+            return true;
+        }
+        if(apart>0) {
+            if(a==android.view.MotionEvent.ACTION_MOVE&&e.getPointerCount()>1) {
+                int to=ChartHand.spread(spanFrom,distance(e)/apart);
+                if(to!=ChartHand.span) { ChartHand.span=to;performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK);requestLayout();invalidate(); }
+            }
+            return true;
+        }
+        if(Math.abs(e.getX()-pressX)>slop||Math.abs(e.getY()-pressY)>slop)moved=true;
+        if(led) {
+            if(a==android.view.MotionEvent.ACTION_MOVE&&moved) { ChartHand.at=chart.time(e.getX());invalidate(); }
+            else if(a==android.view.MotionEvent.ACTION_UP&&!moved) { ChartHand.at=-1;invalidate(); }
+            return true;
+        }
+        if(a==android.view.MotionEvent.ACTION_CANCEL||moved) { pressed=null;release(); }
+        else if(a==android.view.MotionEvent.ACTION_UP) {
+            release();
+            if(pressed!=null)performClick();
+            else if(chart!=null&&chart.zoom&&!held) { ChartHand.tap(chart,pressX,24*density);invalidate(); }
+        }
         return true;
     }
 
@@ -146,6 +181,7 @@ final class RadioGraphView extends View implements GraphPainter {
 
     @Override protected void onMeasure(int w, int h) {
         int width = MeasureSpec.getSize(w);
+        density = getResources().getDisplayMetrics().density * (Look.large ? Look.LARGE : 1);
         canvas = null;
         // ScrollView measures a page shorter than itself again with its own height.
         int screen = MeasureSpec.getMode(h) == MeasureSpec.EXACTLY ? MeasureSpec.getSize(h) : 0;
@@ -167,8 +203,8 @@ final class RadioGraphView extends View implements GraphPainter {
         }
         try {
             canvas = c;
-            rows.clear();words.clear();
-            c.drawColor(expert>=0?ExpertLte.BG:RadioGraph.BG);
+            rows.clear();words.clear();charts.clear();
+            c.drawColor(Look.fill(expert>=0?ExpertLte.BG:RadioGraph.BG));
             render(getWidth(), getHeight());
             if(displayed!=null) writeScreen(audit);
         } finally {
@@ -207,7 +243,7 @@ final class RadioGraphView extends View implements GraphPainter {
 
     public void rect(float l, float t, float r, float b, float radius, int argb) {
         if (canvas == null) return;
-        fill.setColor(argb);
+        fill.setColor(Look.fill(argb));
         rect.set(l, t, r, b);
         if (radius > 0) canvas.drawRoundRect(rect, radius, radius, fill);
         else canvas.drawRect(rect, fill);
@@ -215,7 +251,7 @@ final class RadioGraphView extends View implements GraphPainter {
 
     public void line(float x1, float y1, float x2, float y2, float width, int argb) {
         if (canvas == null) return;
-        stroke.setColor(argb);
+        stroke.setColor(Look.ink(argb));
         stroke.setStrokeWidth(width);
         canvas.drawLine(x1, y1, x2, y2, stroke);
     }
@@ -225,7 +261,7 @@ final class RadioGraphView extends View implements GraphPainter {
         path.reset();
         path.moveTo(xy[0], xy[1]);
         for (int i = 1; i < n; i++) path.lineTo(xy[2 * i], xy[2 * i + 1]);
-        stroke.setColor(argb);
+        stroke.setColor(Look.ink(argb));
         stroke.setStrokeWidth(width);
         canvas.drawPath(path, stroke);
     }
@@ -236,7 +272,7 @@ final class RadioGraphView extends View implements GraphPainter {
         path.moveTo(xy[0], xy[1]);
         for (int i = 1; i < n; i++) path.lineTo(xy[2 * i], xy[2 * i + 1]);
         path.close();
-        fill.setColor(argb);
+        fill.setColor(Look.fill(argb));
         canvas.drawPath(path, fill);
     }
 
@@ -244,7 +280,7 @@ final class RadioGraphView extends View implements GraphPainter {
         setText(size, bold);
         float w = text.measureText(s);
         if (canvas != null) {
-            text.setColor(argb);
+            text.setColor(Look.ink(argb));
             float left = align == CENTER ? x - w / 2 : align == RIGHT ? x - w : x;
             canvas.drawText(s, left, y, text);
             words.add(new Help.Word(s, left, left + w, y - size, y + size * .3f));

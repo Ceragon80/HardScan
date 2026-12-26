@@ -77,12 +77,12 @@ final class PageDots extends View {
         float s=step(getWidth(),n,24*d),left=(getWidth()-s*n)/2,y=getHeight()*.68f;
         for(int i=0;i<n;i++) {
             float x=left+s*(i+.5f),r=(i==chosen?4.6f:3.2f)*d;
-            paint.setColor(i==chosen?0xff13c5dd:0xff5a5a5a);
+            paint.setColor(Look.ink(i==chosen?0xff13c5dd:0xff5a5a5a));
             if(i==n-1) { c.save();c.rotate(45,x,y);c.drawRect(x-r,y-r,x+r,y+r,paint);c.restore(); }
             else c.drawCircle(x,y,r,paint);
         }
         // The name of the dot under the finger, else of the page itself.
-        paint.setTextSize(11*d);paint.setColor(under>=0?0xfff0f0f0:RadioGraph.DIM);
+        paint.setTextSize(11*d);paint.setColor(Look.ink(under>=0?0xfff0f0f0:RadioGraph.DIM));
         String t=names[under>=0?under:chosen];
         float half=Math.min(getWidth()/2f,paint.measureText(t)/2),x=under>=0?left+s*(under+.5f):getWidth()/2f;
         c.drawText(t,Math.max(half,Math.min(getWidth()-half,x)),getHeight()*.38f,paint);

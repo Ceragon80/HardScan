@@ -69,6 +69,7 @@ final class ExpertNr {
         if(c.ss[2]!=NONE)bar(3*q+4*d,y+17*d,q-8*d,18*d,noise(c.ss[2]),noiseColor(c.ss[2]));
         String rsrp=metric(c.ss[0]," dBm"),sinr=metric(c.ss[2]," dB");
         grid(38,nsa?"SSB-ARFCN":"NR-ARFCN",number(arfcn),"PCI",number(pci),"SS-RSRP",rsrp,"SS-SINR",sinr);
+        ExpertLte.trends(p,snap==null?null:snap.nrHistory[slot],now,w,d,y-38*d,(z,k)->z.nr[k==0?0:2]);
         p.observation("ss_rsrp",rsrp,y-9*d);p.observation("ss_sinr",sinr,y-9*d);
         String network=c.networkCode!=null?c.networkCode.replace(" "," / "):s!=null&&s.mcc!=null&&s.mnc!=null?s.mcc+" / "+s.mnc:NA;
         String name=band==NONE?NA:"n"+band;
@@ -110,7 +111,7 @@ final class ExpertNr {
     private static final int CYAN=0xff53bfe3,ROSE=0xfff0857c,YELLOW=0xffe6cf3f,ORANGE=0xffef8f2e,RED=0xffe34d51,VIOLET=0xffab6cd0;
     private RadioState.Snap points() {
         RadioState.Snap own=new RadioState.Snap();
-        if(snap!=null) { own.nowMs=snap.nowMs;own.androidOnly=snap.androidOnly;own.history[slot]=snap.nrHistory[slot]; }
+        if(snap!=null) { own.nowMs=snap.nowMs;own.androidOnly=snap.androidOnly;own.history[slot]=snap.nrHistory[slot];own.line=snap.history[slot];own.expertEvents=snap.expertEvents; }
         return own;
     }
     private void chart() {
@@ -568,9 +569,8 @@ final class ExpertNr {
     private static String metric(int v,String unit) { return v==NONE?NA:v+unit; }
     private static String level(double v) { return Double.isNaN(v)?NA:RadioState.mhz(v); }
     private static float part(double v,double low,double high) { return (float)Math.max(0,Math.min(1,(v-low)/(high-low))); }
-    private static int color(double v,double a,double b,double c) { return v>=a?ExpertLte.GOOD:v>=b?ExpertLte.FAIR:v>=c?ExpertLte.WEAK:ExpertLte.BAD; }
     private static float power(int v) { return part(v,-140,-44); }
-    private static int powerColor(int v) { return color(v,-85,-95,-105); }
+    private static int powerColor(int v) { return Quality.color("5G",Quality.LEVEL,v); }
     private static float noise(int v) { return part(v,-20,40); }
-    private static int noiseColor(int v) { return color(v,20,10,0); }
+    private static int noiseColor(int v) { return Quality.color("5G",Quality.NOISE,v); }
 }

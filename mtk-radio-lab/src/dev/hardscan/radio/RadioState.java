@@ -199,6 +199,9 @@ final class RadioState {
     /** One second of the charts. */
     static final class Point {
         long ms;
+        /** Timeline: the network and 5G beside it, the serving cell. */
+        byte net;
+        int channel = NONE, pci = NONE;
         int rsrp = NONE, sinr = NONE, rxlev = NONE;
         double dl = -1, ul = -1;
         boolean lte;
@@ -322,6 +325,8 @@ final class RadioState {
         List<List<FaultLog.Fault>> faults = java.util.Arrays.asList(java.util.Collections.emptyList(), java.util.Collections.emptyList());
         @SuppressWarnings("unchecked")
         final List<Point>[] history = new List[]{new ArrayList<Point>(), new ArrayList<Point>()};
+        /** The networks under a chart of other points; null when they are in the points themselves. */
+        List<Point> line;
     }
 
     static volatile Snap latest;
@@ -448,6 +453,7 @@ final class RadioState {
         for (int slot = 0; slot < 2; slot++) {
             List<Point> h = hist[slot];
             Sim m = s.sims[slot];
+            Point fresh = null;
             if (second && !m.empty()) {
                 Point p = new Point();
                 p.ms = nowMs;
@@ -457,6 +463,7 @@ final class RadioState {
                 p.dl = m.dlMbps;
                 p.ul = m.ulMbps;
                 p.expert(m,s.expertEvents.rank(slot),nowMs);
+                fresh = p;
                 h.add(p);
                 while (h.size() > HISTORY) h.remove(0);
             }
@@ -469,6 +476,7 @@ final class RadioState {
             s.nrHistory[slot].addAll(five);
             if (second || lastCheck[slot] == null) lastCheck[slot] = cells.nrCheck.second(slot, m, s.nrNative[slot], s.nrModem[slot], nowMs);
             s.nrCheck[slot] = lastCheck[slot]; m.five = lastCheck[slot].code;
+            if (fresh != null) Timeline.stamp(fresh, m);
         }
         if (second) {
             lastPointMs = nowMs;
@@ -727,6 +735,7 @@ final class RadioState {
                 p.dl = m.dlMbps;
                 p.ul = m.ulMbps;
                 p.expert(m,nowMs);
+                Timeline.stamp(p, m);
                 h.add(p);
                 while (h.size() > HISTORY) h.remove(0);
             }

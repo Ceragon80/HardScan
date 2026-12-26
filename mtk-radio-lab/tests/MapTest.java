@@ -291,7 +291,7 @@ public final class MapTest {
     }
 
     private static void text() {
-        double[] v={-79,-80,-85,-95,-105,-111};int[] want={0,0,1,2,3,4};
+        double[] v={-84,-85,-95,-105,-115,-116};int[] want={0,0,1,2,3,4};
         for(int i=0;i<v.length;i++)check(DriveLog.step(v[i],DriveLog.LEVEL)==want[i],"colour "+v[i]);
         DriveLog.Palette p=new DriveLog.Palette(DriveLog.BAND);DriveLog.Point a=DriveLog.of(lte(),0,1,1,1),b=DriveLog.of(lte(),0,1,1,1);b.band="B7";
         check(p.color(a)!=p.color(b)&&p.color(a)==p.color(a)&&p.legend().size()==2,"names have colours");
