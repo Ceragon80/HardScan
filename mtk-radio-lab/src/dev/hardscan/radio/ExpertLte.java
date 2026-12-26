@@ -529,8 +529,8 @@ final class ExpertLte {
         grid(new String[]{"Rank 1 Usage","Rank 2 Usage","Rank 3 Usage","Rank 4 Usage"},use,null,41);
         for(int i=0;i<4;i++)p.observation("rank"+(i+1)+"_use",use[i],y-10*d);
         double[] scale={0,100};
-        plot(new String[]{"Rank1 Usage(%)","Rank2 Usage(%)","Rank3 Usage(%)","Rank4 Usage(%)"},new int[]{CYAN,RED,YELLOW,LEAF},
-            new double[][]{scale,scale,scale,scale},new double[]{80,60,40,20},(q,k)->q.rank[k],230,null);
+        plot(new String[]{"Rank1 Usage(%)","Rank2 Usage(%)","Rank3 Usage(%)","Rank4 Usage(%)"},new int[]{0xff4a86c5,0xff2fb5a0,0xfff0c04a,0xffd96ab0},
+            new double[][]{scale,scale,scale,scale},new double[]{80,60,40,20},(q,k)->q.rank[k],230,null,true);
     }
 
     /** Share of the RI reports of the last ten seconds on this cell. */
@@ -1346,7 +1346,7 @@ final class ExpertLte {
     }
     private static final int CYAN=0xff53bfe3,YELLOW=0xffe6cf3f,LEAF=0xff6fbf3a;
     /** Seconds a chart shows, and the time its speed scale is taken from. */
-    static final int SPAN=60,KEPT=300;
+    static final int SPAN=60,KEPT=900;
     private int span=ChartHand.span;
     private boolean zoom=true;
     /** Names of the lines for the read-out when the page draws its own legend. */
@@ -1362,7 +1362,7 @@ final class ExpertLte {
         for(int k=0;k<7;k++) {
             scale[k]=k<4?new double[]{-140,-40}:k<6?new double[]{-20,35}:new double[]{-30,26};
             boolean any=false;
-            if(snap!=null)for(RadioState.Point q:snap.history[slot])any|=q.ms<=now&&q.ms>=now-span*1000L&&q.rf[k]!=RadioState.NONE;
+            if(snap!=null)for(RadioState.Point q:snap.history[slot])any|=q.ms<=now&&q.rf[k]!=RadioState.NONE;
             if(bare&&!any)continue;
             float x=w/2*(shown%2)+12*d;
             p.rect(x,y+4*d,x+8*d,y+11*d,1*d,colors[k]);
@@ -1375,23 +1375,29 @@ final class ExpertLte {
     }
 
     /**
-     * Stepped lines of the last SPAN seconds. The present is always the right edge and a second always has the same width:
-     * the lines move, the scales do not. names: legend with the present values above, null when the page has its own;
-     * scales: {low, high} of each line, digits of the first one.
+     * The last seconds, or the stretch the finger has chosen; the history of up to 15 minutes in a narrow field on the left.
+     * A second always has the same width and the scales are steady. names: legend with the values at the right edge and, for shares,
+     * the means of the stretch; null when the page has its own; scales: {low, high} of each line, digits of the first one.
      */
-    private void plot(String[] names,int[] colors,double[][] scales,double[] digits,Sample v,float least,String note) {
-        java.util.ArrayList<RadioState.Point> points=new java.util.ArrayList<>();
-        long start=now-span*1000L,join=zoom?RadioState.JOIN_MS:20000;
-        if(snap!=null)for(RadioState.Point q:snap.history[slot])if(q.ms<=now&&q.ms>=start-join)points.add(q);
-        java.util.List<RadioState.Point> line=new java.util.ArrayList<>();
-        if(zoom&&snap!=null)for(RadioState.Point q:snap.line!=null?snap.line:snap.history[slot])if(q.ms<=now&&q.ms>=start-join)line.add(q);
-        boolean ribbon=Timeline.known(line);
+    private void plot(String[] names,int[] colors,double[][] scales,double[] digits,Sample v,float least,String note) { plot(names,colors,scales,digits,v,least,note,false); }
+    /** whole: the lines are parts of 100 % and lie one upon another. */
+    private void plot(String[] names,int[] colors,double[][] scales,double[] digits,Sample v,float least,String note,boolean whole) {
+        java.util.ArrayList<RadioState.Point> points=new java.util.ArrayList<>(),line=new java.util.ArrayList<>();
+        long join=zoom?RadioState.JOIN_MS:20000,first=-1;
+        if(snap!=null)for(RadioState.Point q:snap.history[slot])if(q.ms<=now) { points.add(q);if(first<0)first=q.ms; }
+        if(zoom&&snap!=null)for(RadioState.Point q:snap.line!=null?snap.line:snap.history[slot])if(q.ms<=now) { line.add(q);if(first<0||q.ms<first)first=q.ms; }
+        long end=zoom?ChartHand.edge(now,first,span):now,start=end-span*1000L;
+        boolean live=end==now,ribbon=Timeline.known(line);
         int lines=names==null?scales.length:Math.min(names.length,scales.length);
-        boolean any=false;
-        boolean[] seen=new boolean[lines];double[] last=new double[lines];
+        ChartPane time=new ChartPane(0,0,1,1,start,end,join);
+        boolean any=false,past=false;
+        boolean[] seen=new boolean[lines],kept=new boolean[lines];double[] last=new double[lines],mean=new double[lines];
+        int top1=-1;
         for(int k=0;k<lines;k++) {
             last[k]=Double.NaN;
-            for(RadioState.Point q:points) { double x=v.of(q,k);if(!Double.isNaN(x)) { any=seen[k]=true;last[k]=now-q.ms<=join?x:Double.NaN; } }
+            for(RadioState.Point q:points)if(q.ms<=end) { double x=v.of(q,k);if(!Double.isNaN(x)) { past=kept[k]=true;if(q.ms>=start-join) { any=seen[k]=true;last[k]=end-q.ms<=join?x:Double.NaN; } } }
+            mean[k]=time.average(points,v,k);
+            if(whole&&mean[k]>0&&(top1<0||mean[k]>mean[top1]))top1=k;
         }
         if(names!=null) {
             int shown=0;
@@ -1400,57 +1406,79 @@ final class ExpertLte {
                 float x=w/2*(shown%2)+12*d;
                 p.rect(x,y+5*d,x+9*d,y+12*d,1*d,colors[k]);
                 boolean part=names[k].endsWith("(%)");
-                text((part?names[k].substring(0,names[k].length()-3):names[k])+" · "+(Double.isNaN(last[k])?NA:shown(names[k],last[k])+(part?" %":"")),x+13*d,y+12*d,11,false,TEXT,GraphPainter.LEFT,w/2-29*d);
+                text((part?names[k].substring(0,names[k].length()-3):names[k])+" · "+(Double.isNaN(last[k])?NA:shown(names[k],last[k])+(part?" %":""))
+                    +(part&&!Double.isNaN(mean[k])?" · ср. "+Math.round(mean[k])+" %":""),x+13*d,y+12*d,11,k==top1,TEXT,GraphPainter.LEFT,w/2-27*d);
                 if(++shown%2==0)y+=16*d;
             }
             if(shown%2==1)y+=16*d;
         }
-        float left=8*d,right=w-8*d,top=y+8*d,tail=(note==null?20:38)*d,strip=ribbon?16*d:0,height=Math.max(least*d,screen-1-top-tail-strip-14*d);
+        float edge=8*d,right=w-8*d,top=y+8*d,tail=(note==null?20:38)*d,strip=ribbon?16*d:0,height=Math.max(least*d,screen-1-top-tail-strip-14*d),bottom=top+height;
+        float left=zoom?edge+.21f*(right-edge)+7*d:edge;
+        ChartPane main=new ChartPane(left,top,right,bottom,start,end,join);
         float scale=(right-left)/(span*1000f);
-        int parts=span>120?span/60:6;
+        int parts=span>120?span/60:6,each=!zoom?1:live?parts>5?2:1:parts>5?3:parts>3?2:1;
+        java.text.SimpleDateFormat clock=new java.text.SimpleDateFormat("HH:mm:ss",Locale.ROOT);
         for(int i=0;i<=parts;i++) {
             float x=left+(right-left)*i/parts;
-            p.line(x,top,x,top+height,.8f*d,GRID);
+            p.line(x,top,x,bottom,.8f*d,GRID);
             int back=span/parts*(parts-i);
-            if(i>0)text(back==0?"сейчас":span>SPAN&&back%60==0?"−"+back/60+" мин":"−"+back+" с",i==parts?right:x,top+height+12*d,10,false,DIM,i==parts?GraphPainter.RIGHT:GraphPainter.CENTER,46*d);
+            if(i==0||(parts-i)%each!=0)continue;
+            String s=!live?clock.format(new java.util.Date(System.currentTimeMillis()-(now-end)-back*1000L)):back==0?"сейчас":span>SPAN&&back%60==0?"−"+back/60+" мин":"−"+back+" с";
+            text(s,i==parts?right:x,bottom+12*d,10,false,DIM,i==parts?GraphPainter.RIGHT:GraphPainter.CENTER,(live?44:62)*d);
         }
-        p.line(left,top,right,top,.8f*d,GRID);p.line(left,top+height,right,top+height,.8f*d,GRID);
-        // The marks lie under the lines of the readings.
-        if(ribbon) {
-            Timeline.lines(p,Timeline.marks(line,snap.expertEvents==null?java.util.Collections.emptyList():snap.expertEvents.events(slot)),now,scale,left,right,top,top+height,d);
-            Timeline.ribbon(p,line,now,scale,left,right,top+height+17*d,d);
-        }
+        p.line(left,top,right,top,.8f*d,GRID);p.line(left,bottom,right,bottom,.8f*d,GRID);
+        java.util.List<Timeline.Mark> marks=ribbon?Timeline.marks(line,snap.expertEvents==null?java.util.Collections.emptyList():snap.expertEvents.events(slot)):java.util.Collections.emptyList();
+        // The marks lie under the lines of the readings, but over the filled parts.
+        if(ribbon&&!whole)Timeline.lines(p,marks,end,scale,left,right,top,bottom,d);
+        if(ribbon)Timeline.ribbon(p,line,end,scale,left,right,bottom+17*d,d);
+        if(whole)main.stack(p,main.samples(points,v,lines,span>120?3000:0),lines,scales[0][1],live?now:0,colors);
         double low=scales[0][0],high=scales[0][1];
         for(double digit:digits) {
             if(digit<=low||digit>=high)continue;
             float yy=(float)(top+height*(high-digit)/(high-low));
-            p.line(left,yy,right,yy,.8f*d,GRID);
-            text(RadioState.mhz(Math.round(digit*1000)/1000.),left+2*d,yy-2*d,10,false,DIM,GraphPainter.LEFT,44*d);
+            p.line(left,yy,right,yy,.8f*d,whole?0x30000000:GRID);
+            String s=RadioState.mhz(Math.round(digit*1000)/1000.);
+            if(whole)p.rect(left,yy-11*d,left+p.measure(s,10*d,false)+4*d,yy,2*d,0xb0141414);
+            text(s,left+2*d,yy-2*d,10,false,DIM,GraphPainter.LEFT,44*d);
         }
-        for(int k=0;k<lines;k++) {
-            if(!seen[k])continue;
-            float[] xy=new float[4*points.size()+8];int n=0;long at=-1;
-            for(RadioState.Point q:points) {
-                double value=v.of(q,k);
-                if(Double.isNaN(value))continue;
-                double lo=scales[k][0],hi=scales[k][1];
-                float x=Math.max(left,right-(now-q.ms)*scale),yy=(float)(top+height*(hi-Math.max(lo,Math.min(hi,value)))/(hi-lo));
-                if(at>=0&&q.ms-at>join) { p.polyline(xy,n,1.8f*d,colors[k]);n=0; }
-                if(n==0)p.rect(x-d,yy-d,x+d,yy+d,d,colors[k]); // A reading alone is a dot.
-                else { xy[2*n]=x;xy[2*n+1]=xy[2*n-1];n++; }
-                xy[2*n]=x;xy[2*n+1]=yy;n++;
-                at=q.ms;
+        if(whole) { if(ribbon)Timeline.lines(p,marks,end,scale,left,right,top,bottom,d); }
+        else {
+            java.util.List<double[]> samples=main.samples(points,v,lines,span>120?2000:0);
+            for(int k=0;k<lines;k++)if(seen[k])main.curve(p,samples,k,scales[k][0],scales[k][1],live?now:0,1.8f*d,colors[k]);
+        }
+        if(!any)text(NA,(left+right)/2,top+height/2,17,false,DIM,GraphPainter.CENTER,w/2);
+        if(note!=null)legendAt(note,bottom+strip+29*d);
+        ChartHand.Area area=new ChartHand.Area(left,top,right,bottom,end,span,zoom);
+        if(zoom) {
+            int all=ChartHand.whole(first<0?0:now-first,span);
+            float to=left-7*d;
+            ChartHand.Area was=area.past=new ChartHand.Area(edge,top,to,bottom,now,all,true);
+            area.clock=now;area.first=first<0?now:first;
+            ChartPane small=new ChartPane(edge,top,to,bottom,now-all*1000L,now,Math.max(join,all*25L));
+            p.rect(edge,top,to,bottom,2*d,0xff1a1a1a);
+            if(past) {
+                java.util.List<double[]> samples=small.samples(points,v,lines,all*1000L/50);
+                if(whole)small.stack(p,samples,lines,scales[0][1],0,colors);
+                else for(int k=0;k<lines;k++)small.curve(p,samples,k,scales[k][0],scales[k][1],0,1.1f*d,colors[k]);
             }
-            // The last reading holds up to the present, or as long as two readings would be joined.
-            if(n>0) { xy[2*n]=right-Math.max(0,now-at-join)*scale;xy[2*n+1]=xy[2*n-1];if(xy[2*n]>=xy[2*n-2])n++; }
-            if(n>1)p.polyline(xy,n,1.8f*d,colors[k]);
+            for(Timeline.Mark m:marks)if(m.kind==Timeline.DROP&&was.shows(m.at))p.line(was.x(m.at),top,was.x(m.at),bottom,1*d,0xffff3d3d);
+            if(ribbon)Timeline.ribbon(p,line,now,(to-edge)/(all*1000f),edge,to,bottom+17*d,d);
+            // The frame of what the chart shows; the rest is dimmed.
+            float a=Math.max(edge,was.x(start)),b=Math.max(a+3*d,was.x(end));
+            if(a>edge)p.rect(edge,top,a,bottom,0,0x48101010);
+            if(b<to)p.rect(b,top,to,bottom,0,0x48101010);
+            int ink=live?DIM:AMBER;
+            p.line(a,top,b,top,1.6f*d,ink);p.line(a,bottom,b,bottom,1.6f*d,ink);p.line(a,top,a,bottom,1.6f*d,ink);p.line(b,top,b,bottom,1.6f*d,ink);
+            p.rect((a+b)/2-5*d,top+height/2-9*d,(a+b)/2+5*d,top+height/2+9*d,4*d,ink);
+            text("−"+all/60+" мин",edge,bottom+12*d,10,false,DIM,GraphPainter.LEFT,to-edge);
         }
-        if(!any)text(NA,w/2,top+height/2,17,false,DIM,GraphPainter.CENTER,w-10*d);
-        if(note!=null)legendAt(note,top+height+strip+29*d);
-        ChartHand.Area area=new ChartHand.Area(left,top,right,top+height,now,span,zoom);
         p.chart(area);
         if(any&&zoom&&area.shows(ChartHand.at))readOut(area,points,line,names==null?read:names,lines,colors,v);
-        y=top+height+strip+tail;
+        if(!live) {
+            p.rect(right-ChartHand.BACK*d-1.5f*d,top+2.5f*d,right-2.5f*d,top+29.5f*d,13*d,AMBER);p.rect(right-ChartHand.BACK*d,top+4*d,right-4*d,top+28*d,12*d,CARD);
+            p.text("сейчас ▸",right-(ChartHand.BACK+4)/2*d,top+20*d,12*d,true,AMBER,GraphPainter.CENTER);
+        }
+        y=bottom+strip+tail;
     }
     /** The moment under the finger: its time, the network and the readings nearest to it. */
     private void readOut(ChartHand.Area a,java.util.List<RadioState.Point> points,java.util.List<RadioState.Point> line,String[] names,int lines,int[] colors,Sample v) {

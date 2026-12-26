@@ -5,6 +5,11 @@
 Версия 1.99: [источники и поля LTE RACH](docs/lte-199-rach.md).
 Версия 1.98: [RB, PMI0 и раздельный RSRQ](docs/lte-198.md).
 
+## 3.19 · Графики: доли слоями, история слева
+
+- `ChartPane` — поле графика со своим отрезком времени (`curve`, `stack`, `samples`); `ExpertLte.plot(…, whole)` рисует два поля: историю и отрезок. `ChartHand.end` — правый край (−1 = сейчас), общий для всех страниц. Жесты — `RadioGraphView.onTouchEvent`.
+- `RadioState.HISTORY` = 900 точек. Подробно: [docs/charts-319.md](docs/charts-319.md).
+
 ## 3.18 · Таймеры доступа, состояние EMM
 
 - `IcdNative`: 0x7587 (`macTimer`), 0x7685 (`registration`, `emm()`), 0x2203; `NrNative.timer` — 0x9583.

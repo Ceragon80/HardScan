@@ -97,6 +97,7 @@ final class Timeline {
             else for(float y=top;y<bottom;y+=7*d)p.line(x,y,x,Math.min(bottom,y+3.5f*d),1.1f*d,c);
             float n=p.measure(m.text,9*d,m.kind==DROP),at=x+n+3*d>right?x-n-3*d:x+2*d;
             for(int row=0;row<2;row++)if(at>=free[row]) {
+                p.rect(at-d,top+(1+11*row)*d,at+n+d,top+(12+11*row)*d,2*d,0xb0141414);
                 p.text(m.text,at,top+(10+11*row)*d,9*d,m.kind==DROP,c,GraphPainter.LEFT);free[row]=at+n+3*d;break;
             }
         }

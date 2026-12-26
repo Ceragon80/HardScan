@@ -12,7 +12,7 @@ public final class DesignTest {
     private static String text(List<Timeline.Mark> l) { StringBuilder b=new StringBuilder();for(Timeline.Mark m:l)b.append(m.at/1000).append(m.text).append(' ');return b.toString().trim(); }
 
     public static void main(String[] a) {
-        marks();hand();look();quality();alerts();screens();
+        marks();hand();past();pane();look();quality();alerts();screens();
         System.out.println("DesignTest OK");
     }
 
@@ -39,6 +39,42 @@ public final class DesignTest {
         ChartHand.at=-1;ChartHand.tap(c,310,20);check(ChartHand.at==70000,"read");
         ChartHand.tap(c,400,20);check(ChartHand.at==79000,"moved");ChartHand.tap(c,410,20);check(ChartHand.at==-1,"away");
         check(ChartHand.spread(60,1)==60&&ChartHand.spread(60,2)==30&&ChartHand.spread(60,.5f)==120&&ChartHand.spread(60,.01f)==300&&ChartHand.spread(300,20)==30,"spread");
+    }
+
+    /** The history beside the chart: the frame under the finger, the ends of the readings, the way back to the present. */
+    private static void past() {
+        ChartHand.end=-1;
+        check(ChartHand.whole(10000,60)==120&&ChartHand.whole(200000,60)==300&&ChartHand.whole(10000,300)==600&&ChartHand.whole(9000000,60)==900,"length of the history");
+        check(ChartHand.edge(500000,0,60)==500000,"live");
+        ChartHand.Area c=new ChartHand.Area(200,0,800,100,500000,60,true);
+        c.clock=500000;c.first=100000;c.past=new ChartHand.Area(0,0,120,100,500000,600,true);
+        // 5 s for a pixel of the history: the frame is 440…500 s, 108…120 px.
+        check(ChartHand.take(c,114)==30000&&ChartHand.take(c,50)==30000&&ChartHand.take(c,118)==10000,"taken where the finger is");
+        ChartHand.show(c,300000);check(ChartHand.end==300000&&ChartHand.edge(510000,100000,60)==300000,"stands still while the time goes on");
+        ChartHand.show(c,20000);check(ChartHand.end==160000,"not before the first reading");
+        check(ChartHand.edge(900000,200000,60)==260000,"what is no longer kept is not shown");
+        ChartHand.show(c,499000);check(ChartHand.end==-1,"back to the present");
+        ChartHand.end=300000;check(ChartHand.edge(5000,0,60)==5000&&ChartHand.end==-1,"a new record starts live");
+        ChartHand.end=70000;check(ChartHand.edge(50000,0,60)==50000,"less than a chart");ChartHand.end=-1;
+    }
+    private static void pane() {
+        List<RadioState.Point> l=new ArrayList<>();
+        for(int i=0;i<20;i++) { RadioState.Point q=at(i*1000,Timeline.G4,1,1,-90);q.rank[0]=i%2==0?100:0;q.rank[1]=100-q.rank[0];l.add(q); }
+        ExpertLte.Sample v=(q,k)->q.rank[k];
+        ChartPane c=new ChartPane(0,0,100,100,5000,15000,5000);
+        check(c.average(l,v,0)>=45&&c.average(l,v,0)<=55&&Double.isNaN(c.average(new ArrayList<>(),v,0)),"mean");
+        check(c.samples(l,v,2,0).size()==20&&Math.abs(c.samples(l,v,2,2000).get(3)[1]-50)<.01,"steps");
+        float[] box={1e9f,-1e9f,1e9f,-1e9f,0};
+        GraphPainter p=new Ink() {
+            private void in(float[] a,int n) { box[4]++;for(int i=0;i<n;i++) { box[0]=Math.min(box[0],a[2*i]);box[1]=Math.max(box[1],a[2*i]);box[2]=Math.min(box[2],a[2*i+1]);box[3]=Math.max(box[3],a[2*i+1]); } }
+            public void polyline(float[] a,int n,float w,int k) { in(a,n); }
+            public void polygon(float[] a,int n,int k) { in(a,n); }
+        };
+        c.curve(p,c.samples(l,v,2,0),0,0,100,0,1,1);
+        check(box[4]==1&&box[0]==0&&box[1]==100&&box[2]>=-.01&&box[3]<=100.01,"the curve stays within its readings "+Arrays.toString(box));
+        box[4]=0;c.stack(p,c.samples(l,v,2,0),2,100,0,new int[]{1,2});
+        check(box[4]==2&&box[0]==0&&box[1]==100&&box[2]>=-.01&&box[3]<=100.01,"parts "+Arrays.toString(box));
+        l.subList(6,14).clear();box[4]=0;c.curve(p,c.samples(l,v,2,0),0,0,100,0,1,1);check(box[4]>=1&&box[1]<=100&&box[0]>=0,"a gap is not joined "+Arrays.toString(box));
     }
 
     private static double shine(int c) { return .299*(c>>16&255)+.587*(c>>8&255)+.114*(c&255); }
@@ -102,7 +138,7 @@ public final class DesignTest {
         x=new Alerts();for(int t=1;t<9;t++)check(x.update(low(t*1000))==Alerts.NONE,"started in 2G");
     }
 
-    private static final class Ink implements GraphPainter {
+    private static class Ink implements GraphPainter {
         final StringBuilder all=new StringBuilder();float w,h,most;
         public void rect(float l,float t,float r,float b,float q,int c) {}
         public void line(float a,float b,float c,float d,float w,int k) {}

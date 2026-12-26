@@ -10,7 +10,7 @@ import java.util.List;
  */
 final class RadioState {
     static final int NONE = Integer.MIN_VALUE;
-    static final int HISTORY = 300;
+    static final int HISTORY = 900;
     /** Two measurements of a chart are joined when no longer apart: the modem skips some around a cell change. */
     static final long JOIN_MS = 5000;
 

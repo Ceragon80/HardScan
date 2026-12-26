@@ -150,11 +150,12 @@ public final class VolteEventsTest {
     private static final class Lines extends Base { }
     private static class Base implements GraphPainter {
         final java.util.Set<String> labels=new java.util.LinkedHashSet<>();
+        final java.util.List<float[]> fills=new java.util.ArrayList<>();
         final java.util.List<float[]> steps=new java.util.ArrayList<>();
         public void rect(float l,float t,float r,float b,float radius,int color) {}
         public void line(float x,float y,float x1,float y1,float width,int color) {}
         public void polyline(float[] xy,int n,float w,int c) { steps.add(java.util.Arrays.copyOf(xy,2*n)); }
-        public void polygon(float[] xy,int n,int c) {}
+        public void polygon(float[] xy,int n,int c) { fills.add(java.util.Arrays.copyOf(xy,2*n)); }
         public float measure(String s,float size,boolean bold) { return s.length()*size*.53f; }
         public float text(String s,float x,float y,float size,boolean bold,int color,int align) {
             float width=measure(s,size,bold),left=align==CENTER?x-width/2:align==RIGHT?x-width:x;
@@ -163,6 +164,7 @@ public final class VolteEventsTest {
     }
     private static Base paint(RadioState.Snap s,int page) { Base p=new Lines();ExpertLte.draw(p,s,null,0,page,320,1,900);return p; }
 
+    private static float most(float[] xy) { float m=0;for(int i=0;i<xy.length;i+=2)m=Math.max(m,xy[i]);return m; }
     private static void pages() {
         check(ExpertLte.speedScale(0)[1]>.1&&ExpertLte.speedScale(81)[1]==ExpertLte.speedScale(199)[1]&&ExpertLte.speedScale(201)[1]>=201,"the speed scale changes seldom");
         RadioState.Snap s=new RadioState.Snap();s.nowMs=100000;s.fromModem=true;
@@ -170,15 +172,16 @@ public final class VolteEventsTest {
         a.levels=new java.util.HashMap<>();a.levels.put(3250101L,new double[]{-97.25,-10.5});
         for(int i=0;i<30;i++) { RadioState.Point q=new RadioState.Point();q.ms=71000+1000*i;q.lte=true;q.rank[1]=i%2==0?100:50;q.load[0]=i;s.history[0].add(q); }
         Base p=paint(s,5);
-        check(p.labels.contains("−10 с")&&p.labels.contains("сейчас")&&p.labels.contains("Rank2 Usage · 50 %"),"seconds and legend "+p.labels);
-        check(p.steps.size()==1,"only the measured line is drawn");
-        float[] xy=p.steps.get(0);
-        for(int i=2;i<xy.length;i+=2)check(xy[i]>=xy[i-2]&&(xy[i]==xy[i-2]||xy[i+1]==xy[i-1]),"steps go only right or straight up and down");
-        check(Math.abs(xy[0]-165)<2&&xy[xy.length-2]==312,"the present is on the right "+xy[0]+" "+xy[xy.length-2]);
-        s.nowMs=110000;p=paint(s,5);float[] later=p.steps.get(p.steps.size()-1);
-        check(Math.abs(xy[0]-later[0]-10*304/60f)<.1,"ten seconds are always as wide");
-        check(later[later.length-2]<312,"no reading, no line up to the present");
-        s.nowMs=200000;check(paint(s,5).steps.isEmpty(),"older than the window");
+        check(p.labels.contains("−20 с")&&p.labels.contains("сейчас")&&p.labels.contains("Rank2 Usage · 50 % · ср. 75 %"),"seconds and legend "+p.labels);
+        // The chart and the history beside it, each with the one measured part.
+        check(p.fills.size()==2&&p.steps.isEmpty(),"only the measured part is drawn "+p.fills.size());
+        float wide=304-.21f*304-7;
+        float[] xy=p.fills.get(0);
+        check(Math.abs(xy[0]-(312-29*wide/60))<1&&most(xy)==312&&most(p.fills.get(1))<312-wide,"the present is on the right "+xy[0]+" "+most(xy));
+        s.nowMs=110000;p=paint(s,5);float[] later=p.fills.get(0);
+        check(Math.abs(xy[0]-later[0]-10*wide/60)<.1,"ten seconds are always as wide");
+        check(most(later)<312,"no reading, nothing up to the present");
+        s.nowMs=200000;p=paint(s,5);check(p.fills.size()==1&&most(p.fills.get(0))<312-wide,"older than the chart: in the history only");
         s.nowMs=100000;
         check(paint(s,7).labels.contains("-97.3")||paint(s,7).labels.contains("-97.2"),"tenths in the cell table");
         check(paint(s,5).labels.contains("B07 | 2600"),"band name");
