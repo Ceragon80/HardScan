@@ -122,6 +122,8 @@ final class RadioState {
         int noFive = NrCheck.UNKNOWN;
         /** Blocks of the last second that needed more power than allowed, %, and what they lacked, dB; see PowerNeed. Set with link. */
         int cut = NONE, lack = NONE;
+        /** What the commands of the base station added to the power of the phone, dB. */
+        int loop = NONE;
         /** Answer of LinkCheck. */
         int link = LinkCheck.UNKNOWN;
         int slot;

@@ -67,7 +67,10 @@ final class LteSignal {
             if(detail!=null&&!detail.isEmpty())t.append(detail).append('\n');
             if(data.length>0)t.append("length: ").append(length).append("\n\n");
             String fields=NasTree.shared==null||type<0x191||type>0x1a2?null:NasTree.shared.text(uplink,data);
-            if(fields!=null)return t.append(fields).toString();
+            if(fields!=null)return t.append(fields.isEmpty()?"В этом сообщении полей нет\n":fields).toString();
+            fields=GsmTree.text(type,data);
+            if(fields!=null)t.append(fields).append('\n');
+            if(name.equals("Ciphering Mode Complete"))return t.toString(); // its bytes hold the IMEISV
             for(int i=0;i<data.length;i++)t.append(String.format("%02X",data[i]&255)).append(i%8==7?'\n':' ');
             return t.toString();
         }
@@ -83,7 +86,7 @@ final class LteSignal {
         t.append(String.format(Locale.ROOT,"Message Identifier: OTA_LTE_%s\nlength: %d\n\n",type==NAS?"NAS":channel.isEmpty()?"RRC":"RRC_"+channel,length));
         if(type==NAS) {
             String fields=NasTree.shared==null?null:NasTree.shared.text(uplink,data);
-            if(fields!=null&&!fields.isEmpty())return t.append(fields).toString();
+            if(fields!=null)return t.append(fields.isEmpty()?"В этом сообщении полей нет\n":fields).toString();
             boolean none=detail==null||detail.isEmpty();
             if(own!=null)t.append(own);
             return t.append(none?own==null?"Поля этого сообщения NAS не разбираются\n":"":detail+"\n").toString();

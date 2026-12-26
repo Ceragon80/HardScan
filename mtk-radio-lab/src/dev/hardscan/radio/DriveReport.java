@@ -170,6 +170,7 @@ final class DriveReport {
         if(p.five>=0) { c.fiveTime+=t;if(p.five>=NrCheck.IDLE)c.fiveLeg+=t;if(p.five>=NrCheck.PART)c.fiveWorks+=t;if(p.five==NrCheck.ICON)c.fiveIcon+=t; }
         speaks[p.slot]|=DriveLog.speaks(p);
         if(p.cut>=0)c.power.computeIfAbsent(Collections.emptyList(),k->new DriveStats.Power(p.tech)).add(p.cut,p.lack,l,t);
+        if(p.cut>=0&&p.loop!=NONE)c.power.get(Collections.emptyList()).loop.add(p.loop,t);
         DriveLog.Leg up=DriveLog.five(p);
         if(up!=null&&up.cut>=0)c.power.computeIfAbsent(Arrays.asList(up.band,up.channel==NONE?"":""+up.channel,up.pci==NONE?"":""+up.pci),k->new DriveStats.Power("NR")).add(up.cut,up.lack,up.level,t);
         if(p.why>=0&&p.why<NrCheck.CAUSES&&DriveLog.nsa(p)<DriveLog.JOINED)c.why[p.why]+=t;
@@ -307,10 +308,10 @@ final class DriveReport {
             DriveStats.Power w=e.getValue();List<String> k=e.getKey();boolean own=k.isEmpty();
             if(w.time<5)continue;
             l.add(new Object[]{c.slot+1,DriveStats.net(w.tech)+(own?"":" NSA"),c.name(),c.site,own?c.band:k.get(0),value(own?c.channel:k.get(1)),value(own?c.pci:k.get(2)),Math.round(w.time),round(w.part(),1),round(w.blocks/w.time,1),
-                w.lack.empty()?"":(Object)Math.round(w.lack.part(.5)),w.level.empty()?"":(Object)Math.round(w.level.mean())});
+                w.lack.empty()?"":(Object)Math.round(w.lack.part(.5)),w.level.empty()?"":(Object)Math.round(w.level.mean()),w.loop.empty()?"":(Object)Math.round(w.loop.part(.5))});
         }
         l.sort((a,b)->!a[0].equals(b[0])?(Integer)a[0]-(Integer)b[0]:Double.compare((Double)b[8]*(Long)b[7],(Double)a[8]*(Long)a[7]));
-        l.add(0,new Object[]{"SIM","Стандарт","Сота","Площадка","Диапазон","Канал","PCI","Время с передачей, с","На пределе мощности, % времени","Блоков без нужной мощности, %","Обычно не хватало, дБ","Уровень приёма при нехватке, дБм"});
+        l.add(0,new Object[]{"SIM","Стандарт","Сота","Площадка","Диапазон","Канал","PCI","Время с передачей, с","На пределе мощности, % времени","Блоков без нужной мощности, %","Обычно не хватало, дБ","Уровень приёма при нехватке, дБм","Поправка мощности от базовой, дБ"});
         return l;
     }
     /** Without the cells where the phone was never at the limit. */

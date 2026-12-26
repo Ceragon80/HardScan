@@ -120,6 +120,7 @@ final class LinkCheck {
         if(spare!=NONE)l.judge(POWER,"Запас мощности",spare+" дБ",spare,6,1);
         if(c!=null&&c.pusch!=NONE&&fresh(c.ulAt,now))l.info("Мощность PUSCH",c.pusch+" дБм"+(c.pcmax==NONE?"":" из "+c.pcmax));
         if(c!=null&&c.need.fresh(now))l.info("Не хватает мощности",c.need.words());
+        if(c!=null&&c.need.fresh(now)&&c.need.loop!=NONE)l.info("Поправка базовой",PowerNeed.loopText(c.need.loop));
         if(m.pathLoss!=NONE)l.info("Потери на трассе",m.pathLoss+" дБ");
         if(db(m.blerUl)&&m.blerUl>=0&&(c==null||c.ulBlocks>=20))l.judge(ERRORS,"Повторы UL",m.blerUl+" %",m.blerUl,15,30);
 
@@ -287,7 +288,7 @@ final class LinkCheck {
             View v=s.link[slot]=of(s,slot),five=s.linkFive[slot]=five(s,slot);
             if(m==null)continue;
             m.link=m.nr()?five.code:v.code;
-            PowerNeed w=power(s,slot,m.nr());m.cut=w==null?NONE:w.limited;m.lack=w==null?NONE:w.lack;
+            PowerNeed w=power(s,slot,m.nr());m.cut=w==null?NONE:w.limited;m.lack=w==null?NONE:w.lack;m.loop=w==null||m.nr()?NONE:w.loop;
             if(second&&!m.empty())count(s,slot,m,v,five);
             List<Band> l=new ArrayList<>();for(Band b:bands[slot].values())l.add(b.copy());
             l.sort((a,b)->Long.compare(b.seconds+b.added,a.seconds+a.added));

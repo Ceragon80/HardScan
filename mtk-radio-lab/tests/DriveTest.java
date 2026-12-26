@@ -184,7 +184,7 @@ public final class DriveTest {
         List<DriveLog.Point> l=way(0,0,flat(100,-80));
         for(int i=0;i<100;i++) { DriveLog.Point p=l.get(i);p.five=i<90?NrCheck.ICON:NrCheck.MOST;p.why=i<60?NrCheck.NOT_ASKED:i<80?NrCheck.NOT_GIVEN:i<90?NrCheck.REST:-1;if(i>=50)p.cell=25602; }
         DriveLog.Point a=l.get(0),b=DriveLog.parse(DriveLog.line(a));check(b.why==NrCheck.NOT_ASKED&&!b.icon&&DriveLog.line(b).equals(DriveLog.line(a)),"in the file");
-        String s=DriveLog.line(a),was=s;for(int i=0;i<3;i++)was=was.substring(0,was.lastIndexOf(','));check(DriveLog.parse(was).why==-1,"files before 3.24");
+        String s=DriveLog.line(a),was=s;for(int i=0;i<4;i++)was=was.substring(0,was.lastIndexOf(','));check(DriveLog.parse(was).why==-1,"files before 3.24");
         check(DriveLog.describe(a).contains("Почему нет 5G: сеть не просит искать 5G")&&DriveLog.whyText(l.get(95))==null,"by a tap");
         check(DriveLog.text(a,DriveLog.WHY).equals("Сеть не просит")&&DriveLog.text(l.get(95),DriveLog.WHY).equals("5G есть")&&DriveLog.named(DriveLog.WHY),"colours of the map");
         DriveLog.Palette c=new DriveLog.Palette(DriveLog.WHY);for(DriveLog.Point p:l)c.color(p);check(c.legend().size()==4,"legend "+c.legend());
@@ -205,32 +205,33 @@ public final class DriveTest {
     private static void power() throws Exception {
         List<DriveLog.Point> l=way(0,0,flat(100,-80));
         for(int i=0;i<100;i++) {
-            DriveLog.Point p=l.get(i);p.cell=i<50?25601:25602;if(i<80) { p.cut=i<40?0:60;p.lack=i<40?0:5; }
+            DriveLog.Point p=l.get(i);p.cell=i<50?25601:25602;if(i<80) { p.cut=i<40?0:60;p.lack=i<40?0:5;p.loop=i<50?-3:7; }
             if(i<20) { DriveLog.Leg q=new DriveLog.Leg();q.tech="NR";q.band="n1";q.channel=429000;q.pci=77;q.level=-90;q.cut=i<10?90:3;q.lack=7;p.legs=new ArrayList<>(Arrays.asList(q)); }
         }
         DriveLog.Point a=l.get(0),b=l.get(60);
-        for(DriveLog.Point p:l) { DriveLog.Point q=DriveLog.parse(DriveLog.line(p));check(q.cut==p.cut&&q.lack==p.lack&&DriveLog.line(q).equals(DriveLog.line(p)),"in the file "+DriveLog.line(p)); }
+        for(DriveLog.Point p:l) { DriveLog.Point q=DriveLog.parse(DriveLog.line(p));check(q.cut==p.cut&&q.lack==p.lack&&q.loop==p.loop&&DriveLog.line(q).equals(DriveLog.line(p)),"in the file "+DriveLog.line(p)); }
         check(DriveLog.parse(DriveLog.line(a)).legs.get(0).cut==90,"5G in the file");
-        String s=DriveLog.line(b);for(int i=0;i<2;i++)s=s.substring(0,s.lastIndexOf(','));check(DriveLog.parse(s).cut==DriveLog.NONE,"files before 3.26");
+        String s=DriveLog.line(b);s=s.substring(0,s.lastIndexOf(','));check(DriveLog.parse(s).cut==60&&DriveLog.parse(s).loop==DriveLog.NONE,"files before 3.33");for(int i=0;i<2;i++)s=s.substring(0,s.lastIndexOf(','));check(DriveLog.parse(s).cut==DriveLog.NONE,"files before 3.26");
+        check(DriveLog.describe(b).contains("Поправка мощности от базовой: +7 дБ")&&DriveLog.describe(a).contains("от базовой: −3 дБ"),"f(i) "+DriveLog.describe(b));
         check(DriveLog.describe(b).contains("Не хватает мощности: 60 % блоков, обычно 5 дБ")&&DriveLog.powerText(a).equals("Не хватает мощности: 5G 90 % блоков, обычно 7 дБ")&&DriveLog.powerText(l.get(30))==null&&DriveLog.powerText(l.get(90))==null,"by a tap "+DriveLog.powerText(a));
         check(DriveLog.text(a,DriveLog.POWER).equals("90 %")&&DriveLog.text(l.get(90),DriveLog.POWER).equals("—"),"the worse of two");
         DriveLog.Palette c=new DriveLog.Palette(DriveLog.POWER);check(c.color(l.get(30))==DriveLog.COLORS[0]&&c.color(b)==DriveLog.COLORS[3]&&c.color(a)==DriveLog.COLORS[4]&&c.color(l.get(90))==DriveLog.EMPTY&&c.legend().size()==5,"colours");
         MapDraw m=view(0,DriveLog.LEVEL);m.now[0].point=b;Ink k=new Ink();k.inside=true;m.draw(k);check(k.said.toString().contains("Не хватает мощности: 60 %"),"the plate");
         DriveStats t=stats(l);check(notes(t).contains("4G, телефон на пределе мощности 50 % времени передачи, обычно не хватало 5 дБ. Приём при этом хороший (-80 дБм)"),notes(t));
         DriveReport r=new DriveReport(l,new ArrayList<>(),new ArrayList<>(),null);List<Object[]> q=r.powerRows();
-        check(q.size()==4&&q.get(1)[2].equals("100-2")&&(Double)q.get(1)[8]==100&&(Double)q.get(1)[9]==60&&(Long)q.get(1)[10]==5&&q.get(2)[1].equals("4G")&&(Double)q.get(2)[8]==20&&q.get(3)[1].equals("5G NSA")&&q.get(3)[6].equals(77)&&(Double)q.get(3)[8]==50&&(Long)q.get(3)[10]==7,"cells "+Arrays.deepToString(q.toArray()));
+        check(q.size()==4&&q.get(1)[2].equals("100-2")&&(Double)q.get(1)[8]==100&&(Double)q.get(1)[9]==60&&(Long)q.get(1)[10]==5&&q.get(2)[1].equals("4G")&&(Double)q.get(2)[8]==20&&q.get(3)[1].equals("5G NSA")&&q.get(3)[6].equals(77)&&(Double)q.get(3)[8]==50&&(Long)q.get(3)[10]==7&&(Long)q.get(1)[12]==7&&(Long)q.get(2)[12]==-3&&q.get(3)[12].equals(""),"cells "+Arrays.deepToString(q.toArray()));
         check(r.text().contains("Нехватка мощности телефона · соты"),r.text());
         java.io.ByteArrayOutputStream o=new java.io.ByteArrayOutputStream();r.xlsx(o);String kinds="";
         try(java.util.zip.ZipInputStream z=new java.util.zip.ZipInputStream(new java.io.ByteArrayInputStream(o.toByteArray()))) { for(java.util.zip.ZipEntry e;(e=z.getNextEntry())!=null;)if(e.getName().equals("xl/workbook.xml"))kinds=new String(z.readAllBytes(),"UTF-8"); }
         check(kinds.contains("Мощность телефона"),"a sheet "+kinds);
         k=new Ink();DriveBook d=new DriveBook(t,r,l,new SiteBase(),k,"т");for(int i=0;i<d.size();i++)d.draw(i,k);
         check(k.said.toString().contains("Хватало ли телефону мощности")&&k.said.toString().contains("Нехватка мощности телефона · SIM 1"),"pages");
-        for(DriveLog.Point p:l) { p.cut=p.lack=DriveLog.NONE;p.legs=Collections.emptyList(); }
+        for(DriveLog.Point p:l) { p.cut=p.lack=p.loop=DriveLog.NONE;p.legs=Collections.emptyList(); }
         check(new DriveReport(l,new ArrayList<>(),new ArrayList<>(),null).powerRows().size()==1&&!notes(stats(l)).contains("мощности"),"nothing known, nothing told");
     }
     private static void file() throws Exception {
         DriveLog.Point p=way(0,0,-90).get(0);String s=DriveLog.line(p);
-        check(DriveLog.HEADER.split(",").length==s.split(",",-1).length&&s.endsWith(",Первый,,,,,,,"),"operator in the file");
+        check(DriveLog.HEADER.split(",").length==s.split(",",-1).length&&s.endsWith(",Первый,,,,,,,,"),"operator in the file");
         check(DriveLog.line(DriveLog.parse(s)).equals(s),"back");
         DriveLog.Point old=DriveLog.parse(s.substring(0,s.indexOf(",Первый")));check(old.five==NrCheck.UNKNOWN&&DriveLog.parse(s.substring(0,s.length()-7)).operator.equals("Первый"),"files before 2.80");RadioState.Sim m=new RadioState.Sim();m.tech="LTE";m.networkCode="250 01";String code=DriveLog.of(m,0,1,1,1).operator;m.plmn=" А, Б ";check(code.equals("МТС")&&DriveLog.of(m,0,1,1,1).operator.equals("А Б"),"one name "+code);
         check(old!=null&&old.operator.isEmpty()&&old.v[DriveLog.LEVEL]==-90,"a line before 2.76");

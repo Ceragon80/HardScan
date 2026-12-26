@@ -26,6 +26,8 @@ final class DriveLog {
         int why=NrCheck.UNKNOWN;
         /** Blocks that needed more power than allowed, %, and what they lacked, dB; not known without a transmission and in the tracks before 3.26. */
         int cut=NONE,lack=NONE;
+        /** What the commands of the base station added to the power of the phone, dB; LTE, not known in the tracks before 3.33. */
+        int loop=NONE;
         /** Carriers beside the main one; not known in the tracks before 2.92. */
         List<Leg> legs=Collections.emptyList();
         final double[] v=new double[COUNT];
@@ -166,7 +168,7 @@ final class DriveLog {
         Point p=new Point();
         p.slot=slot;p.timeMs=timeMs;p.lat=lat;p.lon=lon;p.tech=s.tech;
         p.operator=operator(s);
-        p.channel=s.earfcn;p.pci=s.pci;p.five=s.five;p.link=s.link;p.why=s.lte()?s.noFive:NrCheck.UNKNOWN;p.cut=s.cut;p.lack=s.lack;
+        p.channel=s.earfcn;p.pci=s.pci;p.five=s.five;p.link=s.link;p.why=s.lte()?s.noFive:NrCheck.UNKNOWN;p.cut=s.cut;p.lack=s.lack;p.loop=s.loop;
         if(s.gsm()) {
             GsmView g=s.gsm;
             if(g!=null&&g.bcch>=0) { p.channel=g.bcch;p.pci=g.bsic>=0?g.bsic:NONE; }
@@ -307,6 +309,7 @@ final class DriveLog {
         for(Leg q:p.legs)if(!q.five())b.append("\nВторая несущая · ").append(text(q));
         if(p.five>0&&five==null)b.append("\nПроверка 5G: ").append(name(p,FIVE));
         if(powerText(p)!=null)b.append('\n').append(powerText(p));
+        if(p.loop!=NONE)b.append("\nПоправка мощности от базовой: ").append(PowerNeed.loopText(p.loop));
         if(whyText(p)!=null)b.append('\n').append(whyText(p));
         if(p.link>=0)b.append("\nЧто мешает: ").append(p.link<=LinkCheck.FAIR?"ничего, условия — ":"").append(name(p,LIMIT_BY).toLowerCase(Locale.ROOT));
         if(p.speed>=0)b.append(String.format(Locale.ROOT,"\nДвижение %.0f км/ч",p.speed*3.6));
@@ -314,7 +317,7 @@ final class DriveLog {
     }
 
     // ---------- file ----------
-    static final String HEADER="time_ms,sim,tech,band,lat,lon,acc_m,speed_kmh,channel,pci_bsic,cell,tac_lac,level_dbm,rsrq_db,sinr_db,dl_mbps,ul_mbps,cqi,rank,mcs_dl,carriers,ta_m,operator,nr_check,link_check,legs,icon_5g,no_5g,ul_cut_pct,ul_lack_db";
+    static final String HEADER="time_ms,sim,tech,band,lat,lon,acc_m,speed_kmh,channel,pci_bsic,cell,tac_lac,level_dbm,rsrq_db,sinr_db,dl_mbps,ul_mbps,cqi,rank,mcs_dl,carriers,ta_m,operator,nr_check,link_check,legs,icon_5g,no_5g,ul_cut_pct,ul_lack_db,ul_loop_db";
     static String line(Point p) {
         StringBuilder b=new StringBuilder();
         b.append(p.timeMs).append(',').append(p.slot+1).append(',').append(p.tech).append(',').append(p.band)
@@ -322,7 +325,7 @@ final class DriveLog {
             .append(p.speed<0?"":String.format(Locale.ROOT,"%.1f",p.speed*3.6)).append(',').append(p.channel==NONE?"":p.channel+"").append(',')
             .append(p.pci==NONE?"":p.pci+"").append(',').append(p.cell<0?"":p.cell+"").append(',').append(p.area==NONE?"":p.area+"");
         for(double v:p.v)b.append(',').append(Double.isNaN(v)?"":String.format(Locale.ROOT,"%.1f",v));
-        return b.append(',').append(p.operator).append(',').append(p.five<0?"":p.five+"").append(',').append(p.link<0?"":p.link+"").append(',').append(write(p.legs)).append(p.icon?",1,":",,").append(p.why<0?"":p.why+"").append(p.cut<0?",,":","+p.cut+","+p.lack).toString();
+        return b.append(',').append(p.operator).append(',').append(p.five<0?"":p.five+"").append(',').append(p.link<0?"":p.link+"").append(',').append(write(p.legs)).append(p.icon?",1,":",,").append(p.why<0?"":p.why+"").append(p.cut<0?",,":","+p.cut+","+p.lack).append(',').append(p.loop==NONE?"":""+p.loop).toString();
     }
     private static String cut(double v) { return Double.isNaN(v)?"":String.format(Locale.ROOT,"%.1f",v); }
     /** tech:band:channel:pci:level:sinr:dl:ul:answer of LinkCheck, then cut:lack when known; a carrier after a semicolon. */
@@ -349,7 +352,7 @@ final class DriveLog {
     /** null for a line cut by the end of the process. */
     static Point parse(String line) {
         String[] f=line.split(",",-1);
-        if(f.length<12+COUNT||f.length>20+COUNT)return null;
+        if(f.length<12+COUNT||f.length>21+COUNT)return null;
         try {
             Point p=new Point();
             p.timeMs=Long.parseLong(f[0]);p.slot=Integer.parseInt(f[1])-1;p.tech=f[2];p.band=f[3];
@@ -366,6 +369,7 @@ final class DriveLog {
             if(f.length>16+COUNT)p.icon=f[16+COUNT].equals("1");
             if(f.length>17+COUNT&&!f[17+COUNT].isEmpty())p.why=Integer.parseInt(f[17+COUNT]);
             if(f.length>19+COUNT&&!f[18+COUNT].isEmpty()) { p.cut=Integer.parseInt(f[18+COUNT]);p.lack=Integer.parseInt(f[19+COUNT]); }
+            if(f.length>20+COUNT&&!f[20+COUNT].isEmpty())p.loop=Integer.parseInt(f[20+COUNT]);
             return p.slot==0||p.slot==1?p:null;
         } catch(NumberFormatException e) { return null; }
     }

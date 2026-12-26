@@ -93,7 +93,7 @@ final class DriveStats {
     }
     /** Had the phone enough power to be heard; only the time with a transmission counts. */
     static final class Power {
-        final String tech;double time,limit,blocks;final double[] steps=new double[5];final Series lack=new Series(),level=new Series();
+        final String tech;double time,limit,blocks;final double[] steps=new double[5];final Series lack=new Series(),level=new Series(),loop=new Series();
         Power(String tech) { this.tech=tech; }
         void add(int cut,int lack,double level,double t) {
             if(cut<0||!(t>0))return;
