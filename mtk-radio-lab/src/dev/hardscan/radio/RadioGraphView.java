@@ -70,7 +70,23 @@ final class RadioGraphView extends View implements GraphPainter {
 
     @Override public void touch(Object item,float top,float bottom) { if(canvas!=null)rows.add(new Row(item,top,bottom)); }
 
-    @Override public void chart(ChartHand.Area area) { if(canvas!=null)charts.add(area); }
+    @Override public void chart(ChartHand.Area area) { if(canvas!=null)charts.add(area);else { measured++;tall=area.bottom-area.top; } }
+    /** While measuring: how many charts the page has and the height of the last one. */
+    private int measured;
+    private float tall,give;
+    /** The visible height the page was measured for. */
+    private int port;
+    @Override public float give() { return give; }
+    /** Top and bottom of every text and low bar outside the charts, for the edges of the glass. */
+    private final java.util.ArrayList<float[]> things=new java.util.ArrayList<>();
+    private void things() {
+        for(Help.Word x:words)things.add(new float[]{x.top,x.bottom});
+        things.removeIf(t->{ for(ChartHand.Area c:charts)if(t[0]>=c.top-1&&t[1]<=c.bottom+1)return true;return false; });
+    }
+    float lower(float edge) { return PageEdge.lower(edge,things,64*density); }
+    float upper(float edge) { return PageEdge.upper(edge,things,64*density); }
+    int ground() { return Look.fill(expert>=0?ExpertLte.BG:RadioGraph.BG); }
+    @Override public void invalidate() { super.invalidate();if(getParent() instanceof GraphScroll)((View)getParent()).invalidate(); }
     private final java.util.ArrayList<ChartHand.Area> charts=new java.util.ArrayList<>();
     /** The names of the lines, left, top, right, bottom. */
     private final java.util.LinkedHashMap<String,float[]> legends=new java.util.LinkedHashMap<>();
@@ -220,8 +236,16 @@ final class RadioGraphView extends View implements GraphPainter {
         density = getResources().getDisplayMetrics().density * (Look.large ? Look.LARGE : 1);
         canvas = null;
         // ScrollView measures a page shorter than itself again with its own height.
-        int screen = MeasureSpec.getMode(h) == MeasureSpec.EXACTLY ? MeasureSpec.getSize(h) : 0;
-        float height = Math.max(screen, render(width, screen));
+        // A longer one is asked without a mode: the size, or the parent, tells what is visible.
+        port = MeasureSpec.getSize(h);
+        if (port == 0 && getParent() instanceof View && ((View)getParent()).getHeight() > 0) port = ((View)getParent()).getHeight();
+        give = 0; measured = 0;
+        float height = render(width, port);
+        if (measured == 1) {
+            give = PageEdge.give(height, port, tall, ExpertLte.LEAST * density);
+            if (give > 0) height = render(width, port);
+        }
+        height = Math.max(port, height);
         // Keep the scroll range across gaps, without retaining any previous readings.
         if (!resetScroll && getParent() instanceof android.widget.ScrollView) {
             View scroll = (View)getParent();
@@ -239,9 +263,10 @@ final class RadioGraphView extends View implements GraphPainter {
         }
         try {
             canvas = c;
-            rows.clear();words.clear();charts.clear();legends.clear();
+            rows.clear();words.clear();charts.clear();legends.clear();things.clear();
             c.drawColor(Look.fill(expert>=0?ExpertLte.BG:RadioGraph.BG));
-            render(getWidth(), getHeight());
+            render(getWidth(), port);
+            things();
             if(displayed!=null) writeScreen(audit);
         } finally {
             canvas = null;
@@ -281,6 +306,7 @@ final class RadioGraphView extends View implements GraphPainter {
         if (canvas == null) return;
         fill.setColor(Look.fill(argb));
         rect.set(l, t, r, b);
+        if (b - t <= 44 * density && r - l > 8 * density) things.add(new float[]{t, b});
         if (radius > 0) canvas.drawRoundRect(rect, radius, radius, fill);
         else canvas.drawRect(rect, fill);
     }

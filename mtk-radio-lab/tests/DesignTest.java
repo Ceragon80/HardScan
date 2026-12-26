@@ -12,7 +12,7 @@ public final class DesignTest {
     private static String text(List<Timeline.Mark> l) { StringBuilder b=new StringBuilder();for(Timeline.Mark m:l)b.append(m.at/1000).append(m.text).append(' ');return b.toString().trim(); }
 
     public static void main(String[] a) {
-        marks();hand();past();legend();pane();look();quality();alerts();screens();
+        marks();hand();past();legend();pane();edges();look();quality();alerts();screens();
         System.out.println("DesignTest OK");
     }
 
@@ -93,6 +93,26 @@ public final class DesignTest {
         check(p.all.indexOf("\n-100\n")<0&&p.all.indexOf("\n20\n")>=0,"digits of SINR "+p.all);
         ChartHand.hidden.clear();
         check(Arrays.equals(ExpertLte.digits(new double[]{-20,35}),new double[]{-10,0,10,20,30})&&Arrays.equals(ExpertLte.digits(new double[]{0,7}),new double[]{2,4,6}),"round figures "+Arrays.toString(ExpertLte.digits(new double[]{0,7})));
+    }
+    /** No line is cut by the edge of the glass, and the lines below a chart have their room. */
+    private static void edges() {
+        List<float[]> l=new ArrayList<>();for(int i=0;i<10;i++) { l.add(new float[]{i*20+3,i*20+15});l.add(new float[]{i*20,i*20+18}); }
+        check(PageEdge.lower(110,l,64)==100&&PageEdge.lower(119,l,64)==119&&PageEdge.upper(110,l,64)==118&&PageEdge.upper(100,l,64)==100,"whole rows");
+        check(PageEdge.lower(110,Arrays.asList(new float[]{0,300}),64)==110,"what is higher than a line is cut as before");
+        check(PageEdge.give(800,746,357,150)==54&&PageEdge.give(700,746,357,150)==0&&PageEdge.give(1200,746,357,150)==0&&PageEdge.give(800,0,357,150)==0,"the chart gives way");
+        RadioState.Snap s=snap(30000,NrCheck.MOST,null);s.fromModem=true;
+        for(int i=0;i<=30;i++)s.history[0].add(at(i*1000,Timeline.G4,1300,1,-90));
+        RadioState.Sim m=s.sims[0];m.icdRadio=new IcdNative.Radio();m.icdRadio.awake=40;m.icdRadio.awakeAt=30000;m.icdRadio.temperature=41;m.icdRadio.temperatureAt=30000;
+        float[] give={0},tall={0};
+        class Page extends Ink { public float give() { return give[0]; } public void chart(ChartHand.Area a) { tall[0]=a.bottom-a.top; } }
+        for(int page:new int[]{0,3,5,9,10})for(int port:new int[]{640,746,860}) {
+            Page p=new Page();p.w=392;p.h=3000;give[0]=0;
+            float h=ExpertLte.draw(p,s,null,0,page,392,1,port);
+            give[0]=PageEdge.give(h,port,tall[0],ExpertLte.LEAST);
+            float h2=ExpertLte.draw(p,s,null,0,page,392,1,port);
+            check(give[0]==0||h2<=port+.5f&&tall[0]>=ExpertLte.LEAST,"page "+page+" on "+port+": "+h+" → "+h2);
+            if(page==10&&port>=746)check(h>port&&give[0]>0,"the rows below the chart fit "+h);
+        }
     }
     private static void pane() {
         List<RadioState.Point> l=new ArrayList<>();

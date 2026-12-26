@@ -5,6 +5,11 @@
 Версия 1.99: [источники и поля LTE RACH](docs/lte-199-rach.md).
 Версия 1.98: [RB, PMI0 и раздельный RSRQ](docs/lte-198.md).
 
+## 3.22 · Края страниц, неудачное чтение SIB
+
+- `RadioGraphView` меряет и рисует страницу по видимой высоте `port`; `PageEdge.give` уменьшает единственный график (не ниже `ExpertLte.LEAST`), `GraphScroll` закрывает строку на краю экрана.
+- `IcdNative`: 0x7603, 0x7604, 0x7605 — [docs/sib-failure-322.md](docs/sib-failure-322.md).
+
 ## 3.21 · Легенда включает и выключает линии
 
 - `ChartHand.hidden` (ключ «первая линия/линия», prefs `chart_hidden`), `GraphPainter.legend` → `RadioGraphView.named`, `ExpertLte.swatch`.

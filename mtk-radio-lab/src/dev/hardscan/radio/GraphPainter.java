@@ -32,5 +32,8 @@ interface GraphPainter {
     /** A name in the legend: a tap switches its line off and on. */
     default void legend(String key, float left, float top, float right, float bottom) {}
 
+    /** Pixels the chart of this page gives up for the lines below it. */
+    default float give() { return 0; }
+
     float measure(String s, float size, boolean bold);
 }

@@ -33,7 +33,7 @@ final class ExpertLte {
     /** screen: height to fill; the chart of a page that ends with one grows to it. */
     static float draw(GraphPainter p,RadioState.Snap snap,OverviewHistory history,int slot,int page,float width,float density,float screen) {
         ExpertLte e=new ExpertLte(p,snap,history,slot,width,density);
-        if(page==0||page==3||page==5||page==10)e.screen=screen;
+        if(page==0||page==3||page==5||page==9||page==10)e.screen=screen;
         return e.draw(page);
     }
     private float screen;
@@ -1056,6 +1056,7 @@ final class ExpertLte {
         for(int i=0;i<2;i++)if(snap!=null&&snap.sims[i].icdRadio!=null) {
             String t=snap.sims[i].icdRadio.outage(now);
             if(t!=null)row("Без сети · SIM "+(i+1),t);
+            if(snap.sims[i].icdRadio.lost!=RadioState.NONE)row("Потерь 4G · SIM "+(i+1),Integer.toString(snap.sims[i].icdRadio.lost));
         }
         IcdNative.Radio r=s.icdRadio;
         if(r!=null&&r.tauPeriod>0)row("Период TAU (T3412)",r.tauPeriod%60==0?r.tauPeriod/60+" мин":r.tauPeriod+" с");
@@ -1346,6 +1347,8 @@ final class ExpertLte {
     }
     private static final int CYAN=0xff53bfe3,YELLOW=0xffe6cf3f,LEAF=0xff6fbf3a;
     /** Seconds a chart shows, and the time its speed scale is taken from. */
+    /** The lowest chart that still can be read, dp. */
+    static final int LEAST=150;
     static final int SPAN=60,KEPT=7*86400;
     private int span=ChartHand.span;
     private boolean zoom=true;
@@ -1429,7 +1432,7 @@ final class ExpertLte {
             }
             if(shown%2==1)y+=16*d;
         }
-        float top=y+8*d,tail=(note==null?20:38)*d,strip=ribbon?16*d:0,height=Math.max(least*d,screen-1-top-tail-strip-14*d),bottom=top+height;
+        float top=y+8*d,tail=(note==null?20:38)*d,strip=ribbon?16*d:0,height=Math.max(Math.min(least,LEAST)*d,Math.max(least*d,screen-1-top-tail-strip-14*d)-p.give()),bottom=top+height;
         area=new ChartHand.Area(left,top,right,bottom,now,span,zoom);
         if(zoom)area.split(ChartHand.split,first);
         float cut=area.cut,scale=(right-left)/(span*1000f);

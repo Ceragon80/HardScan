@@ -126,6 +126,8 @@ final class IcdNative {
         /** Registration in 4G and its state in detail, TS 24.301; the modem writes a change only. */
         int emm, emmSub;
         long emmAt;
+        /** Losses of service since the modem was switched on, its own counter for this SIM; NONE before the first one of the record. */
+        int lost = NONE;
         /** Length of T3412, s; 0 = not told. */
         int tauPeriod;
         /** The other SIM took the radio from this one: how often, for how long in all and the last time, ms, and what for. */
@@ -333,6 +335,9 @@ final class IcdNative {
             case 0x7602: if (v == 1 && (rec[b] & 255) == 3) { connecting = slot; connectingMs = ms; } break;
             case 0x7587: if (v == 1) macTimer(slot, rec[b] & 15, nowMs); break;
             case 0x7685: if (v == 1) registration(slot, rec[b] & 255, rec[b + 1] & 255, nowMs); break;
+            case 0x7603: if (v == 1 && n >= 4) radio[slot].lost = u16(b + 1); break;
+            case 0x7604: if ((v == 1 || v == 2) && n >= (v == 1 ? 10 : 12)) unread(slot, b, v == 1 ? 16 : 28, nowMs); break;
+            case 0x7605: if (v == 1 && n >= 8) unwanted(slot, b, nowMs); break;
             case 0x7628: if (v == 1 && n >= 20) excluded(slot, b, nowMs); break;
             case 0x7687: if (v == 2 && n >= 8 && (rec[b] & 255) == 6 && u32(b + 3) > 0 && u32(b + 3) <= 3600L * 320 * 31) radio[slot].tauPeriod = (int) u32(b + 3); break;
             case 0x7501: if (v == 2 && n >= 12) paging(slot, b); break;
@@ -602,6 +607,24 @@ final class IcdNative {
             case 17: return "запрещена NAS";
             default: return "причина " + c;
         }
+    }
+    /** 0x7604: PCI 16 @8, EARFCN 32 @24, blocks read @56 (bit 0 MIB, 1 SIB1, …). */
+    private void unread(int slot, int b, int width, long nowMs) {
+        int pci = bits(b, 8, 16), earfcn = bits(b, 24, 32), mask = bits(b, 56, width);
+        if (pci > 503 || earfcn < 0 || earfcn > 262143) return;
+        StringBuilder got = new StringBuilder();
+        for (int i = 0; i < width; i++) if ((mask >> i & 1) != 0) got.append(got.length() == 0 ? "" : ", ").append(i == 0 ? "MIB" : "SIB" + (i < 27 ? i : i == 27 ? "26a" : "27"));
+        if (events != null) events.add(nowMs, slot, "LTE_SIB_Read_Failure", earfcn + ", " + pci + " · прочитано: " + (got.length() == 0 ? "ничего" : got));
+        pending.append("{\"source\":\"%SRC%.lte_sib_unread\",\"sim\":").append(slot + 1).append(",\"earfcn\":").append(earfcn)
+            .append(",\"pci\":").append(pci).append(",\"readMask\":").append(mask).append(",\"elapsedMs\":").append(nowMs).append("}\n");
+    }
+    /** 0x7605 v1: PCI 16 @8, EARFCN 32 @24. */
+    private void unwanted(int slot, int b, long nowMs) {
+        int pci = bits(b, 8, 16), earfcn = bits(b, 24, 32);
+        if (pci > 503 || earfcn < 0 || earfcn > 262143) return;
+        if (events != null) events.add(nowMs, slot, "LTE_Cell_Blacklisted", earfcn + ", " + pci);
+        pending.append("{\"source\":\"%SRC%.lte_cell_blacklisted\",\"sim\":").append(slot + 1).append(",\"earfcn\":").append(earfcn)
+            .append(",\"pci\":").append(pci).append(",\"elapsedMs\":").append(nowMs).append("}\n");
     }
     private void excluded(int slot, int b, long nowMs) {
         int pci = bits(b, 8, 16), earfcn = bits(b, 24, 32), cause = bits(b, 144, 8);

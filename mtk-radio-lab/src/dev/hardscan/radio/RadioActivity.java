@@ -177,10 +177,9 @@ public final class RadioActivity extends Activity {
         float dp=getResources().getDisplayMetrics().density;
         normalPage=new LinearLayout(this);normalPage.setOrientation(1);normalPage.setBackgroundColor(Look.fill(RadioGraph.BG));
         radioPage.addView(normalPage,new LinearLayout.LayoutParams(-1,-1));
-        ScrollView sc=new ScrollView(this);
-        sc.setFillViewport(true);
-        graphScroll=sc;
         graph=new RadioGraphView(this);
+        ScrollView sc=new GraphScroll(this,graph);
+        graphScroll=sc;
         if(!Help.loaded())
             try { Help.load(getAssets().open("help.txt")); }
             catch(java.io.IOException e) { android.util.Log.e("RadioLab","help",e); }
@@ -189,10 +188,9 @@ public final class RadioActivity extends Activity {
         graph.explain=this::explain;
         graph.opened=item->{ if(item instanceof LteSignal)showSignal((LteSignal)item);else if(item instanceof FaultLog.Fault)showText(((FaultLog.Fault)item).title,((FaultLog.Fault)item).text); };
         graph.screenAudit=()->liveSession==null?null:liveSession.screenAudit;
-        sc.addView(graph,new FrameLayout.LayoutParams(-1,-2));
         // The neighbour that slides in; the page itself stays in one view.
-        sideScroll=new ScrollView(this);sideScroll.setFillViewport(true);sideScroll.setVisibility(View.INVISIBLE);
-        side=new RadioGraphView(this);side.share(graph);sideScroll.addView(side,new FrameLayout.LayoutParams(-1,-2));
+        side=new RadioGraphView(this);side.share(graph);
+        sideScroll=new GraphScroll(this,side);sideScroll.setVisibility(View.INVISIBLE);
         swipe=new PageSwipe(this,new PageSwipe.Pages() {
             @Override public View current() { return mapShown?map:graphScroll; }
             @Override public boolean map() { return mapShown; }
