@@ -45,8 +45,32 @@ public final class ExpertLteTest {
                 catch(RuntimeException e) { throw new AssertionError("page "+page+" indexes "+a+" "+b+" kind "+kind,e); }
         }
     }
+    private static void cellParams() {
+        check(CellParams.roots(12)==10&&CellParams.roots(0)==64&&CellParams.roots(1)==1,"root sequences");
+        check(Math.abs(CellParams.radius(12,3)-14.5)<.1&&Math.abs(CellParams.radius(8,3)-5.7)<.1&&CellParams.radius(1,64)<0,"radius "+CellParams.radius(8,3));
+        String two=",\"sib2\":{\"preambles\":52,\"powerRampingStepDb\":4,\"preambleInitialTargetDbm\":-110,\"preambleTransMax\":10,\"raResponseWindowSf\":10,\"macContentionResolutionSf\":64,"
+            +"\"modificationPeriodCoeff\":8,\"defaultPagingCycleRf\":64,\"nB\":\"T\",\"rootSequenceIndex\":830,\"prachConfigIndex\":6,\"highSpeedFlag\":false,\"zeroCorrelationZone\":12,"
+            +"\"prachFreqOffset\":3,\"referenceSignalPowerDbm\":15,\"pB\":1,\"enable64QAM\":true,\"groupHopping\":true,\"sequenceHopping\":false,\"nRbCqi\":2,\"n1PucchAn\":8,\"srs\":\"выкл\","
+            +"\"p0NominalPuschDbm\":-96,\"alpha\":\"0.8\",\"p0NominalPucchDbm\":-115}";
+        String three=",\"sib3\":{\"qHystDb\":4,\"threshServingLowDb\":10,\"cellReselectionPriority\":5,\"qRxLevMinDbm\":-122,\"tReselectionEutraS\":1,\"sNonIntraSearchDb\":20}";
+        String five=",\"sib5\":[{\"earfcn\":300,\"priority\":6,\"threshXHighDb\":14,\"threshXLowDb\":8,\"qRxLevMinDbm\":-124},{\"earfcn\":2900,\"priority\":4,\"threshXHighDb\":14,\"threshXLowDb\":8,\"qRxLevMinDbm\":-124},"
+            +"{\"earfcn\":6200,\"priority\":5,\"threshXHighDb\":14,\"threshXLowDb\":8,\"qRxLevMinDbm\":-124,\"qOffsetFreqDb\":2},{\"earfcn\":6300,\"priority\":-1}]";
+        String[] si=CellParams.over(CellParams.split(three+five,false),CellParams.split(two,false));
+        si=CellParams.over(CellParams.split(",\"barred\":false,\"qRxLevMinDbm\":-124",true),si);
+        java.util.Map<String,String> m=new java.util.HashMap<>();
+        for(Object o:CellParams.of(si,1300,20))if(o instanceof String[])m.put(((String[])o)[0],((String[])o)[1]);
+        String t=m.toString();
+        check("≈ 45.8 дБм · 38 Вт".equals(m.get("Мощность порта"))&&"830 … 1 · занято 10".equals(m.get("RSI"))&&"6 · формат 0 · подкадр 1, 6".equals(m.get("PRACH Config")),t);
+        check("всегда".equals(m.get("Искать на своей"))&&"RSRP ≤ -104".equals(m.get("Искать на других"))&&"ниже -114 дБм".equals(m.get("Уход на низкий P")),t);
+        check("P6 · сосед > -110".equals(m.get("Частота B1 300"))&&"P4 · наша < -114, сосед > -116".equals(m.get("Частота B7 2900"))&&"P5 · сосед лучше на 6 дБ".equals(m.get("Частота B20 6200"))
+            &&m.get("Частота B20 6300").contains("не уйдёт")&&"5.12 с".equals(m.get("Обновление SIB")),t);
+        check(CellParams.of(null,1300,20).isEmpty()&&CellParams.of(new String[7],1300,20).isEmpty(),"nothing read");
+        try { Help.load(new java.io.FileInputStream("assets/help.txt")); } catch(java.io.IOException e) { throw new AssertionError(e); }
+        for(String k:m.keySet())check(Help.find("4G",k)!=null,"no explanation: "+k);
+    }
     public static void main(String[] args) throws Exception {
         carriers();
+        cellParams();
         RadioState.Snap snap=new RadioState.Snap();
         snap.nowMs=6000;
         snap.fromModem=true;

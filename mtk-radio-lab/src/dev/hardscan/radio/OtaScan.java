@@ -178,6 +178,8 @@ final class OtaScan {
         /** RACH part of SIB2 (LteSib.Result.rachConfig) and when it was read; null in caches older than 2.12. */
         int[] rach;
         long rachWallMs;
+        /** Fields of SIB2…SIB7 and SIB1, see CellParams; null in caches older than 3.07. */
+        String[] config;
 
         /** These readings over earlier ones of the same cell: a SIB1 alone must not erase the stored SIB2/SIB3. */
         CellSi over(CellSi old) {
@@ -190,6 +192,7 @@ final class OtaScan {
             c.rsPower = s.rsPower; c.p0Pusch = s.p0Pusch; c.alpha = s.alpha;
             c.geran = geran != null ? geran : old.geran;
             c.rach = a.rach; c.rachWallMs = a.rachWallMs;
+            c.config = CellParams.over(config, old.config);
             return c;
         }
     }
@@ -273,6 +276,7 @@ final class OtaScan {
                         sibCell[slot] = cell;
                         cellSi(slot, cell).qRxLevMin = s1.qRxLevMin;
                         cellSi(slot, cell).pMax = s1.pMax;
+                        cellSi(slot, cell).config = CellParams.over(CellParams.split(extra, true), cellSi(slot, cell).config);
                         sib1[slot] = sib1Text(r, d, n, earfcn, pci);
                         SibCache.put(cell, cellSi(slot, cell), sib1[slot], sibs[slot]);
                     }
@@ -293,6 +297,7 @@ final class OtaScan {
                     sibCell[slot] = cell;
                     for (int i = 0; i < si.text.length; i++) if (si.text[i] != null) sibs[slot][i] = si.text[i];
                     CellSi c = cellSi(slot, cell);
+                    c.config = CellParams.over(CellParams.split(extra, false), c.config);
                     if (si.rachConfig != null && expertRrcModule(module) && earfcn >= 0 && pci >= 0) {
                         c.rach = si.rachConfig; c.rachWallMs = System.currentTimeMillis();
                     }

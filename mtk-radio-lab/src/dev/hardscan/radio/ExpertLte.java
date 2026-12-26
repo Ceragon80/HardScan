@@ -8,8 +8,8 @@ final class ExpertLte {
     static final String NA="n/a";
     static final String[] TITLES={"LTE Cell Graphing","LTE RACH Analysis","EUTRA Sessions","LTE MIMO",
         "LTE CA Matrix UL","LTE MIMO Spatial","LTE CA Matrix DL","LTE Cell Table",
-        "LTE Cell Configurations","LTE Data Metrics","LTE Dedicated Mode","Signaling","Events","VxLTE Analysis","Signaling Analysis","Failure Analysis",LinkCheck.TITLE,Heat.TITLE};
-    static final String[] KEYS={"graph","rach","sessions","mimo","ca_ul","spatial","ca_dl","cells","config","data","dedicated","signaling","events","volte","flow","faults",LinkCheck.KEY,Heat.KEY};
+        "LTE Cell Configurations","LTE Data Metrics","LTE Dedicated Mode","Signaling","Events","VxLTE Analysis","Signaling Analysis","Failure Analysis",CellParams.TITLE,LinkCheck.TITLE,Heat.TITLE};
+    static final String[] KEYS={"graph","rach","sessions","mimo","ca_ul","spatial","ca_dl","cells","config","data","dedicated","signaling","events","volte","flow","faults",CellParams.KEY,LinkCheck.KEY,Heat.KEY};
     static final int BG=0xff131313, CARD=0xff414141, DIM=0xff9a9a9a, TEXT=0xffe1e1e1, GRID=0xff343434;
     private static final int BLUE=0xff249dcc, RED=0xffe34d51, AMBER=0xffffbc41, VIOLET=0xffab6cd0, GREEN=0xff88b324;
     private final GraphPainter p;
@@ -25,7 +25,7 @@ final class ExpertLte {
     private final boolean bare;
     private float y;
     /** The pages Android has something for. */
-    static final int[] ANDROID={0,7,8,9,16,17};
+    static final int[] ANDROID={0,7,8,9,17,18};
 
     static float draw(GraphPainter p,RadioState.Snap snap,OverviewHistory history,int slot,int page,float width,float density) {
         return draw(p,snap,history,slot,page,width,density,0);
@@ -55,7 +55,7 @@ final class ExpertLte {
         sc=b;
     }
     private float draw(int page) {
-        p.rect(0,0,w,720*d,0,BG);
+        p.rect(0,0,w,(page==16?1600:720)*d,0,BG);
         y=3*d;
         p.rect(3*d,y,w-3*d,y+82*d,4*d,CARD);
         String rsrp=held("RSRP",s.rsrp," dBm"), sinr=held("SINR",s.sinr," dB");
@@ -82,8 +82,9 @@ final class ExpertLte {
             case 13: volte(); break;
             case 14: y=flow(p,snap,slot,w,d,y); break;
             case 15: y=faults(p,snap,slot,w,d,y); break;
-            case 16: y=LinkCheck.draw(p,snap,slot,w,d,y); break;
-            case 17: y=Heat.draw(p,snap,slot,w,d,screen,y); break;
+            case 16: cellParams(); break;
+            case 17: y=LinkCheck.draw(p,snap,slot,w,d,y); break;
+            case 18: y=Heat.draw(p,snap,slot,w,d,screen,y); break;
             default: throw new IllegalArgumentException("page");
         }
         return y+14*d;
@@ -980,6 +981,13 @@ final class ExpertLte {
     private IcdNative.Frame frame() {
         IcdNative.Frame f=s.icdRadio==null?null:s.icdRadio.frame;
         return f==null||f.cell<0||s.earfcn<0||s.pci<0||f.cell!=(s.earfcn<<10|s.pci)||f.start()==RadioState.NONE?null:f;
+    }
+    private void cellParams() {
+        SibCache.Lte cell=s.earfcn>=0&&s.pci>=0?SibCache.get(s.earfcn+"/"+s.pci):null;
+        List<Object> rows=CellParams.of(cell==null||cell.si==null?null:cell.si.config,s.earfcn,s.bwMHz);
+        if(rows.isEmpty())text("Сота ещё не передала настройки: придут при входе в неё",w/2,y+20*d,13,false,DIM,GraphPainter.CENTER,w-16*d);
+        for(Object o:rows)if(o instanceof String) { y+=6*d;text((String)o,8*d,y+17*d,15,true,TEXT,GraphPainter.LEFT,w-16*d);y+=25*d; }
+            else row(((String[])o)[0],((String[])o)[1]);
     }
     private void config() {
         double[] b=RadioState.lteBand(s.earfcn);
