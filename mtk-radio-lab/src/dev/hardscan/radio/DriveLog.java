@@ -18,6 +18,8 @@ final class DriveLog {
         int channel=NONE,pci=NONE,area=NONE;long cell=-1;
         /** Answer of NrCheck; not known in the tracks before 2.80. */
         int five=NrCheck.UNKNOWN;
+        /** The phone shows a 5G icon, whether a 5G cell is there or not. */
+        boolean icon;
         /** Answer of LinkCheck; not known in the tracks before 2.91. */
         int link=LinkCheck.UNKNOWN;
         /** Carriers beside the main one; not known in the tracks before 2.92. */
@@ -36,8 +38,30 @@ final class DriveLog {
     }
     /** The 5G cell under an LTE anchor; null when there is none. */
     static Leg five(Point p) { for(Leg q:p.legs)if(q.five())return q;return null; }
-    /** «4G + 5G NSA» with an anchor. */
-    static String net(Point p) { String n=DriveStats.net(p.tech);return five(p)!=null?n+" + 5G NSA":n.equals("5G")?"5G SA":n; }
+    /** What 5G is worth beside an anchor of LTE: nothing, only the icon, a cell without a load (or without word of the data), a cell while the data goes by LTE, a cell that carries data. */
+    static final int NO_FIVE=0,FAKE=1,JOINED=2,BY_LTE=3,REAL=4;
+    static int nsa(Point p) {
+        if(!p.tech.equals("LTE"))return NO_FIVE;
+        if(p.five==NrCheck.PART||p.five==NrCheck.MOST)return REAL;
+        if(p.five==NrCheck.VIA_LTE)return BY_LTE;
+        if(five(p)!=null||p.five==NrCheck.IDLE)return JOINED;
+        return p.icon||p.five==NrCheck.ICON||p.five==NrCheck.ICON_IDLE?FAKE:NO_FIVE;
+    }
+    /** The verdict for a tap and the plate; null without 5G. */
+    static String nsaText(Point p) {
+        switch(nsa(p)) {
+            case REAL:return "5G настоящая: "+(p.five==NrCheck.MOST?"несёт основные данные":"несёт часть данных");
+            case BY_LTE:return "5G подключена, но данные идут по LTE";
+            case JOINED:return "5G подключена, "+(p.five==NrCheck.IDLE?"нагрузки нет":"передачу данных не проверить");
+            case FAKE:return "Только значок 5G, соты 5G нет"+(p.five==NrCheck.ICON?": данные идут по LTE":p.five==NrCheck.ICON_IDLE?": нагрузки не было":"");
+            default:return null;
+        }
+    }
+    /** «4G + 5G передаёт» with an anchor. */
+    static String net(Point p) {
+        String n=DriveStats.net(p.tech);int k=nsa(p);
+        return k==REAL?n+" + 5G передаёт":k>=JOINED?n+" + 5G без данных":k==FAKE?n+" · только значок 5G":n.equals("5G")?"5G SA":n;
+    }
     /** «n1 · 429000/77 · −90 дБм · SINR 12». */
     static String text(Leg q) {
         StringBuilder b=new StringBuilder(q.band).append(" · ").append(q.channel==NONE?"?":q.channel+"").append('/').append(q.pci==NONE?"?":q.pci+"");
@@ -46,7 +70,7 @@ final class DriveLog {
         if(!Double.isNaN(q.dl))b.append(String.format(Locale.ROOT," · DL %.1f",q.dl));
         return b.toString();
     }
-    private static String fiveKey(Point p) { Leg q=five(p);return q==null?"":q.channel+"/"+q.pci; }
+    private static String fiveKey(Point p) { Leg q=five(p);return nsa(p)+(q==null?"":"/"+q.channel+"/"+q.pci); }
     static List<Leg> legs(RadioState.Snap s,int slot) {
         RadioState.Sim m=s.sims[slot];
         List<Leg> l=new ArrayList<>();
@@ -65,7 +89,7 @@ final class DriveLog {
         }
         RadioState.NrCell c=s.nr[slot];NrNative.View n=s.nrNative[slot];
         // The phone is on the cell also before its level is measured.
-        if(c==null||!c.known()||c.sa||c.ss[0]==NONE&&(c.arfcn==NONE||c.pci==NONE))return l;
+        if(c==null||!c.known()||c.sa)return l;
         Leg q=new Leg();q.tech="NR";q.channel=c.arfcn;q.pci=c.pci;
         int number=c.band!=NONE?c.band:n!=null&&n.config!=null?n.config.band:NONE;
         q.band=number==NONE?"n?":"n"+number;
@@ -236,8 +260,8 @@ final class DriveLog {
     static String describe(Point p) {
         StringBuilder b=new StringBuilder(new java.text.SimpleDateFormat("dd.MM.yyyy HH:mm:ss",Locale.ROOT).format(new Date(p.timeMs)));
         b.append("\nSIM ").append(p.slot+1).append(p.operator.isEmpty()?"":" · "+p.operator).append(" · ").append(net(p));
-        Leg five=five(p);
-        if(five!=null)b.append("\n5G NSA · ").append(text(five)).append("\nЯкорь LTE");
+        String five=nsaText(p);
+        if(five!=null)b.append('\n').append(five).append(five(p)==null?"":"\n5G NSA · "+text(five(p))).append(nsa(p)==FAKE?"\nLTE":"\nЯкорь LTE");
         if(!p.band.isEmpty())b.append(" · ").append(p.band);
         if(p.channel!=NONE)b.append(p.tech.equals("2G")?"\nARFCN ":"\nКанал ").append(p.channel);
         if(p.pci!=NONE)b.append(p.tech.equals("2G")?" · ":" · PCI ").append(name(p,PCI));
@@ -245,14 +269,14 @@ final class DriveLog {
         if(p.area!=NONE)b.append(p.tech.equals("2G")||p.tech.equals("3G")?" · LAC ":" · TAC ").append(p.area);
         for(int i=0;i<COUNT;i++)if(!Double.isNaN(p.v[i]))b.append('\n').append(TITLES[i]).append(": ").append(text(p,i));
         for(Leg q:p.legs)if(!q.five())b.append("\nВторая несущая · ").append(text(q));
-        if(p.five>0)b.append("\nПроверка 5G: ").append(name(p,FIVE));
+        if(p.five>0&&five==null)b.append("\nПроверка 5G: ").append(name(p,FIVE));
         if(p.link>=0)b.append("\nЧто мешает: ").append(p.link<=LinkCheck.FAIR?"ничего, условия — ":"").append(name(p,LIMIT_BY).toLowerCase(Locale.ROOT));
         if(p.speed>=0)b.append(String.format(Locale.ROOT,"\nДвижение %.0f км/ч",p.speed*3.6));
         return b.toString();
     }
 
     // ---------- file ----------
-    static final String HEADER="time_ms,sim,tech,band,lat,lon,acc_m,speed_kmh,channel,pci_bsic,cell,tac_lac,level_dbm,rsrq_db,sinr_db,dl_mbps,ul_mbps,cqi,rank,mcs_dl,carriers,ta_m,operator,nr_check,link_check,legs";
+    static final String HEADER="time_ms,sim,tech,band,lat,lon,acc_m,speed_kmh,channel,pci_bsic,cell,tac_lac,level_dbm,rsrq_db,sinr_db,dl_mbps,ul_mbps,cqi,rank,mcs_dl,carriers,ta_m,operator,nr_check,link_check,legs,icon_5g";
     static String line(Point p) {
         StringBuilder b=new StringBuilder();
         b.append(p.timeMs).append(',').append(p.slot+1).append(',').append(p.tech).append(',').append(p.band)
@@ -260,7 +284,7 @@ final class DriveLog {
             .append(p.speed<0?"":String.format(Locale.ROOT,"%.1f",p.speed*3.6)).append(',').append(p.channel==NONE?"":p.channel+"").append(',')
             .append(p.pci==NONE?"":p.pci+"").append(',').append(p.cell<0?"":p.cell+"").append(',').append(p.area==NONE?"":p.area+"");
         for(double v:p.v)b.append(',').append(Double.isNaN(v)?"":String.format(Locale.ROOT,"%.1f",v));
-        return b.append(',').append(p.operator).append(',').append(p.five<0?"":p.five+"").append(',').append(p.link<0?"":p.link+"").append(',').append(write(p.legs)).toString();
+        return b.append(',').append(p.operator).append(',').append(p.five<0?"":p.five+"").append(',').append(p.link<0?"":p.link+"").append(',').append(write(p.legs)).append(p.icon?",1":",").toString();
     }
     private static String cut(double v) { return Double.isNaN(v)?"":String.format(Locale.ROOT,"%.1f",v); }
     /** tech:band:channel:pci:level:sinr:dl:ul:answer of LinkCheck, a carrier after a semicolon. */
@@ -286,7 +310,7 @@ final class DriveLog {
     /** null for a line cut by the end of the process. */
     static Point parse(String line) {
         String[] f=line.split(",",-1);
-        if(f.length<12+COUNT||f.length>16+COUNT)return null;
+        if(f.length<12+COUNT||f.length>17+COUNT)return null;
         try {
             Point p=new Point();
             p.timeMs=Long.parseLong(f[0]);p.slot=Integer.parseInt(f[1])-1;p.tech=f[2];p.band=f[3];
@@ -300,6 +324,7 @@ final class DriveLog {
             if(f.length>13+COUNT&&!f[13+COUNT].isEmpty())p.five=Integer.parseInt(f[13+COUNT]);
             if(f.length>14+COUNT&&!f[14+COUNT].isEmpty())p.link=Integer.parseInt(f[14+COUNT]);
             if(f.length>15+COUNT)p.legs=read(f[15+COUNT]);
+            if(f.length>16+COUNT)p.icon=f[16+COUNT].equals("1");
             return p.slot==0||p.slot==1?p:null;
         } catch(NumberFormatException e) { return null; }
     }

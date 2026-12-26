@@ -90,7 +90,7 @@ public final class LinkCheckTest {
         for(int i=0;i<120;i++) { RadioState.Sim m=lte(-85,i<60?20:0,20);m.link=code(m);l.add(DriveLog.of(m,0,1000L*i,55+i*1e-4,37)); }
         DriveLog.Point q=DriveLog.parse(DriveLog.line(l.get(100)));
         check(q.link==LinkCheck.NOISE&&DriveLog.text(q,DriveLog.LIMIT_BY).equals("Помехи")&&DriveLog.describe(q).contains("Что мешает: помехи"),"in the file");
-        String old=DriveLog.line(l.get(100));check(DriveLog.parse(old.substring(0,old.lastIndexOf(',',old.lastIndexOf(',')-1))).link==LinkCheck.UNKNOWN,"an older track");
+        String old=DriveLog.line(l.get(100));for(int i=0;i<3;i++)old=old.substring(0,old.lastIndexOf(','));check(DriveLog.parse(old).link==LinkCheck.UNKNOWN,"an older track");
         DriveStats s=new DriveStats(l,new ArrayList<>(),new ArrayList<>(),null);
         List<Object[]> r=s.bandRows();
         check(r.size()==2&&r.get(1)[2].equals("B3")&&r.get(1)[13].equals("Помехи 50 %"),"bands of the drive "+Arrays.toString(r.get(r.size()-1)));
@@ -114,7 +114,7 @@ public final class LinkCheckTest {
             DriveLog.Point p=DriveLog.of(m,0,1000L*i,55+i*1e-4,37);p.legs=DriveLog.legs(s,0);
             DriveLog.Point q=DriveLog.parse(DriveLog.line(p));check(DriveLog.line(q).equals(DriveLog.line(p))&&q.legs.size()==(i<100?2:i<150?1:0),"kept in the file "+DriveLog.line(p));l.add(q);
         }
-        check(DriveLog.line(l.get(0)).endsWith(",LTE:B7:3250:7:-95.0:9.0:15.0::;NR:n78:640000:11:-90.0:15.0:60.0::0"),DriveLog.line(l.get(0)));
+        check(DriveLog.line(l.get(0)).endsWith(",LTE:B7:3250:7:-95.0:9.0:15.0::;NR:n78:640000:11:-90.0:15.0:60.0::0,"),DriveLog.line(l.get(0)));
         check(DriveLog.value(l.get(0),DriveLog.FIVE_LEVEL)==-90&&DriveLog.value(l.get(0),DriveLog.SECOND_LEVEL)==-95&&Double.isNaN(DriveLog.value(l.get(120),DriveLog.FIVE_LEVEL)),"for the map");
         DriveExport e=new DriveExport(l,new ArrayList<>(),new ArrayList<>(),new SiteBase());
         String b="";for(Object[] r:e.stats.bandRows())b+=Arrays.toString(r)+"\n";

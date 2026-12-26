@@ -162,8 +162,7 @@ final class MapDraw {
         float[] lx={Float.NaN,Float.NaN},ly=new float[2],ux={0,0},uy={-1,-1},wx={Float.NaN,Float.NaN},wy=new float[2];int[] color=new int[2],form={-1,-1};
         for(DriveLog.Point q:track) {
             if(!shows(q.slot))continue;
-            boolean five=DriveLog.five(q)!=null;
-            int c=palette.color(q),s=q.slot,k=shape(q.tech)+(five?WITH_FIVE:0); // before the cut: the colours of names keep their order
+            int c=palette.color(q),s=q.slot,five=ring(q),k=shape(q.tech)+five*WITH_FIVE; // before the cut: the colours of names keep their order
             float x=px(q.lat,q.lon),y=py(q.lat,q.lon);
             if(side) {
                 if(Float.isNaN(wx[s])) { wx[s]=x;wy[s]=y; }
@@ -174,7 +173,7 @@ final class MapDraw {
             if(x<-r||y<-r||x>w+r||y>h+r)continue;
             // Apart enough for the shape to be seen; a change of the colour comes sooner.
             if(Math.hypot(x-lx[s],y-ly[s])<r*(c==color[s]&&k==form[s]?2.3f:1.3f))continue;
-            if(five) { mark(p,k-WITH_FIVE,x,y,r+3.4f*d,FIVE);mark(p,k-WITH_FIVE,x,y,r+1.3f*d,EDGES[s]);mark(p,k-WITH_FIVE,x,y,r,c); }
+            if(five>0) { int f=k%WITH_FIVE;mark(p,f,x,y,r+3.4f*d,RINGS[five]);mark(p,f,x,y,r+1.3f*d,EDGES[s]);mark(p,f,x,y,r,c); }
             else dot(p,k,s,x,y,r,c);
             shapes.add(k);
             lx[s]=x;ly[s]=y;color[s]=c;form[s]=k;
@@ -242,39 +241,45 @@ final class MapDraw {
         }
     }
     /** A site where the phone was on 5G: by the 5G sector of the table, or by the anchor when the table has no such sector. */
-    static final class Five { double lat,lon;boolean guess;final Map<String,String> cells=new LinkedHashMap<>(); }
+    static final class Five { double lat,lon;boolean guess;/** A 5G cell was connected there, not only the icon shown. */boolean cell;int how;final Map<String,String> cells=new LinkedHashMap<>(); }
     private final List<Five> fives=new ArrayList<>();private final Set<String> asked=new HashSet<>();
     private List<DriveLog.Point> fiveOf;private SiteBase fiveIn;private int fiveAt,fiveSites;
-    private static final int FIVE=0xffc07cff;
+    private static final int FIVE=0xffc07cff,RINGS[]={0,0xff8d939c,0xff29b6f6,FIVE};
+    private static final String[] RING={"",", только значок 5G"," + 5G без данных"," + 5G передаёт"};
+    /** 1 only the icon, 2 a 5G cell that carries nothing, 3 one that carries data. */
+    private static int ring(DriveLog.Point p) { int k=DriveLog.nsa(p);return k==DriveLog.REAL?3:k>=DriveLog.JOINED?2:k; }
     List<Five> fives() {
         if(fiveOf!=track||fiveIn!=sites||fiveSites!=sites.size()||fiveAt>track.size()) { fives.clear();asked.clear();fiveOf=track;fiveIn=sites;fiveSites=sites.size();fiveAt=0; }
         for(;fiveAt<track.size();fiveAt++) {
             DriveLog.Point p=track.get(fiveAt);DriveLog.Leg q=DriveLog.five(p);
-            if(q==null||fiveSites==0||!asked.add(p.cell+"|"+p.channel+"|"+p.pci+"|"+q.channel+"|"+q.pci))continue;
+            int how=DriveLog.nsa(p);
+            if(how==0||fiveSites==0||!asked.add(p.cell+"|"+p.channel+"|"+p.pci+"|"+how+(q==null?"":"|"+q.channel+"|"+q.pci)))continue;
             SiteBase.Match anchor=sites.find(p.tech,p.cell,p.area,p.channel,p.pci,p.lat,p.lon);
-            SiteBase.Match m=sites.find("NR",-1,NONE,q.channel,q.pci,anchor==null?p.lat:anchor.sector.lat,anchor==null?p.lon:anchor.sector.lon);
+            SiteBase.Match m=q==null?null:sites.find("NR",-1,NONE,q.channel,q.pci,anchor==null?p.lat:anchor.sector.lat,anchor==null?p.lon:anchor.sector.lon);
             boolean guess=m==null;
             if(guess)m=anchor;
-            if(m==null||guess&&m.by.contains("ближайшая"))continue;
+            // By its PCI alone a far cell may be taken for the anchor.
+            if(m==null||guess&&m.by.contains("ближайшая")&&m.metres>5000)continue;
             Five at=null;
             for(Five f:fives)if(f.guess==guess&&MapGeo.metres(f.lat,f.lon,m.sector.lat,m.sector.lon)<=30)at=f;
             if(at==null) { fives.add(at=new Five());at.lat=m.sector.lat;at.lon=m.sector.lon;at.guess=guess; }
-            at.cells.putIfAbsent(q.band+" · "+q.channel+"/"+q.pci,m.siteOnly?m.sector.site:title(m.sector));
+            at.cell|=how>=DriveLog.JOINED;at.how=Math.max(at.how,how);
+            at.cells.putIfAbsent(q!=null?q.band+" · "+q.channel+"/"+q.pci:how>=DriveLog.JOINED?"5G NSA, сота не названа":"только значок 5G",m.siteOnly?m.sector.site:title(m.sector));
         }
         return fives;
     }
     private void five(GraphPainter p) {
         if(zoom<11)return;
         Set<String> done=new HashSet<>();
-        for(Five f:fives())sign(p,f.lat,f.lon,f.guess,done);
+        for(Five f:fives())sign(p,f.lat,f.lon,!f.guess?"5G":f.cell?"≈5G":"5G?",done);
         List<SiteBase.Sector> list=visible();
-        if(list.size()<=1500)for(SiteBase.Sector s:list)if(s.tech.equals("NR"))sign(p,s.lat,s.lon,false,done);
+        if(list.size()<=1500)for(SiteBase.Sector s:list)if(s.tech.equals("NR"))sign(p,s.lat,s.lon,"5G",done);
     }
-    /** ≈ stands where only the anchor tells the site. */
-    private void sign(GraphPainter p,double lat,double lon,boolean guess,Set<String> done) {
+    /** ≈ stands where only the anchor tells the site, ? where nothing but the icon was seen. */
+    private void sign(GraphPainter p,double lat,double lon,String t,Set<String> done) {
         float x=px(lat,lon),y=py(lat,lon);
         if(x<0||y<0||x>w||y>h||!done.add(Math.round(x/(6*d))+"/"+Math.round(y/(6*d))))return;
-        String t=guess?"≈5G":"5G";float n=p.measure(t,11*d,true)/2+3.5f*d;x+=n+5*d;y-=10*d;
+        float n=p.measure(t,11*d,true)/2+3.5f*d;x+=n+5*d;y-=10*d;
         p.rect(x-n-d,y-8*d,x+n+d,y+8*d,5*d,0xff101214);p.rect(x-n,y-7*d,x+n,y+7*d,4*d,FIVE);
         p.text(t,x,y+4*d,11*d,true,0xff101214,GraphPainter.CENTER);
     }
@@ -385,8 +390,9 @@ final class MapDraw {
                 b.append(DriveLog.text(now,i).replace(" Мбит/с",i==DriveLog.UL||Double.isNaN(now.v[DriveLog.UL])?" Мбит/с":""));
             }
             if(b.length()>0)l.add(b.toString());
-            DriveLog.Leg five=DriveLog.five(now);
-            if(five!=null)l.add("+ 5G NSA "+DriveLog.text(five));
+            String five=DriveLog.nsaText(now);
+            if(five!=null)l.add((DriveLog.nsa(now)==DriveLog.FAKE?"":"+ ")+five);
+            if(DriveLog.five(now)!=null)l.add("+ 5G NSA · "+DriveLog.text(DriveLog.five(now)));
         }
         if(serving!=null) {
             SiteBase.Sector s=serving.sector;
@@ -412,7 +418,7 @@ final class MapDraw {
             String s=l.get(i);float size=(s.startsWith("SIM ")?14:13)*d,wide=p.measure(s,size,s.startsWith("SIM "));
             if(wide>w-28*d)size*=(w-28*d)/wide;
             boolean head=s.startsWith("SIM ");
-            p.text(s,14*d,20*d+i*18*d,size,head,s.startsWith("▶")?LINE:s.startsWith("+ 5G")?FIVE:head?mode==BOTH?SIMS[s.startsWith("SIM 2")?1:0]:TEXT:DIM,GraphPainter.LEFT);
+            p.text(s,14*d,20*d+i*18*d,size,head,s.startsWith("▶")?LINE:s.startsWith("+ ")?FIVE:head?mode==BOTH?SIMS[s.startsWith("SIM 2")?1:0]:TEXT:DIM,GraphPainter.LEFT);
         }
     }
 
@@ -420,7 +426,7 @@ final class MapDraw {
     private List<Object[]> shapeRows() {
         List<Object[]> l=new ArrayList<>();
         String[] net={"4G","3G","2G","5G"};
-        if(metric!=DriveLog.BEST)for(int k:shapes)l.add(k<WITH_FIVE?new Object[]{net[k],k,ALIKE,EDGES[0],null}:new Object[]{net[k-WITH_FIVE]+" + 5G",k-WITH_FIVE,ALIKE,FIVE,null});
+        if(metric!=DriveLog.BEST)for(int k:shapes)l.add(k<WITH_FIVE?new Object[]{net[k],k,ALIKE,EDGES[0],null}:new Object[]{net[k%WITH_FIVE]+RING[k/WITH_FIVE],k%WITH_FIVE,ALIKE,RINGS[k/WITH_FIVE],null});
         if(apart2()) { l.add(new Object[]{"SIM 1 · слева",CIRCLE,ALIKE,EDGES[0],null});l.add(new Object[]{"SIM 2 · справа",CIRCLE,0xff5c6570,EDGES[1],null}); }
         if(showFaults) {
             boolean[] have=new boolean[FAULTS.length];
@@ -526,7 +532,7 @@ final class MapDraw {
             StringBuilder t=new StringBuilder();
             for(Map.Entry<String,String> e:f.cells.entrySet())t.append("\n").append(e.getKey()).append(f.guess?"\n   якорь LTE: ":"\n   ").append(e.getValue());
             out.add(new String[]{"5G по замерам"+(f.guess?" · сектора 5G нет в таблице":"")+t.toString().split("\n   ")[0],
-                "5G по замерам"+t+(f.guess?"\n\nСектора 5G в таблице нет. Площадка названа по соте-якорю LTE, на которой телефон работал с 5G: обычно 5G стоит там же, но это не доказано.":"")});
+                "5G по замерам"+t+(f.how==DriveLog.REAL?"\n\n5G здесь передавала данные.":f.cell?"\n\n5G подключалась, но данных по ней не было видно.":"")+(f.guess?"\n\nСектора 5G в таблице нет. Площадка названа по соте-якорю LTE: обычно 5G стоит там же, но это не доказано."+(f.cell?"":"\nСота 5G к телефону не подключалась, был только значок: сеть обещает 5G. Для проверки нужна нагрузка, например замер скорости."):"")});
         }
         DriveLog.Point[] near=new DriveLog.Point[2];double[] best={22*d,22*d};
         for(DriveLog.Point q:track)if(shows(q.slot)) { double r=Math.hypot(px(q.lat,q.lon)-x,py(q.lat,q.lon)-y);if(r<best[q.slot]) { best[q.slot]=r;near[q.slot]=q; } }
@@ -534,7 +540,7 @@ final class MapDraw {
         DriveLog.Point[] spot=near.clone(),five=new DriveLog.Point[2];
         for(DriveLog.Point q:track)if(spot[q.slot]!=null&&Math.hypot(px(q.lat,q.lon)-px(spot[q.slot].lat,spot[q.slot].lon),py(q.lat,q.lon)-py(spot[q.slot].lat,spot[q.slot].lon))<=3*d) {
             if(q.timeMs>near[q.slot].timeMs)near[q.slot]=q;
-            if(DriveLog.five(q)!=null&&(five[q.slot]==null||q.timeMs>five[q.slot].timeMs))five[q.slot]=q;
+            if(DriveLog.nsa(q)>0&&(five[q.slot]==null||DriveLog.nsa(q)>=DriveLog.nsa(five[q.slot])&&q.timeMs>five[q.slot].timeMs||DriveLog.nsa(q)>DriveLog.nsa(five[q.slot])))five[q.slot]=q;
         }
         for(DriveLog.Point q:new DriveLog.Point[]{near[0],five[0]==near[0]?null:five[0],near[1],five[1]==near[1]?null:five[1]})if(q!=null)out.add(new String[]{"Замер · SIM "+(q.slot+1)+" · "+DriveLog.net(q)+new java.text.SimpleDateFormat(" · HH:mm",Locale.ROOT).format(new Date(q.timeMs)),DriveLog.describe(q)});
         return out;
