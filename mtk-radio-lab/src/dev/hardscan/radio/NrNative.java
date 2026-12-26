@@ -317,13 +317,16 @@ final class NrNative {
         Cc c = carrier(s, n(45, 4));
         if (c == null || n(17, 7) > 100) return;
         // The fourth is the use of the PRBs by the dictionary; under load it read 40 to 124 at random, so grants() counts it.
-        for (int i = 0; i < 3; i++) { int x = n(17 + 7 * i, 7); c.dl[i] = x > 100 ? NONE : x; }
+        // Without a block there are no errors to count: the zero there is not a good reception.
+        boolean none = n(216, 16) == 0;
+        for (int i = 0; i < 3; i++) { int x = n(17 + 7 * i, 7); c.dl[i] = none || x > 100 ? NONE : x; }
         c.dlKb = u(56, 32); c.dlKb1 = u(88, 32); c.dlGrants = n(216, 16); c.dlAt = now;
     }
     private void uplink(State s, long now) {
         Cc c = carrier(s, n(14, 3));
         if (c == null || n(17, 7) > 100) return;
-        for (int i = 0; i < 3; i++) { int x = n(17 + 7 * i, 7); c.ul[i] = x > 100 ? NONE : x; }
+        boolean none = n(184, 16) == 0;
+        for (int i = 0; i < 3; i++) { int x = n(17 + 7 * i, 7); c.ul[i] = none || x > 100 ? NONE : x; }
         c.ulKb = u(56, 32); c.ulGrants = n(184, 16); c.ulAt = now;
     }
 

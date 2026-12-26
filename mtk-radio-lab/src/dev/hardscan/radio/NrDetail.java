@@ -247,6 +247,18 @@ final class NrDetail {
         loop=gain=supply=wave=clock=NONE;filtered=null;mac=rlc=pdcp=null;rules=null;path=NONE;
         drxKnown=drx=false;antennas=new Ant[0];beams.clear();from=-1;
     }
+    /** The antenna that sends, when it is one: the modem takes the path loss from it (path loss + its RSRP = power of the SSB). */
+    Ant sender() {
+        Ant one=null;
+        for(Ant a:antennas)if(a.power!=NONE&&a.power>-50) { if(one!=null)return null;one=a; }
+        return one;
+    }
+    /** How much weaker the sending antenna hears the cell than the best one, dB. */
+    int senderLoss() {
+        Ant s=sender();if(s==null||antennas.length<2)return NONE;
+        int best=s.rsrp;for(Ant a:antennas)best=Math.max(best,a.rsrp);
+        return best-s.rsrp;
+    }
     NrDetail copy(long now) {
         NrDetail o=new NrDetail();
         if(now-schedAt<=FRESH) { o.k0=k0;o.k1=k1;o.k2=k2;o.symDl=symDl;o.symUl=symUl; }

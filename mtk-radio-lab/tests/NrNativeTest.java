@@ -115,6 +115,10 @@ public final class NrNativeTest {
         check(d.legs[1]==30&&d.legs[0]==10&&d.legs[2]==0,"way of the packets");
         check(d.drx&&d.cycle==80&&d.on().equals("8 ms")&&d.inactivity==10&&d.shortCycle<0,"sleep");
         check(d.antennas.length==2&&d.antennas[0].index==1&&d.antennas[0].power==NrNative.NONE&&d.antennas[1].power==14&&d.antennas[1].rsrp==-95,"antennas");
+        check(d.sender().index==2&&d.senderLoss()==1,"sends from the weaker antenna");
+        NrDetail off=new NrDetail();NrDetail.Ant mute=new NrDetail.Ant();mute.rsrp=-80;mute.power=-50;off.antennas=new NrDetail.Ant[]{mute};check(off.sender()==null&&off.senderLoss()==RadioState.NONE,"transmitter off");
+        b=body(10,232);bits(b,17,7,0);give(x,0x9007,b,3050);b=body(10,200);bits(b,17,7,12);bits(b,184,16,40);give(x,0x9003,b,3050);
+        NrNative.Cc blocks=x.view(0,3100).primary();check(blocks!=null&&blocks.dl[0]==RadioState.NONE&&blocks.ul[0]==12,"no blocks, no errors to count");
         check(d.temperature==45&&d.addMs==60&&d.n310==10&&d.t310==2000&&d.n311==1,"timers");
         check(d.beams(77).size()==2&&d.beams(77).get(0).index==4&&d.beams(5).isEmpty(),"beams, the strongest first");
         check(x.view(0,3000).detail.json().contains("\"ulPacketsLteNrBoth\":[10,30,0]"),"log");

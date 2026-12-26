@@ -7,6 +7,12 @@
 Версия 1.99: [источники и поля LTE RACH](docs/lte-199-rach.md).
 Версия 1.98: [RB, PMI0 и раздельный RSRQ](docs/lte-198.md).
 
+## 3.27 · Сверка 5G
+
+- `NrDetail.sender()`, `senderLoss()`: Path Loss 5G + RSRP передающей антенны = `ss-PBCH-BlockPower`.
+- `ExpertNr.pdcp()`: в NSA PDCP общий для LTE и NR, к одной сети не относить. BLER без блоков — NONE.
+- Сверка: `tools/offline/py/nr_pairs.py`. [docs/check-5g-327.md](docs/check-5g-327.md).
+
 ## 3.26 · Мощность на карте, проверка экранов
 
 - `DriveLog.POWER=21`, `Point.cut/lack`, `Leg.cut/lack`; `DriveStats.Power`; `DriveReport.powerRows()`; `DriveBook.power()`.

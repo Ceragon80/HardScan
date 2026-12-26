@@ -277,15 +277,18 @@ final class ExpertNr {
         table("Phy. Thput","",lte.phy,rate(phy(one.dlKb,one.dlKb1)));
         table("MAC Thput","",lte.mac,rate(mega(v.dl[0])));
         table("RLC Thput","",NA,rate(mega(v.dl[1])));
-        table("PDCP Thput","",NA,rate(mega(v.dl[2])));
+        pdcp(v.dl[2]);
         table("256Q Util.","16Q Usage",lte.use256,share(one.dlShare,3));
         table("64Q Util.","16Q Usage",lte.use64,share(one.dlShare,2));
         title("Uplink");
         table("MAC Thput","",lte.macUl,rate(mega(v.ul[0])));
         table("RLC Thput","",NA,rate(mega(v.ul[1])));
-        table("PDCP Thput","",NA,rate(mega(v.ul[2])));
+        pdcp(v.ul[2]);
         table("BLER","BLER",lte.blerUl,percent(one.ul[0]));
     }
+
+    /** The PDCP gathers what came by both ways, so it belongs to neither column. */
+    private void pdcp(long bits) { if(nsa)table("PDCP LTE+NR","",rate(mega(bits)));else table("PDCP Thput","",NA,rate(mega(bits))); }
 
     private void data() {
         // RLC: the MAC of 5G counts the padding too, and the sum with LTE would not be the speed of the phone.
@@ -342,6 +345,7 @@ final class ExpertNr {
         four(DIM,"Antenna","RSRP","Tx Power","");
         for(NrDetail.Ant a:t.antennas)four(TEXT,"Ant "+a.index,a.rsrp+" dBm",a.power==NONE?NA:a.power<=-50?"Tx · off":a.power+" dBm",a.power==NONE?"":"Tx");
         if(t.antennas.length==0)four(TEXT,"Ant",NA,NA,"");
+        if(t.senderLoss()!=NONE) { y+=4*d;grid(42,"Tx Antenna",""+t.sender().index,"Tx vs Best Ant",t.senderLoss()==0?"best":"-"+t.senderLoss()+" dB"); }
         y+=4*d;
         grid(42,"RF Temperature",metric(t.temperature," °C"),"MPR",half(t.mpr),"A-MPR",half(t.ampr));
         title("SSB Beams");

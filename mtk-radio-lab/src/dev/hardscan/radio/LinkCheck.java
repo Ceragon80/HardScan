@@ -158,6 +158,7 @@ final class LinkCheck {
         if(c.need.limited!=NONE)l.info("Не хватает мощности",c.need.words());
         if(c.sar!=NONE&&c.sar>1&&c.pcmax==22-c.sar)l.info("Мощность снижена (SAR)","предел "+(22-c.sar)+" дБм");
         if(c.pathLoss!=NONE)l.info("Потери на трассе",c.pathLoss+" дБ");
+        if(v.detail!=null&&v.detail.senderLoss()!=NONE&&v.detail.senderLoss()>=6)l.info("Передающая антенна","на "+v.detail.senderLoss()+" дБ слабее лучшей");
         if(c.ulGrants>=20&&c.ul[0]!=NONE)l.judge(ERRORS,"Повторы UL",c.ul[0]+" %",c.ul[0],15,30);
         if(v.t310!=NONE&&v.t310>0)l.v.rows.add(new Row("Потеря синхронизации","идёт отсчёт T310",2));
         l.v.rows.add("Ресурс и скорость 5G");
