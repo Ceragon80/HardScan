@@ -1,0 +1,1 @@
+package android.os; public class Build{public static final String MODEL="x",BRAND="x",MANUFACTURER="x",DEVICE="x",TYPE="user";public static class VERSION{public static final int SDK_INT=31;public static final String RELEASE="12";}}

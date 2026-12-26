@@ -1,0 +1,11 @@
+#!/bin/bash
+D=$(dirname "$0"); case "$2" in exec*0*) ;; *) exit 1;; esac
+case "$2" in *helper*) ;; *) exit 1;; esac
+n=$(cat $D/n 2>/dev/null || echo 0); n=$((n+1)); echo $n > $D/n
+echo capture_started >&2; echo "first_data_ms=1" >&2
+case $n in
+1) tail -c +1 $D/../raw | head -c 12000001; echo "capture_end=output_timeout detail=0" >&2; exit 4;;
+2) echo "stock_route_reason=logger_holds_tty errno=0" >&2; exit 2;;
+3) tail -c +12000001 $D/../raw | head -c 9000000 & cat >/dev/null; echo "capture_end=app_stop detail=0" >&2; exit 0;;   # then silent: watch must end it
+*) (tail -c +21000001 $D/../raw | head -c 9000000)& cat > /dev/null; echo "capture_end=app_stop detail=0" >&2; exit 0;;
+esac

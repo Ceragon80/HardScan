@@ -2,16 +2,16 @@
 
 Отвечать по-русски. Владелец пишет с телефона, кратко и с опечатками — понимать по смыслу.
 
-Команда для начала нового чата — в `START_NEW_CHAT.md`.
+**Порядок работы, поиска данных и выпуска — в `START_NEW_CHAT.md`. Начинать с него.**
 
 ## Над чем идёт работа
 
-Главный проект — **MTK Radio Lab** («Radio Lab 2», пакет `dev.hardscan.radio.lab2`) в папке `mtk-radio-lab/`:
+Главный проект — **Радиолаб** (MTK Radio Lab, пакет `dev.hardscan.radio.lab2`) в папке `mtk-radio-lab/`:
 Android-приложение для POCO X6 Pro (MediaTek Dimensity 8300, root через KernelSU), которое разбирает
 диагностический поток модема MTK и показывает параметры сети как NSG / Cellular-Pro.
 
 **Перед любой работой прочитать:**
-1. `mtk-radio-lab/CURRENT_STATUS.md` — актуальный подтверждённый релиз, расшифрованные поля, ограничения и приоритеты. Начинать здесь.
+1. `mtk-radio-lab/docs/RESULTS.md` — что уже сделано; `mtk-radio-lab/docs/SEARCH_LOG.md` — что искали, что отклонено, что осталось. `CURRENT_STATUS.md` — последний релиз и источники.
 2. `mtk-radio-lab/HANDOFF.md` — исторические детали, карта кода и офлайн-проверка.
 3. `docs/Radio_Lab_decoding_status.xlsx` в `mtk-radio-lab/` — историческая таблица параметров; сверять с текущим кодом и CURRENT_STATUS.md.
 4. `mtk-radio-lab/README.md` — история находок по версиям.
@@ -30,7 +30,7 @@ Android-приложение для POCO X6 Pro (MediaTek Dimensity 8300, root �
   в `README.md` и `HANDOFF.md`, проверить декодеры офлайн на записях, commit + push, дождаться CI.
 - **Передача дел — после каждого изменения**, чтобы новый чат мог сразу продолжить: в `mtk-radio-lab/HANDOFF.md`
   обновить ссылку на актуальный статус и раздел версии; в `CURRENT_STATUS.md` — проверенный релиз, актуальный план и новые доказательства; в `README.md` — раздел версии;
-  в `docs/Radio_Lab_decoding_status.xlsx` — статусы параметров. Скрипты и находки, нужные для продолжения,
+  в `docs/Radio_Lab_decoding_status.xlsx` — статусы параметров; в `docs/RESULTS.md` и `docs/SEARCH_LOG.md` — итог и отклонённое. Скрипты и находки, нужные для продолжения,
   класть в репозиторий (`mtk-radio-lab/tools/offline/`, `docs/`), а не только во временную папку. Всё — commit + push.
 - Папка `signing/` — ключи подписи: никогда не коммитить, не читать вслух, не показывать. Секреты подписи уже лежат
   в GitHub Actions, сборки ставятся поверх.
