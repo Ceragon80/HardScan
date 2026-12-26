@@ -21,7 +21,10 @@ final class GsmView {
     EmGsmScan.Speech speech;
     EmGsmScan.Pdp pdp;
     EmGsmScan.Select select;
-    int[] mobility;
+    int[] mobility,located,routed;
+    /** Changes of the serving cell in the last minute, and its cells that share one channel. */
+    int moves;
+    List<GsmWatch.Cell> pair=Collections.emptyList();
     GsmIdleScan.Cell cell;
     String t3168,t3192,qSearch,qOffset,mode;
     GsmAccess.Shown access=new GsmAccess.Shown();
@@ -50,9 +53,15 @@ final class GsmView {
         v.arfcn=v.bcch=cells.gsmIdle.servingArfcn(slot);
         if(v.call&&cells.gsm.servingArfcn()>=0) { v.arfcn=v.bcch=cells.gsm.servingArfcn();v.bsic=cells.gsm.servingBsic(); }
         int[] id=cells.gsmIdle.servingIdentity(slot,now);
+        // A report older than the change of the cell speaks of the previous one.
+        if(q!=null&&!q.dedicated()&&(id==null||id[4]!=q.arfcn||id[5]<64&&id[5]!=q.bsic)) {
+            int[] read=cells.gsmIdle.readIdentity(slot,q.arfcn,q.bsic,em.watch[slot].since(q.arfcn,q.bsic));
+            if(read!=null)id=read;
+        }
         if(v.call&&cells.gsm.identity()!=null)id=cells.gsm.identity();
         if(id!=null) {
             v.cid=id[0];v.lac=id[1];v.mcc=id[2];v.mnc=id[3];
+            if(id.length>5)em.watch[slot].identity(id[4],id[5],id[0],id[1]);
             if(id.length>4) { v.arfcn=v.bcch=id[4];if(id[5]<64)v.bsic=id[5]; }
         }
         if(q!=null) {
@@ -79,7 +88,7 @@ final class GsmView {
             if(em.speech!=null&&now-em.speech.at<=EmGsmScan.FRESH_MS)v.speech=em.speech;
             v.mode=cells.gsm.codec();
         }
-        v.pdp=em.pdp[slot];v.mobility=em.mobility[slot];
+        v.pdp=em.pdp[slot];v.mobility=em.mobility[slot];v.located=em.located[slot];v.routed=em.routed[slot];
         v.cell=cells.gsmIdle.servingCell(slot,v.cid,v.lac);
         if(v.cell==null&&em.select[slot]!=null&&EmGsmScan.fresh(em.select[slot].at,now))v.select=em.select[slot];
         String packet=cells.gsmIdle.gprs(slot,v.bcch,v.cell);
@@ -88,6 +97,8 @@ final class GsmView {
         v.qSearch=search[0];v.qOffset=search[1];
         v.access=cells.ota.gsmAccess.shown(slot,now);
         if(v.ta<0)v.ta=v.access.ta;
+        v.moves=em.watch[slot].moves(now);v.pair=em.watch[slot].pair(now);
+        em.watch[slot].events(cells.events.lte,slot,v.access.unanswered,v.bcch,now);
         GsmRrScan.Chan c=v.call?cells.gsm.chan:null;
         String first=v.call&&!v.access.released?v.access.assignment:null;
         if(c!=null) {

@@ -11,11 +11,11 @@ import java.util.*;
 final class LinkCheck {
     static final int NONE=RadioState.NONE;
     static final String KEY="check",TITLE="Link Check";
-    static final int UNKNOWN=-1,GOOD=0,FAIR=1,LEVEL=2,NOISE=3,OVERLAP=4,POWER=5,ERRORS=6,CODES=7;
+    static final int UNKNOWN=-1,GOOD=0,FAIR=1,LEVEL=2,NOISE=3,OVERLAP=4,POWER=5,ERRORS=6,SILENCE=7,CODES=8;
     static final String[] TEXT={"Условия хорошие","Условия средние, явной помехи нет","Слабый уровень: далеко от соты или помещение","Помехи: уровень есть, качества нет",
-        "Нет главной соты: соседи почти такие же сильные","Передача на пределе мощности","Много повторов при нормальном сигнале"};
-    static final String[] SHORT={"Хорошо","Средне","Слабый уровень","Помехи","Нет главной соты","Предел мощности","Много повторов"};
-    static final int[] COLORS={0xff18c418,0xff9be01e,0xfff03030,0xffff9020,0xffab47bc,0xff29b6f6,0xfff5e02a};
+        "Нет главной соты: соседи почти такие же сильные","Передача на пределе мощности","Много повторов при нормальном сигнале","Базовая не отвечает на запросы канала"};
+    static final String[] SHORT={"Хорошо","Средне","Слабый уровень","Помехи","Нет главной соты","Предел мощности","Много повторов","Нет ответа сети"};
+    static final int[] COLORS={0xff18c418,0xff9be01e,0xfff03030,0xffff9020,0xffab47bc,0xff29b6f6,0xfff5e02a,0xff8d6e63};
     /** The mark of a row without an estimate. */
     static final int PLAIN=-1;
 
@@ -46,7 +46,9 @@ final class LinkCheck {
         View end() {
             if(!any)return v;
             v.code=GOOD;
-            for(int i=LEVEL;i<CODES;i++)if(worst[i]==2) { v.code=i;break; }
+            // Without a channel nothing else matters.
+            if(worst[SILENCE]==2)v.code=SILENCE;
+            else for(int i=LEVEL;i<CODES;i++)if(worst[i]==2) { v.code=i;break; }
             if(v.code==GOOD&&(worst[LEVEL]==1||worst[NOISE]==1||worst[POWER]==1||worst[ERRORS]==1))v.code=FAIR;
             StringBuilder b=new StringBuilder();
             for(int i=LEVEL;i<=NOISE;i++)if(by[i]!=null&&i!=v.code)b.append(b.length()==0?"":" · ").append(by[i]);
@@ -218,6 +220,9 @@ final class LinkCheck {
         if(g.rlt>=0&&g.rltMax>0)l.v.rows.add(new Row("Счётчик обрыва",g.rlt+" из "+g.rltMax,3*g.rlt>=2*g.rltMax?0:3*g.rlt>=g.rltMax?1:2));
         if(g.antennas!=null)l.info("Разница антенн",Math.abs(g.antennas[0]-g.antennas[1])+" дБ");
         l.v.rows.add("Передача");
+        if(!g.call&&g.access.unanswered>0)l.judge(SILENCE,"Доступ без ответа",g.access.unanswered+" подряд",g.access.unanswered,0,GsmAccess.SILENT-1);
+        if(!g.call&&g.moves>=3)l.v.rows.add(new Row("Смен соты за минуту",""+g.moves,g.moves>=6?2:1));
+        if(!g.pair.isEmpty())l.v.rows.add(new Row("Две соты на ARFCN "+g.pair.get(0).arfcn,"BSIC "+ExpertGsm.bsic(g.pair.get(0).bsic)+" и "+ExpertGsm.bsic(g.pair.get(1).bsic),2));
         if(g.txDbm!=NONE) {
             // Class 4 at 900 and class 1 at 1800, TS 45.005.
             int most=ExpertGsm.bandClass(own(g,m)).contains("1800")?30:33;

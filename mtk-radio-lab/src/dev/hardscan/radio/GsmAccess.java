@@ -10,10 +10,12 @@ import java.util.Locale;
  */
 final class GsmAccess implements GsmIdleScan.Llc {
     private static final long WINDOW_MS = 10_000;
+    /** Accesses in a row without an answer that are more than bad luck. */
+    static final int SILENT = 3;
 
     private static final class Slot {
         String start; long startMs = -1;
-        String cause; long reqMs = -1, lastReqMs = -1; int requests;
+        String cause; long reqMs = -1, lastReqMs = -1; int requests, silent; boolean heard;
         String ia, iaFields; long iaMs = -1, reqTick = -1, iaTick = -1;
         String cipher, suspend;
         String assign; long assignMs = -1;
@@ -46,7 +48,8 @@ final class GsmAccess implements GsmIdleScan.Llc {
         }
         // A new attempt: > 3 s after the last request, or the last one was already answered
         if (x.lastReqMs < 0 || nowMs - x.lastReqMs > 3000 || x.iaMs >= x.lastReqMs) {
-            x.reqMs = nowMs; x.reqTick = tick; x.iaTick = -1; x.requests = 0; x.cause = cause;
+            x.silent = x.requests > 0 && !x.heard && nowMs - x.lastReqMs < 60000 ? x.silent + 1 : 0;
+            x.reqMs = nowMs; x.reqTick = tick; x.iaTick = -1; x.requests = 0; x.cause = cause; x.heard = false;
             x.ia = null; x.iaMs = -1; x.cipher = null; x.assign = null; x.assignMs = -1; x.suspend = null; x.releaseMs = -1;
         }
         x.requests++;
@@ -56,12 +59,14 @@ final class GsmAccess implements GsmIdleScan.Llc {
     synchronized void immediateAssignment(int slot, String text, long nowMs, String fields) {
         Slot x = s[slot];
         if (text.startsWith("TBF")) { x.pktIa = text; x.pktIaMs = nowMs; }
-        else { x.ia = text; x.iaMs = nowMs; x.iaTick = tick; x.iaFields = fields; }
+        else { x.silent = 0; x.heard = true; x.ia = text; x.iaMs = nowMs; x.iaTick = tick; x.iaFields = fields; }
     }
-    synchronized void cipher(int slot, String text) { s[slot].cipher = text; }
+    synchronized void cipher(int slot, String text) { s[slot].cipher = text; answered(slot); }
     synchronized void suspension(int slot, String text) { s[slot].suspend = text; }
-    synchronized void assignment(int slot, String text, long nowMs) { s[slot].assign = text; s[slot].assignMs = nowMs; }
-    synchronized void release(int slot, long nowMs) { s[slot].releaseMs = nowMs; }
+    synchronized void assignment(int slot, String text, long nowMs) { s[slot].assign = text; s[slot].assignMs = nowMs; answered(slot); }
+    synchronized void release(int slot, long nowMs) { s[slot].releaseMs = nowMs; answered(slot); }
+    /** A message of a dedicated channel: the access was heard even if its assignment was not traced. */
+    private void answered(int slot) { s[slot].silent = 0; s[slot].heard = true; }
 
     /** Own flows and LLC traffic of a SIM. */
     public synchronized void frame(int slot, boolean uplink, int tlli, int octets, long nowMs) {
@@ -145,7 +150,7 @@ final class GsmAccess implements GsmIdleScan.Llc {
     /** Values of the 2G pages; null or negative when unknown. */
     static final class Shown {
         String cause, assignment, cipher, ulCoding, dlCoding;
-        int requests, delayMs = -1, gmskBep = -1, gmskCv = -1, pskBep = -1, pskCv = -1;
+        int requests, unanswered, delayMs = -1, gmskBep = -1, gmskCv = -1, pskBep = -1, pskCv = -1;
         boolean released;
         // Own packet flows; index 0 downlink, 1 uplink
         final int[] tfi = {-1, -1}, window = {-1, -1};
@@ -162,6 +167,8 @@ final class GsmAccess implements GsmIdleScan.Llc {
         v.cause = x.cause; v.requests = x.requests; v.cipher = x.cipher; v.assignment = x.iaFields;
         if (x.ia == null) v.assignment = null;
         v.delayMs = delay(x);
+        // The phone waits five seconds for the answer (T3126).
+        if (x.lastReqMs >= 0 && nowMs - x.lastReqMs <= 30000) v.unanswered = x.silent + (x.requests > 0 && !x.heard && nowMs - x.lastReqMs > 5000 ? 1 : 0);
         v.released = x.releaseMs >= 0 && x.releaseMs >= x.reqMs;
         if (x.packetMs >= 0 && nowMs - x.packetMs <= WINDOW_MS) {
             v.gmskBep = x.gmskBep; v.gmskCv = x.gmskCv; v.pskBep = x.pskBep; v.pskCv = x.pskCv;

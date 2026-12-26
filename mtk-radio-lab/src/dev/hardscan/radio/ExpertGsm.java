@@ -144,7 +144,11 @@ final class ExpertGsm {
         grid(44,"Tx Integer",c==null||c.txInteger<0?NA:c.txInteger+" slots","CCCH Config",c==null?NA:number(c.ccchConf));
         grid(44,"CCH_BS_AG_BLKS_RES",c==null?NA:number(c.bsAgBlksRes),"BS_PA_MFRMS",c==null?NA:number(c.bsPaMfrms));
         grid(44,"Channel Requests",a.requests>0?Integer.toString(a.requests):NA,"Assignment Delay",a.delayMs<0?NA:a.delayMs+" ms");
+        if(a.unanswered>0||g.moves>0)grid(44,"Без ответа подряд",number(a.unanswered),"Смен соты за минуту",number(g.moves));
+        if(g.located!=null)line("LU: всего / удачно / сбой",counts(g.located));
+        if(g.routed!=null)line("RAU: всего / удачно / сбой",counts(g.routed));
     }
+    private static String counts(int[] n) { return n[0]+" / "+n[1]+" / "+n[2]; }
     private static String cause(String v) {
         if(v==null)return NA;
         if(v.startsWith("исходящий голосовой вызов"))return "Originating Speech call";
@@ -207,6 +211,8 @@ final class ExpertGsm {
     /** Identity of the neighbours and their frames against the serving cell; only of those whose BSIC the phone has read. */
     private void neighbours() {
         boolean head=false;
+        if(!g.pair.isEmpty())note("Две соты на одном ARFCN "+g.pair.get(0).arfcn);
+        for(GsmWatch.Cell c:g.pair)line(GsmWatch.text(c),level(c.dbm));
         for(int i=1;i<Math.min(8,g.cells.size());i++) {
             EmGsmScan.Cell c=g.cells.get(i);
             if(c.ci<0&&c.shift<0)continue;

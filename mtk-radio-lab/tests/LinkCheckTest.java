@@ -31,6 +31,9 @@ public final class LinkCheckTest {
         c.pci=5;check(!text(LinkCheck.of(snap(m,1000),0)).contains("Ресурс PCell"),"of another cell");
     }
     private static void others() {
+        RadioState.Sim mute=new RadioState.Sim();mute.tech="2G";mute.earfcn=77;mute.gsm=new GsmView();mute.gsm.rxlev=-90;mute.gsm.txDbm=33;mute.gsm.access.unanswered=3;
+        check(code(mute)==LinkCheck.SILENCE&&LinkCheck.of(snap(mute,1000),0).why.startsWith("Доступ без ответа 3"),"the network does not answer");
+        mute.gsm.access.unanswered=1;check(code(mute)==LinkCheck.POWER,"once is bad luck");
         RadioState.Sim g=new RadioState.Sim();g.tech="2G";g.earfcn=77;GsmView q=g.gsm=new GsmView();q.rxlev=-90;q.ci=20;q.bcch=77;q.txDbm=33;
         LinkCheck.View v=LinkCheck.of(snap(g,1000),0);
         check(v.code==LinkCheck.POWER&&text(v).contains("33 дБм из 33"),"2G at its most "+text(v));

@@ -11,15 +11,22 @@ import java.util.TreeMap;
  */
 final class EmAsked {
     static final String PREF = "emRequest";
-    /** Message, its number in AT+EINFO (#MSG_EM_ID_MAPPING), what it holds. Counters only: none has numbers of the subscriber. */
+    /** Message, its number in AT+EINFO (#MSG_EM_ID_MAPPING), what it holds. Numbers of the subscriber are in MASKED only. */
     private static final Object[][] LIST = {
         {16498, 24, "2G: успешность процедур"},
+        {16485, 11, "2G: блоки RLC, кодировка, BEP, помеха по таймслотам"}, {16486, 12, "2G: состояние TBF"}, {16487, 13, "2G: настройки GPRS соты"},
+        {16491, 16, "2G: соседи 3G, итог замера"}, {16492, 17, "2G: соседи 3G, пороги"}, {16493, 18, "2G: соседи 4G, итог замера"}, {16494, 19, "2G: соседи 4G, пороги"},
+        {16500, 26, "2G: обрыв связи"}, {16501, 28, "2G: поиск соты"}, {16545, 57, "2G: LLC"},
+        {16514, 53, "2G и 3G: состояние MM"}, {16515, 56, "2G и 3G: состояние GMM, таймеры"}, {16518, 361, "2G и 3G: счётчики RAU"},
+        {16521, 394, "2G и 3G: отказ в регистрации"}, {16523, 396, "Сбой доступа"}, {16525, 307, "2G и 3G: отказ процедуры"},
         {16624, 174, "3G: BLER HS-DSCH, CQI"}, {16626, 176, "3G: ACK E-DCH"}, {16628, 178, "3G: сводка HSPA"},
         {16653, 194, "3G: MAC E-DCH"}, {16654, 195, "3G: MAC HS-DSCH"},
         {16574, 503, "3G: соты HSPA"}, {16575, 504, "3G: BLER транспортных каналов"},
         {16750, 935, "4G: время кадра"}, {16755, 940, "4G: Timing Advance"},
         {16837, 975, "VoLTE: потери, джиттер, задержка"},
     };
+    /** Message and the places of TMSI, IMSI, P-TMSI and TLLI in it {from, to}: never written. */
+    private static final int[][] MASKED = {{16514, 73, 77}, {16514, 89, 98}, {16515, 69, 73}, {16515, 84, 88}};
     private static final int HEAD = 28, MAX = 640, KEEP = 40;
 
     /**
@@ -65,6 +72,7 @@ final class EmAsked {
     private void done(long nowMs) {
         int id = u32(20), n = count.merge(id, 1, Integer::sum);
         if (n > KEEP) return;
+        for (int[] m : MASKED) if (m[0] == id) for (int i = m[1]; i < m[2] && i < size(); i++) frame[i] = 0;
         pending.append("{\"source\":\"%SRC%.em_asked\",\"id\":").append(id).append(",\"module\":").append((frame[8] & 255) | (frame[9] & 255) << 8)
             .append(",\"n\":").append(n).append(",\"from56\":\"");
         for (int i = 56; i < size(); i++) pending.append(Character.forDigit(frame[i] >> 4 & 15, 16)).append(Character.forDigit(frame[i] & 15, 16));

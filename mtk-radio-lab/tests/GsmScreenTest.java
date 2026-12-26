@@ -83,6 +83,9 @@ public final class GsmScreenTest {
         check(s.select[0].crh==6&&s.select[0].accessMin==5&&s.select[0].neci,"cell selection");
         b=frame(16515,354,56,120);b[60]=30;b[62]=36;b[102]=3;feed(s,b,7000);
         check(s.mobility[0]==null&&EmGsmScan.timer(s.mobility[1],0).equals("30 s")&&EmGsmScan.timer(s.mobility[1],1).equals("36 min")&&EmGsmScan.timer(null,0).equals("-"),"packet mobility timers");
+        b=frame(16517,353,360,72);b[60]=9;b[62]=4;b[64]=5;feed(s,b,7000);
+        b=frame(16518,354,361,72);b[60]=2;b[62]=4;feed(s,b,7000);
+        check(java.util.Arrays.equals(s.located[0],new int[]{9,4,5})&&s.routed[1]==null,"registrations; more good than all is no counter");
         b=frame(16847,1147,630,64);b[60]=0x21;b[61]=0x22;feed(s,b,7000);
         check("AMR-WB/8.85 kbps".equals(EmGsmScan.codec(s.speech.ul))&&"AMR-WB/12.65 kbps".equals(EmGsmScan.codec(s.speech.dl)),"codec");
         check(ExpertLte.NA.equals(EmGsmScan.codec(2))&&"AMR/5.90 kbps".equals(EmGsmScan.codec(8)),"an unproven code has no name");
@@ -277,5 +280,20 @@ public final class GsmScreenTest {
         String page=paint(s,2).all.toString();
         check(page.contains("CS Used|MCS-8|")&&page.contains("RLC Thpt|4.0 Kbps|"),"downlink column "+page);
     }
-    public static void main(String[] args) throws Exception { frames();switching();pages();broadcast();flows();System.out.println("OK"); }
+    private static void silence() {
+        GsmAccess a=new GsmAccess();
+        for(int i=0;i<3;i++)for(int k=0;k<3;k++)a.channelRequest(0,"обновление местоположения",10000+6000*i+500*k);
+        check(a.shown(0,23500).unanswered==2&&a.shown(0,29000).unanswered==3&&a.shown(0,29000).requests==3&&a.shown(0,60000).unanswered==0,"no answers "+a.shown(0,29000).unanswered);
+        a.immediateAssignment(0,"SDCCH",29100,"");check(a.shown(0,29200).unanswered==0,"answered");
+        a.channelRequest(0,"x",40000);a.cipher(0,"A5/3");a.channelRequest(0,"x",47000);check(a.shown(0,54000).unanswered==1,"a dedicated channel is an answer");
+        GsmWatch w=new GsmWatch();LteEvents e=new LteEvents();
+        w.serving(70,15,-83,1000);w.identity(70,15,101,5);w.serving(71,8,-87,7000);w.identity(70,43,9,9);w.serving(70,43,Double.NaN,13000);w.identity(70,43,102,6);
+        for(int i=0;i<3;i++)w.events(e,0,3,70,13000+i);
+        java.util.List<GsmWatch.Cell> l=w.pair(14000);
+        check(w.moves(14000)==2&&l.size()==2&&"BSIC 17 · CID 101 · LAC 5".equals(GsmWatch.text(l.get(0)))&&"BSIC 53 · CID 102 · LAC 6".equals(GsmWatch.text(l.get(1))),"two cells of a channel "+l.size());
+        check(e.of(0).size()==2&&e.of(0).get(1).detail.equals("ARFCN 70: BSIC 17 / BSIC 53"),"told once");
+        check(w.pair(62000).isEmpty()&&w.moves(80000)==0,"a minute later");
+        check(FaultLog.kind("GSM_Random_Access_Failure","")==FaultLog.REJECT&&FaultLog.kind("GSM_Two_Cells_One_ARFCN","")<0,"a fault");
+    }
+    public static void main(String[] args) throws Exception { silence();frames();switching();pages();broadcast();flows();System.out.println("OK"); }
 }

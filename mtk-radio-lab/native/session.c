@@ -382,7 +382,7 @@ static int capture(int master){
    modem for them the way the engineering menu does, AT+EINFO=<flag|8>,<number>,0 on the AT socket NSG uses too, and takes
    it back with ,1 when the pipe from the worker ends: at the normal end and also when the worker was killed. A number with a
    plus sign is a message the modem sends by itself: it is switched on and left so. */
-#define EM_MAX 40
+#define EM_MAX 64
 static int emType[EM_MAX],emOn[EM_MAX],emKeep[EM_MAX],emCount;static unsigned emLines[EM_MAX];
 static char atLine[4096];static size_t atFill;
 static void emParse(const char *s){
@@ -443,7 +443,7 @@ static void emRequest(int quit){
         for(int i=0;i<10&&fd<0;i++){usleep(200000);fd=atOpen();}
     }
 #endif
-    char command[64],on[240],off[240];
+    char command[64],on[340],off[340];
     if(fd<0)fprintf(stderr,"em_request_error=socket:%d\n",errno);
     else if(atSend(fd,"AT+EINFO?",2000,&flag)!=1||flag<0)fprintf(stderr,"em_request_error=no_answer\n");
     else{

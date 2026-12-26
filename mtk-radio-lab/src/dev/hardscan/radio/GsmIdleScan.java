@@ -67,6 +67,8 @@ final class GsmIdleScan {
         // SI3 control channel description, cell options and RACH control parameters (TS 44.018 10.5.2.11/3/29); -1 = not read
         int bsAgBlksRes = -1, ccchConf = -1, bsPaMfrms = -1, t3212 = -1, rlt = -1, dtx = -1, maxRetrans = -1, txInteger = -1;
         boolean att, pwrc, barred, reNotAllowed;
+        /** When SI3 was last read on its own channel; 0 when only the signalling trace had it. */
+        long readMs;
     }
 
     /** One cell of the modem's GSM report 0x803: ARFCN, BSIC, RxLev, and CI/LAC when it has read the cell's BCCH. */
@@ -200,7 +202,7 @@ final class GsmIdleScan {
                 si3Control(c, r, p + 7);
                 rach(c, r, p + 13);
                 if (p + 20 <= len) restOctets(c, r, p + 16);
-                s.byCi.put(c.ci, c);
+                s.byCi.put(c.ci, c);c.readMs = nowMs;
                 decoded++;
                 if (ch == 5 && arfcn != s.arfcn && s.arfcn >= 0)
                     row(slot, "gsm_bcch_neighbour", ",\"arfcn\":" + arfcn + ",\"plmn\":\"" + plmn(c) + "\",\"lac\":" + c.lac + ",\"cid\":" + c.ci, nowMs);
@@ -510,6 +512,12 @@ final class GsmIdleScan {
         Sim s = sims[slot];
         EmCell c = s.emServing;
         return c == null || c.ci < 0 || nowMs - s.emMs > FRESH_MS ? null : new int[] {c.ci, c.lac, c.mcc, c.mnc, c.arfcn, c.bsic};
+    }
+
+    /** The same from SI3 read on this channel since the phone came to the cell: 0x803 is silent while the SIM is not registered. */
+    int[] readIdentity(int slot, int arfcn, int bsic, long since) {
+        Cell c = sims[slot].cells.get(arfcn);
+        return c == null || c.ci < 0 || since < 0 || c.readMs == 0 || c.readMs < since ? null : new int[] {c.ci, c.lac, c.mcc, c.mnc, arfcn, bsic};
     }
 
     /** JSON fields of SI13 of a cell, or null. */

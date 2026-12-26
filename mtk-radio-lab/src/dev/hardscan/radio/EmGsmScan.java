@@ -13,11 +13,11 @@ import java.util.List;
  * 16515 packet mobility of 2G and 3G: its timers equal those of the Routing Area Update Accept.
  */
 final class EmGsmScan {
-    private static final int MEAS=16479, ANTENNA=16557, BURST=16558, LINK=16478, SELECT=16473, SPEECH=16847, PDP=16546, MOBILITY=16515;
+    private static final int MEAS=16479, ANTENNA=16557, BURST=16558, LINK=16478, SELECT=16473, SPEECH=16847, PDP=16546, MOBILITY=16515, LU=16517, RAU=16518;
     /** RR state of a call or of signalling on a dedicated channel. */
     static final int DEDICATED=6;
     static final long FRESH_MS=10000;
-    private static final int[][] FRAMES={{MEAS,944},{ANTENNA,180},{BURST,84},{LINK,72},{SELECT,68},{SPEECH,64},{PDP,504},{MOBILITY,120}};
+    private static final int[][] FRAMES={{MEAS,944},{ANTENNA,180},{BURST,84},{LINK,72},{SELECT,68},{SPEECH,64},{PDP,504},{MOBILITY,120},{LU,72},{RAU,72}};
     private final byte[] frame=new byte[944];
     private int pos,length;
     private final StringBuilder pending=new StringBuilder();
@@ -54,6 +54,9 @@ final class EmGsmScan {
      * the frame says 3 where the system information says II, so it is not taken.
      */
     final int[][] mobility=new int[2][];
+    /** Registrations of 2G and 3G counted by the modem since it started: attempts, good, failed. */
+    final int[][] located=new int[2][],routed=new int[2][];
+    final GsmWatch[] watch={new GsmWatch(),new GsmWatch()};
     Speech speech;
     private final long[] burstRow=new long[2];
     private String lastSpeech="";
@@ -89,10 +92,19 @@ final class EmGsmScan {
             case BURST: { int s=module-374;if(s==0||s==1)burst(s,now);break; }
             case PDP: { int s=module-307;if(s==0||s==1)pdp[s]=context();break; }
             case MOBILITY: { int s=module-353;if(s==0||s==1)mobility[s]=new int[]{u16(60),u16(62)};break; }
+            case LU: { int s=module-353;if(s==0||s==1)located[s]=counted("gsm_em_lu",s,located[s],now);break; }
+            case RAU: { int s=module-353;if(s==0||s==1)routed[s]=counted("gsm_em_rau",s,routed[s],now);break; }
             default: speech(now);
         }
     }
     static String timer(int[] m,int i) { return m==null||m[i]==0||m[i]==65535?"-":m[i]+(i==0?" s":" min"); }
+    private int[] counted(String name,int s,int[] old,long now) {
+        int[] n={u16(60),u16(62),u16(64)};
+        if(n[1]+n[2]>n[0])return old;
+        if(!java.util.Arrays.equals(n,old))row(name,s,now).append(",\"attempts\":").append(n[0]).append(",\"ok\":").append(n[1]).append(",\"failed\":").append(n[2])
+            .append(",\"type\":").append(u8(66)).append(",\"status\":").append(u8(67)).append(",\"cause\":").append(u8(68)).append("}\n");
+        return n;
+    }
     private void restart(int c) { pos=0;if(c==0x13)frame[pos++]=(byte)c; }
 
     private void measured(int s,long now) {
@@ -126,6 +138,7 @@ final class EmGsmScan {
             m.cells.add(c);
         }
         meas[s]=m;
+        if(idle)watch[s].serving(m.arfcn,m.bsic,m.sub,now);
         StringBuilder b=row("gsm_em_meas",s,now).append(",\"state\":").append(m.state).append(",\"arfcn\":").append(m.arfcn).append(",\"bsic\":").append(m.bsic);
         if(!Double.isNaN(m.sub))b.append(",\"rxlevFullDbm\":").append(m.full).append(",\"rxlevSubDbm\":").append(m.sub);
         if(m.qSub>=0)b.append(",\"rxqualFull\":").append(m.qFull).append(",\"rxqualSub\":").append(m.qSub);
