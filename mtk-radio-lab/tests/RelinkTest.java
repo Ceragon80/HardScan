@@ -37,6 +37,16 @@ public final class RelinkTest {
         expect(Relink.reason("capture_started\ncapture_end=app_stop", null, true).contains("30 с"), "silence wins over app_stop");
         expect(Relink.reason("stock_route_reason=tty_node_symlink errno=0", null, false).contains("занят"), "busy port");
         expect(Relink.reason("", "X", false).equals("ошибка чтения"), "reader");
+        String busy = "getstatus,1\nstock_route_reason=logger_holds_tty errno=0\nstock_route_unconfirmed\nworker_exit=2\nexit=2  bytes=0";
+        String[] f = Relink.startFailure(busy);
+        expect(f[0].contains("занят") && f[1].contains("NSG") && f[2].equals("stock_route_reason=logger_holds_tty errno=0"), f[0] + f[2]);
+        expect(Relink.startFailure("connect_logger: Connection refused\nworker_exit=2")[0].contains("не отвечает"), "no logger");
+        expect(Relink.startFailure("requires_root_mt6897\nexit=2  bytes=0")[2].equals("requires_root_mt6897"), "root");
+        expect(Relink.startFailure("stock_route_reason=tty_node_stat errno=2")[0].contains("не найден"), "no port");
+        expect(Relink.startFailure("start_retries=3\nexit=1  bytes=0")[2].equals("exit=1"), "nothing but the exit");
+        expect(Relink.startFailure(null)[1].contains("root"), "no report");
+        expect(Relink.startPause(1, busy) == 2 && Relink.startPause(3, busy) == 5 && Relink.startPause(4, busy) == -1, "three more tries");
+        expect(Relink.startPause(1, "requires_root_mt6897") == -1, "root does not come by waiting");
         String d = Relink.describe(new IllegalStateException("250991234567890"));
         expect(d.startsWith("IllegalStateException @ RelinkTest.java:") && !d.contains("250"), d);
         expect(Relink.describe(new IOException("ENOSPC")).startsWith("IOException: ENOSPC"), "input error");

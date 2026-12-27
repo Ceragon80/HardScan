@@ -173,7 +173,31 @@ public final class RadioActivity extends Activity {
     private long liveStartedMs;
     private boolean devMode, resumed;
     private AndroidRadio androidRadio;
-    private final Runnable graphTick=new Runnable(){public void run(){boolean wait=swipe.busy();refreshGraph();ui.postDelayed(this,wait?120:1000);}};
+    private final Runnable graphTick=new Runnable(){public void run(){
+        if(!resumed&&!collecting()){tickAt=0;return;}
+        stood();
+        boolean wait=swipe.busy();refreshGraph();ui.postDelayed(this,wait?120:1000);}};
+    static final String BACKGROUND="background";
+    private boolean background(){return getSharedPreferences(UI_PREFS,0).getBoolean(BACKGROUND,true);}
+    /** The data go on while the phone is locked: a session of the modem, or the phone asked under the service. */
+    private boolean collecting(){return background()&&(liveSession!=null||CaptureService.phone);}
+    private long tickAt,longestStop;
+    private boolean stopTold;
+    /** A phone that puts the application to sleep in spite of the service leaves a hole in the charts: it is told, not drawn over. */
+    private void stood(){
+        long now=SystemClock.elapsedRealtime();
+        if(tickAt>0&&now-tickAt>longestStop)longestStop=now-tickAt;
+        tickAt=now;
+    }
+    private void tellStop(){
+        if(longestStop<20000||stopTold)return;
+        stopTold=true;
+        new android.app.AlertDialog.Builder(this).setTitle("Телефон усыплял приложение")
+            .setMessage("При закрытом экране сбор стоял "+longestStop/1000+" с, поэтому на графике разрыв. Откройте настройки приложения: «Контроль активности» (батарея) → «Нет ограничений».")
+            .setNegativeButton("Позже",null).setPositiveButton("Настройки",(d,w)->startActivity(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                android.net.Uri.parse("package:"+getPackageName())))).show();
+    }
+    static RadioState.Snap shown(){RadioActivity a=open.get();return a==null||a.isDestroyed()?null:a.shownSnap;}
 
     private void buildNormalPage(){
         float dp=getResources().getDisplayMetrics().density;
@@ -493,11 +517,14 @@ public final class RadioActivity extends Activity {
         TextView sites=chip("Импорт сот 2G/3G/4G");sites.setOnClickListener(v->{panel.dismiss();map.importSites();});
         tiles(box,new TextView[]{mapTile,sites},(int)(38*dp),gap);
         heading(box,"Экран",dp);
+        TextView behind=chip("Сбор при закрытом экране");
+        behind.setOnClickListener(v->{boolean on=!background();getSharedPreferences(UI_PREFS,0).edit().putBoolean(BACKGROUND,on).apply();mark(behind,on);CaptureService.phone(this,on&&missingPermissions().isEmpty());});
+        mark(behind,background());
         TextView road=chip("За рулём"),light=chip("Светлая тема"),large=chip("Крупный шрифт");
         road.setOnClickListener(v->{panel.dismiss();showDrive();});
         light.setOnClickListener(v->look(LIGHT,!Look.light));large.setOnClickListener(v->look(LARGE,!Look.large));
         mark(light,Look.light);mark(large,Look.large);
-        tiles(box,new TextView[]{road,light,large},(int)(38*dp),gap);
+        tiles(box,new TextView[]{road,light,large,behind},(int)(38*dp),gap);
         heading(box,"Сигнал: обрыв, потеря 5G, уход в 2G",dp);
         TextView loud=chip("Звук"),shake=chip("Вибрация");
         loud.setOnClickListener(v->alert(loud,CaptureService.SOUND,true));shake.setOnClickListener(v->alert(shake,CaptureService.VIBRATE,false));
@@ -718,7 +745,7 @@ public final class RadioActivity extends Activity {
     }
 
     private void setDevMode(boolean on){
-        devMode=on;
+        devMode=on;tickAt=0;
         getSharedPreferences(UI_PREFS,0).edit().putBoolean(DEV_MODE,on).apply();
         devPage.setVisibility(on?View.VISIBLE:View.GONE);
         normalPage.setVisibility(on?View.GONE:View.VISIBLE);
@@ -869,7 +896,8 @@ public final class RadioActivity extends Activity {
         speed.show();
         shownSnap=snap;shownHint=hint;shownSource=displaySource;
         if(driveView!=null)driveView.invalidate();
-        if(!mapShown)graph.show(snap,hint,displaySource);
+        // Nobody sees a locked screen: only the data are taken.
+        if(!mapShown&&resumed)graph.show(snap,hint,displaySource);
     }
     /** Shows which emdlogger filter is installed and offers the full one or the stock one back. */
     private void modemFilter(){
@@ -1164,14 +1192,22 @@ public final class RadioActivity extends Activity {
     @Override protected void onResume(){
         super.onResume();resumed=true;cloud.resume();
         ui.removeCallbacks(graphTick);
+        // Begun here: Android lets a service see the cells and the place later only when it began on an open screen.
+        if(background()&&missingPermissions().isEmpty())CaptureService.phone(this,true);
+        if(collecting()&&!devMode)stood();
+        tellStop();longestStop=0;
         if(!devMode)ui.post(graphTick);
     }
     @Override protected void onPause(){
-        cloud.pause();resumed=false;ui.removeCallbacks(graphTick);super.onPause();
+        cloud.pause();resumed=false;swipe.finish();
+        if(!collecting()){ui.removeCallbacks(graphTick);tickAt=0;}
+        super.onPause();
     }
     @Override protected void onDestroy(){
         cloud.destroy();
+        if(open.get()==this)CaptureService.phone(this,false);
         if(panel!=null)panel.dismiss();
+        if(failure!=null)failure.dismiss();
         if(speed!=null)speed.close();
         if(drive!=null)drive.dismiss();
         if(open.get()==this)open.clear();
@@ -1205,6 +1241,16 @@ public final class RadioActivity extends Activity {
         log=f;getPreferences(0).edit().putString("last",name).apply();saveButtons();
         String why=ProcessEnd.after(getApplicationContext(),f.lastModified()-60000);
         tell("Прошлая запись прервалась","Процесс приложения был остановлен"+(why.isEmpty()?"":": "+why)+". Записанное до этого сохранено: ☰ → «Сохранить журнал» и «Сохранить сырой поток».");
+    }
+    private android.app.AlertDialog failure;
+    private void tellFailure(String[] f){
+        boolean waited=recordNext;recordNext=false;
+        refreshGraph();
+        if(isFinishing())return;
+        if(failure!=null)failure.dismiss();
+        failure=new android.app.AlertDialog.Builder(this).setTitle("Модем не подключён")
+            .setMessage("Причина: "+f[0]+".\n\n"+f[1]+"\n\nПока показаны данные Android."+(waited?" Запись не начата.":"")+"\n\nКод: "+f[2])
+            .setNegativeButton("Закрыть",null).setPositiveButton("Повторить",(d,w)->{root.setChecked(true);connect();}).show();
     }
     private void tell(String title,String text){
         if(!isDestroyed()&&!isFinishing())new android.app.AlertDialog.Builder(this).setTitle(title).setMessage(text).setPositiveButton("Понятно",null).show();
@@ -1269,12 +1315,14 @@ public final class RadioActivity extends Activity {
         public void done(String message){
             ui.post(()->{if(isDestroyed())return;
                 boolean monitor=liveSession!=null&&liveSession.monitor;
+                String[] failed=liveSession!=null&&liveSession.neverStarted()?Relink.startFailure(message):null;
                 liveSession=null;debug.setText(message);
                 if(leaving){finishAndRemoveTask();return;}
-                state.setText(message.contains("stock_route_reason=")?"Захват MTK не запустился · причина в журнале":monitor?"Отключено от модема":"Сеанс завершён · результат ниже");
+                state.setText(failed!=null?"Модем не подключён: "+failed[0]:monitor?"Отключено от модема":"Сеанс завершён · результат ниже");
                 liveButton.setText(LIVE_START);liveButton.setEnabled(true);toggle.setEnabled(true);
                 openTrace.setEnabled(true);root.setEnabled(true);saveButtons();
-                if(connectNext){connectNext=false;connect();}});
+                if(connectNext){connectNext=false;connect();}
+                else if(failed!=null)tellFailure(failed);});
         }
     };
     private void importTrace(android.net.Uri uri){

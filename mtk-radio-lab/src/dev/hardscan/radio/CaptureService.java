@@ -28,6 +28,15 @@ public final class CaptureService extends Service {
     private String shown = "";
     private android.os.PowerManager.WakeLock wake;
 
+    /** The phone is asked by the open screen, also while it is locked: without a session of the modem the service serves that. */
+    static volatile boolean phone;
+
+    static void phone(Context context, boolean on) {
+        phone = on;
+        if (on) start(context);
+        else if (LiveSession.current == null) stop(context);
+    }
+
     static void start(Context context) {
         ended = false;
         try {
@@ -40,6 +49,7 @@ public final class CaptureService extends Service {
     }
 
     static void stop(Context context) {
+        if (phone) return;
         ended = true;
         // Android kills an app that stops the service before it has shown its notification; it stops itself then.
         if (!"запуск".equals(state)) context.stopService(new Intent(context, CaptureService.class));
@@ -49,8 +59,9 @@ public final class CaptureService extends Service {
     public int onStartCommand(Intent intent, int flags, int startId) {
         if (intent != null && STOP.equals(intent.getAction())) {
             LiveSession session = LiveSession.current;
+            phone = false;
             if (session != null) session.requestStop("notification");
-            else stopSelf();
+            else { ended = true; stopSelf(); }
             return START_NOT_STICKY;
         }
         if (intent != null && EXIT.equals(intent.getAction())) {
@@ -59,11 +70,10 @@ public final class CaptureService extends Service {
         }
         NotificationManager nm = getSystemService(NotificationManager.class);
         nm.createNotificationChannel(new NotificationChannel(CHANNEL, "Замер модема", NotificationManager.IMPORTANCE_LOW));
-        Notification n = notification("Радиолаб · модем подключён", "Ждём первые данные модема", null);
+        Notification n = last != null ? last : LiveSession.current == null ? notification(PHONE, "Ждём первые данные", null)
+            : notification("Радиолаб · модем подключён", "Ждём первые данные модема", null);
         try {
-            if (android.os.Build.VERSION.SDK_INT >= 34) startForeground(ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
-            else startForeground(ID, n);
-            state = "foreground";
+            state = "foreground" + (foreground(n) ? ", location" : "");
         } catch (RuntimeException e) {
             state = "startForeground: " + e.getClass().getSimpleName();
             stopSelf();
@@ -76,14 +86,34 @@ public final class CaptureService extends Service {
                 wake.setReferenceCounted(false);
             }
             wake.acquire();
-            state = "foreground, wakelock";
+            state += ", wakelock";
         } catch (RuntimeException e) {
-            state = "foreground, wakelock: " + e.getClass().getSimpleName();
+            state += ", wakelock: " + e.getClass().getSimpleName();
         }
         if (ended) stopSelf();
         ui.removeCallbacks(tick);
         ui.postDelayed(tick, 1000);
         return START_NOT_STICKY;
+    }
+
+    private static final String PHONE = "Радиолаб · данные Android";
+    private Notification last;
+
+    /** With the screen locked Android gives the place and the cells only to a service of the kind «location». */
+    private boolean foreground(Notification n) {
+        if (android.os.Build.VERSION.SDK_INT < 34) { startForeground(ID, n); return true; }
+        if (checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION) == 0) try {
+            startForeground(ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE | ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION);
+            return true;
+        } catch (SecurityException e) { /* Begun without a screen: the capture goes on without the place. */ }
+        startForeground(ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
+        return false;
+    }
+
+    /** Swiped away: nobody asks the phone any more. A session of the modem lasts until it is stopped. */
+    @Override public void onTaskRemoved(Intent root) {
+        phone = false;
+        if (LiveSession.current == null) { ended = true; stopSelf(); }
     }
 
     private PendingIntent own(int code, String action) {
@@ -113,7 +143,7 @@ public final class CaptureService extends Service {
     private final Runnable tick = new Runnable() {
         @Override public void run() {
             LiveSession session = LiveSession.current;
-            if (ended || session == null) return;
+            if (ended || session == null && !phone) return;
             ui.postDelayed(this, 1000);
             try { second(session); }
             catch (RuntimeException e) { android.util.Log.e("RadioLab", "notification", e); }
@@ -121,14 +151,14 @@ public final class CaptureService extends Service {
     };
 
     private void second(LiveSession session) {
-        RadioState.Snap s = session.snapshot(true);
+        RadioState.Snap s = session == null ? RadioActivity.shown() : session.snapshot(true);
         long now = android.os.SystemClock.elapsedRealtime();
         boolean live = s != null && s.nowMs > 0 && now - s.nowMs <= RadioState.STREAM_TIMEOUT;
-        if (live) signal(alerts.update(s));
+        if (live && session != null) signal(alerts.update(s));
         // Nobody reads it with the screen off.
         if (!getSystemService(android.os.PowerManager.class).isInteractive()) return;
-        String title = session.stopping() ? "Радиолаб · останавливаем модем" : session.recording() ? "Радиолаб · идёт запись" : "Радиолаб · модем подключён";
-        String text = "Нет свежих данных модема", more = null;
+        String title = session == null ? PHONE : session.stopping() ? "Радиолаб · останавливаем модем" : session.recording() ? "Радиолаб · идёт запись" : "Радиолаб · модем подключён";
+        String text = session == null ? "Нет данных от телефона" : "Нет свежих данных модема", more = null;
         if (live) {
             int first = s.dataSlot == 1 || s.dataSlot != 0 && s.sims[0].empty() && !s.sims[1].empty() ? 1 : 0;
             text = "SIM " + (first + 1) + " · " + DriveScreen.line(s, first);
@@ -137,7 +167,7 @@ public final class CaptureService extends Service {
         String all = title + "\n" + text + "\n" + more;
         if (all.equals(shown)) return;
         shown = all;
-        getSystemService(NotificationManager.class).notify(ID, notification(title, text, more));
+        getSystemService(NotificationManager.class).notify(ID, last = notification(title, text, more));
     }
 
     /** Short signals that are told apart without looking: a drop is long, the loss of 5G is one short, 2G is two. */

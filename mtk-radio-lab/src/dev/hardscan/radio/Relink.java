@@ -33,6 +33,65 @@ final class Relink {
         return "захват закончился сам";
     }
 
+    private static final int[] FIRST = {2, 3, 5};
+    static final int FIRST_TRIES = FIRST.length + 1;
+
+    /** Seconds before the next try of a start that has not worked yet, or -1: only a cause that may pass by itself is waited out. */
+    static int startPause(int failed, String report) {
+        return failed < 1 || failed > FIRST.length || !passing(report) ? -1 : FIRST[failed - 1];
+    }
+
+    private static boolean passing(String r) {
+        return r.contains("stock_route_") || r.contains("status_unconfirmed") || r.contains("session_locked_or_unavailable") || r.contains("connect_logger");
+    }
+
+    /** Why the capture has not started: the cause, what to do, and the code of the helper for a report. */
+    static String[] startFailure(String report) {
+        String r = report == null ? "" : report, why, todo;
+        String again = "Нажмите «Повторить». Не поможет — перезагрузите телефон.";
+        if (r.contains("logger_holds_tty") || r.contains("logger_holds_pty") || r.contains("tty_node_symlink") || r.contains("unexpected_logger_status")) {
+            why = "поток модема уже занят";
+            todo = "Его держит другая программа (NSG, системная запись журналов MTK) или остаток прерванного захвата. Остановите замер в NSG и закройте его, затем нажмите «Повторить». Не поможет — перезагрузите телефон.";
+        } else if (r.contains("tty_node_")) {
+            why = "порт журнала модема не найден";
+            todo = "Телефон не создал порт, через который модем отдаёт данные. " + again;
+        } else if (r.contains("connect_logger")) {
+            why = "служба журнала модема не отвечает";
+            todo = "Системная служба emdlogger не запущена или зависла. " + again;
+        } else if (r.contains("stock_route_") || r.contains("status_unconfirmed") || r.contains("start_unconfirmed")) {
+            why = "служба журнала модема не готова";
+            todo = "Она перезапускается или не подтвердила запуск. " + again;
+        } else if (r.contains("session_locked_or_unavailable")) {
+            why = "прежний захват ещё не закончился";
+            todo = "Подождите несколько секунд и нажмите «Повторить».";
+        } else if (r.contains("recovery_conflict") || r.contains("route_setup_failed")) {
+            why = "порт модема остался в чужом состоянии";
+            todo = "Программа его не трогает, чтобы не навредить. Перезагрузите телефон.";
+        } else if (r.contains("requires_root_mt6897")) {
+            why = "нет root или другой процессор";
+            todo = "Захват работает только с root и на процессоре MT6897. Проверьте разрешение в менеджере root.";
+        } else if (r.contains("Нет ARM64")) {
+            why = "в приложении нет части для захвата";
+            todo = "Установите приложение заново.";
+        } else {
+            why = "помощник захвата закончился сам";
+            todo = "Проверьте, что менеджер root разрешает доступ этому приложению. " + again;
+        }
+        return new String[]{why, todo, code(r)};
+    }
+
+    /** The first line of the helper that names the cause. */
+    private static String code(String r) {
+        String exit = "нет ответа помощника";
+        for (String l : r.split("\n")) {
+            l = l.trim();
+            if (l.startsWith("stock_route_reason=") || l.startsWith("connect_logger") || l.startsWith("Ошибка") || l.startsWith("worker_signal=")
+                || l.matches("[a-z0-9_]*(unconfirmed|conflict|failed|unavailable|requires_root)[a-z0-9_]*")) return l.length() > 160 ? l.substring(0, 160) : l;
+            if (l.startsWith("exit=")) exit = l.split(" ")[0];
+        }
+        return exit;
+    }
+
     /** Class and place of an error; the text of a parser error could quote modem data, so only input errors keep theirs. */
     static String describe(Throwable e) {
         StringBuilder b = new StringBuilder(e.getClass().getSimpleName());

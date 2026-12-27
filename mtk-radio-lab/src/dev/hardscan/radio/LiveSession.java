@@ -255,8 +255,23 @@ final class LiveSession {
                         String error=attempt(command,log,android,gsmCell,gps,registry);
                         String part;
                         synchronized(report){part=report.toString();}
+                        boolean started;int wait=-1;
                         synchronized(this){
                             if(part.contains("capture_started"))everStarted=true;
+                            started=everStarted;
+                            if(!started&&stopRequestedBy==null)wait=Relink.startPause(++failedStarts,part);
+                        }
+                        if(wait>0){
+                            String why=Relink.startFailure(part)[0];
+                            log.write(new JSONObject().put("source","mtk.live.start_retry").put("number",failedStarts).put("timeMs",System.currentTimeMillis())
+                                .put("reason",why).put("error",error).put("retryInS",wait).put("result",part).toString()+"\n");
+                            Observer o=observer;
+                            if(o!=null)o.link("Модем не ответил: "+why+" · попытка "+(failedStarts+1)+" из "+Relink.FIRST_TRIES);
+                            synchronized(report){report.setLength(0);report.append("start_retries=").append(failedStarts).append('\n');}
+                            if(!pause(wait))break;
+                            continue;
+                        }
+                        synchronized(this){
                             // A first start that fails is told at once; a link that worked is opened again until «Отключиться».
                             if(stopRequestedBy!=null||!everStarted){
                                 if(error!=null)synchronized(report){report.append("Ошибка: ").append(error);}
@@ -273,11 +288,7 @@ final class LiveSession {
                         Observer o=observer;
                         if(o!=null)o.link("Связь с модемом прервалась: "+why+" · восстанавливаем");
                         synchronized(report){report.setLength(0);report.append("link_breaks=").append(relink.breaks).append(" last=").append(why).append('\n');}
-                        synchronized(this){
-                            long until=SystemClock.elapsedRealtime()+pause*1000L,left;
-                            while(stopRequestedBy==null&&(left=until-SystemClock.elapsedRealtime())>0)wait(left);
-                            if(stopRequestedBy!=null)break;
-                        }
+                        if(!pause(pause))break;
                     }
                 }finally{android.finish();gps.stop();heat.finish();}
                 android.drain(log);
@@ -299,6 +310,15 @@ final class LiveSession {
             }
             end(context,result);
         }catch(Exception e){closed(false);end(context,"Ошибка журнала: "+Relink.describe(e));}
+    }
+    private int failedStarts;
+    /** The capture has ended by itself before it began. */
+    synchronized boolean neverStarted(){return !everStarted&&stopRequestedBy==null;}
+    /** False when the session was stopped meanwhile. */
+    private synchronized boolean pause(int seconds) throws InterruptedException {
+        long until=SystemClock.elapsedRealtime()+seconds*1000L,left;
+        while(stopRequestedBy==null&&(left=until-SystemClock.elapsedRealtime())>0)wait(left);
+        return stopRequestedBy==null;
     }
     /** One run of the helper, from its start to its last byte. Returns what went wrong in the app, null if nothing did. */
     private String attempt(String command,Writer log,AndroidPoller android,AndroidGsmCell gsmCell,LiveTrack gps,RegistryLteBandwidth registry){

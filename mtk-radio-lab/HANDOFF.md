@@ -7,6 +7,12 @@
 Версия 1.99: [источники и поля LTE RACH](docs/lte-199-rach.md).
 Версия 1.98: [RB, PMI0 и раздельный RSRQ](docs/lte-198.md).
 
+## 3.34 · Сбор при закрытом экране, причина отказа модема
+
+- `CaptureService.phone` — служба без сеанса модема; вид `specialUse|location`, начинать только с открытого экрана. `graphTick` не снимается в `onPause`, пока `collecting()`.
+- `Relink.startPause/startFailure` — повторы первой попытки и причина словами; `LiveSession.neverStarted()`. Прогон `e2e/su` начинается с неудачной попытки.
+- На телефоне не проверено: усыпляет ли HyperOS программу без модема (с модемом её будит помощник с root). [docs/background-334.md](docs/background-334.md)
+
 ## 3.33 · Поля сообщений 2G
 
 - `GsmTree` — RR и RLC/MAC для деталей на экране, вызывается из `LteSignal.details`. Правильность порядка полей видна по образцу 0x2B в конце блока. Тест `GsmTreeTest`.
