@@ -348,6 +348,7 @@ final class LinkCheck {
     // ---------- the page ----------
     private static int colour(int code) { return code<0?ExpertLte.DIM:code<=FAIR?ExpertLte.GOOD:code==LEVEL||code==NOISE?ExpertLte.BAD:ExpertLte.WEAK; }
     private static float head(GraphPainter p,String name,View v,float w,float d,float y) {
+        y=p.place("card",name.replaceAll(" · .*",""),y);
         int c=colour(v.code);
         y+=6*d;
         Relief.card(p,d,4*d,y,w-4*d,y+46*d,6*d,0xff2a2e34);p.rect(4*d,y,8*d,y+46*d,1*d,c);
@@ -360,7 +361,7 @@ final class LinkCheck {
         for(int i=0;i<v.rows.size();i++) {
             Object o=v.rows.get(i);
             if(o instanceof String) {
-                if(i+1<v.rows.size()&&v.rows.get(i+1) instanceof Row) { ExpertLte.text(p,d,(String)o,8*d,y+14*d,12,true,ExpertLte.TEXT,GraphPainter.LEFT,w-16*d);y+=18*d; }
+                if(i+1<v.rows.size()&&v.rows.get(i+1) instanceof Row) { y=p.place("title",(String)o,y);ExpertLte.text(p,d,(String)o,8*d,y+14*d,12,true,ExpertLte.TEXT,GraphPainter.LEFT,w-16*d);y+=18*d; }
                 continue;
             }
             Row r=(Row)o;
@@ -415,6 +416,7 @@ final class LinkCheck {
     static float strip(GraphPainter p,RadioState.Snap s,int slot,boolean leg,float w,float d,float y) {
         View v=s==null?null:leg?s.linkFive[slot]:s.link[slot];
         if(v==null||v.code<0)return y;
+        y=p.place("note","strip",y);
         int c=colour(v.code);
         p.rect(8*d,y+3*d,16*d,y+11*d,4*d,c);
         ExpertLte.text(p,d,SHORT[v.code]+(v.code<=FAIR?"":" · "+v.why),21*d,y+11*d,12,false,c,GraphPainter.LEFT,w-29*d);

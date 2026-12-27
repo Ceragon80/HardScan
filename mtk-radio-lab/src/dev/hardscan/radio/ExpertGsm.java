@@ -127,7 +127,7 @@ final class ExpertGsm {
     }
     private static String kbps(double v) { return Double.isNaN(v)?NA:one(v)+" Kbps"; }
     private static String percent(double v) { return Double.isNaN(v)?NA:one(v)+" %"; }
-    private void columns(String name,String a,String b) {
+    private void columns(String name,String a,String b) { y=p.place("table",name.isEmpty()?a:name,y);
         boolean head=name.isEmpty();
         text(name,.38f*w,y+15*d,12,DIM,GraphPainter.RIGHT,.36f*w);
         text(a,.55f*w,y+15*d,head?12:14,head?DIM:TEXT,GraphPainter.CENTER,.24f*w);
@@ -234,7 +234,7 @@ final class ExpertGsm {
             line(c.arfcn+(c.ci<0?"":" · "+c.ci),c.shift<0?NA:EmGsmScan.shift(c.shift));
         }
     }
-    private void bars(String name,String[] v,float[] part,int[] color) {
+    private void bars(String name,String[] v,float[] part,int[] color) { y=p.place("table",name,y);
         float left=.32f*w,col=(w-left-4*d)/v.length;
         text(name,left-6*d,y+15*d,12,DIM,GraphPainter.RIGHT,left-10*d);
         for(int i=0;i<v.length;i++) {
@@ -243,7 +243,7 @@ final class ExpertGsm {
         }
         y+=21*d;
     }
-    private void cell(int color,String mark,String arfcn,String bsic,String level,String c1,String c2,double dbm) {
+    private void cell(int color,String mark,String arfcn,String bsic,String level,String c1,String c2,double dbm) { y=p.place("cell",mark,y);
         float size=color==DIM?12:14;
         text(mark,.05f*w,y+16*d,11,DIM,GraphPainter.CENTER,.08f*w);
         text(arfcn,.18f*w,y+16*d,size,color,GraphPainter.CENTER,.16f*w);
@@ -254,7 +254,7 @@ final class ExpertGsm {
         text(c2,.93f*w,y+16*d,size,color,GraphPainter.CENTER,.11f*w);
         y+=22*d;
     }
-    private void channel(int color,String arfcn,String band,String rx,String level,String ci,double dbm,double db) {
+    private void channel(int color,String arfcn,String band,String rx,String level,String ci,double dbm,double db) { y=p.place("cell",color==DIM?"head":rx,y);
         float size=color==DIM?12:14;
         text(arfcn,.09f*w,y+16*d,size,color,GraphPainter.CENTER,.15f*w);
         text(band,.24f*w,y+16*d,size,color,GraphPainter.CENTER,.14f*w);
@@ -313,9 +313,9 @@ final class ExpertGsm {
     }
     private static String cut(String v) { String t=v.replace('\n',' ');return t.length()>38?t.substring(0,37)+"…":t; }
 
-    private void title(String name) { y+=24*d;Relief.title(p,d,name,w,y,19*d);text(name,w/2,y,19,TEXT,GraphPainter.CENTER,w-12*d);y+=13*d; }
-    private void note(String t) { y+=6*d;text(t,w/2,y+12*d,11,DIM,GraphPainter.CENTER,w-16*d);y+=20*d; }
-    private void line(String name,String v) {
+    private void title(String name) { y=p.place("title",name,y); y+=24*d;Relief.title(p,d,name,w,y,19*d);text(name,w/2,y,19,TEXT,GraphPainter.CENTER,w-12*d);y+=13*d; }
+    private void note(String t) { y=p.place("note","",y); y+=6*d;text(t,w/2,y+12*d,11,DIM,GraphPainter.CENTER,w-16*d);y+=20*d; }
+    private void line(String name,String v) { y=p.place("line",name,y);
         text(name,.46f*w,y+16*d,13,DIM,GraphPainter.RIGHT,.44f*w);
         text(text(v),.50f*w,y+16*d,14,TEXT,GraphPainter.LEFT,.48f*w);
         y+=25*d;
@@ -326,10 +326,11 @@ final class ExpertGsm {
             java.util.List<String> have=new java.util.ArrayList<>();
             // The card on top keeps its columns: its bars are drawn apart.
             if(y<85*d) { cells=cells.clone();for(int i=0;i+1<cells.length;i+=2)if(NA.equals(cells[i+1]))cells[i]=cells[i+1]="";have=java.util.Arrays.asList(cells); }
-            else for(int i=0;i+1<cells.length;i+=2)if(!NA.equals(cells[i+1])&&!cells[i+1].isEmpty()) { have.add(cells[i]);have.add(cells[i+1]); }
+            else for(int i=0;i+1<cells.length;i+=2)if(p.keep(cells[i],!NA.equals(cells[i+1])&&!cells[i+1].isEmpty())) { have.add(cells[i]);have.add(cells[i+1]); }
             if(have.isEmpty())return;
             cells=have.toArray(new String[0]);
         }
+        y=p.place("grid",cells[0],y);
         int n=cells.length/2;float c=w/n;
         for(int i=0;i<n;i++) {
             text(cells[2*i],(i+.5f)*c,y+13*d,12,DIM,GraphPainter.CENTER,c-8*d);

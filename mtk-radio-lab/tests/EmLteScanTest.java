@@ -172,7 +172,7 @@ public final class EmLteScanTest {
     private static int rows(RadioState.Snap s,String mark) {
         int[] n={0};
         GraphPainter p=(GraphPainter)java.lang.reflect.Proxy.newProxyInstance(GraphPainter.class.getClassLoader(),
-            new Class[]{GraphPainter.class},(o,m,args)->{ if(m.getName().equals("text")&&mark.equals(args[0]))n[0]++;return m.getReturnType()==float.class?0f:null; });
+            new Class[]{GraphPainter.class},(o,m,args)->{ if(m.getName().equals("place"))return args[2];if(m.getName().equals("keep"))return args[1];if(m.getName().equals("text")&&mark.equals(args[0]))n[0]++;return m.getReturnType()==float.class?0f:null; });
         ExpertLte.draw(p,s,null,1,9,320,1);
         return n[0];
     }

@@ -155,7 +155,7 @@ final class ExpertNr {
     private static double sum(double a,double b) { return a<0&&b<0?-1:Math.max(0,a)+Math.max(0,b); }
 
     /** Pairs with bars under some of the values: name, value, the reading the bar belongs to or "". */
-    private void meters(String... a) {
+    private void meters(String... a) { y=p.place("meters",a[0],y);
         int n=a.length/3;float q=w/n;
         String[] cells=new String[2*n];
         for(int i=0;i<n;i++) {
@@ -374,13 +374,13 @@ final class ExpertNr {
     private static String route(int v) { return v==0?"LTE":v==1?"NR":"NR + LTE"; }
     private static String timer(int v) { return v==65535?"∞":v+" ms"; }
     private static String filtered(NrDetail t,int i,String unit) { return t.filtered==null||Double.isNaN(t.filtered[i])?NA:RadioState.mhz(t.filtered[i])+unit; }
-    private void four(int color,String a,String b,String c,String e) {
+    private void four(int color,String a,String b,String c,String e) { y=p.place("table",a.isEmpty()?b:a,y);
         text(a,.14f*w,y+15*d,12,DIM,GraphPainter.CENTER,.25f*w);
         text(b,.40f*w,y+15*d,14,color,GraphPainter.CENTER,.24f*w);text(c,.64f*w,y+15*d,14,color,GraphPainter.CENTER,.22f*w);
         text(e,.87f*w,y+15*d,14,color==DIM?DIM:VIOLET,GraphPainter.CENTER,.22f*w);
         y+=20*d;
     }
-    private void metrics(String mark,int color,String cell,String width,String speed,String loss) {
+    private void metrics(String mark,int color,String cell,String width,String speed,String loss) { y=p.place("data",mark+(mark.isEmpty()?cell:""),y);
         boolean top=mark.isEmpty();float size=top?12:13;
         if(!top) { text(mark,5*d,y+15*d,11,color,GraphPainter.LEFT,10*d);meterBar("BLER",loss,.79f*w,y+1*d,.20f*w); }
         text(cell,.20f*w,y+15*d,size,color,GraphPainter.CENTER,.30f*w);text(width,.47f*w,y+15*d,size,color,GraphPainter.CENTER,.22f*w);
@@ -391,7 +391,7 @@ final class ExpertNr {
     /** Row of a matrix: grey name on the right edge of its column, then equal columns; kind: the reading a bar belongs to. */
     /** Repeated or lost of all since the start of the recording. */
     private static String part(long bad,long all) { return all<=0?NA:bad+" ("+String.format(Locale.ROOT,"%.1f",100.*bad/all)+" %)"; }
-    private void table(String name,String kind,String... vals) {
+    private void table(String name,String kind,String... vals) { y=p.place("table",name,y);
         float left=.30f*w,col=(w-left-3*d)/vals.length;
         text(name,left-7*d,y+15*d,12,DIM,GraphPainter.RIGHT,left-10*d);
         for(int i=0;i<vals.length;i++) {
@@ -401,7 +401,7 @@ final class ExpertNr {
         }
         y+=20*d;
     }
-    private void head(String none,String mark,String... names) {
+    private void head(String none,String mark,String... names) { y=p.place("head",names[0],y);
         float left=.30f*w,col=(w-left-3*d)/names.length;
         if(!mark.isEmpty())text(mark,left-7*d,y+15*d,14,0xff88b324,GraphPainter.RIGHT,left-10*d);
         for(int i=0;i<names.length;i++)text(names[i],left+(i+.5f)*col,y+15*d,12,DIM,GraphPainter.CENTER,col-6*d);
@@ -530,7 +530,7 @@ final class ExpertNr {
     }
 
     private static String blank(String v) { return NA.equals(v)?"":v; }
-    private void row(int color,String mark,String arfcn,String pci,String rsrp,String rsrq,String sinr,int dbm) {
+    private void row(int color,String mark,String arfcn,String pci,String rsrp,String rsrq,String sinr,int dbm) { y=p.place("cell",mark,y);
         if(snap!=null&&snap.androidOnly) { rsrp=blank(rsrp);rsrq=blank(rsrq);sinr=blank(sinr);arfcn=blank(arfcn); }
         float size=color==DIM?12:14;
         text(mark,.05f*w,y+16*d,11,DIM,GraphPainter.CENTER,.08f*w);
@@ -542,15 +542,15 @@ final class ExpertNr {
         text(sinr,.92f*w,y+16*d,size,color,GraphPainter.CENTER,.14f*w);
         y+=22*d;
     }
-    private void title(String name) { y+=24*d;Relief.title(p,d,name,w,y,19*d);text(name,w/2,y,19,TEXT,GraphPainter.CENTER,w-12*d);y+=13*d; }
-    private void note(String t) { y+=6*d;text(t,w/2,y+12*d,11,DIM,GraphPainter.CENTER,w-16*d);y+=20*d; }
+    private void title(String name) { y=p.place("title",name,y); y+=24*d;Relief.title(p,d,name,w,y,19*d);text(name,w/2,y,19,TEXT,GraphPainter.CENTER,w-12*d);y+=13*d; }
+    private void note(String t) { y=p.place("note","",y); y+=6*d;text(t,w/2,y+12*d,11,DIM,GraphPainter.CENTER,w-16*d);y+=20*d; }
     private void outages() {
         for(int i=0;i<2;i++)if(snap!=null&&snap.sims[i].icdRadio!=null) {
             String t=snap.sims[i].icdRadio.outage(snap.nowMs);
             if(t!=null)grid(44,"Без сети · SIM "+(i+1),t);
         }
     }
-    private void line(String name,String v) {
+    private void line(String name,String v) { y=p.place("line",name,y);
         text(name,.30f*w,y+16*d,13,DIM,GraphPainter.RIGHT,.28f*w);
         text(text(v),.33f*w,y+16*d,14,TEXT,GraphPainter.LEFT,.65f*w);
         y+=25*d;
@@ -561,10 +561,11 @@ final class ExpertNr {
             java.util.List<String> have=new java.util.ArrayList<>();
             // The card on top keeps its columns: its bars are drawn apart.
             if(y<85*d) { cells=cells.clone();for(int i=0;i+1<cells.length;i+=2)if(NA.equals(cells[i+1]))cells[i]=cells[i+1]="";have=java.util.Arrays.asList(cells); }
-            else for(int i=0;i+1<cells.length;i+=2)if(!NA.equals(cells[i+1])&&!cells[i+1].isEmpty()) { have.add(cells[i]);have.add(cells[i+1]); }
+            else for(int i=0;i+1<cells.length;i+=2)if(p.keep(cells[i],!NA.equals(cells[i+1])&&!cells[i+1].isEmpty())) { have.add(cells[i]);have.add(cells[i+1]); }
             if(have.isEmpty())return;
             cells=have.toArray(new String[0]);
         }
+        y=p.place("grid",cells[0],y);
         int n=cells.length/2;float q=w/n;
         for(int i=0;i<n;i++) {
             text(cells[2*i],(i+.5f)*q,y+13*d,12,DIM,GraphPainter.CENTER,q-8*d);

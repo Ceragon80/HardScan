@@ -138,11 +138,11 @@ final class Heat {
     private static int color(double v,int[] at) { return v<at[0]?ExpertLte.GOOD:v<at[1]?ExpertLte.FAIR:v<at[2]?ExpertLte.WEAK:ExpertLte.BAD; }
     private static String degrees(double v) { return Math.round(v)+" °C"; }
 
-    private static float title(GraphPainter p,String name,float w,float d,float y) {
+    private static float title(GraphPainter p,String name,float w,float d,float y) { y=p.place("title",name,y);
         ExpertLte.text(p,d,name,w/2,y+24*d,17,false,ExpertLte.TEXT,GraphPainter.CENTER,w-12*d);
         return y+32*d;
     }
-    private static float bar(GraphPainter p,String name,double part,String value,int color,float w,float d,float y) {
+    private static float bar(GraphPainter p,String name,double part,String value,int color,float w,float d,float y) { y=p.place("bar",name.replace(" · Tx",""),y);
         ExpertLte.text(p,d,name,8*d,y+16*d,13,false,ExpertLte.DIM,GraphPainter.LEFT,.36f*w-12*d);
         ExpertLte.bar(p,d,.37f*w,y+3*d,.36f*w,17*d,(float)Math.max(0,Math.min(1,part)),color);
         ExpertLte.text(p,d,value,w-8*d,y+16*d,14,false,ExpertLte.TEXT,GraphPainter.RIGHT,.25f*w);
@@ -151,7 +151,7 @@ final class Heat {
     private static float heat(GraphPainter p,String name,double v,String note,int[] warm,float w,float d,float y) {
         return Double.isNaN(v)?y:bar(p,name,(v-20)/80,degrees(v)+note,color(v,warm),w,d,y);
     }
-    private static float line(GraphPainter p,String name,String value,int color,float w,float d,float y) {
+    private static float line(GraphPainter p,String name,String value,int color,float w,float d,float y) { y=p.place("line",name,y);
         ExpertLte.text(p,d,name,8*d,y+15*d,13,false,ExpertLte.DIM,GraphPainter.LEFT,.55f*w);
         ExpertLte.text(p,d,value,w-8*d,y+15*d,14,false,color,GraphPainter.RIGHT,.4f*w);
         return y+22*d;
@@ -170,6 +170,7 @@ final class Heat {
             boolean row=k<0;
             if(k>=0)for(int x:v[k])row|=x!=NONE;
             if(!row)continue;
+            y=p.place("table",k<0?"Rx":rows[k],y);
             if(k>=0)ExpertLte.text(p,d,rows[k],8*d,y+14*d,13,false,ExpertLte.DIM,GraphPainter.LEFT,.2f*w);
             for(int i=0;i<4;i++) {
                 boolean on=false;

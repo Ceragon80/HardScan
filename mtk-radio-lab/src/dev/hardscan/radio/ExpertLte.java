@@ -92,7 +92,7 @@ final class ExpertLte {
     }
     private static boolean none(String v) { return v==null||v.replace(NA,"").replaceAll("[-—x/ ]","").isEmpty(); }
     private String cellId() { int e=eci();return e>0?(e>>8)+" / "+(e&255):NA; }
-    private void title(String name) {
+    private void title(String name) { y=p.place("title",name,y);
         y+=24*d; Relief.title(p,d,name,w,y,19*d);text(name,w/2,y,19,false,TEXT,GraphPainter.CENTER,w-12*d); y+=13*d;
     }
     private void text(String t,float x,float yy,float size,boolean bold,int color,int align,float available) { text(p,d,t,x,yy,size,bold,color,align,available); }
@@ -106,11 +106,12 @@ final class ExpertLte {
         if(bare) {
             int n=0;
             String[] k=new String[keys.length],v=new String[keys.length];int[] l=colors==null?null:new int[keys.length];
-            for(int i=0;i<keys.length;i++)if(!none(vals[i])) { k[n]=keys[i];v[n]=vals[i];if(l!=null)l[n]=colors[i];n++; }
+            for(int i=0;i<keys.length;i++)if(p.keep(keys[i],!none(vals[i]))) { k[n]=keys[i];v[n]=vals[i];if(l!=null)l[n]=colors[i];n++; }
             // The card on top keeps its height.
             if(n==0) { if(y<85*d)y+=height*d;return; }
             keys=java.util.Arrays.copyOf(k,n);vals=java.util.Arrays.copyOf(v,n);colors=l;
         }
+        y=p.place("grid",keys[0],y);
         float c=w/keys.length;
         for(int i=0;i<keys.length;i++) {
             float mid=(i+.5f)*c;
@@ -130,10 +131,11 @@ final class ExpertLte {
     private void row(String label,String... vals) {
         if(bare) {
             int n=0;String[] v=new String[vals.length];
-            for(String x:vals)if(!none(x))v[n++]=x;
+            for(int i=0;i<vals.length;i++)if(p.keep(label+"|"+i,!none(vals[i])))v[n++]=vals[i];
             if(n==0)return;
             vals=java.util.Arrays.copyOf(v,n);
         }
+        y=p.place("row",label.isEmpty()?vals[0]:label,y);
         float left=.41f*w, col=(w-left)/vals.length;
         if(!label.isEmpty())text(label,8*d,y+17*d,13,false,DIM,GraphPainter.LEFT,left-12*d);
         for(int i=0;i<vals.length;i++) {
@@ -145,7 +147,7 @@ final class ExpertLte {
         y+=25*d;
     }
     /** NSG table row: right-aligned grey label, one column per value; secondary carriers are violet. */
-    private void table(String label,boolean carriers,String... vals) {
+    private void table(String label,boolean carriers,String... vals) { y=p.place("table",label,y);
         float left=.30f*w,col=(w-left-3*d)/vals.length;
         boolean bars=BARS.contains(label);
         if(!label.isEmpty())text(label,left-7*d,y+15*d,12,false,DIM,GraphPainter.RIGHT,left-10*d);
@@ -156,7 +158,7 @@ final class ExpertLte {
         }
         y+=20*d;
     }
-    private void tableHead(String mark,int markColor,String... names) {
+    private void tableHead(String mark,int markColor,String... names) { y=p.place("head",names[0],y);
         float left=.30f*w,col=(w-left-3*d)/names.length;
         if(!mark.isEmpty())text(mark,left-7*d,y+15*d,14,false,markColor,GraphPainter.RIGHT,left-10*d);
         for(int i=0;i<names.length;i++)text(names[i],left+(i+.5f)*col,y+15*d,12,false,DIM,GraphPainter.CENTER,col-6*d);
@@ -221,7 +223,7 @@ final class ExpertLte {
         if(points!=null)for(int k=0;k<2;k++)Timeline.arrow(p,Timeline.trend(points,now,v,k,3),(k+3)*w/4-8*d,y+9*d,4*d);
     }
     private void heads(String... names) { row("",names); }
-    private void legend(String caption) { text(caption,9*d,y+13*d,11,false,DIM,GraphPainter.LEFT,w-18*d); y+=21*d; }
+    private void legend(String caption) { y=p.place("legend",caption,y); text(caption,9*d,y+13*d,11,false,DIM,GraphPainter.LEFT,w-18*d); y+=21*d; }
     private static boolean valid(int v) { return v!=RadioState.NONE&&v!=-255&&v!=255; }
     static String metric(int v,String unit) { return valid(v)?v+unit:NA; }
     private static String positive(int v) { return v>=0?Integer.toString(v):NA; }
@@ -297,7 +299,10 @@ final class ExpertLte {
     private String recent(String v,long at) { return at<=0||now-at>RadioState.STREAM_TIMEOUT?NA:timed(v,at); }
     private boolean emReceiving(int i) { EmLteScan.Cc c=em(i);return c!=null&&c.dlBlocks>0&&now-c.dlAt<=3000; }
     /** A secondary carrier is shown while the modem reports it: receiving in PDSCH statistics or listed in 16735. */
-    private boolean shownCarrier(int i) { return i==0||sawPdsch(ca[i])||em(i)!=null; }
+    private boolean shownCarrier(int i) { return i==0||p.keep("S"+i,really(i)); }
+    private boolean really(int i) { return sawPdsch(ca[i])||em(i)!=null; }
+    /** No second carrier now, though its column may still stand. */
+    private boolean alone(boolean ul) { for(int i=1;i<(ul?EmLteScan.CARRIERS:ca.length);i++)if(ul?em(i)!=null&&em(i).ul:really(i))return false;return true; }
     private int[] columns() {
         int n=0;int[] all=new int[ca.length];
         for(int i=0;i<ca.length;i++)if(shownCarrier(i))all[n++]=i;
@@ -407,7 +412,7 @@ final class ExpertLte {
     /** The PCell and the SCells with an uplink: an SCell without one is not an uplink column. */
     private int[] uplinkCarriers() {
         int n=1;int[] all=new int[EmLteScan.CARRIERS];
-        for(int i=1;i<all.length;i++)if(em(i)!=null&&em(i).ul)all[n++]=i;
+        for(int i=1;i<all.length;i++)if(p.keep("S"+i+" UL",em(i)!=null&&em(i).ul))all[n++]=i;
         return java.util.Arrays.copyOf(all,n);
     }
     private int uplinks() { int n=0;for(int i=0;i<EmLteScan.CARRIERS;i++)if(em(i)!=null&&em(i).ul)n++;return n; }
@@ -438,7 +443,7 @@ final class ExpertLte {
     private String icdPower(int i,int kind) {
         IcdNative.Cc c=icd(i);
         // The headroom report names no carrier: it is the PCell's only where that is the one uplink.
-        if(kind==3)return i==0&&uplinkCarriers().length==1?metric(s.phr," dB"):NA;
+        if(kind==3)return i==0&&alone(true)?metric(s.phr," dB"):NA;
         if(kind==2) {
             int limit=c!=null&&c.pcmax!=RadioState.NONE?c.pcmax:23;
             return c==null||c.srs==RadioState.NONE?NA:or(NA,Math.min(c.srs,limit)+" dBm",c.srsAt);
@@ -550,7 +555,7 @@ final class ExpertLte {
         int[] cols=columns();
         int count=Math.max(cols.length,1);
         boolean known=validCarrier(pc)||em(0)!=null||s.earfcn>=0&&s.pci>=0;
-        tableHead(ul?"UL_CA: "+(em(0)==null?NA:Integer.toString(uplinks())):known?count+" carrier(s)":"",ul?VIOLET:GREEN,"Downlink","Uplink");
+        tableHead(ul?"UL_CA: "+(em(0)==null?NA:Integer.toString(uplinks())):known?(alone(false)?1:count)+" carrier(s)":"",ul?VIOLET:GREEN,"Downlink","Uplink");
         table("Throughput",false,heldRate("DL",s.dlMbps),heldRate("UL",s.ulMbps));
         String dlRb=meanRb(),ulRb=ulField(0,1);
         if(NA.equals(dlRb))dlRb=carrierRb(0);
@@ -635,7 +640,7 @@ final class ExpertLte {
     }
 
     /** PCell in the middle of its half, the SCells under each other in the second one. */
-    private void stacked(String label,String[] v) {
+    private void stacked(String label,String[] v) { y=p.place("table",label,y);
         float left=.30f*w,col=(w-left-3*d)/2,line=15*d,height=line*(v.length-1)+4*d,mid=y+height/2-9*d;
         boolean bars=BARS.contains(label);
         text(label,left-7*d,mid+13*d,12,false,DIM,GraphPainter.RIGHT,left-10*d);
@@ -724,6 +729,7 @@ final class ExpertLte {
         for(int i:cols)any|=subband(i)!=null;
         if(!any)return;
         float left=.30f*w,col=(w-left-3*d)/cols.length;
+        y=p.place("table","CQI по полосе",y);
         text("CQI по полосе",left-7*d,y+20*d,12,false,DIM,GraphPainter.RIGHT,left-10*d);
         for(int k=0;k<cols.length;k++) {
             IcdNative.Cc c=subband(cols[k]);if(c==null)continue;
@@ -748,6 +754,7 @@ final class ExpertLte {
             carrierRow("CQI Cwd0/1",cols,null,i->combine(carrierField(i,3,""),carrierField(i,4,"")));
             return;
         }
+        y=p.place("table","CQI Cwd0/1",y);
         int n=Math.max(1,cols.length);
         float left=.30f*w,col=(w-left-3*d)/n;
         text("CQI Cwd0/1",left-7*d,y+15*d,12,false,DIM,GraphPainter.RIGHT,left-10*d);
@@ -1007,7 +1014,7 @@ final class ExpertLte {
         return v==null||Float.isNaN(shown)||whole.contains("↺")||Math.abs(v[field]-shown)>3?whole:String.format(Locale.ROOT,"%.1f",v[field]);
     }
     private static int number(String s) { try{return Integer.parseInt(s.trim());}catch(NumberFormatException e){return RadioState.NONE;} }
-    private void cellRow(String t,String b,String f,String pci,String l,String q,String n,boolean head) {
+    private void cellRow(String t,String b,String f,String pci,String l,String q,String n,boolean head) { y=p.place("cell",head?"head":t,y);
         String[] cells={t,b,f,pci,l,q,n};
         if(bare)for(int i=0;i<cells.length;i++)if(none(cells[i]))cells[i]="";
         float[] x={.03f,.115f,.25f,.40f,.565f,.74f,.91f};String[] kind={"RSRP","RSRQ","SINR"};
@@ -1027,7 +1034,7 @@ final class ExpertLte {
         SibCache.Lte cell=s.earfcn>=0&&s.pci>=0?SibCache.get(s.earfcn+"/"+s.pci):null;
         List<Object> rows=CellParams.of(cell==null||cell.si==null?null:cell.si.config,s.earfcn,s.bwMHz,SiteCard.pA(cell==null?null:cell.si));
         if(rows.isEmpty())text("Сота ещё не передала настройки: придут при входе в неё",w/2,y+20*d,13,false,DIM,GraphPainter.CENTER,w-16*d);
-        for(Object o:rows)if(o instanceof String) { y+=6*d;text((String)o,8*d,y+17*d,15,true,TEXT,GraphPainter.LEFT,w-16*d);y+=25*d; }
+        for(Object o:rows)if(o instanceof String) { y=p.place("title",(String)o,y);y+=6*d;text((String)o,8*d,y+17*d,15,true,TEXT,GraphPainter.LEFT,w-16*d);y+=25*d; }
             else row(((String[])o)[0],((String[])o)[1]);
     }
     /** UE Capability Information: what the phone told the network it can do. */
@@ -1251,12 +1258,12 @@ final class ExpertLte {
         for(int i:cols) { // A row per carrier: the second one exists only while the modem reports aggregation.
             String speed=carrierRate(i),loss=carrierBler(i);
             // Without aggregation the SIM total and the PCell are the same thing.
-            if(cols.length==1&&NA.equals(speed))speed=split()?rate(s.lteMbps[0]):heldRate("DL",s.dlMbps);
-            if(cols.length==1&&NA.equals(loss))loss=held("BLER DL",s.blerDl," %");
+            if(alone(false)&&NA.equals(speed))speed=split()?rate(s.lteMbps[0]):heldRate("DL",s.dlMbps);
+            if(alone(false)&&NA.equals(loss))loss=held("BLER DL",s.blerDl," %");
             dataRow("D",0xff2f8fc4,positive(frequency(i)),bandWidth(frequency(i),carrierBw(i),"/"),speed,loss);
         }
         y+=5*d;
-        int links=uplinkCarriers().length;
+        int links=alone(true)?1:2;
         for(int i:uplinkCarriers()) {
             String speed=ulField(i,4),loss=ulField(i,0);
             if(links==1&&NA.equals(speed))speed=split()?rate(s.lteMbps[1]):heldRate("UL",s.ulMbps);
@@ -1318,7 +1325,7 @@ final class ExpertLte {
         unboundPrimary();
     }
     private static String bytes(long v) { return v<10000?v+" Б":String.format(Locale.ROOT,"%.1f КБ",v/1000.); }
-    private void note(String t) { y+=6*d;text(t,w/2,y+12*d,11,false,DIM,GraphPainter.CENTER,w-16*d);y+=20*d; }
+    private void note(String t) { y=p.place("note","",y); y+=6*d;text(t,w/2,y+12*d,11,false,DIM,GraphPainter.CENTER,w-16*d);y+=20*d; }
     private void speedChart() {
         y+=6*d;
         double max=.1;
@@ -1327,7 +1334,7 @@ final class ExpertLte {
         plot(new String[]{"Thput DL","Thput UL"},new int[]{RED,BLUE},new double[][]{scale,scale},new double[]{step,2*step,3*step,4*step},
             (q,k)->!q.lte||(k==0?q.dl:q.ul)<0?Double.NaN:k==0?q.dl:q.ul,220,null);
     }
-    private void dataRow(String mark,int color,String channel,String width,String speed,String loss) {
+    private void dataRow(String mark,int color,String channel,String width,String speed,String loss) { y=p.place("data",mark,y);
         boolean head=mark.isEmpty();
         float size=head?12:13;
         if(!head)text(mark,5*d,y+15*d,11,false,color,GraphPainter.LEFT,10*d);
@@ -1385,7 +1392,7 @@ final class ExpertLte {
     private String modShare(int carrier,boolean ul,int code) {
         String v=dspShare(carrier,ul,code);
         // One SIM-wide share needs every carrier; the native records give it only where the PCell is alone.
-        IcdNative.Cc c=NA.equals(v)&&(carrier>=0||(ul?uplinkCarriers():columns()).length==1)?icd(Math.max(0,carrier)):null;
+        IcdNative.Cc c=NA.equals(v)&&(carrier>=0||alone(ul))?icd(Math.max(0,carrier)):null;
         if(c==null)return v;
         int[] use=ul?c.ulShare:c.dlShare;
         int sum=use[0]+use[1]+use[2]+use[3];
@@ -1417,6 +1424,7 @@ final class ExpertLte {
     private static double known(int v) { return v==RadioState.NONE?Double.NaN:v; }
 
     private void signal() {
+        y=p.place("chart","",y);
         String[] names={"RSRP","RSRP S1","RSSI","RSSI S1","SINR","SINR S1","PUSCH TxPower"},units={"dBm","dBm","dBm","dBm","dB","dB","dBm"};
         int[] colors={BLUE,0xff59bdd7,RED,0xffbc2929,AMBER,0xffff8f20,VIOLET};
         double[][] scale=new double[7][];
@@ -1425,7 +1433,7 @@ final class ExpertLte {
             scale[k]=k<4?new double[]{-140,-40}:k<6?new double[]{-20,35}:new double[]{-30,26};
             boolean any=false;
             if(snap!=null)for(RadioState.Point q:snap.history[slot])any|=q.ms<=now&&q.rf[k]!=RadioState.NONE;
-            if(bare&&!any)continue;
+            if(bare&&!p.keep("line "+names[k],any))continue;
             float x=w/2*(shown%2)+12*d;
             boolean on=swatch(names,k,x,y+4*d,8*d,7*d,colors[k]);
             text(names[k]+" · "+(any?units[k]:NA),x+12*d,y+11*d,11,false,on?TEXT:OFF,GraphPainter.LEFT,w/2-28*d);
@@ -1454,6 +1462,7 @@ final class ExpertLte {
     }
     /** whole: the lines are parts of 100 % and lie one upon another. */
     private void plot(String[] names,int[] colors,double[][] scales,double[] digits,Sample all,float least,String note,boolean whole) {
+        if(names!=null)y=p.place("chart","",y);
         String[] keys=names==null?read:names;
         boolean[] off=new boolean[scales.length];int axis=-1;
         for(int k=0;k<off.length;k++) { off[k]=keys!=null&&k<keys.length&&ChartHand.hidden.contains(ChartHand.key(keys,k));if(axis<0&&!off[k])axis=k; }
@@ -1481,7 +1490,7 @@ final class ExpertLte {
         if(names!=null) {
             int shown=0;
             for(int k=0;k<lines;k++) {
-                if(bare&&!seen[k])continue; // Only the lines that are there.
+                if(bare&&!p.keep("line "+names[k],seen[k]))continue; // Only the lines that are there.
                 float x=w/2*(shown%2)+12*d;
                 boolean on=swatch(names,k,x,y+5*d,9*d,7*d,colors[k]);
                 boolean part=names[k].endsWith("(%)");
@@ -1774,7 +1783,7 @@ final class ExpertLte {
         reportRow(v,TEXT);
         p.observation(key,NA.equals(v[0])?NA:String.join(" · ",v),y-8*d);
     }
-    private void reportRow(String[] v,int color) {
+    private void reportRow(String[] v,int color) { y=p.place("report",color==DIM?v[0]:"",y);
         float c=w/v.length;
         for(int i=0;i<v.length;i++)text(v[i],(i+.5f)*c,y+16*d,color==DIM?12:14,false,color,GraphPainter.CENTER,c-6*d);
         y+=23*d;

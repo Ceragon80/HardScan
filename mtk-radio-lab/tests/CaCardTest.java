@@ -35,7 +35,7 @@ public class CaCardTest {
     static void expect(RadioState.Snap s,String expected){
         StringBuilder actual=new StringBuilder();
         GraphPainter p=(GraphPainter)Proxy.newProxyInstance(GraphPainter.class.getClassLoader(),
-            new Class[]{GraphPainter.class},(o,m,args)->{
+            new Class[]{GraphPainter.class},(o,m,args)->{if(m.getName().equals("place"))return args[2];if(m.getName().equals("keep"))return args[1];
                 if(m.getName().equals("text")){
                     String v=(String)args[0];
                     if(v.contains("Приём по PDSCH"))actual.append("+");
@@ -210,7 +210,7 @@ public class CaCardTest {
         RadioState.Snap s=RadioState.update(cells,null,0,1200);
         java.util.List<String> labels=new java.util.ArrayList<>();
         GraphPainter p=(GraphPainter)Proxy.newProxyInstance(GraphPainter.class.getClassLoader(),
-            new Class[]{GraphPainter.class},(o,m,args)->{
+            new Class[]{GraphPainter.class},(o,m,args)->{if(m.getName().equals("place"))return args[2];if(m.getName().equals("keep"))return args[1];
                 if(m.getName().equals("text"))labels.add((String)args[0]);
                 return 0f;
             });
@@ -290,7 +290,7 @@ public class CaCardTest {
             if (boundary != 0) continue;
             java.util.List<String> labels=new java.util.ArrayList<>();
             GraphPainter p=(GraphPainter)Proxy.newProxyInstance(GraphPainter.class.getClassLoader(),
-                new Class[]{GraphPainter.class},(o,m,args)->{if(m.getName().equals("text"))labels.add((String)args[0]);return 0f;});
+                new Class[]{GraphPainter.class},(o,m,args)->{if(m.getName().equals("place"))return args[2];if(m.getName().equals("keep"))return args[1];if(m.getName().equals("text"))labels.add((String)args[0]);return 0f;});
             RadioGraph.draw(p,view,360,1,null,0);
             if (!labels.contains("ECI 12345 · TAC 77") || !labels.contains("eNB 48-57")
                     || !labels.contains("Последние ECI/TAC · модем ↺359с")) throw new AssertionError(labels);
@@ -311,7 +311,7 @@ public class CaCardTest {
         if(view.metadata[1]!=a || view.sims[1].eci!=RadioState.NONE || view.sims[1].rsrp!=-89)throw new AssertionError("metadata");
         java.util.List<String> labels=new java.util.ArrayList<>();
         GraphPainter p=(GraphPainter)Proxy.newProxyInstance(GraphPainter.class.getClassLoader(),
-            new Class[]{GraphPainter.class},(o,m,args)->{if(m.getName().equals("text"))labels.add((String)args[0]);return 0f;});
+            new Class[]{GraphPainter.class},(o,m,args)->{if(m.getName().equals("place"))return args[2];if(m.getName().equals("keep"))return args[1];if(m.getName().equals("text"))labels.add((String)args[0]);return 0f;});
         RadioGraph.draw(p,view,360,1,null,1);
         if(!labels.contains("Регистрация · 250 001 (Android)") || !labels.contains("ECI 12345 (Android) · TAC 7 (Android)"))
             throw new AssertionError(labels);
@@ -359,7 +359,7 @@ public class CaCardTest {
         RadioState.Snap s=snap(1000);scan.fill(s.sims[1],1,1000);s.sims[1].slot=1;
         java.util.List<String> labels=new java.util.ArrayList<>();
         GraphPainter p=(GraphPainter)Proxy.newProxyInstance(GraphPainter.class.getClassLoader(),
-            new Class[]{GraphPainter.class},(o,m,args)->{
+            new Class[]{GraphPainter.class},(o,m,args)->{if(m.getName().equals("place"))return args[2];if(m.getName().equals("keep"))return args[1];
                 if(m.getName().equals("text"))labels.add((String)args[0]);
                 return 0f;
             });
@@ -383,7 +383,7 @@ public class CaCardTest {
         s.fromModem=true;
         StringBuilder out=new StringBuilder();
         GraphPainter p=(GraphPainter)Proxy.newProxyInstance(GraphPainter.class.getClassLoader(),
-            new Class[]{GraphPainter.class},(o,m,args)->{
+            new Class[]{GraphPainter.class},(o,m,args)->{if(m.getName().equals("place"))return args[2];if(m.getName().equals("keep"))return args[1];
                 if(m.getName().equals("text")){
                     String v=(String)args[0];
                     if(v.startsWith("CW") || v.startsWith("BLER "))out.append(v).append("|");
@@ -500,7 +500,7 @@ public class CaCardTest {
         for(int page:new int[]{4,9}) {
             java.util.List<String> labels=new java.util.ArrayList<>();
             GraphPainter painter=(GraphPainter)Proxy.newProxyInstance(GraphPainter.class.getClassLoader(),
-                new Class[]{GraphPainter.class},(o,m,args)->{if(m.getName().equals("text"))labels.add((String)args[0]);return 0f;});
+                new Class[]{GraphPainter.class},(o,m,args)->{if(m.getName().equals("place"))return args[2];if(m.getName().equals("keep"))return args[1];if(m.getName().equals("text"))labels.add((String)args[0]);return 0f;});
             ExpertLte.draw(painter,s,null,0,page,360,1);
             if(!labels.contains("37900") || labels.contains("55900"))throw new AssertionError(labels);
         }
@@ -528,7 +528,7 @@ public class CaCardTest {
         s=RadioState.merge(s,null,0,1000);
         java.util.List<String> labels=new java.util.ArrayList<>();
         GraphPainter p=(GraphPainter)Proxy.newProxyInstance(GraphPainter.class.getClassLoader(),
-            new Class[]{GraphPainter.class},(o,m,args)->{if(m.getName().equals("text"))labels.add((String)args[0]);return 0f;});
+            new Class[]{GraphPainter.class},(o,m,args)->{if(m.getName().equals("place"))return args[2];if(m.getName().equals("keep"))return args[1];if(m.getName().equals("text"))labels.add((String)args[0]);return 0f;});
         RadioGraph.draw(p,s,360,1,null,0,true);
         int j=labels.indexOf("CQI CW0");
         if(j<0 || !"0".equals(labels.get(j+1)) || !"4".equals(labels.get(j+3)) || !"2".equals(labels.get(j+5)) || !"4".equals(labels.get(j+7))
@@ -558,7 +558,7 @@ public class CaCardTest {
         RadioState.Snap fresh=snap(1200);fresh.fromModem=true;
         java.util.Map<String,Float> positions=new java.util.HashMap<>();
         GraphPainter grid=(GraphPainter)Proxy.newProxyInstance(GraphPainter.class.getClassLoader(),
-            new Class[]{GraphPainter.class},(o,m,args)->{
+            new Class[]{GraphPainter.class},(o,m,args)->{if(m.getName().equals("place"))return args[2];if(m.getName().equals("keep"))return args[1];
                 if(m.getName().equals("text"))positions.put((String)args[0],(Float)args[2]);return 0f;});
         RadioGraph.draw(grid,fresh,320,1,null,0,false);
         float chart=positions.get("Скорость"),signal=positions.get("RSRP");
@@ -586,7 +586,7 @@ public class CaCardTest {
         send(ul,1110);
         java.util.List<String> labels=new java.util.ArrayList<>();
         GraphPainter p=(GraphPainter)Proxy.newProxyInstance(GraphPainter.class.getClassLoader(),
-            new Class[]{GraphPainter.class},(o,m,args)->{
+            new Class[]{GraphPainter.class},(o,m,args)->{if(m.getName().equals("place"))return args[2];if(m.getName().equals("keep"))return args[1];
                 if(m.getName().equals("text"))labels.add((String)args[0]);
                 return 0f;
             });
@@ -633,7 +633,7 @@ public class CaCardTest {
         }
         java.util.List<String> labels=new java.util.ArrayList<>();
         GraphPainter p=(GraphPainter)Proxy.newProxyInstance(GraphPainter.class.getClassLoader(),
-            new Class[]{GraphPainter.class},(o,m,args)->{
+            new Class[]{GraphPainter.class},(o,m,args)->{if(m.getName().equals("place"))return args[2];if(m.getName().equals("keep"))return args[1];
                 if(m.getName().equals("text"))labels.add((String)args[0]);
                 return 0f;
             });
@@ -703,7 +703,7 @@ public class CaCardTest {
         }
         java.util.List<String> labels=new java.util.ArrayList<>();
         GraphPainter p=(GraphPainter)Proxy.newProxyInstance(GraphPainter.class.getClassLoader(),
-            new Class[]{GraphPainter.class},(o,m,args)->{if(m.getName().equals("text"))labels.add((String)args[0]);return 0f;});
+            new Class[]{GraphPainter.class},(o,m,args)->{if(m.getName().equals("place"))return args[2];if(m.getName().equals("keep"))return args[1];if(m.getName().equals("text"))labels.add((String)args[0]);return 0f;});
         for(int i=0;i<3;i++){
             labels.clear();s.nowMs=i==0?4000:4001;RadioGraph.draw(p,s,320,1,null,i%2,false);
             int pos=labels.indexOf("PUSCH, дБм");
@@ -753,7 +753,7 @@ public class CaCardTest {
                 || s.sims[1].bsr.index(2) != 0 || s.sims[1].bsr.lcg != 2) throw new AssertionError("BSR decoding");
         java.util.List<String> labels = new java.util.ArrayList<>();
         GraphPainter p = (GraphPainter)Proxy.newProxyInstance(GraphPainter.class.getClassLoader(),
-            new Class[]{GraphPainter.class},(o,m,args)->{if(m.getName().equals("text"))labels.add((String)args[0]);return 0f;});
+            new Class[]{GraphPainter.class},(o,m,args)->{if(m.getName().equals("place"))return args[2];if(m.getName().equals("keep"))return args[1];if(m.getName().equals("text"))labels.add((String)args[0]);return 0f;});
         s.nowMs=5100; RadioGraph.draw(p,s,320,1,null,1,false);
         if (!labels.contains("Очередь UL (BSR)") || !labels.contains("усечённый ↺4с")
                 || !labels.contains("Индекс LCG  2: 0")) throw new AssertionError(labels);
@@ -821,7 +821,7 @@ public class CaCardTest {
         RadioState.lteExtras(s.sims[0],cells,0,s.nowMs);
         java.util.List<String> labels=new java.util.ArrayList<>();
         GraphPainter p=(GraphPainter)Proxy.newProxyInstance(GraphPainter.class.getClassLoader(),
-            new Class[]{GraphPainter.class},(o,m,args)->{if(m.getName().equals("text"))labels.add((String)args[0]);return 0f;});
+            new Class[]{GraphPainter.class},(o,m,args)->{if(m.getName().equals("place"))return args[2];if(m.getName().equals("keep"))return args[1];if(m.getName().equals("text"))labels.add((String)args[0]);return 0f;});
         for(long now:new long[]{6200,11201}){
             s.nowMs=now;labels.clear();RadioGraph.draw(p,s,320,1,null,0,false);
             int j=labels.indexOf("MCS DL · максимум в отчёте");
@@ -854,7 +854,7 @@ public class CaCardTest {
         s.fromModem = true;
         java.util.List<String> labels = new java.util.ArrayList<>();
         GraphPainter painter=(GraphPainter)Proxy.newProxyInstance(GraphPainter.class.getClassLoader(),
-            new Class[]{GraphPainter.class},(o,m,args)->{if(m.getName().equals("text"))labels.add((String)args[0]);return 0f;});
+            new Class[]{GraphPainter.class},(o,m,args)->{if(m.getName().equals("place"))return args[2];if(m.getName().equals("keep"))return args[1];if(m.getName().equals("text"))labels.add((String)args[0]);return 0f;});
         RadioGraph.draw(painter,s,320,1,null,0,true);
         if (!labels.contains("SIM 1 · CC0 · CW0 ↺3с") || !labels.contains("SIM 1 · CC0 · CW1")
                 || !labels.contains("0 бит/с · BLER 0 %")) throw new AssertionError(labels);

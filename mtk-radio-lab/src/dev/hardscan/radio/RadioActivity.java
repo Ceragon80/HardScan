@@ -75,6 +75,7 @@ public final class RadioActivity extends Activity {
         open=new java.lang.ref.WeakReference<>(this);
         cloud=new CloudPanel(this);
         cloud.restore(saved);
+        RadioGraphView.compact=getSharedPreferences(UI_PREFS,0).getBoolean(COMPACT,false);loadPlaces();
         if(new UploadQueue(getFilesDir()).files().length>0) CloudJob.schedule(this);
         radioPage=new LinearLayout(this);radioPage.setOrientation(1);
         radioPage.setClickable(true);
@@ -179,7 +180,13 @@ public final class RadioActivity extends Activity {
         boolean wait=swipe.busy();refreshGraph();ui.postDelayed(this,wait?120:1000);}};
     static final String BACKGROUND="background";
     /** Setting: the station and the address under the cells of the tables. */
-    private static final String NEAR="near_addresses";
+    private static final String NEAR="near_addresses",COMPACT="only_received";
+    /** How the pages show what the modem has not told: a dash in its place, or nothing at all. */
+    private void rows(boolean only,TextView fixed,TextView received) {
+        RadioGraphView.compact=only;getSharedPreferences(UI_PREFS,0).edit().putBoolean(COMPACT,only).apply();
+        mark(fixed,!only);mark(received,only);refreshGraph();
+        note(only?"Видно только то, что получено. Строки сдвигаются":"Каждый показатель на своём месте. Чего нет, там прочерк");
+    }
     private boolean background(){return getSharedPreferences(UI_PREFS,0).getBoolean(BACKGROUND,true);}
     /** The data go on while the phone is locked: a session of the modem, or the phone asked under the service. */
     private boolean collecting(){return background()&&(liveSession!=null||CaptureService.phone);}
@@ -527,6 +534,9 @@ public final class RadioActivity extends Activity {
         TextView behind=chip("Сбор при закрытом экране");
         behind.setOnClickListener(v->{boolean on=!background();getSharedPreferences(UI_PREFS,0).edit().putBoolean(BACKGROUND,on).apply();mark(behind,on);CaptureService.phone(this,on&&missingPermissions().isEmpty());});
         mark(behind,background());
+        TextView fixed=chip("Все показатели на местах"),only=chip("Только полученные");
+        fixed.setOnClickListener(v->rows(false,fixed,only));only.setOnClickListener(v->rows(true,fixed,only));
+        mark(fixed,!RadioGraphView.compact);mark(only,RadioGraphView.compact);
         TextView near=chip("Адреса соседних сот");
         near.setOnClickListener(v->{boolean on=!getSharedPreferences(UI_PREFS,0).getBoolean(NEAR,true);getSharedPreferences(UI_PREFS,0).edit().putBoolean(NEAR,on).apply();mark(near,on);refreshGraph();});
         mark(near,getSharedPreferences(UI_PREFS,0).getBoolean(NEAR,true));
@@ -534,6 +544,7 @@ public final class RadioActivity extends Activity {
         road.setOnClickListener(v->{panel.dismiss();showDrive();});
         light.setOnClickListener(v->look(LIGHT,!Look.light));large.setOnClickListener(v->look(LARGE,!Look.large));
         mark(light,Look.light);mark(large,Look.large);
+        tiles(box,new TextView[]{fixed,only},(int)(38*dp),gap);
         tiles(box,new TextView[]{road,light,large,near,behind},(int)(38*dp),gap);
         heading(box,"Сигнал: обрыв, потеря 5G, уход в 2G",dp);
         TextView loud=chip("Звук"),shake=chip("Вибрация");
@@ -897,7 +908,10 @@ public final class RadioActivity extends Activity {
         // An empty SIM: the line of the station says why there is nothing on the page.
         boolean silent=snap.sims[shownSim].empty();
         String station=silent?hint:map.station();
-        stationLine.setVisibility(station==null?View.GONE:View.VISIBLE);
+        // It takes its room once and does not grow and shrink with every address: the page above would jump.
+        if(station!=null)stationLine.setVisibility(View.VISIBLE);
+        else if(stationLine.getVisibility()==View.VISIBLE)stationLine.setText(" ");
+        if(stationLine.getLineCount()>stationLine.getMinLines())stationLine.setMinLines(Math.min(3,stationLine.getLineCount()));
         if(station!=null) { if(!station.contentEquals(stationLine.getText()))stationLine.setText(station);stationLine.setTextColor(Look.ink(!silent&&map.found()?MapDraw.LINE:0xff8a93a0)); }
         speed.show();
         shownSnap=snap;shownHint=hint;shownSource=displaySource;
@@ -1204,7 +1218,24 @@ public final class RadioActivity extends Activity {
         tellStop();longestStop=0;
         if(!devMode)ui.post(graphTick);
     }
+    /** Where the rows of the pages stand, so that they need not find their places again; no readings in it. */
+    private File places() { return new File(getFilesDir(),"places.bin"); }
+    private int release() { try { return getPackageManager().getPackageInfo(getPackageName(),0).versionCode; } catch(android.content.pm.PackageManager.NameNotFoundException e) { return 0; } }
+    private void savePlaces() {
+        if(!Steady.dirty)return;
+        File part=new File(getFilesDir(),"places.part");
+        try(java.io.DataOutputStream out=new java.io.DataOutputStream(new java.io.BufferedOutputStream(new java.io.FileOutputStream(part)))) { Steady.save(out,release()); }
+        catch(java.io.IOException e) { part.delete();return; }
+        if(!part.renameTo(places()))part.delete();
+    }
+    private void loadPlaces() {
+        if(places().exists())try(java.io.DataInputStream in=new java.io.DataInputStream(new java.io.BufferedInputStream(new java.io.FileInputStream(places())))) { if(Steady.load(in,release(),0))return; }
+        catch(java.io.IOException e) { /* those of the application */ }
+        try(java.io.DataInputStream in=new java.io.DataInputStream(new java.io.BufferedInputStream(getAssets().open("places.bin")))) { Steady.load(in,0,System.currentTimeMillis()); }
+        catch(java.io.IOException e) { /* learned again */ }
+    }
     @Override protected void onPause(){
+        savePlaces();
         cloud.pause();resumed=false;swipe.finish();
         if(!collecting()){ui.removeCallbacks(graphTick);tickAt=0;}
         super.onPause();

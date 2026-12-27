@@ -192,7 +192,7 @@ final class NrCheck {
     static float draw(GraphPainter p,View v,float w,float d,float y) {
         if(v==null||v.code==UNKNOWN&&!v.icon||v.code==NO&&v.promised!=1&&v.with==0&&v.legs==0&&v.threshold==null)return y;
         int color=v.code==UNKNOWN?ExpertLte.DIM:v.code==NO?ExpertLte.DIM:v.code==ICON?ExpertLte.BAD:v.code>=PART?ExpertLte.GOOD:ExpertLte.WEAK;
-        y+=6*d;
+        y=p.place("card","Проверка 5G",y);y+=6*d;
         Relief.card(p,d,4*d,y,w-4*d,y+30*d,6*d,0xff2a2e34);p.rect(4*d,y,8*d,y+30*d,1*d,color);
         ExpertLte.text(p,d,"Проверка 5G",14*d,y+12*d,11,false,ExpertLte.DIM,GraphPainter.LEFT,w-24*d);
         ExpertLte.text(p,d,v.code==UNKNOWN?"Значок 5G есть; без модема не проверить":TEXT[v.code],14*d,y+26*d,14,false,color==ExpertLte.DIM?ExpertLte.TEXT:color,GraphPainter.LEFT,w-24*d);
@@ -220,7 +220,7 @@ final class NrCheck {
         if(v.code!=SA)y=line(p,w,d,y,"Сота LTE обещает 5G (SIB2)",v.promised==1?"да":v.promised==0?"нет":"SIB2 ещё не принят",ExpertLte.DIM);
         return y+4*d;
     }
-    static float line(GraphPainter p,float w,float d,float y,String name,String value,int mark) {
+    static float line(GraphPainter p,float w,float d,float y,String name,String value,int mark) { y=p.place("line",name,y);
         p.rect(8*d,y+7*d,12*d,y+11*d,2*d,mark);
         ExpertLte.text(p,d,name,17*d,y+13*d,11,false,ExpertLte.DIM,GraphPainter.LEFT,.42f*w-19*d);
         ExpertLte.text(p,d,value,.43f*w,y+13*d,12,false,ExpertLte.TEXT,GraphPainter.LEFT,.57f*w-6*d);

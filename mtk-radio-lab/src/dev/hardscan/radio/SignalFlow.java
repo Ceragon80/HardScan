@@ -205,6 +205,7 @@ final class SignalFlow {
             Row r=rows.get(i);
             if(split&&(i==0||i==own)) { ExpertLte.text(p,d,i==0?"Сейчас · "+tech.substring(0,2):"Другие сети",8*d,y+14*d,13,false,dim,GraphPainter.LEFT,w-16*d);y+=20*d; }
             boolean bad=r.fail>0,quiet=r.silent>0;
+            y=p.place("flow",r.net+r.name,y);
             p.rect(7*d,y+5*d,10*d,y+34*d,1*d,bad?ExpertLte.BAD:quiet?ExpertLte.WEAK:ExpertLte.GOOD);
             ExpertLte.text(p,d,r.net+" · "+r.name,16*d,y+16*d,14,false,text,GraphPainter.LEFT,w*.62f);
             ExpertLte.text(p,d,r.ok+" / "+r.all()+" · "+Math.round(100.*r.ok/r.all())+" %",w-8*d,y+16*d,14,false,bad?0xffff8a80:text,GraphPainter.RIGHT,w*.3f);
@@ -220,6 +221,7 @@ final class SignalFlow {
             Relief.rule(p,6*d,w-6*d,y+1*d,.7f*d,ExpertLte.GRID);y+=2*d;
         }
         if(v.last.isEmpty())return y;
+        y=p.place("title","Последние процедуры",y);
         y+=18*d;ExpertLte.text(p,d,"Последние процедуры",8*d,y,15,false,dim,GraphPainter.LEFT,w-16*d);y+=6*d;
         for(Done x:v.last) {
             ExpertLte.text(p,d,x.clock,8*d,y+15*d,11,false,dim,GraphPainter.LEFT,54*d);

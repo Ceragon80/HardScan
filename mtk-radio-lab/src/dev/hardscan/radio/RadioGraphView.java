@@ -201,6 +201,7 @@ final class RadioGraphView extends View implements GraphPainter {
     private float render(float width,float screen) {
         try { return page(width,screen); }
         catch(RuntimeException e) {
+            steady.drop();only.drop();
             StackTraceElement[] at=e.getStackTrace();
             String where=at.length==0?"":at[0].getFileName()+":"+at[0].getLineNumber();
             for(StackTraceElement x:at)if(x.getClassName().startsWith("dev.hardscan.")) { where=x.getFileName()+":"+x.getLineNumber();break; }
@@ -216,8 +217,19 @@ final class RadioGraphView extends View implements GraphPainter {
         }
     }
 
+    private final Steady steady=new Steady(this);private final Compact only=new Compact(this);
+    /** Only what has a reading, or every row in its place. */
+    static boolean compact;
+    private String key() { return set==GsmSwitch.UMTS?ExpertUmts.KEYS[expert]:set==GsmSwitch.NR?ExpertNr.KEYS[expert]:set==GsmSwitch.NSA?ExpertNr.NSA_KEYS[expert]:set==GsmSwitch.GSM?ExpertGsm.KEYS[expert]:ExpertLte.KEYS[expert]; }
     private float page(float width,float screen) {
-        return expert>=0&&set==GsmSwitch.UMTS?ExpertUmts.draw(this,snap,slot,expert,width,density,screen):expert>=0&&(set==GsmSwitch.NR||set==GsmSwitch.NSA)?ExpertNr.draw(this,snap,overview,slot,set==GsmSwitch.NSA,expert,width,density,screen):expert>=0&&set==GsmSwitch.GSM?ExpertGsm.draw(this,snap,slot,expert,width,density,screen):expert>=0?ExpertLte.draw(this,snap,overview,slot,expert,width,density,screen)
+        // The lists of messages move by themselves; everything else keeps its place.
+        if(expert<0||snap==null||key().matches("signaling|events|faults"))return page(this,width,screen);
+        if(compact) { only.begin(width,density);return only.end(page(only,width,screen)); }
+        steady.begin(set+"/"+key()+"/"+slot+(snap.androidOnly?"/phone":""),width,density,System.currentTimeMillis());
+        return steady.end(page(steady,width,screen));
+    }
+    private float page(GraphPainter p,float width,float screen) {
+        return expert>=0&&set==GsmSwitch.UMTS?ExpertUmts.draw(p,snap,slot,expert,width,density,screen):expert>=0&&(set==GsmSwitch.NR||set==GsmSwitch.NSA)?ExpertNr.draw(p,snap,overview,slot,set==GsmSwitch.NSA,expert,width,density,screen):expert>=0&&set==GsmSwitch.GSM?ExpertGsm.draw(p,snap,slot,expert,width,density,screen):expert>=0?ExpertLte.draw(p,snap,overview,slot,expert,width,density,screen)
             :RadioGraph.draw(this,snap,width,density,hint,slot,false,overview);
     }
 

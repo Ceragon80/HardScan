@@ -193,7 +193,7 @@ final class CallPath {
         Relief.rule(p,6*d,w-6*d,y+3*d,.7f*d,ExpertLte.GRID);
         return y+6*d;
     }
-    private static float step(GraphPainter p,String name,double ms,double most,int color,float w,float d,float y) {
+    private static float step(GraphPainter p,String name,double ms,double most,int color,float w,float d,float y) { y=p.place("line",name,y);
         ExpertLte.text(p,d,name,10*d,y+14*d,12,false,ExpertLte.DIM,GraphPainter.LEFT,.5f*w-14*d);
         if(most>0)ExpertLte.bar(p,d,.52f*w,y+4*d,.28f*w,13*d,(float)Math.min(1,ms/most),color);
         ExpertLte.text(p,d,seconds(ms),w-10*d,y+14*d,13,false,ExpertLte.TEXT,GraphPainter.RIGHT,.17f*w);

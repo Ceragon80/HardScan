@@ -6,7 +6,7 @@ final class Nearby {
     /** Of a running line: points a second, the gap before its beginning comes again, the stand in ms. */
     static final float SPEED=30,GAP=32;
     static final long STAND=1500;
-    private static final int NAME=0xff62a9bd,FAINT=0xff858585,SOFT=0xffb4bac2;
+    private static final int NAME=0xff62a9bd,FAINT=0xff858585,SOFT=0xffb4bac2,NONE=0xff6a6f76;
     private final SiteBase base;private final double lat,lon;private final SiteBase.Sector home;
     /** The place of the phone, or without one that of its own station: the same channel and PCI are used again far away. */
     Nearby(SiteBase base,double lat,double lon,SiteBase.Match own) {
@@ -15,6 +15,7 @@ final class Nearby {
         this.lat=here||home==null?lat:home.lat;this.lon=here||home==null?lon:home.lon;measured=here;
     }
     private final boolean measured;
+    boolean placed() { return !Double.isNaN(lat); }
 
     /** Number of the station with the sector, address, distance; null when the base does not have the cell near. */
     String[] of(String tech,int channel,int pci,long cell) {
@@ -29,10 +30,15 @@ final class Nearby {
         return new String[]{(doubt?"≈ ":"")+brief(s.site)+(n.isEmpty()?"":" · "+n),where,measured||m.metres>30?MapGeo.length(m.metres):""};
     }
 
-    /** Draws the line with its top at y and returns its height; 0 when there is nothing to tell. */
+    /** Draws the line with its top at y and returns its height; 0 without a base. */
     static float line(GraphPainter p,RadioState.Snap snap,String tech,int channel,int pci,long cell,float w,float d,float y) {
         String[] t=snap==null||snap.near==null?null:snap.near.of(tech,channel,pci,cell);
-        if(t==null)return 0;
+        if(t==null) {
+            // The place stays: an address that comes and goes would move the table.
+            if(snap==null||snap.near==null||p.compact())return 0;
+            p.text(snap.near.placed()?"нет в базе":"место телефона ещё не получено",.075f*w,y+10*d,10.5f*d,false,NONE,GraphPainter.LEFT);
+            return HIGH*d;
+        }
         java.util.List<String> all=new java.util.ArrayList<>();
         for(String z:t)if(!z.isEmpty())all.add(z);
         p.neighbour(y,y+HIGH*d,all);

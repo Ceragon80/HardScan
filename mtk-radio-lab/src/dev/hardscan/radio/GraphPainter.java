@@ -40,6 +40,15 @@ interface GraphPainter {
     /** The line of a neighbour's address between top and bottom, in full. */
     default void neighbour(float top, float bottom, java.util.List<String> shown) {}
 
+    /** A row of the page begins at y: a painter that keeps the places of the rows returns where it is to stand. */
+    default float place(String kind, String label, float y) { return y; }
+
+    /** Is a column or a field of a row to be shown: yes when it is there now, and with a keeping painter when it was. */
+    default boolean keep(String key, boolean there) { return there; }
+
+    /** Only what has a reading is shown: no lines that say there is none. */
+    default boolean compact() { return false; }
+
     /** Observation after formatting a radio measurement; no effect on the painter itself. */
     default void observation(String key, String shown, float baseline) {}
 

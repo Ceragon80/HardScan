@@ -177,13 +177,13 @@ final class ImsCall {
 
     // ---------- drawing ----------
     private static String time(double ms) { return ms<0?"—":ms<1000?Math.round(ms)+" мс":String.format(Locale.ROOT,"%.1f с",ms/1000); }
-    private static float line(GraphPainter p,String name,String value,int color,float w,float d,float y) {
+    private static float line(GraphPainter p,String name,String value,int color,float w,float d,float y) { y=p.place("line",name,y);
         ExpertLte.text(p,d,name,10*d,y+14*d,12,false,ExpertLte.DIM,GraphPainter.LEFT,.6f*w-14*d);
         ExpertLte.text(p,d,value,w-10*d,y+14*d,13,false,color,GraphPainter.RIGHT,.4f*w-10*d);
         return y+20*d;
     }
     private static float bar(GraphPainter p,String name,double ms,double most,int color,float w,float d,float y) {
-        if(ms<0)return y;
+        if(ms<0)return y; y=p.place("line",name,y);
         ExpertLte.text(p,d,name,10*d,y+14*d,12,false,ExpertLte.DIM,GraphPainter.LEFT,.5f*w-14*d);
         ExpertLte.bar(p,d,.52f*w,y+4*d,.28f*w,13*d,(float)Math.min(1,ms/most),color);
         ExpertLte.text(p,d,time(ms),w-10*d,y+14*d,13,false,ExpertLte.TEXT,GraphPainter.RIGHT,.17f*w);
