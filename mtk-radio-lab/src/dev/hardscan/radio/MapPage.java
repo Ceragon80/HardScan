@@ -111,6 +111,7 @@ final class MapPage extends FrameLayout {
         files.execute(()->{
             List<DriveLog.Point> old=new ArrayList<>();SiteBase base=new SiteBase();String trouble=null;
             try { old=DriveLog.load(trackFile()); } catch(IOException e) { trouble="Прошлый трек не прочитан"; }
+            SibCache.loadOwn(host.getFilesDir());
             if(siteFile().isFile())try(InputStream in=new FileInputStream(siteFile())) { base.set(SiteBase.read(in).sectors); } catch(IOException e) { trouble="База площадок не прочитана"; }
             LinkedHashMap<String,FaultLog.Fault> marks=new LinkedHashMap<>();
             try { marks=FaultLog.load(faultFile()); } catch(IOException e) { trouble="Прошлые сбои не прочитаны"; }
@@ -123,6 +124,8 @@ final class MapPage extends FrameLayout {
     private File trackFile() { return new File(host.getFilesDir(),"map-drive.csv"); }
     private File procFile() { return new File(host.getFilesDir(),"map-procedures.txt"); }
     private File faultFile() { return new File(host.getFilesDir(),"map-faults.txt"); }
+    /** All the columns of the imported tables, see SiteBase.Rows. */
+    private File rowFile() { return new File(host.getFilesDir(),"map-sites.rows"); }
     private File siteFile() { return new File(host.getFilesDir(),"map-sites.csv"); }
     private void note(String s) { Toast.makeText(host,s,Toast.LENGTH_LONG).show(); }
 
@@ -148,7 +151,7 @@ final class MapPage extends FrameLayout {
     void update(RadioState.Snap snap,int slot,Location fix) {
         long now=System.currentTimeMillis();
         boolean fresh=fix!=null&&(android.os.SystemClock.elapsedRealtimeNanos()-fix.getElapsedRealtimeNanos())/1000000<15000;
-        this.slot=slot;
+        this.slot=slot;last=snap;
         if(fresh) {
             draw.lat=fix.getLatitude();draw.lon=fix.getLongitude();draw.acc=fix.hasAccuracy()?fix.getAccuracy():-1;
             if(fix.getTime()!=lastFix) {
@@ -206,6 +209,8 @@ final class MapPage extends FrameLayout {
         if(!add.isEmpty())files.execute(()->{ try { FaultLog.append(faultFile(),add); } catch(IOException e) { post(()->draw.notice="Сбои не записываются: нет места?"); } });
     }
 
+    /** For the tables of cells; null without a base. */
+    Nearby near() { return draw.sites.size()==0?null:new Nearby(draw.sites,draw.lat,draw.lon,draw.now[slot].station); }
     /** The station and sector of the shown SIM in one line; null without a base. */
     String station() { return draw.sites.size()==0?null:SiteBase.line(draw.now[slot].station,draw.now[slot].point); }
     boolean found() { return draw.now[slot].station!=null; }
@@ -297,6 +302,28 @@ final class MapPage extends FrameLayout {
             }).show();
     }
 
+    /** The text of an item; a sector also with its power and all the columns of the table. */
+    private String full(String[] item) {
+        SiteBase.Sector s=draw.touched.get(item);
+        if(s==null)return item[1];
+        SiteCard.Air a=new SiteCard.Air();
+        if(s.tech.equals("LTE"))a.si=SibCache.of(s.channel,s.pci,s.cell);
+        if(!Double.isNaN(draw.lat))a.metres=MapGeo.metres(draw.lat,draw.lon,s.lat,s.lon);
+        for(int i=0;i<2&&last!=null;i++) {
+            MapDraw.Now q=draw.now[i];RadioState.Sim m=last.sims[i];
+            if(q.point!=null&&q.station!=null&&!q.station.siteOnly&&q.station.sector==s) {
+                a.level=q.point.v[DriveLog.LEVEL];
+                if(m.umts!=null&&m.umts.broadcast!=null&&m.umts.broadcast.uarfcn==s.channel&&m.umts.broadcast.psc==s.pci)a.pilot=m.umts.broadcast.cpichDbm;
+            }
+            if(!s.tech.equals("NR")||last.nrModem[i]==null)continue;
+            for(SiteBase.Match o:q.others)if(o.sector==s) {
+                NrScan.Cell c=last.nrModem[i].scg;
+                if(c!=null&&c.pci==s.pci&&c.power!=RadioState.NONE) { a.pilot=c.power;a.rb=c.rb; }
+            }
+        }
+        return item[1]+SiteCard.text(s,SiteBase.columns(rowFile(),s),a);
+    }
+    private RadioState.Snap last;
     void importSites() {
         if(draw.sites.size()==0) { open(IMPORT);return; }
         new AlertDialog.Builder(host).setTitle("В базе уже "+draw.sites.size()+" секторов").setItems(new String[]{"Заменить базу","Добавить к базе"},(q,i)->open(i==0?IMPORT:ADD)).setNegativeButton("Отмена",null).show();
@@ -312,7 +339,7 @@ final class MapPage extends FrameLayout {
                 names.add(draw.showNames?"Скрыть номера площадок":"Показать номера площадок");acts.add(()->{ draw.showNames=!draw.showNames;prefs.edit().putBoolean(NAMES,draw.showNames).apply();sheet.invalidate(); });
                 names.add(draw.showSectors?"Скрыть секторы (точки останутся)":"Показать секторы");acts.add(()->{ draw.showSectors=!draw.showSectors;prefs.edit().putBoolean(SECTORS,draw.showSectors).apply();sheet.invalidate(); });
             }
-            names.add("Удалить базу площадок");acts.add(()->sure("Удалить базу: секторов "+draw.sites.size()+"?","Удалить",()->{ draw.sites=new SiteBase();for(MapDraw.Now x:draw.now) { x.serving=x.station=null;x.others.clear(); }files.execute(()->siteFile().delete());sheet.invalidate(); }));
+            names.add("Удалить базу площадок");acts.add(()->sure("Удалить базу: секторов "+draw.sites.size()+"?","Удалить",()->{ draw.sites=new SiteBase();for(MapDraw.Now x:draw.now) { x.serving=x.station=null;x.others.clear(); }files.execute(()->{ siteFile().delete();rowFile().delete(); });sheet.invalidate(); }));
         }
         if(!faults.isEmpty()) { names.add(draw.showFaults?"Скрыть сбои":"Показать сбои ("+faults.size()+")");acts.add(()->{ draw.showFaults=!draw.showFaults;prefs.edit().putBoolean(FAULTS,draw.showFaults).apply();sheet.invalidate(); }); }
         new AlertDialog.Builder(host).setTitle(n==0?"Площадки и карта":"Секторов в базе: "+n).setItems(names.toArray(new String[0]),(q,i)->acts.get(i).run()).setNegativeButton("Закрыть",null).show();
@@ -384,13 +411,16 @@ final class MapPage extends FrameLayout {
         if(code<IMPORT||code>ARCHIVE)return false;
         // The activity may be new after the picker: everything is read from the files, not from this page.
         if(code==IMPORT||code==ADD)files.execute(()->{
-            try(InputStream in=host.getContentResolver().openInputStream(uri)) {
+            // A replaced base gets a new file, which takes the place of the old one only with the base.
+            File rows=code==ADD?rowFile():new File(rowFile().getPath()+".tmp");
+            try(InputStream in=host.getContentResolver().openInputStream(uri);SiteBase.Rows keep=new SiteBase.Rows(rows,code==ADD)) {
                 if(in==null)throw new IOException("Файл недоступен");
-                SiteBase.Import r=SiteBase.read(in);
+                SiteBase.Import r=SiteBase.read(in,keep);keep.close();
                 List<SiteBase.Sector> all=new ArrayList<>();
                 if(code==ADD&&siteFile().isFile())try(InputStream old=new FileInputStream(siteFile())) { all.addAll(SiteBase.read(old).sectors); }
                 all.addAll(r.sectors);
                 SiteBase base=new SiteBase();base.set(all);base.save(siteFile());
+                if(code!=ADD&&!rows.renameTo(rowFile()))throw new IOException("Столбцы таблицы не сохранены");
                 int ids=0,codes=0,az=0,where=0,off=0;TreeMap<String,Integer> kinds=new TreeMap<>();
                 for(SiteBase.Sector s:r.sectors) { kinds.merge(s.tech.isEmpty()?"без стандарта":s.tech.equals("LTE")?"4G":s.tech.equals("NR")?"5G":s.tech,1,Integer::sum);if(!s.address.isEmpty())where++;if(s.off)off++;if(s.cell>=0)ids++;if(s.channel!=RadioState.NONE&&s.pci!=RadioState.NONE)codes++;if(!Double.isNaN(s.azimuth))az++; }
                 String text="Прочитано строк: "+r.sectors.size()+(r.skipped>0?", пропущено без координат: "+r.skipped:"")+(r.removed>0?"\nДемонтированных исключено: "+r.removed:"")+(off>0?"\nВыключенных: "+off:"")+"\nВ базе площадок: "+base.sites()+", секторов: "+base.size()
@@ -450,14 +480,20 @@ final class MapPage extends FrameLayout {
                     under(draw.at(e.getX(),e.getY()));
                     return true;
                 }
+                /** The site when all of it is one. */
+                private String where(List<String[]> l) {
+                    String site=null;
+                    for(String[] x:l) { SiteBase.Sector s=draw.touched.get(x);if(s==null||site!=null&&!site.equals(s.site))return "Под пальцем: "+l.size();site=s.site; }
+                    return site+" · секторов "+l.size();
+                }
                 /** One thing at once, of several a list; from the text the way back to the list. */
                 private void under(List<String[]> l) {
                     if(l.isEmpty())return;
-                    if(l.size()==1) { new AlertDialog.Builder(host).setMessage(l.get(0)[1]).setPositiveButton("Закрыть",null).show();return; }
+                    if(l.size()==1) { new AlertDialog.Builder(host).setMessage(full(l.get(0))).setPositiveButton("Закрыть",null).show();return; }
                     String[] n=new String[l.size()];
                     for(int i=0;i<n.length;i++)n[i]=l.get(i)[0];
-                    new AlertDialog.Builder(host).setTitle("Под пальцем: "+n.length).setItems(n,(q,i)->
-                        new AlertDialog.Builder(host).setMessage(l.get(i)[1]).setPositiveButton("Закрыть",null).setNeutralButton("К списку",(w,k)->under(l)).show())
+                    new AlertDialog.Builder(host).setTitle(where(l)).setItems(n,(q,i)->
+                        new AlertDialog.Builder(host).setMessage(full(l.get(i))).setPositiveButton("Закрыть",null).setNeutralButton("К списку",(w,k)->under(l)).show())
                         .setNegativeButton("Закрыть",null).show();
                 }
             });

@@ -333,6 +333,8 @@ final class RadioState {
         int dataSlot = -1;
         final Sim[] sims = {new Sim(), new Sim()};
         List<String> events = new ArrayList<>();
+        /** Names the cells of the tables by the imported sites; null when not wanted or there are none. */
+        Nearby near;
         /** GPS line of the screen (Android location), or null. */
         String gps;
         ExpertLteEvents expertEvents;

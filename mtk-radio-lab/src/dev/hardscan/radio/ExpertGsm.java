@@ -177,6 +177,7 @@ final class ExpertGsm {
         for(RadioState.Neighbour n:s.neighbours) {
             String[] id=n.label==null?new String[0]:n.label.split("/");
             cell(TEXT,"N",id.length>0?id[0]:NA,id.length>1&&id[1].matches("\\d+")?bsic(Integer.parseInt(id[1])):NA,n.level==RadioState.NONE?NA:Integer.toString(n.level),"","",n.level==RadioState.NONE?Double.NaN:n.level);
+            if(id.length>1&&id[0].matches("\\d{1,4}")&&id[1].matches("\\d+"))y+=Nearby.line(p,snap,"2G",Integer.parseInt(id[0]),Integer.parseInt(id[1]),-1,w,d,y);
         }
     }
     private void cells() {
@@ -207,6 +208,7 @@ final class ExpertGsm {
             EmGsmScan.Cell c=i<g.cells.size()?g.cells.get(i):null;
             if(c==null)cell(TEXT,i==0?"S":"N",NA,NA,NA,NA,NA,Double.NaN);
             else cell(TEXT,i==0?"S":"N",number(c.arfcn),bsic(c.bsic),Long.toString(Math.round(c.dbm)),metric(c.c1,""),metric(c.c2,""),c.dbm);
+            if(c!=null&&i>0)y+=Nearby.line(p,snap,"2G",c.arfcn,c.bsic,c.ci,w,d,y);
         }
         neighbours();
         title("GSM Dedicated Channels");

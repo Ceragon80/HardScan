@@ -49,6 +49,23 @@ final class SibCache {
         changedMs = e.wallMs;
     }
 
+    /** P-A comes with the connection, not with the SIBs: it joins a cell whose SIBs are known. */
+    static void pa(String cell, int pa) {
+        Lte e = LTE.get(cell);
+        if (e == null || e.si == null || e.si.pa == pa) return;
+        e.si.pa = pa;
+        changed();
+    }
+
+    /** For the map, which needs no modem: only the file of the app, never root. */
+    static void loadOwn(File dir) { if (new File(dir, FILE).isFile()) load(dir); }
+
+    /** What this very cell has broadcast: the pair of channel and PCI is not unique, the number in its SIB1 is. */
+    static OtaScan.CellSi of(int earfcn, int pci, long eci) {
+        Lte e = eci < 0 ? null : LTE.get(earfcn + "/" + pci);
+        return e == null || e.si == null || CellParams.eci(e.si.config) != eci ? null : e.si;
+    }
+
     static void changed() { changedMs = System.currentTimeMillis(); }
 
     /** Saves at most every 30 s while recording when something changed, so a killed app loses little. */

@@ -1017,6 +1017,8 @@ final class ExpertLte {
         float[] x={.03f,.115f,.25f,.40f,.565f,.74f,.91f};String[] kind={"RSRP","RSRQ","SINR"};
         if(!head)for(int i=4;i<7;i++)if(!cells[i].isEmpty())bar(x[i]*w-.08f*w,y+3*d,.16f*w,18*d,meter(kind[i-4],cells[i]),level(kind[i-4],cells[i]));
         for(int i=0;i<cells.length;i++)if(!cells[i].isEmpty())text(cells[i],x[i]*w,y+17*d,head?11:13,false,head?DIM:TEXT,GraphPainter.CENTER,w*(i>3?.15f:i>1?.14f:.09f));
+        // Our own station stands under the page already.
+        if(!head&&!t.equals("P"))y+=Nearby.line(p,snap,"LTE",number(f),number(pci.split(" / ")[0]),-1,w,d,y+22*d);
         p.line(6*d,y+22*d,w-6*d,y+22*d,0.6f*d,GRID);
         y+=24*d;
     }
@@ -1027,7 +1029,7 @@ final class ExpertLte {
     }
     private void cellParams() {
         SibCache.Lte cell=s.earfcn>=0&&s.pci>=0?SibCache.get(s.earfcn+"/"+s.pci):null;
-        List<Object> rows=CellParams.of(cell==null||cell.si==null?null:cell.si.config,s.earfcn,s.bwMHz);
+        List<Object> rows=CellParams.of(cell==null||cell.si==null?null:cell.si.config,s.earfcn,s.bwMHz,SiteCard.pA(cell==null?null:cell.si));
         if(rows.isEmpty())text("Сота ещё не передала настройки: придут при входе в неё",w/2,y+20*d,13,false,DIM,GraphPainter.CENTER,w-16*d);
         for(Object o:rows)if(o instanceof String) { y+=6*d;text((String)o,8*d,y+17*d,15,true,TEXT,GraphPainter.LEFT,w-16*d);y+=25*d; }
             else row(((String[])o)[0],((String[])o)[1]);
@@ -1163,17 +1165,18 @@ final class ExpertLte {
         if(r==null)return;
         if(r.near5g!=null&&now-r.near5gAt<=60000) {
             legend("Соты 5G, измерены из LTE: NR-ARFCN / PCI · RSRP / RSRQ / SINR"+age(r.near5gAt));
-            for(int[] c:r.near5g)row(c[0]+" / "+c[1],String.format(Locale.ROOT,"%.1f дБм / %.1f дБ",c[2]/4.,c[3]/4.)+(c[4]==RadioState.NONE?"":String.format(Locale.ROOT," / %.1f дБ",c[4]/4.)));
+            for(int[] c:r.near5g) { row(c[0]+" / "+c[1],String.format(Locale.ROOT,"%.1f дБм / %.1f дБ",c[2]/4.,c[3]/4.)+(c[4]==RadioState.NONE?"":String.format(Locale.ROOT," / %.1f дБ",c[4]/4.)));under("NR",c); }
         }
         if(r.near3g!=null&&r.near3g.length>0&&r.near3gAt>=s.displaySince&&now-r.near3gAt<=60000) {
             legend("Соседи 3G, измерены из LTE: UARFCN / PSC · RSCP / Ec/No"+age(r.near3gAt));
-            for(int[] c:r.near3g)row(c[0]+" / "+c[1],String.format(Locale.ROOT,"%.1f дБм / %.1f дБ",c[2]/4.,c[3]/4.));
+            for(int[] c:r.near3g) { row(c[0]+" / "+c[1],String.format(Locale.ROOT,"%.1f дБм / %.1f дБ",c[2]/4.,c[3]/4.));under("3G",c); }
         }
         if(r.near2g!=null&&r.near2g.length>0&&r.near2gAt>=s.displaySince&&now-r.near2gAt<=60000) {
             legend("Соседи 2G, измерены из LTE: ARFCN / BSIC · RSSI"+age(r.near2gAt));
-            for(int[] c:r.near2g)row(c[0]+" / "+(c[1]<0?"—":ExpertGsm.bsic(c[1])),String.format(Locale.ROOT,"%.1f дБм",c[2]/4.));
+            for(int[] c:r.near2g) { row(c[0]+" / "+(c[1]<0?"—":ExpertGsm.bsic(c[1])),String.format(Locale.ROOT,"%.1f дБм",c[2]/4.));under("2G",c); }
         }
     }
+    private void under(String tech,int[] c) { y+=Nearby.line(p,snap,tech,c[0],c[1],-1,w,d,y-2*d); }
     private String age(long at) { return now-at<=3000?"":" · "+(now-at)/1000+" с назад"; }
     /** Settings from the native ICD records; a row exists only with its record. */
     private void radioSettings() {

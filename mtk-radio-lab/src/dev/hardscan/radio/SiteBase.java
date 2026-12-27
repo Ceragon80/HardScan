@@ -26,6 +26,8 @@ final class SiteBase {
         long enb=-1;
         /** Switched off by the word of the table: a passing fault, so it is only marked and otherwise treated as any other. */
         boolean off;
+        /** Where its row stands in the file with all the columns; −1 none. */
+        long more=-1;
         String key() { return site+"|"+tech+"|"+channel+"|"+pci+"|"+cell+"|"+azimuth+"|"+lat+"|"+lon+"|"+name; }
     }
     static final class Match {
@@ -35,7 +37,51 @@ final class SiteBase {
         String by;
         double metres;
     }
-    static final class Import { final List<Sector> sectors=new ArrayList<>();int skipped,removed;String columns=""; }
+    static final class Import { final List<Sector> sectors=new ArrayList<>();int skipped,removed;String columns="";
+        /** Takes the rows as they are; null when only the base is read. */
+        Rows rows;
+    }
+    private static final char CUT='\u001f';
+    /**
+     * All the columns of the table, a line for a row, beside the base: they are read one at a time by a tap, so that a table of a
+     * region does not lie in memory. A line of cells begins with the hash of its sector and the place of the line of names.
+     */
+    static final class Rows implements Closeable {
+        private final OutputStream out;private long at;
+        Rows(File f,boolean append) throws IOException { at=append?f.length():0;out=new BufferedOutputStream(new FileOutputStream(f,append),1<<16); }
+        private long line(String s) throws IOException {
+            byte[] b=(s.replace('\n',' ').replace('\r',' ')+"\n").getBytes(StandardCharsets.UTF_8);
+            long from=at;out.write(b);at+=b.length;return from;
+        }
+        @Override public void close() throws IOException { out.close(); }
+    }
+    private static String join(String[] r) {
+        StringBuilder b=new StringBuilder();
+        for(int i=0;i<r.length;i++) { if(i>0)b.append(CUT);b.append(r[i].replace(CUT,' ').trim()); }
+        return b.toString();
+    }
+    /** Names and values of the filled columns of this sector in the order of the table; empty when the file does not have it. */
+    static Map<String,String> columns(File f,Sector s) {
+        Map<String,String> out=new LinkedHashMap<>();
+        if(s.more<0||s.more>=f.length())return out;
+        try(RandomAccessFile in=new RandomAccessFile(f,"r")) {
+            String[] v=line(in,s.more).split(String.valueOf(CUT),-1);
+            // A file of another import: nothing rather than the columns of another cell.
+            if(v.length<2||!v[0].equals(hash(s)))return out;
+            String[] n=line(in,Long.parseLong(v[1])).split(String.valueOf(CUT),-1);
+            for(int i=0;i<n.length&&i+2<v.length;i++)if(!v[i+2].isEmpty())out.put(out.containsKey(n[i])||n[i].isEmpty()?n[i]+" ("+(i+1)+")":n[i],v[i+2]);
+        } catch(IOException|NumberFormatException e) { out.clear(); }
+        return out;
+    }
+    private static String line(RandomAccessFile in,long at) throws IOException {
+        in.seek(at);ByteArrayOutputStream o=new ByteArrayOutputStream();byte[] b=new byte[2048];
+        for(int n;(n=in.read(b))>0&&o.size()<1<<20;) {
+            int k=0;while(k<n&&b[k]!='\n')k++;
+            o.write(b,0,k);if(k<n)break;
+        }
+        return new String(o.toByteArray(),StandardCharsets.UTF_8);
+    }
+    private static String hash(Sector s) { return Integer.toHexString(s.key().hashCode()); }
 
     /** By latitude, so that the ones on the screen are found at once. */
     private List<Sector> all=new ArrayList<>();
@@ -110,6 +156,12 @@ final class SiteBase {
         }
         return null;
     }
+    /** Another site with the same channel and code is not much farther: the nearest one is only a guess. */
+    boolean twin(Match m,double lat,double lon) {
+        List<Sector> l=codes.get(m.sector.tech+m.sector.pci);
+        if(l!=null)for(Sector s:l)if(s.channel==m.sector.channel&&MapGeo.metres(s.lat,s.lon,m.sector.lat,m.sector.lon)>200&&MapGeo.metres(lat,lon,s.lat,s.lon)<1.7*m.metres+300)return true;
+        return false;
+    }
     private static Match match(Sector s,boolean siteOnly,String by,double lat,double lon) {
         Match m=new Match();m.sector=s;m.siteOnly=siteOnly;m.by=by;m.metres=MapGeo.metres(lat,lon,s.lat,s.lon);return m;
     }
@@ -153,17 +205,19 @@ final class SiteBase {
 
     // ---------- reading ----------
     static final int LIMIT=40<<20;
-    static Import read(InputStream in) throws IOException {
+    static Import read(InputStream in) throws IOException { return read(in,null); }
+    static Import read(InputStream in,Rows rows) throws IOException {
         ByteArrayOutputStream o=new ByteArrayOutputStream();byte[] b=new byte[65536];
         for(int n;(n=in.read(b))>0;) { o.write(b,0,n);if(o.size()>LIMIT)throw new IOException("Файл больше 40 МБ"); }
-        return parse(o.toByteArray());
+        return parse(o.toByteArray(),rows);
     }
-    static Import parse(byte[] b) throws IOException {
-        if(b.length>3&&b[0]=='P'&&b[1]=='K')return xlsx(b);
+    static Import parse(byte[] b) throws IOException { return parse(b,null); }
+    static Import parse(byte[] b,Rows rows) throws IOException {
+        if(b.length>3&&b[0]=='P'&&b[1]=='K')return xlsx(b,rows);
         String text=decode(b);
         String head=text.substring(0,Math.min(text.length(),2000)).toLowerCase(Locale.ROOT);
         if(head.contains("<kml"))return kml(text);
-        Import r=new Import();
+        Import r=new Import();r.rows=rows;
         csv(text,new Table(r,""));
         if(r.sectors.isEmpty())throw new IOException(r.columns.isEmpty()?"Нет строки заголовков с широтой и долготой (lat, lon)":r.removed>0?"Все строки со статусом «демонтирован»":"Ни одной строки с координатами");
         return r;
@@ -224,9 +278,9 @@ final class SiteBase {
         {"address","адрес","siteaddress","адресплощадки","адресбс","адресобъекта","addr","улица","street","описание","описаниеплощадки","description","местоположение"},
         {"ncc"},{"bcc"},
         {"населенныйпункт","населённыйпункт","нп","город","city","town","settlement"},
-        {"статуссоты","статуссектора","статус","состояниесоты","состояниесектора","состояние","статусбс","cellstatus","sectorstatus","status","sitestatus"}};
-    private static final int LAT=0,LON=1,BOTH=2,SITE=3,SECTOR=4,AZ=5,BEAM=6,TECH=7,CHANNEL=8,PCI=9,BSIC=10,ENB=11,CELL=12,ECI=13,AREA=14,BAND=15,HEIGHT=16,PSC=17,RNC=18,UARFCN=19,ARFCN=20,LAC=21,ADDRESS=22,NCC=23,BCC=24,TOWN=25,STATUS=26;
-    private static String plain(String s) { return s.toLowerCase(Locale.ROOT).replaceAll("\\(.*?\\)","").replaceAll("[^\\p{L}\\p{N}/]",""); }
+        {"статуссоты","статуссектора","статус","состояниесоты","состояниесектора","состояние","статусбс","cellstatus","sectorstatus","status","sitestatus"},{"radiolabrow"}};
+    private static final int LAT=0,LON=1,BOTH=2,SITE=3,SECTOR=4,AZ=5,BEAM=6,TECH=7,CHANNEL=8,PCI=9,BSIC=10,ENB=11,CELL=12,ECI=13,AREA=14,BAND=15,HEIGHT=16,PSC=17,RNC=18,UARFCN=19,ARFCN=20,LAC=21,ADDRESS=22,NCC=23,BCC=24,TOWN=25,STATUS=26,ROW=27;
+    static String plain(String s) { return s.toLowerCase(Locale.ROOT).replaceAll("\\(.*?\\)","").replaceAll("[^\\p{L}\\p{N}/]",""); }
     static int[] header(String[] row) {
         int[] at=new int[NAMES.length];Arrays.fill(at,-1);
         for(int k=0;k<NAMES.length;k++)for(String n:NAMES[k]) {
@@ -258,21 +312,29 @@ final class SiteBase {
         final String hint;
         private int[] at;
         private int seen;
-        private String prefix,area;
+        private String prefix,area,names;
+        private long head=-1;
+        private void keep(Sector s,String[] r) {
+            if(out.rows==null)return;
+            try {
+                if(head<0)head=out.rows.line(names);
+                s.more=out.rows.line(hash(s)+CUT+head+CUT+join(r));
+            } catch(IOException e) { s.more=-1; }
+        }
         Table(Import out,String hint) { this.out=out;this.hint=hint; }
         void row(String[] r) {
             if(at!=null&&says(r,at,REMOVED)) { out.removed++;return; }
-            if(at!=null) { Sector s=sector(r,at,prefix,area,hint);if(s==null)out.skipped++;else out.sectors.add(s);return; }
+            if(at!=null) { Sector s=sector(r,at,prefix,area,hint);if(s==null)out.skipped++;else { out.sectors.add(s);keep(s,r); }return; }
             if(seen++>=30||(at=header(r))==null)return;
             StringBuilder used=new StringBuilder(out.columns);
             for(int i:new TreeSet<>(ints(at)))if(i>=0)used.append(used.length()>0?", ":"").append(r[i].replaceAll("\\s+"," "));
-            out.columns=used.toString();
+            out.columns=used.toString();names=join(r);
             prefix=plain(at[CHANNEL]<0?"":r[at[CHANNEL]]);area=plain(at[AREA]<0?"":r[at[AREA]]);
         }
     }
     private static List<Integer> ints(int[] a) { List<Integer> l=new ArrayList<>();for(int i:a)l.add(i);return l; }
     private static String get(String[] r,int i) { return i<0||i>=r.length?"":r[i].trim(); }
-    private static double number(String s) {
+    static double number(String s) {
         s=s.replace("\u00a0","").replace(" ","").replace("°","").replace(',','.');
         if(!s.matches("[-+]?[0-9]+(\\.[0-9]*)?([eE][-+]?[0-9]+)?"))return Double.NaN;
         return Double.parseDouble(s);
@@ -347,6 +409,7 @@ final class SiteBase {
         } else s.cell=(long)Math.max(full,cell);
         if("3G".equals(s.tech)&&rnc!=NONE&&s.cell>=0&&s.cell<65536)s.cell|=(long)rnc<<16;
         if("LTE".equals(s.tech))s.enb=enb!=NONE?enb:s.cell>=0?s.cell>>8:-1;
+        double row=number(get(r,at[ROW]));if(row>=0)s.more=(long)row;
         if(s.site.isEmpty())s.site=s.enb>=0?"eNB "+s.enb:String.format(Locale.ROOT,"%.5f, %.5f",s.lat,s.lon);
         return s;
     }
@@ -370,7 +433,7 @@ final class SiteBase {
             x.parse(new InputSource(new ByteArrayInputStream(xml)));
         } catch(org.xml.sax.SAXException|javax.xml.parsers.ParserConfigurationException e) { throw new IOException("Файл повреждён: "+e.getMessage()); }
     }
-    private static Import xlsx(byte[] b) throws IOException {
+    private static Import xlsx(byte[] b,Rows keep) throws IOException {
         TreeMap<String,byte[]> parts=new TreeMap<>();long total=0;
         try(ZipInputStream z=new ZipInputStream(new ByteArrayInputStream(b))) {
             byte[] buf=new byte[65536];
@@ -399,7 +462,7 @@ final class SiteBase {
                 if(to!=null&&names.containsKey(a.getValue("Id")))hints.put(to.startsWith("/")?to.substring(1):"xl/"+to,tech(names.get(a.getValue("Id"))));
             } });
         }
-        Import out=new Import();
+        Import out=new Import();out.rows=keep;
         for(Map.Entry<String,byte[]> part:parts.entrySet()) {
             byte[] sheet=part.getValue();String hint=hints.getOrDefault(part.getKey(),"");
             Table rows=new Table(out,hint);
@@ -466,10 +529,10 @@ final class SiteBase {
     void save(File f) throws IOException {
         File t=new File(f.getPath()+".tmp");
         try(Writer w=new BufferedWriter(new OutputStreamWriter(new FileOutputStream(t),StandardCharsets.UTF_8))) {
-            w.write(HEADER+"\n");
+            w.write(HEADER+",radiolab_row\n");
             for(Sector s:all)w.write(quote(s.site)+","+quote(s.name)+","+(s.tech.isEmpty()?"":s.tech)+","+quote(s.band)+","+s.lat+","+s.lon+","+num(s.azimuth)+","+num(s.beam)+","+num(s.height)
                 +","+num(s.channel)+","+("2G".equals(s.tech)?"":num(s.pci))+","+("2G".equals(s.tech)&&s.pci!=NONE?Integer.toString(s.pci,8):"")
-                +","+(s.enb<0?"":""+s.enb)+","+(s.cell<0?"":""+s.cell)+","+num(s.area)+","+quote(s.address)+","+(s.off?"выключен":"")+"\n");
+                +","+(s.enb<0?"":""+s.enb)+","+(s.cell<0?"":""+s.cell)+","+num(s.area)+","+quote(s.address)+","+(s.off?"выключен":"")+","+(s.more<0?"":""+s.more)+"\n");
         }
         if(!t.renameTo(f))throw new IOException("База не сохранена");
     }

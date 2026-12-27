@@ -500,9 +500,11 @@ final class MapDraw {
         if(showFaults)for(FaultLog.Fault f:faults)if(shows(f.slot)&&Math.hypot(px(f.lat,f.lon)+side(f)-x,py(f.lat,f.lon)-y)<18*d)l.add(0,f);
         return l;
     }
+    /** Which sector an item of the last touch is of. */
+    final Map<String[],SiteBase.Sector> touched=new IdentityHashMap<>();
     /** Everything under the finger as {line of a list, full text}: sectors of all the networks, then the points of the track. */
     List<String[]> at(float x,float y) {
-        List<String[]> out=new ArrayList<>();
+        List<String[]> out=new ArrayList<>();touched.clear();
         Set<SiteBase.Sector> told=new HashSet<>();
         for(int i=0;i<2;i++)if(shows(i)) {
             Now q=now[i];
@@ -515,7 +517,7 @@ final class MapDraw {
                 out.add(new String[]{head+" · "+(own?DriveLog.net(q.point):net(m.sector))+(m.sector.band.isEmpty()?"":" · "+m.sector.band)+"\n"+title(m.sector),
                     head+"\n"+title(m.sector)+"\n"+m.by+" · GPS "+MapGeo.length(m.metres)+(m.siteOnly?"\nСектора нет в таблице, известна только площадка":"\n"+describe(m.sector))
                         +(own?"\n\nЗамер\n"+DriveLog.describe(q.point):"")});
-                if(!m.siteOnly)told.add(m.sector);
+                if(!m.siteOnly) { told.add(m.sector);touched.put(out.get(out.size()-1),m.sector); }
             }
         }
         for(SiteBase.Sector s:sectorsAt(x,y)) {
@@ -528,7 +530,7 @@ final class MapDraw {
             StringBuilder b=new StringBuilder(title(s));
             if(!Double.isNaN(lat))b.append(" · ").append(MapGeo.length(MapGeo.metres(lat,lon,s.lat,s.lon)));
             b.append(String.format(Locale.ROOT,"\n%.6f, %.6f\n\n",s.lat,s.lon)).append(describe(s));
-            out.add(new String[]{t+"\n"+title(s),b.toString()});
+            out.add(new String[]{t+"\n"+title(s),b.toString()});touched.put(out.get(out.size()-1),s);
         }
         if(showSites)for(Five f:fives())if(Math.hypot(px(f.lat,f.lon)-x,py(f.lat,f.lon)-y)<24*d) {
             StringBuilder t=new StringBuilder();

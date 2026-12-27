@@ -178,6 +178,8 @@ public final class RadioActivity extends Activity {
         stood();
         boolean wait=swipe.busy();refreshGraph();ui.postDelayed(this,wait?120:1000);}};
     static final String BACKGROUND="background";
+    /** Setting: the station and the address under the cells of the tables. */
+    private static final String NEAR="near_addresses";
     private boolean background(){return getSharedPreferences(UI_PREFS,0).getBoolean(BACKGROUND,true);}
     /** The data go on while the phone is locked: a session of the modem, or the phone asked under the service. */
     private boolean collecting(){return background()&&(liveSession!=null||CaptureService.phone);}
@@ -525,11 +527,14 @@ public final class RadioActivity extends Activity {
         TextView behind=chip("Сбор при закрытом экране");
         behind.setOnClickListener(v->{boolean on=!background();getSharedPreferences(UI_PREFS,0).edit().putBoolean(BACKGROUND,on).apply();mark(behind,on);CaptureService.phone(this,on&&missingPermissions().isEmpty());});
         mark(behind,background());
+        TextView near=chip("Адреса соседних сот");
+        near.setOnClickListener(v->{boolean on=!getSharedPreferences(UI_PREFS,0).getBoolean(NEAR,true);getSharedPreferences(UI_PREFS,0).edit().putBoolean(NEAR,on).apply();mark(near,on);refreshGraph();});
+        mark(near,getSharedPreferences(UI_PREFS,0).getBoolean(NEAR,true));
         TextView road=chip("За рулём"),light=chip("Светлая тема"),large=chip("Крупный шрифт");
         road.setOnClickListener(v->{panel.dismiss();showDrive();});
         light.setOnClickListener(v->look(LIGHT,!Look.light));large.setOnClickListener(v->look(LARGE,!Look.large));
         mark(light,Look.light);mark(large,Look.large);
-        tiles(box,new TextView[]{road,light,large,behind},(int)(38*dp),gap);
+        tiles(box,new TextView[]{road,light,large,near,behind},(int)(38*dp),gap);
         heading(box,"Сигнал: обрыв, потеря 5G, уход в 2G",dp);
         TextView loud=chip("Звук"),shake=chip("Вибрация");
         loud.setOnClickListener(v->alert(loud,CaptureService.SOUND,true));shake.setOnClickListener(v->alert(shake,CaptureService.VIBRATE,false));
@@ -893,6 +898,7 @@ public final class RadioActivity extends Activity {
             if(network.set!=before)showPages();
         }
         map.update(snap,shownSim,androidRadio.place());
+        if(snap!=null)snap.near=getSharedPreferences(UI_PREFS,0).getBoolean(NEAR,true)?map.near():null;
         // An empty SIM: the line of the station says why there is nothing on the page.
         boolean silent=snap.sims[shownSim].empty();
         String station=silent?hint:map.station();

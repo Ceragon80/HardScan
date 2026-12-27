@@ -151,8 +151,10 @@ final class ExpertUmts {
         title(TITLES[5]);
         cell(DIM,"","UARFCN","PSC","Ec/N0","RSCP",Double.NaN,Double.NaN);
         if(c==null) { if(s.earfcn!=NONE)cell(TEXT,"A",number(s.earfcn),number(s.pci),one(ecno,""),one(rscp,""),rscp,ecno);return; }
-        for(int pass=0;pass<2;pass++)for(EmUmtsScan.Near x:c.cells)if(x.active==(pass==0))
+        for(int pass=0;pass<2;pass++)for(EmUmtsScan.Near x:c.cells)if(x.active==(pass==0)) {
             cell(TEXT,x.active?"A":"N",""+x.uarfcn,""+x.psc,one(x.ecno,""),one(x.rscp,""),x.rscp,x.ecno);
+            if(x.uarfcn!=s.earfcn||x.psc!=s.pci)y+=Nearby.line(p,snap,"3G",x.uarfcn,x.psc,-1,w,d,y);
+        }
         if(m.report!=null) {
             title("Measurement Report");
             grid(44,"Event / Cell",m.report,"Ec/N0",one(m.reportEcno," dB"),"RSCP",one(m.reportRscp," dBm"));

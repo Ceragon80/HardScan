@@ -174,6 +174,8 @@ final class OtaScan {
         private static final long serialVersionUID = 1L;
         int qRxLevMin = Integer.MIN_VALUE, prio = -1, threshLow = -1, pMax = Integer.MIN_VALUE;
         int rsPower = Integer.MIN_VALUE, p0Pusch = Integer.MIN_VALUE; double alpha = -1;
+        /** 1 + index of P-A (LteMeas.P_A) as the station last set it; 0 unknown, also in caches older than 3.36. */
+        int pa;
         /** As in LteSib.Result; 0 in caches older than 3.26. */
         int ulRb;
         String geran;
@@ -192,6 +194,7 @@ final class OtaScan {
             CellSi p = prio >= 0 ? this : old, s = rsPower != Integer.MIN_VALUE ? this : old, a = rach != null ? this : old;
             c.prio = p.prio; c.threshLow = p.threshLow;
             c.rsPower = s.rsPower; c.p0Pusch = s.p0Pusch; c.alpha = s.alpha; c.ulRb = s.ulRb != 0 ? s.ulRb : old.ulRb;
+            c.pa = pa != 0 ? pa : old.pa;
             c.geran = geran != null ? geran : old.geran;
             c.rach = a.rach; c.rachWallMs = a.rachWallMs;
             c.config = CellParams.over(config, old.config);
@@ -205,6 +208,14 @@ final class OtaScan {
         CellSi c = cellSi[slot].get(earfcn + "/" + pci);
         SibCache.Lte e = SibCache.get(earfcn + "/" + pci);
         return e == null || e.si == null ? c : c == null ? e.si : c.over(e.si);
+    }
+
+    private void pdschPa(int slot, int earfcn, int pci) {
+        int pa = meas[slot].pa + 1;
+        if (pa <= 0 || earfcn < 0 || earfcn >= 65535 || pci < 0) return;
+        String cell = earfcn + "/" + pci;
+        cellSi(slot, cell).pa = pa;
+        SibCache.pa(cell, pa);
     }
 
     /** True when SIBs of this cell were read in this recording on this SIM. */
@@ -337,9 +348,12 @@ final class OtaScan {
             nr.lteRelease(slot);
         } else if (type == 0x2be && name.equals("RRC Connection Setup")) {
             LteMeas.Reconf rc = meas[slot].setup(r, d, n);
+            if (rc != null) pdschPa(slot, earfcn, pci);
             if (rc != null) { extra = rc.json.toString(); if (rc.text.length() > 0) detail = rc.text.toString(); }
         } else if (type == 0x2bf && name.equals("RRC Connection Reconfiguration")) {
+            meas[slot].pa = -1; // Only what this message says, and in a handover it says it of the next cell.
             LteMeas.Reconf rc = meas[slot].reconfiguration(r, d, n);
+            if (rc != null) pdschPa(slot, rc.targetPci >= 0 && rc.targetEarfcn >= 0 ? rc.targetEarfcn : earfcn, rc.targetPci >= 0 ? rc.targetPci : pci);
             if (rc != null) {
                 extra = rc.json.toString();
                 if (rc.text.length() > 0) detail = rc.text.toString();

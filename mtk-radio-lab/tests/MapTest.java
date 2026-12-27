@@ -103,9 +103,61 @@ public final class MapTest {
         check(s.tech.equals("3G")&&s.cell==9,"sheet named after the standard");
     }
 
-    public static void main(String[] args) throws Exception {stations();report(); geo();files();matching();carriers();turned();drive();text();sources();fingers();System.out.println("MapTest OK"); }
+    public static void main(String[] args) throws Exception {stations();report(); geo();files();matching();carriers();turned();drive();text();sources();fingers();cards();around();System.out.println("MapTest OK"); }
     private static SiteBase.Sector sector(String site,String tech,String band,int channel,double azimuth) {
         SiteBase.Sector s=new SiteBase.Sector();s.site=s.name=site;s.tech=tech;s.band=band;s.channel=channel;s.lat=55;s.lon=37;s.azimuth=azimuth;s.beam=60;return s;
+    }
+    /** Whose the cells of the tables are. */
+    private static void around() {
+        SiteBase b=new SiteBase();List<SiteBase.Sector> l=new ArrayList<>();
+        String[][] x={{"BS_1","1","55","37","100","г. Город, ул. Новая, 1"},{"BS_1","2","55","37","101","г. Город, ул. Новая, 1"},{"BS_2","3","55.01","37","102","г. Город, ул. Очень длинная улица имени кого-то ещё, 25 корпус 3"},
+            {"BS_3","1","55.3","37","102",""},{"BS_4","1","55.02","37","103","г. Другой, ул. Старая, 7"},{"BS_5","1","54.985","37","103",""}};
+        for(String[] v:x) { SiteBase.Sector s=sector(v[0],"LTE","B3",1300,0);s.name=v[1];s.lat=Double.parseDouble(v[2]);s.lon=Double.parseDouble(v[3]);s.pci=Integer.parseInt(v[4]);s.address=v[5];l.add(s); }
+        b.set(l);
+        SiteBase.Match own=b.find("LTE",-1,SiteBase.NONE,1300,100,55,37);
+        Nearby n=new Nearby(b,55.002,37,own);
+        check(String.join("|",n.of("LTE",1300,101,-1)).equals("BS_1 · 2|наша станция|222 м"),String.join("|",n.of("LTE",1300,101,-1)));
+        check(n.of("LTE",1300,102,-1)[0].equals("BS_2 · 3")&&n.of("LTE",1300,102,-1)[1].startsWith("ул. Очень"),"the town once");
+        check(n.of("LTE",1300,103,-1)[0].startsWith("≈ ")&&n.of("LTE",1300,103,-1)[0].contains("BS_5"),"two sites with one PCI "+n.of("LTE",1300,103,-1)[0]);
+        check(Nearby.brief("≈ BTS_00_00123_X · 2").equals("≈ 00123 · 2")&&Nearby.brief("Башня · 2").equals("Башня · 2"),"the number of the station");
+        check(n.of("LTE",1301,102,-1)==null&&n.of("LTE",1300,SiteBase.NONE,-1)==null&&n.of("2G",70,-1,-1)==null,"not in the base");
+        check(new Nearby(b,Double.NaN,Double.NaN,own).of("LTE",1300,102,-1)!=null&&new Nearby(b,Double.NaN,Double.NaN,null).of("LTE",1300,102,-1)==null,"from our own station, or not at all");
+    }
+    /** All the columns of a table, one row of them by a tap, and the power against the broadcast one. */
+    private static void cards() throws Exception {
+        File rows=File.createTempFile("sites",".rows"),base=File.createTempFile("sites",".csv");
+        String place="С. Ш. WGS84;55,1;В. Д. WGS84;37,2;Имя БС;T_1;Диапазон;LTE1800;eNodeB_ID;1001;ARFCN/BCCH;1300;Высота подвеса;30;Суммарный угол;5;Ширина полосы(LTE);10;Вых-я мощность, Вт;";
+        String a=row((place+"40;№ сектора;1;CellID;1;SC/PCI;11;Азимут;0;Вендор;Первый").split(";")),b=row((place+"20;№ сектора;2;CellID;2;SC/PCI;12;Азимут;120;Адрес;\"ул. Новая\"").split(";"));
+        SiteBase.Import r;
+        try(SiteBase.Rows keep=new SiteBase.Rows(rows,false)) { r=SiteBase.parse(utf(String.join(";",REPORT)+"\r\n"+a+b),keep); }
+        try(SiteBase.Rows keep=new SiteBase.Rows(rows,true)) { r.sectors.addAll(SiteBase.parse(utf("Сайт;lat;lon;PCI;EARFCN;Свой столбец\nX;55,3;37;5;300;да\n"),keep).sectors); }
+        SiteBase all=new SiteBase();all.set(r.sectors);all.save(base);
+        all.set(SiteBase.parse(java.nio.file.Files.readAllBytes(base.toPath())).sectors);
+        SiteBase.Sector one=null,two=null,x=null;
+        for(SiteBase.Sector s:all.all())if(s.pci==11)one=s;else if(s.pci==12)two=s;else x=s;
+        Map<String,String> t=SiteBase.columns(rows,one),u=SiteBase.columns(rows,two);
+        check("Первый".equals(t.get("Вендор"))&&"40".equals(t.get("Вых-я мощность, Вт"))&&!t.containsKey("HSN")&&u.get("Вендор")==null&&"ул. Новая".equals(u.get("Адрес")),"columns "+t+u);
+        check(SiteBase.columns(rows,x).toString().equals("{Сайт=X, lat=55,3, lon=37, PCI=5, EARFCN=300, Свой столбец=да}"),"a second table "+SiteBase.columns(rows,x));
+        long at=one.more;one.more=two.more;check(SiteBase.columns(rows,one).isEmpty(),"never the row of another sector");one.more=at;
+        near(SiteCard.power(t),46.02,.01,"watts");near(SiteCard.power(Collections.singletonMap("Power, dBm","43")),43,0,"dBm");
+        check(Double.isNaN(SiteCard.power(Collections.singletonMap("Мощность","20"))),"no unit, no power");
+        // RS 15.2 dBm and 50 blocks: 43 dBm at P-A 0, 40 dBm at −3.
+        near(SiteCard.port(15,1,0,50)[0],42.78,.01,"port");near(SiteCard.port(15,1,Double.NaN,50)[0],39.77,.01,"the usual P-A of P-B 1");
+        SiteCard.Air air=new SiteCard.Air();air.si=new OtaScan.CellSi();air.si.rsPower=15;air.si.ulRb=50;air.si.pa=5;
+        air.si.config=CellParams.over(CellParams.split(",\"sib2\":{\"pB\":1}",false),CellParams.split(",\"eci\":"+one.cell,true));air.level=-100;air.metres=1000;
+        String card=SiteCard.text(one,t,air);
+        check(card.contains("P-B 1 · P-A 0 дБ")&&card.contains("≈ 42.8 дБм · 19 Вт")&&card.contains("40 Вт · 46.0 дБм")&&card.contains("суммой двух портов")&&card.contains("теряется 115 дБ")&&card.contains("≈ 343 м")&&card.contains("Вендор: Первый"),card);
+        check(SiteCard.text(two,u,air).contains("Сходится с одним портом"),"one port");
+        check(SiteCard.verdict(new double[]{42,42},30).contains("меньше одного порта на 12.0 дБ"),SiteCard.verdict(new double[]{42,42},30));
+        air.si.pa=0;check(SiteCard.text(two,u,air).contains("39.8…42.8"),"P-A unknown: both bounds");
+        SibCache.put("1300/11",air.si,null,new String[6]);
+        check(SibCache.of(1300,11,one.cell)!=null&&SibCache.of(1300,11,one.cell+1)==null&&SibCache.of(1300,11,-1)==null,"another cell with the same PCI");
+        SibCache.pa("1300/11",3);check(SiteCard.pA(SibCache.of(1300,11,one.cell))==-3,"P-A joins the SIBs");SibCache.LTE.clear();
+        check(SiteCard.text(one,Collections.emptyMap(),new SiteCard.Air()).contains("Загрузите её ещё раз"),"a base of an older version");
+        MapDraw m=new MapDraw();m.d=1;m.w=400;m.h=600;m.zoom=17;m.centre(one.lat,one.lon);m.sites=all;
+        List<String[]> l=m.at(m.px(one.lat,one.lon),m.py(one.lat,one.lon));
+        check(l.size()==2&&m.touched.get(l.get(0))==one&&m.touched.get(l.get(1))==two,"the sectors of the site");
+        rows.delete();base.delete();
     }
     /** Networks of one place under other names, one over another. */
     private static void fingers() {

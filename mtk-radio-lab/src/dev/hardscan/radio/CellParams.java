@@ -52,11 +52,21 @@ final class CellParams {
     private void add(String name,Object value) { rows.add(new String[]{name,""+value}); }
 
     /** String: a heading; String[2]: name and value. Empty when nothing was read. */
-    static List<Object> of(String[] si,int earfcn,double mhz) {
-        CellParams p=new CellParams();
+    private static int field(String[] si,int part,String name) {
+        if(si!=null&&si[part]!=null)try { return new JSONObject(si[part]).optInt(name,-1); } catch(JSONException e) { /* Not read. */ }
+        return -1;
+    }
+    static int pB(String[] si) { return field(si,0,"pB"); }
+    static int eci(String[] si) { return field(si,6,"eci"); }
+
+    static List<Object> of(String[] si,int earfcn,double mhz) { return of(si,earfcn,mhz,Double.NaN); }
+    /** pA: of the last connection to this cell, NaN when unknown. */
+    static List<Object> of(String[] si,int earfcn,double mhz,double pA) {
+        CellParams p=new CellParams();p.pA=pA;
         if(si!=null)try { p.build(si,earfcn,mhz); } catch(JSONException e) { /* What was read stays. */ }
         return p.rows;
     }
+    private double pA=Double.NaN;
     private static JSONObject object(String s) throws JSONException { return s==null?null:new JSONObject(s); }
 
     private void build(String[] si,int earfcn,double mhz) throws JSONException {
@@ -68,8 +78,7 @@ final class CellParams {
             int rs=two.getInt("referenceSignalPowerDbm");
             add("Опорный сигнал RS",dbm(rs));
             if(mhz>0) {
-                double port=rs+10*Math.log10(12*(mhz<2?6:5*mhz));
-                add("Мощность порта",f("≈ %.1f дБм · %.0f Вт",port,Math.pow(10,port/10-3)));
+                add("Мощность порта",SiteCard.portText(SiteCard.port(rs,two.getInt("pB"),pA,mhz<2?6:(int)Math.round(5*mhz))));
             }
             add("P-B",two.getInt("pB"));
             add("P0 PUSCH / α",two.getInt("p0NominalPuschDbm")+" дБм / "+two.getString("alpha"));

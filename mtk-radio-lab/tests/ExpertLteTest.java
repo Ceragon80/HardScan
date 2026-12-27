@@ -60,7 +60,7 @@ public final class ExpertLteTest {
         java.util.Map<String,String> m=new java.util.HashMap<>();
         for(Object o:CellParams.of(si,1300,20))if(o instanceof String[])m.put(((String[])o)[0],((String[])o)[1]);
         String t=m.toString();
-        check("≈ 45.8 дБм · 38 Вт".equals(m.get("Мощность порта"))&&"830 … 1 · занято 10".equals(m.get("RSI"))&&"6 · формат 0 · подкадр 1, 6".equals(m.get("PRACH Config")),t);
+        check("≈ 42.8…45.8 дБм · 19…38 Вт".equals(m.get("Мощность порта"))&&"830 … 1 · занято 10".equals(m.get("RSI"))&&"6 · формат 0 · подкадр 1, 6".equals(m.get("PRACH Config")),t);
         check("всегда".equals(m.get("Искать на своей"))&&"RSRP ≤ -104".equals(m.get("Искать на других"))&&"ниже -114 дБм".equals(m.get("Уход на низкий P")),t);
         check("P6 · сосед > -110".equals(m.get("Частота B1 300"))&&"P4 · наша < -114, сосед > -116".equals(m.get("Частота B7 2900"))&&"P5 · сосед лучше на 6 дБ".equals(m.get("Частота B20 6200"))
             &&m.get("Частота B20 6300").contains("не уйдёт")&&"5.12 с".equals(m.get("Обновление SIB")),t);

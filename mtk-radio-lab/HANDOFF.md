@@ -7,6 +7,13 @@
 Версия 1.99: [источники и поля LTE RACH](docs/lte-199-rach.md).
 Версия 1.98: [RB, PMI0 и раздельный RSRQ](docs/lte-198.md).
 
+## 3.36 · Адреса соседних сот, карточка сектора
+
+- `Nearby` — строка под сотой в `ExpertLte/Nr/Umts/Gsm`; объект создаёт `MapPage.near()`, лежит в `Snap.near` (null — выключено или нет базы).
+- `SiteCard` — карточка сектора; `SiteBase.Rows` — все столбцы таблицы в `map-sites.rows`; `MapDraw.touched` — сектор под пальцем.
+- P-A: `OtaScan.pdschPa`, `CellSi.pa` и `SibCache.pa` (1 + индекс, 0 — неизвестно).
+- На телефоне не проверено. [docs/site-card-336.md](docs/site-card-336.md)
+
 ## 3.35 · Занятый модем забирается сам
 
 - `session.c`: режим `free`, шестой аргумент `force`; `Relink.takeNow/taken`, настройка `LiveSession.TAKE`.

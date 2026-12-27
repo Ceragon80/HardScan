@@ -111,7 +111,7 @@ final class ExpertNr {
     private static final int CYAN=0xff53bfe3,ROSE=0xfff0857c,YELLOW=0xffe6cf3f,ORANGE=0xffef8f2e,RED=0xffe34d51,VIOLET=0xffab6cd0;
     private RadioState.Snap points() {
         RadioState.Snap own=new RadioState.Snap();
-        if(snap!=null) { own.nowMs=snap.nowMs;own.androidOnly=snap.androidOnly;own.history[slot]=snap.nrHistory[slot];own.line=snap.history[slot];own.expertEvents=snap.expertEvents; }
+        if(snap!=null) { own.nowMs=snap.nowMs;own.androidOnly=snap.androidOnly;own.near=snap.near;own.history[slot]=snap.nrHistory[slot];own.line=snap.history[slot];own.expertEvents=snap.expertEvents; }
         return own;
     }
     private void chart() {
@@ -435,7 +435,10 @@ final class ExpertNr {
         for(int i=0;i<Math.max(least,Math.min(12,c.neighbours.size()));i++) {
             NrScan.Measured x=i<c.neighbours.size()?c.neighbours.get(i):null;
             if(x==null)row(TEXT,"N",NA,NA,NA,NA,NA,NONE);
-            else row(TEXT,"N",number(x.arfcn),number(x.pci),level(x.rsrp),level(x.rsrq),level(x.sinr),Double.isNaN(x.rsrp)?NONE:(int)Math.round(x.rsrp));
+            else {
+                row(TEXT,"N",number(x.arfcn),number(x.pci),level(x.rsrp),level(x.rsrq),level(x.sinr),Double.isNaN(x.rsrp)?NONE:(int)Math.round(x.rsrp));
+                y+=Nearby.line(p,snap,"NR",x.arfcn,x.pci,-1,w,d,y);
+            }
         }
         if(one.rsrp[1]!=NONE||one.rsrp[2]!=NONE) {
             y+=5*d;

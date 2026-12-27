@@ -18,7 +18,7 @@ final class LteMeas {
 
     void clear() {
         objects.clear(); reports.clear(); reportEvent.clear(); ids.clear(); gap = null; sMeasure = null;
-        tm = cqi = sr = srs = ulPower = pdschPa = altCqi = sps = null; qam256 = null; scells.clear();
+        tm = cqi = sr = srs = ulPower = pdschPa = altCqi = sps = null; pa = -1; qam256 = null; scells.clear();
     }
 
     /** SCells added by RRC (sCellToAddModList-r10): index → "earfcn/pci" (+ DL bandwidth), kept until RRC release. */
@@ -584,7 +584,7 @@ final class LteMeas {
     /** Set when radioResourceConfigDedicated was walked to its end, so the r10 SCell list after it can be read. */
     private boolean radioResourceDone;
 
-    private static final String[] P_A = {"-6", "-4.77", "-3", "-1.77", "0", "1", "2", "3"};
+    static final String[] P_A = {"-6", "-4.77", "-3", "-1.77", "0", "1", "2", "3"};
 
     /** CQI/PMI periodicity of cqi-pmi-ConfigIndex, FDD (36.213 table 7.2.2-1A). */
     static int cqiPeriod(int i) {
@@ -604,6 +604,8 @@ final class LteMeas {
     }
 
     /** Last PhysicalConfigDedicated parts of this SIM, kept until RRC release; shown on the measurement page. */
+    /** Index of P-A in P_A, −1 when not given. */
+    int pa = -1;
     String tm, cqi, sr, srs, ulPower, pdschPa, altCqi, sps;
     /** PDSCH MCS table of the PCell: TRUE 256QAM (altCQI-Table-r12), FALSE 64QAM (full setup without it), null unknown. */
     Boolean qam256;
@@ -616,7 +618,7 @@ final class LteMeas {
         boolean[] p = new boolean[10];
         for (int i = 0; i < 10; i++) p[i] = b.flag();
         StringBuilder t = new StringBuilder("PHY");
-        if (p[0]) { pdschPa = "P-A " + P_A[b.read(3)] + " дБ"; t.append(' ').append(pdschPa); }
+        if (p[0]) { pa = b.read(3); pdschPa = "P-A " + P_A[pa] + " дБ"; t.append(' ').append(pdschPa); }
         if (p[1]) {                                                 // pucch-ConfigDedicated
             boolean tdd = b.flag();
             if (b.flag()) { b.read(2); b.read(11); }
