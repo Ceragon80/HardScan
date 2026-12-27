@@ -64,7 +64,7 @@ final class RadioGraphView extends View implements GraphPainter {
     private String net() { return expert<0||set==GsmSwitch.LTE?"4G":set==GsmSwitch.GSM?"2G":set==GsmSwitch.NR||set==GsmSwitch.NSA?"5G":"3G"; }
     private void again() {
         if(live==null||asked==null)return;
-        Help.Now n=Help.now(net(),words,askedX,askedY,density);
+        Help.Now n=Help.now(net(),words,neighbours,askedX,askedY,density);
         if(n==null||!n.entry.title.equals(asked.entry.title)||n.values.equals(asked.values))return;
         asked=n;
         java.util.function.Consumer<Help.Now> to=live;post(()->{ if(live==to)to.accept(n); });
@@ -72,7 +72,7 @@ final class RadioGraphView extends View implements GraphPainter {
     private final Runnable hold=this::explainPressed;
     private void explainPressed() {
         if(explain==null)return;
-        Help.Now e=Help.now(net(),words,pressX,pressY,density);
+        Help.Now e=Help.now(net(),words,neighbours,pressX,pressY,density);
         held=true;
         if(e==null)return;
         pressed=null; // The release must not open the row as well.
@@ -278,7 +278,7 @@ final class RadioGraphView extends View implements GraphPainter {
         }
         try {
             canvas = c;
-            rows.clear();words.clear();charts.clear();legends.clear();things.clear();lines.clear();
+            rows.clear();words.clear();charts.clear();legends.clear();things.clear();lines.clear();neighbours.clear();
             c.drawColor(Look.fill(expert>=0?ExpertLte.BG:RadioGraph.BG));
             render(getWidth(), port);
             things();again();
@@ -419,6 +419,8 @@ final class RadioGraphView extends View implements GraphPainter {
         return text.measureText(s);
     }
 
+    private final java.util.ArrayList<Help.Neighbour> neighbours=new java.util.ArrayList<>();
+    @Override public void neighbour(float top,float bottom,java.util.List<String> shown) { if(canvas!=null)neighbours.add(new Help.Neighbour(top,bottom,shown)); }
     private static final class Line { String s;float left,right,y,size,wide;int argb; }
     private final java.util.ArrayList<Line> lines=new java.util.ArrayList<>();
     @Override public void running(String s,float left,float right,float y,float size,int argb) {

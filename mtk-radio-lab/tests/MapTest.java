@@ -116,9 +116,9 @@ public final class MapTest {
         b.set(l);
         SiteBase.Match own=b.find("LTE",-1,SiteBase.NONE,1300,100,55,37);
         Nearby n=new Nearby(b,55.002,37,own);
-        check(String.join("|",n.of("LTE",1300,101,-1)).equals("ул. Новая, 1|сектор 2 · 222 м"),String.join("|",n.of("LTE",1300,101,-1)));
-        check(n.of("LTE",1300,102,-1)[0].startsWith("ул. Очень"),"the town once, no station");
-        check(n.of("LTE",1300,103,-1)[0].equals("≈ BS_5"),"two sites with one PCI, no address "+n.of("LTE",1300,103,-1)[0]);
+        check(String.join("|",n.of("LTE",1300,101,-1)).equals("BS_1 · 2|ул. Новая, 1|222 м"),String.join("|",n.of("LTE",1300,101,-1)));
+        check(n.of("LTE",1300,102,-1)[1].startsWith("ул. Очень")&&Nearby.brief("BTS_00_00123_X").equals("00123")&&Nearby.brief("Башня 7").equals("Башня 7"),"the town once, the number of the station");
+        check(n.of("LTE",1300,103,-1)[0].equals("≈ BS_5 · 1"),"two sites with one PCI, no address "+n.of("LTE",1300,103,-1)[0]);
         check(Nearby.gone(1000,300,1)==0&&Nearby.gone(2500,300,1)==30&&Nearby.gone(11499,300,1)>299&&Nearby.gone(11600,300,1)==0,"a running line");
         check(n.of("LTE",1301,102,-1)==null&&n.of("LTE",1300,SiteBase.NONE,-1)==null&&n.of("2G",70,-1,-1)==null,"not in the base");
         check(new Nearby(b,Double.NaN,Double.NaN,own).of("LTE",1300,102,-1)!=null&&new Nearby(b,Double.NaN,Double.NaN,null).of("LTE",1300,102,-1)==null,"from our own station, or not at all");

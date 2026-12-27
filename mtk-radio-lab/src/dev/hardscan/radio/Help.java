@@ -96,11 +96,17 @@ final class Help {
         final String net;final Entry entry;final List<String> values;
         Now(String net,Entry entry,List<String> values) { this.net=net;this.entry=entry;this.values=values; }
     }
-    static Now now(String net,List<Word> words,float x,float y,float density) {
+    /** The line with the address of a neighbour, as it was drawn. */
+    static final class Neighbour {
+        final float top,bottom;final List<String> shown;
+        Neighbour(float top,float bottom,List<String> shown) { this.top=top;this.bottom=bottom;this.shown=shown; }
+    }
+    static Now now(String net,List<Word> words,float x,float y,float density) { return now(net,words,java.util.Collections.emptyList(),x,y,density); }
+    static Now now(String net,List<Word> words,List<Neighbour> neighbours,float x,float y,float density) {
         Word pressed=under(words,x,y,density);
-        if(pressed!=null)for(Word w:words)if(w!=pressed&&w.left>pressed.left&&Math.abs(w.bottom-pressed.bottom)<density&&w.text.startsWith("сектор ")) {
+        for(Neighbour n:neighbours)if(y>=n.top&&y<=n.bottom) {
             Entry e=find(net,"Адрес соседней соты");
-            if(e!=null)return new Now(net,e,java.util.Arrays.asList(pressed.text,w.text));
+            if(e!=null)return new Now(net,e,n.shown);
         }
         Entry e=at(net,words,x,y,density);
         return e==null?null:new Now(net,e,values(net,words,e.word,pressed,density));

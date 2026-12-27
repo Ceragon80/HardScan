@@ -42,9 +42,9 @@ public final class HelpTest {
         check(now(w,55,36).equals("RSRP [-93 dBm]")&&now(w,45,16).equals("RSRP [-93 dBm]"),"the value of a box "+now(w,45,16));
         check(now(w,12,66).equals("Path Loss [101 dB]")&&now(w,310,92).equals("PHR [12 dB]"),"the value of a line "+now(w,12,66));
         check(now(w,208,270).equals("PCI [301]")&&now(w,305,126).equals("SINR [7]"),"the value of a table "+now(w,305,126));
-        List<Help.Word> a=new ArrayList<>(w);a.add(word("ул. Новая, 1",20,170));a.add(word("сектор 2 · 890 м",240,170));
-        check(now(a,40,166).equals("Адрес соседней соты [ул. Новая, 1, сектор 2 · 890 м]"),"an address "+now(a,40,166));
-        a.clear();a.add(word("RSRQ",8,20));a.add(word("-",300,20));check(now(a,12,16).equals("RSRQ ["+Help.NONE+"]"),"a dash "+now(a,12,16));
+        Help.Now z=Help.now("4G",w,java.util.Collections.singletonList(new Help.Neighbour(158,173,java.util.Arrays.asList("00001 · 2","ул. Новая, 1","890 м"))),40,166,1);
+        check(z.entry.title.equals("Адрес соседней соты")&&z.values.size()==3,"an address "+z.values);
+        List<Help.Word> a=new ArrayList<>();a.add(word("RSRQ",8,20));a.add(word("-",300,20));check(now(a,12,16).equals("RSRQ ["+Help.NONE+"]"),"a dash "+now(a,12,16));
         check(Help.at("4G",w,120,900,1)==null,"nothing far below the page");
         check(Help.at("4G",new ArrayList<>(),1,1,1)==null,"an empty page");
     }

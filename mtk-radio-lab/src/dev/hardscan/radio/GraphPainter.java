@@ -37,6 +37,9 @@ interface GraphPainter {
         text(s.substring(0, n).trim() + "…", left, y, size, false, argb, LEFT);
     }
 
+    /** The line of a neighbour's address between top and bottom, in full. */
+    default void neighbour(float top, float bottom, java.util.List<String> shown) {}
+
     /** Observation after formatting a radio measurement; no effect on the painter itself. */
     default void observation(String key, String shown, float baseline) {}
 
