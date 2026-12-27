@@ -36,7 +36,7 @@ public class MenuTest {
         // Recording needs the modem.
         check(MenuCard.find(draw(392,1),words.get("● Запись")[0],words.get("● Запись")[1])==null,"record without the modem");
         String[][] go={{"Подключить модем",SettingsMenu.START},{"Карта",SettingsMenu.MAP_PAGE},{"За рулём",SettingsMenu.DRIVE},{"Скорость",SettingsMenu.SPEED},{"Блокировки",SettingsMenu.LOCKS},
-            {"Импорт сот 2G/3G/4G",SettingsMenu.SITES},{"Сохранить журнал",SettingsMenu.JOURNAL},{"Сохранить сырой поток",SettingsMenu.RAW},{"Сохранить трек GPS",SettingsMenu.TRACK},
+            {"Порядок страниц",SettingsMenu.PAGES},{"Импорт сот 2G/3G/4G",SettingsMenu.SITES},{"Сохранить журнал",SettingsMenu.JOURNAL},{"Сохранить сырой поток",SettingsMenu.RAW},{"Сохранить трек GPS",SettingsMenu.TRACK},
             {"Google Диск",SettingsMenu.SEND},{"Облако",SettingsMenu.QUEUE},{"Словарь модема",SettingsMenu.DICTIONARY},{"Диагностика DSP",SettingsMenu.DSP},{"Режим разработчика",SettingsMenu.DEVELOPER},
             {"О приложении",SettingsMenu.ABOUT},{"Выйти и остановить модем",SettingsMenu.EXIT}};
         for(String[] g:go) { done.clear();tap(g[0]);check(done.equals(Collections.singletonList(g[1])),g[0]+" "+done); }

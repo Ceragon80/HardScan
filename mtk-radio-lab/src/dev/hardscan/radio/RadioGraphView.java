@@ -74,13 +74,23 @@ final class RadioGraphView extends View implements GraphPainter {
         if(explain==null)return;
         Help.Now e=Help.now(net(),words,neighbours,pressX,pressY,density);
         held=true;
+        if(arrange!=null&&!slides)keep(); // A held finger trembles: until it goes far, the page stays.
         if(e==null)return;
         pressed=null; // The release must not open the row as well.
         performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
         asked=e;askedX=pressX;askedY=pressY;
         explain.accept(e);
     }
-    private void release() { removeCallbacks(hold); }
+    private void release() { removeCallbacks(hold);removeCallbacks(longer); }
+    /** Held on: the pages are to be put in another order. */
+    Runnable arrange;
+    static final long ARRANGE_MS=5000;
+    private final Runnable longer=this::arrangeHeld;
+    private void arrangeHeld() {
+        if(arrange==null)return;
+        held=true;pressed=null;performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
+        arrange.run();
+    }
     @Override protected void onDetachedFromWindow() { release();super.onDetachedFromWindow(); }
 
     @Override public void touch(Object item,float top,float bottom) { if(canvas!=null)rows.add(new Row(item,top,bottom)); }
@@ -142,10 +152,15 @@ final class RadioGraphView extends View implements GraphPainter {
             if(chart!=null&&chart.zoom&&Math.abs(chart.cut-pressX)<=Math.min(22*density,line)) { slides=true;beside=chart.cut-pressX;keep(); }
             else if(chart!=null&&chart.zoom&&chart.shows(ChartHand.at)&&Math.abs(chart.x(ChartHand.at)-pressX)<=24*density) { led=true;keep(); }
             release();
-            if(!led)postDelayed(hold,android.view.ViewConfiguration.getLongPressTimeout());
+            if(!led) { postDelayed(hold,android.view.ViewConfiguration.getLongPressTimeout());if(arrange!=null)postDelayed(longer,ARRANGE_MS); }
             return true;
         }
         int slop=android.view.ViewConfiguration.get(getContext()).getScaledTouchSlop();
+        if(a==android.view.MotionEvent.ACTION_POINTER_DOWN)removeCallbacks(longer);
+        if(held&&!slides&&!moved&&arrange!=null&&a==android.view.MotionEvent.ACTION_MOVE) {
+            if(Math.hypot(e.getX()-pressX,e.getY()-pressY)<=32*density)return true;
+            if(getParent()!=null)getParent().requestDisallowInterceptTouchEvent(false);
+        }
         if(a==android.view.MotionEvent.ACTION_POINTER_DOWN&&e.getPointerCount()==2&&chart!=null&&chart.zoom) {
             slides=false;keep();release();pressed=null;led=false;moved=true;apart=distance(e);spanFrom=ChartHand.span;
             return true;
@@ -230,9 +245,16 @@ final class RadioGraphView extends View implements GraphPainter {
         return steady.end(page(steady,width,screen));
     }
     private float page(GraphPainter p,float width,float screen) {
-        return expert>=0&&set==GsmSwitch.UMTS?ExpertUmts.draw(p,snap,slot,expert,width,density,screen):expert>=0&&(set==GsmSwitch.NR||set==GsmSwitch.NSA)?ExpertNr.draw(p,snap,overview,slot,set==GsmSwitch.NSA,expert,width,density,screen):expert>=0&&set==GsmSwitch.GSM?ExpertGsm.draw(p,snap,slot,expert,width,density,screen):expert>=0?ExpertLte.draw(p,snap,overview,slot,expert,width,density,screen)
+        return expert>=0?draw(p,expert,set,width,density,screen)
             :RadioGraph.draw(this,snap,width,density,hint,slot,false,overview);
     }
+
+    private float draw(GraphPainter p,int page,int set,float width,float d,float screen) {
+        return set==GsmSwitch.UMTS?ExpertUmts.draw(p,snap,slot,page,width,d,screen):set==GsmSwitch.NR||set==GsmSwitch.NSA?ExpertNr.draw(p,snap,overview,slot,set==GsmSwitch.NSA,page,width,d,screen)
+            :set==GsmSwitch.GSM?ExpertGsm.draw(p,snap,slot,page,width,d,screen):ExpertLte.draw(p,snap,overview,slot,page,width,d,screen);
+    }
+    /** Any page with the present readings, for a small picture of it. */
+    void small(GraphPainter p,int page,int set,float width,float screen) { draw(p,page,set,width,1,screen); }
 
     void selectSlot(int slot) {
         if (slot != this.slot) resetScroll = true;

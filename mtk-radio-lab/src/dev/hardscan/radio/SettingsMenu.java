@@ -16,7 +16,7 @@ final class SettingsMenu {
         void go(String what);
     }
     static final String START="start",RECORD="record",MAP_PAGE="map",DRIVE="drive",SPEED="speed",LOCKS="locks",SITES="sites",JOURNAL="journal",RAW="raw",TRACK="track",SEND="send",QUEUE="queue",
-        DICTIONARY="dictionary",DSP="dsp",DEVELOPER="developer",TRIAL="trial",ABOUT="about",EXIT="exit";
+        DICTIONARY="dictionary",DSP="dsp",DEVELOPER="developer",TRIAL="trial",PAGES="pages",ABOUT="about",EXIT="exit";
     /** The keys of the settings, as they are kept. */
     static final String AUTO="auto",TAKEN="take",BACK="background",ONLY="only",NEAR="near",LIGHT="light",LARGE="large",LOUD="loud",VIBRATE="vibrate",ALL="all_data";
 
@@ -39,6 +39,7 @@ final class SettingsMenu {
             flip(h,NIGHT,BLUE,"Сбор при закрытом экране","Графики не обрываются, расход батареи выше",BACK,true)));
         m.groups.add(new Group("Экран",
             new Item(PICK,ROWS,CYAN,"Показатели без данных",only?"Их не видно, строки сдвигаются":"Прочерк на своём месте, экран не прыгает",()->h.flip(ONLY,false),()->h.flip(ONLY,true)).pick(only?1:0,"С прочерком","Скрывать"),
+            go(h,ROWS,VIOLET,"Порядок страниц","Или держите палец на странице 5 секунд",PAGES),
             flip(h,PIN,GREEN,"Адреса соседних сот","Площадка и адрес под каждым соседом",NEAR,true),
             flip(h,SUN,AMBER,"Светлая тема","Удобнее на солнце",LIGHT,false),
             flip(h,LETTER,VIOLET,"Крупный шрифт","",LARGE,false)));

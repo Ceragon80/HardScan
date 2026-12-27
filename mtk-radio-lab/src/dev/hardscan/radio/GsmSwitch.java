@@ -31,9 +31,12 @@ final class GsmSwitch {
     }
     /** The page to show for the wanted one; the wish itself is kept for the return of the modem. */
     static int fit(int set,int page,boolean androidOnly) { return page>=0&&open(set,page,androidOnly)?page:0; }
-    /** The next page to the side that has something, or this one at the edge. */
+    /** The next page to the side that has something, in the order of the user, or this one at the edge; −1 stands before the first, the count after the last. */
     static int step(int set,int page,int way,boolean androidOnly) {
-        for(int i=page+way;i>=0&&i<titles(set).length;i+=way)if(open(set,i,androidOnly))return i;
+        int[] order=PageOrder.of(set);
+        int at=page<0?-1:order.length;
+        for(int i=0;i<order.length;i++)if(order[i]==page)at=i;
+        for(int i=at+way;i>=0&&i<order.length;i+=way)if(open(set,order[i],androidOnly))return order[i];
         return page;
     }
 

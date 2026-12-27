@@ -13,7 +13,7 @@ import android.widget.ScrollView;
 /** HelpCard in a window at the bottom of the screen; the value in it goes on as on the page. */
 final class HelpView extends View {
     /** The colours of the light look, as on the pages. */
-    private static final class Ink extends CanvasPainter {
+    static final class Ink extends CanvasPainter {
         @Override public void rect(float l,float t,float r,float b,float radius,int c) { super.rect(l,t,r,b,radius,Look.fill(c)); }
         @Override public void shade(float l,float t,float r,float b,float radius,int from,int to,boolean down) { super.shade(l,t,r,b,radius,Look.fill(from),Look.fill(to),down); }
         @Override public void line(float a,float b,float c,float e,float width,int color) { super.line(a,b,c,e,width,Look.ink(color)); }

@@ -72,6 +72,7 @@ public final class RadioActivity extends Activity {
         android.content.SharedPreferences looks=getSharedPreferences(UI_PREFS,0);
         Look.light=looks.getBoolean(LIGHT,false);Look.large=looks.getBoolean(LARGE,false);
         ChartHand.split=looks.getFloat(SPLIT,ChartHand.split);
+        for(int set=0;set<GsmSwitch.SETS;set++)PageOrder.load(set,looks.getString(PAGE_ORDER+set,null));
         ChartHand.hidden.clear();ChartHand.hidden.addAll(looks.getStringSet(HIDDEN,java.util.Collections.emptySet()));
         open=new java.lang.ref.WeakReference<>(this);
         cloud=new CloudPanel(this);
@@ -140,7 +141,7 @@ public final class RadioActivity extends Activity {
     }
 
     // ---------- normal (graphic) view; the text view above is the developer mode ----------
-    private static final String UI_PREFS="ui", DEV_MODE="dev_mode", AUTO_CONNECT="auto_connect",LIGHT="light",LARGE="large",SPLIT="chart_split",HIDDEN="chart_hidden";
+    private static final String UI_PREFS="ui", DEV_MODE="dev_mode", AUTO_CONNECT="auto_connect",LIGHT="light",LARGE="large",SPLIT="chart_split",HIDDEN="chart_hidden",PAGE_ORDER="page_order_";
     /** The screen that is there now, for «Выйти» in the notification. */
     private static java.lang.ref.WeakReference<RadioActivity> open=new java.lang.ref.WeakReference<>(null);
     /** False without a screen: the caller stops the modem itself. */
@@ -217,7 +218,7 @@ public final class RadioActivity extends Activity {
             catch(java.io.IOException e) { android.util.Log.e("RadioLab","help",e); }
         graph.slid=()->getSharedPreferences(UI_PREFS,0).edit().putFloat(SPLIT,ChartHand.split).apply();
         graph.toggled=()->getSharedPreferences(UI_PREFS,0).edit().putStringSet(HIDDEN,new java.util.HashSet<>(ChartHand.hidden)).apply();
-        graph.explain=this::explain;
+        graph.explain=this::explain;graph.arrange=this::arrangePages;
         graph.opened=item->{ if(item instanceof LteSignal)showSignal((LteSignal)item);else if(item instanceof FaultLog.Fault)showText(((FaultLog.Fault)item).title,((FaultLog.Fault)item).text); };
         graph.screenAudit=()->liveSession==null?null:liveSession.screenAudit;
         // The neighbour that slides in; the page itself stays in one view.
@@ -557,6 +558,7 @@ public final class RadioActivity extends Activity {
                 case SettingsMenu.RECORD: recordToggle();break;
                 case SettingsMenu.MAP_PAGE: showMap(!mapShown);break;
                 case SettingsMenu.DRIVE: showDrive();break;
+                case SettingsMenu.PAGES: arrangePages();break;
                 case SettingsMenu.LOCKS: new LockPage(RadioActivity.this,getPreferences(0).getInt("displaySlot",0)==1?1:0).show();break;
                 case SettingsMenu.TRIAL: streamReport();break;
                 case SettingsMenu.SITES: map.importSites();break;
@@ -617,8 +619,7 @@ public final class RadioActivity extends Activity {
         int at=-1;
         for(int set=0;set<GsmSwitch.SETS;set++) {
             if(!network.offers(set))continue;
-            for(int i=0;i<GsmSwitch.titles(set).length;i++) {
-                if(!GsmSwitch.open(set,i,bare))continue;
+            for(int i:PageOrder.shown(set,bare)) {
                 if(set==network.set&&i==shownPage())at=pages.size();
                 shown.add(GsmSwitch.title(set,i));pages.add(new int[]{set,i});
             }
@@ -654,7 +655,23 @@ public final class RadioActivity extends Activity {
     /** What the parameter under a long press means. */
     private void explain(Help.Now e) {
         if(isFinishing()||isDestroyed())return;
-        HelpView.show(this,graph,e);
+        help=HelpView.show(this,graph,e);
+    }
+    private android.app.Dialog help,board;
+    /** The pages as tiles, to be put in another order; the finger may still be on the page. */
+    private void arrangePages() {
+        if(isFinishing()||isDestroyed()||board!=null&&board.isShowing())return;
+        if(help!=null)help.dismiss();
+        swipe.finish();
+        final int set=network.set;
+        board=PageBoard.show(this,set,shownPage(),bare,new PageBoard.Host() {
+            public void draw(GraphPainter p,int page) { graph.small(p,page,set,PageBoard.WIDE,PageBoard.HIGH); }
+            public void open(int page) { pickPage(set,page); }
+            public void changed() {
+                getSharedPreferences(UI_PREFS,0).edit().putString(PAGE_ORDER+set,PageOrder.save(set)).apply();
+                if(set==network.set)dots(set,shownPage());
+            }
+        });
     }
 
     private void showText(String title,String details) {
@@ -709,11 +726,9 @@ public final class RadioActivity extends Activity {
     }
 
     private void dots(int set,int page) {
-        String[] titles=GsmSwitch.titles(set);
         java.util.List<String> names=new java.util.ArrayList<>();
         dotPages.clear();
-        for(int i=0;i<titles.length;i++) {
-            if(!GsmSwitch.open(set,i,bare))continue;
+        for(int i:PageOrder.shown(set,bare)) {
             dotPages.add(i);names.add(GsmSwitch.title(set,i));
         }
         if(!wide) { dotPages.add(MAP);names.add("Карта"); }
@@ -1261,6 +1276,8 @@ public final class RadioActivity extends Activity {
         cloud.destroy();
         if(open.get()==this)CaptureService.phone(this,false);
         if(panel!=null)panel.dismiss();
+        if(help!=null)help.dismiss();
+        if(board!=null)board.dismiss();
         if(failure!=null)failure.dismiss();
         if(speed!=null)speed.close();
         if(drive!=null)drive.dismiss();

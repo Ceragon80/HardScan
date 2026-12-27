@@ -7,6 +7,12 @@
 Версия 1.99: [источники и поля LTE RACH](docs/lte-199-rach.md).
 Версия 1.98: [RB, PMI0 и раздельный RSRQ](docs/lte-198.md).
 
+## 3.52 · Порядок страниц и RSRQ в LTE Cell Table
+
+`ExpertLte.cells`: строка RSRQ над Carrier RSSI (просьба владельца); значение то же, что в строке P таблицы сот.
+
+`docs/page-order-352.md`. `PageOrder` (порядок, сетка), `PageBoard` (экран плиток), `RadioGraphView.arrange` (5 с). Номера страниц не менялись: порядок знают только `GsmSwitch.step`, `RadioActivity.dots` и список экранов.
+
 ## 3.51 · Почему нет агрегации и почему телефон не уходит на соседа
 
 `docs/ca-check-351.md`. `CaCheck` (правило, карточка, журнал `ca_check`), `UeCapability.partners`, `Snap.ca`; рисует `LinkCheck.draw`.

@@ -952,7 +952,7 @@ final class ExpertLte {
     }
     private void cells() {
         row("LTE Band",band());row("Antenna eNB Tx/Dev. Rx",antennas(0));
-        row("EARFCN/Freq DL",dlFreq());row("Bandwidth",bw());bwSource();row("Carrier RSSI",held("RSSI",s.rssi," dBm"));
+        row("EARFCN/Freq DL",dlFreq());row("Bandwidth",bw());bwSource();row("RSRQ",unit(tenth(s.earfcn,s.pci,1,held("RSRQ",s.rsrq,""))," dB"));row("Carrier RSSI",held("RSSI",s.rssi," dBm"));
         row("PUSCH/PUCCH TxPower",txPower(0,0),txPower(0,1));row("PDSCH BLER · SIM",held("BLER DL",s.blerDl," %"));
         String ta=timed(positive(s.emMacTa),s.emMacTaAt);
         row("Timing Advance · EM MAC",ta);
