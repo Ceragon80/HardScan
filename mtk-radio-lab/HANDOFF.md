@@ -7,6 +7,10 @@
 Версия 1.99: [источники и поля LTE RACH](docs/lte-199-rach.md).
 Версия 1.98: [RB, PMI0 и раздельный RSRQ](docs/lte-198.md).
 
+## 3.37 · Под соседями — адрес, длинный бежит строкой
+
+- `GraphPainter.running` → `RadioGraphView.run` из `GraphScroll.dispatchDraw`; шаг — `Nearby.gone`. На телефоне не проверено.
+
 ## 3.36 · Адреса соседних сот, карточка сектора
 
 - `Nearby` — строка под сотой в `ExpertLte/Nr/Umts/Gsm`; объект создаёт `MapPage.near()`, лежит в `Snap.near` (null — выключено или нет базы).

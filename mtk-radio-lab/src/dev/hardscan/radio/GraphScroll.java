@@ -17,6 +17,8 @@ final class GraphScroll extends ScrollView {
     @Override protected void dispatchDraw(Canvas c) {
         super.dispatchDraw(c);
         int top=getScrollY(),bottom=top+getHeight();
+        // Only this view is drawn again for the next step, the page under it stays as recorded.
+        if(page.run(c,top,bottom))postInvalidateDelayed(33);
         cover.setColor(page.ground());
         float low=page.lower(bottom),high=top==0?0:page.upper(top);
         if(low<bottom)c.drawRect(0,low,getWidth(),bottom,cover);

@@ -263,7 +263,7 @@ final class RadioGraphView extends View implements GraphPainter {
         }
         try {
             canvas = c;
-            rows.clear();words.clear();charts.clear();legends.clear();things.clear();
+            rows.clear();words.clear();charts.clear();legends.clear();things.clear();lines.clear();
             c.drawColor(Look.fill(expert>=0?ExpertLte.BG:RadioGraph.BG));
             render(getWidth(), port);
             things();
@@ -353,6 +353,29 @@ final class RadioGraphView extends View implements GraphPainter {
     public float measure(String s, float size, boolean bold) {
         setText(size, bold);
         return text.measureText(s);
+    }
+
+    private static final class Line { String s;float left,right,y,size,wide;int argb; }
+    private final java.util.ArrayList<Line> lines=new java.util.ArrayList<>();
+    @Override public void running(String s,float left,float right,float y,float size,int argb) {
+        if(canvas==null)return;
+        Line l=new Line();l.s=s;l.left=left;l.right=right;l.y=y;l.size=size;l.argb=argb;l.wide=measure(s,size,false);
+        lines.add(l);
+        words.add(new Help.Word(s,left,right,y-size,y+size*.3f));
+    }
+    /** The running lines, over the page: it is not drawn again for them. True when one of them is seen. */
+    boolean run(Canvas c,int top,int bottom) {
+        boolean seen=false;
+        for(Line l:lines) {
+            if(l.y+l.size<top||l.y-l.size>bottom)continue;
+            seen=true;
+            float around=l.wide+Nearby.GAP*density,x=l.left-Nearby.gone(SystemClock.uptimeMillis(),around,density);
+            setText(l.size,false);text.setColor(Look.ink(l.argb));
+            c.save();c.clipRect(l.left,l.y-1.2f*l.size,l.right,l.y+.5f*l.size);
+            c.drawText(l.s,x,l.y,text);c.drawText(l.s,x+around,l.y,text);
+            c.restore();
+        }
+        return seen;
     }
 
     private void setText(float size, boolean bold) {

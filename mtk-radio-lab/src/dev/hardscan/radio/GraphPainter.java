@@ -21,6 +21,13 @@ interface GraphPainter {
     /** Text with its baseline at y; returns the width drawn. */
     float text(String s, float x, float y, float size, boolean bold, int argb, int align);
 
+    /** A text wider than its place between left and right: it runs on the screen, elsewhere it is cut. */
+    default void running(String s, float left, float right, float y, float size, int argb) {
+        int n = s.length();
+        while (n > 1 && measure(s.substring(0, n).trim() + "…", size, false) > right - left) n--;
+        text(s.substring(0, n).trim() + "…", left, y, size, false, argb, LEFT);
+    }
+
     /** Observation after formatting a radio measurement; no effect on the painter itself. */
     default void observation(String key, String shown, float baseline) {}
 
