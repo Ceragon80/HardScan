@@ -24,6 +24,7 @@ final class Compact implements GraphPainter {
         // The card on top of the page keeps its height.
         if(!titled&&open==null&&!kind.equals("title"))return y;
         y=close(y);
+        if(kind.equals("gap"))return y;
         if(kind.equals("title"))y=back("",y);else if(caption(kind))y=back(kind,y);
         open=new Block();open.kind=kind;open.label=label;open.from=y;open.solid=kind.equals("chart")||kind.equals("card");
         return y;

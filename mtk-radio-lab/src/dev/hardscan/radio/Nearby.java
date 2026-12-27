@@ -36,7 +36,8 @@ final class Nearby {
         if(t==null) {
             // The place stays: an address that comes and goes would move the table.
             if(snap==null||snap.near==null||p.compact())return 0;
-            p.text(snap.near.placed()?"нет в базе":"место телефона ещё не получено",.075f*w,y+10*d,10.5f*d,false,NONE,GraphPainter.LEFT);
+            // An empty row has no cell to look for.
+            if(cell>=0||channel>=0&&pci>=0)p.text(snap.near.placed()?"нет в базе":"место телефона ещё не получено",.075f*w,y+10*d,10.5f*d,false,NONE,GraphPainter.LEFT);
             return HIGH*d;
         }
         java.util.List<String> all=new java.util.ArrayList<>();

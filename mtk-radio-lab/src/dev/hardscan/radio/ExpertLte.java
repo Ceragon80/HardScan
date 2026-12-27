@@ -1257,17 +1257,17 @@ final class ExpertLte {
         int[] cols=columns();
         for(int i:cols) { // A row per carrier: the second one exists only while the modem reports aggregation.
             String speed=carrierRate(i),loss=carrierBler(i);
-            // Without aggregation the SIM total and the PCell are the same thing.
-            if(alone(false)&&NA.equals(speed))speed=split()?rate(s.lteMbps[0]):heldRate("DL",s.dlMbps);
-            if(alone(false)&&NA.equals(loss))loss=held("BLER DL",s.blerDl," %");
+            // Without aggregation the SIM total and the PCell are the same thing; the place of an SCell that has gone stays empty.
+            if(i==0&&alone(false)&&NA.equals(speed))speed=split()?rate(s.lteMbps[0]):heldRate("DL",s.dlMbps);
+            if(i==0&&alone(false)&&NA.equals(loss))loss=held("BLER DL",s.blerDl," %");
             dataRow("D",0xff2f8fc4,positive(frequency(i)),bandWidth(frequency(i),carrierBw(i),"/"),speed,loss);
         }
-        y+=5*d;
+        y=p.place("gap","D",y);y+=5*d;
         int links=alone(true)?1:2;
         for(int i:uplinkCarriers()) {
             String speed=ulField(i,4),loss=ulField(i,0);
-            if(links==1&&NA.equals(speed))speed=split()?rate(s.lteMbps[1]):heldRate("UL",s.ulMbps);
-            if(links==1&&NA.equals(loss))loss=held("BLER UL",s.blerUl," %");
+            if(i==0&&links==1&&NA.equals(speed))speed=split()?rate(s.lteMbps[1]):heldRate("UL",s.ulMbps);
+            if(i==0&&links==1&&NA.equals(loss))loss=held("BLER UL",s.blerUl," %");
             String channel=ulChannel(i);
             dataRow("U",0xff2cc3e6,channel,NA.equals(channel)?NA:bandWidth(frequency(i),ulWidth(i),"/"),speed,loss);
         }
@@ -1311,7 +1311,7 @@ final class ExpertLte {
             String v=timed(groups+" · "+report.label(),report.at);
             row("Очередь UL (BSR), индекс LCG",v);p.observation("bsr_lcg",v,y-8*d);
         }
-        if(s.rlcUl!=null)for(String line:s.rlcUl.split("\n"))row("RLC UL · SIM",line);
+        if(s.rlcUl!=null){ String[] l=s.rlcUl.split("\n");for(int i=0;i<l.length;i++)row(i==0?"RLC UL · SIM":"RLC UL · пакеты",l[i]); }
         for(int i:cols) {
             IcdNative.Cc c=icd(i);
             if(c!=null&&c.dlTbs!=RadioState.NONE&&c.dlAt>=s.displaySince)row("Размер блока DL, средний"+(i==0?"":" · SCell "+i),recent(bytes(c.dlTbs),c.dlAt));

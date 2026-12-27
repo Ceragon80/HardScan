@@ -3,7 +3,7 @@ import java.io.*;import java.util.*;
 
 /** The places of the rows: a row that lost its reading stays with a dash, a new one moves the page once. */
 public class SteadyTest {
-    static final class Ink implements GraphPainter {
+    static class Ink implements GraphPainter {
         final Map<String,Float> at=new LinkedHashMap<>();
         public void rect(float l,float t,float r,float b,float radius,int argb) {}
         public void line(float a,float b,float c,float d,float w,int argb) {}
@@ -23,6 +23,35 @@ public class SteadyTest {
         steady.begin(name,400,1,now);float[] y={0};
         for(String r:rows)row(steady,y,r,"v"+r);
         end=steady.end(y[0]);
+    }
+    /** As many second carriers as the modem tells of, in the table and in the matrix, each in its place. */
+    static void carriers() {
+        Steady.clear();
+        for(int n:new int[]{2,5,3}) {
+            RadioState.Snap s=new RadioState.Snap();s.nowMs=10000;s.fromModem=true;RadioState.Sim m=s.sims[0];
+            m.tech="LTE";m.earfcn=1300;m.pci=100;m.rsrp=-90;m.emPhy=new EmLteScan.Phy(1300,100,9900,n,0,0,0,0,0);
+            for(int i=0;i<n;i++) { EmLteScan.Cc c=new EmLteScan.Cc();c.index=i;c.earfcn=1300+i;c.pci=100+i;c.at=c.dlAt=9900;c.bwMHz=10;m.emPhy.cc[i]=c; }
+            for(String key:new String[]{"cells","ca_dl","data"}) {
+                ink=new Ink();steady.to=ink;steady.begin("cc"+key,784,2,now);
+                steady.end(ExpertLte.draw(steady,s,null,0,Arrays.asList(ExpertLte.KEYS).indexOf(key),784,2,1500));
+                if(key.equals("data")) { for(int i=0;i<n;i++)check(ink.at.containsKey(Integer.toString(1300+i)),"data "+i);continue; }
+                if(key.equals("cells")) {
+                    float last=ink.at.get("P");
+                    for(int i=1;i<5;i++) { String name="S"+i;Float y=ink.at.get(name);check(n==2&&i>1?y==null:y!=null&&y>last,n+" carriers, "+name);if(y!=null)last=y; }
+                    for(int i=0;i<n;i++)check(ink.at.containsKey(Integer.toString(1300+i)),"channel "+i);
+                    check(ink.at.get("N")>last,"neighbours below");
+                } else {
+                    check(ink.at.containsKey(n==2?"SCell":"SCell 1/2/3/4"),"columns of "+n);
+                    for(int i=0;i<n;i++) { final String id=(1300+i)+" / "+(100+i);check(ink.at.keySet().stream().anyMatch(t->t.startsWith(id)),"matrix "+id); }
+                }
+            }
+        }
+        // All the second carriers have gone: the rate of the SIM belongs to the first one alone.
+        RadioState.Snap s=new RadioState.Snap();s.nowMs=10000;s.fromModem=true;RadioState.Sim m=s.sims[0];m.tech="LTE";m.earfcn=1300;m.pci=100;m.rsrp=-90;m.dlMbps=77.25;m.ulMbps=3;
+        int[] total={0};
+        steady.to=new Ink() { public float text(String t,float x,float y,float size,boolean bold,int c,int align) { if(t.startsWith("77"))total[0]++;return super.text(t,x,y,size,bold,c,align); } };
+        steady.begin("ccdata",784,2,now);steady.end(ExpertLte.draw(steady,s,null,0,Arrays.asList(ExpertLte.KEYS).indexOf("data"),784,2,1500));
+        check(((Ink)steady.to).at.containsKey("D")&&total[0]<=2,"rate of the SIM shown "+total[0]+" times");
     }
     static Compact only;static float[] cy;
     static void put(String kind,String name,String... values) {
@@ -66,9 +95,17 @@ public class SteadyTest {
         String text=new String(f,"UTF-8");check(!text.contains("vone"),"no readings in the file");
         // Fields that were shown, and an old reading in grey.
         steady.begin("k",400,1,now);check(!steady.keep("a",false)&&steady.keep("a",true)&&steady.keep("a",false),"keep");
-        float y=steady.place("row","r",0);steady.text("12 dB",0,10,12,false,ExpertLte.DIM,0);steady.end(y+20);
+        float y=steady.place("line","r",0);steady.text("12 dB",0,10,12,false,ExpertLte.DIM,0);steady.end(y+20);
         ink=new Ink();steady.to=ink;steady.begin("k",400,1,now);steady.end(0);check(ink.at.containsKey("-")&&!ink.at.containsKey("12 dB"),"old reading");
-        compact();
+        compact();carriers();
+        // Rows of a list of cells: none is left, and nothing stands under them.
+        Steady.clear();page("list","one");
+        for(int k=0;k<2;k++) {
+            ink=new Ink();steady.to=ink;steady.begin("list",400,1,now);float[] q={0};row(steady,q,"one","1 dBm");
+            if(k==0) { q[0]=steady.place("legend","Соседи",q[0]);steady.text("Соседи",0,q[0]+10,11,false,ExpertLte.DIM,0);q[0]+=20;row(steady,q,"1300 / 101","-90 dBm"); }
+            end=steady.end(q[0]);
+        }
+        check(end==20&&!ink.at.containsKey("Соседи")&&!ink.at.containsKey("-"),"empty list "+end);
         System.out.println("SteadyTest OK");
     }
 }

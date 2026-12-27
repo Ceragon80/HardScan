@@ -17,7 +17,7 @@ final class Steady implements GraphPainter {
     /** What is known only sometimes stays a week; the rows and columns of a second carrier and the tails of lists, five minutes. */
     static final long KEEP=7*86400000L,CARRIER=5*60000L;
     private static final class Op { boolean line,bold;float a,b,c,e,size;int color,align;String text; }
-    private static final class Mark { String key;float height;long seen;List<Op> ops=new ArrayList<>(); }
+    private static final class Mark { String key,name;float height;long seen;List<Op> ops=new ArrayList<>(); }
     private static final class Page { final List<Mark> marks=new ArrayList<>();final Map<String,Long> kept=new HashMap<>(); }
     private static final Map<String,Page> pages=new HashMap<>();
     /** The size the remembered rows were drawn for. */
@@ -87,16 +87,26 @@ final class Steady implements GraphPainter {
             if(at>=0) { open=l.remove(at);cursor--; } else { open=new Mark();open.key=key; }
             l.add(cursor++,open);dirty=true;
         }
-        open.seen=now;from=y;ink=new ArrayList<>();loose=kind.equals("chart");
+        open.seen=now;open.name=label;from=y;ink=new ArrayList<>();loose=kind.equals("chart");
         return y;
     }
     /** The rows that would have followed the last one. */
     float end(float y) {
         if(page==null)return y;
         y=close(y);
-        while(cursor<page.marks.size())y=ghost(page.marks.get(cursor++),y);
+        // Nothing stands under the last list: its empty rows, and its caption when no row is left, hold no place.
+        int till=page.marks.size();
+        while(till>cursor&&nameless(page.marks.get(till-1)))till--;
+        if(till<page.marks.size())while(till>cursor&&page.marks.get(till-1).key.contains("|legend|"))till--;
+        while(cursor<till)y=ghost(page.marks.get(cursor++),y);
         page=null;
         return y;
+    }
+    /** A row of a list of cells: its name was their numbers. */
+    private static boolean nameless(Mark m) {
+        if(!m.key.contains("|row|"))return false;
+        for(Op o:m.ops)if(!o.line&&!o.text.equals("-"))return false;
+        return true;
     }
     /** After a mistake in a page. */
     void drop() { page=null;open=null; }
@@ -115,7 +125,8 @@ final class Steady implements GraphPainter {
             if(o.text.trim().isEmpty()||o.size<10.8f*d&&o.color!=ExpertLte.DIM)continue;
             boolean label=(o.color==ExpertLte.DIM||m.key.startsWith("title|"))&&o.text.matches(".*\\p{L}.*")&&!READING.matcher(o.text).find();
             if(card)label=own.isEmpty();
-            o.text=label?o.text.replaceAll(" · \\d+ с назад","").replaceAll("(?<![\\d.,])\\d[\\d.,]*(?= (мс|дБ|dB|дБм|dBm|%|км|м|Мбит/с|шт)(?![\\p{L}]))","-"):"-";
+            // The name of the row can have a number, "in 100 ms"; other grey print with one is an old reading.
+            o.text=label&&o.text.equals(m.name)?o.text:label?o.text.replaceAll(" · \\d+ с назад","").replaceAll("(?<![\\d.,])\\d[\\d.,]*(?= (мс|дБ|dB|дБм|dBm|%|км|м|Мбит/с|шт)(?![\\p{L}]))","-"):"-";
             own.add(o);
         }
         if(m.ops.size()!=own.size())dirty=true;
