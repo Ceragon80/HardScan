@@ -578,7 +578,7 @@ final class ExpertLte {
         String ibler=initial(0),iblerUl=held("iBLER UL",s.iblerUl," %");
         if(!NA.equals(initial(1)))ibler=combine(ibler,initial(1));
         if(!NA.equals(ibler)||!NA.equals(iblerUl)) { table("iBLER",false,ibler,iblerUl);p.observation("ibler_dl",ibler,y-6*d);p.observation("ibler_ul",iblerUl,y-6*d); }
-        if(ul)ulCarriers(); else dlCarriers(cols);
+        if(ul)ulCarriers(); else { dlCarriers(cols);carriersChart(); }
         y+=8*d;
         caSummary();
         carrierRoster();
@@ -1326,6 +1326,23 @@ final class ExpertLte {
     }
     private static String bytes(long v) { return v<10000?v+" Б":String.format(Locale.ROOT,"%.1f КБ",v/1000.); }
     private void note(String t) { y=p.place("note","",y); y+=6*d;text(t,w/2,y+12*d,11,false,DIM,GraphPainter.CENTER,w-16*d);y+=20*d; }
+    private static double each(RadioState.Point q,int k) { return q.each==null||k>=q.each.length||q.each[k]<0?Double.NaN:q.each[k]; }
+    /** Speed of every carrier, one upon another: their sum is the speed of the SIM. Only while there is or was an aggregation. */
+    private void carriersChart() {
+        int n=0;double max=.1;
+        if(snap!=null)for(RadioState.Point q:snap.history[slot])if(q.each!=null&&q.ms>now-KEPT*1000L) {
+            n=Math.max(n,Math.min(5,q.each.length));
+            double sum=0;for(int k=0;k<q.each.length;k++)sum+=Math.max(0,q.each[k]);
+            max=Math.max(max,sum);
+        }
+        if(n<2)return;
+        y=p.place("title","Скорость по несущим",y);
+        y+=8*d;text("Скорость по несущим, Мбит/с",w/2,y+15*d,15,false,TEXT,GraphPainter.CENTER,w-16*d);y+=24*d;
+        String[] names=java.util.Arrays.copyOf(new String[]{"PCell","SCell 1","SCell 2","SCell 3","SCell 4"},n);
+        double[] fit=speedScale(max),scale={0,fit[1]};double[][] scales=new double[n][];java.util.Arrays.fill(scales,scale);
+        plot(names,new int[]{0xff35c4a0,0xffe0a030,0xff2f8fe0,0xffb06ae0,0xffe0607a},scales,new double[]{fit[0],2*fit[0],3*fit[0],4*fit[0]},ExpertLte::each,170,null,true);
+        y+=6*d;
+    }
     private void speedChart() {
         y+=6*d;
         double max=.1;
@@ -1423,17 +1440,20 @@ final class ExpertLte {
     interface Sample { double of(RadioState.Point q,int k); }
     private static double known(int v) { return v==RadioState.NONE?Double.NaN:v; }
 
+    private static double level(RadioState.Point q,int k) { return k<7?known(q.rf[k]):q.more==null||q.more[k-7]==Short.MIN_VALUE?Double.NaN:q.more[k-7]; }
     private void signal() {
         y=p.place("chart","",y);
-        String[] names={"RSRP","RSRP S1","RSSI","RSSI S1","SINR","SINR S1","PUSCH TxPower"},units={"dBm","dBm","dBm","dBm","dB","dB","dBm"};
-        int[] colors={BLUE,0xff59bdd7,RED,0xffbc2929,AMBER,0xffff8f20,VIOLET};
-        double[][] scale=new double[7][];
+        String[] names={"RSRP","RSRP S1","RSSI","RSSI S1","SINR","SINR S1","PUSCH TxPower","RSRP S2","SINR S2","RSRP S3","SINR S3","RSRP S4","SINR S4"},units={"dBm","dBm","dBm","dBm","dB","dB","dBm","dBm","dB","dBm","dB","dBm","dB"};
+        int[] colors={BLUE,0xff59bdd7,RED,0xffbc2929,AMBER,0xffff8f20,VIOLET,0xff35c4a0,0xffc8d050,0xff8fa8ff,0xffe08bd0,0xff9aa0a8,0xffd0a880};
+        double[][] scale=new double[names.length][];
         int shown=0;
-        for(int k=0;k<7;k++) {
-            scale[k]=k<4?new double[]{-140,-40}:k<6?new double[]{-20,35}:new double[]{-30,26};
+        for(int k=0;k<names.length;k++) {
+            final int line=k;
+            scale[k]=k<4||k>6&&k%2==1?new double[]{-140,-40}:k!=6?new double[]{-20,35}:new double[]{-30,26};
             boolean any=false;
-            if(snap!=null)for(RadioState.Point q:snap.history[slot])any|=q.ms<=now&&q.rf[k]!=RadioState.NONE;
-            if(bare&&!p.keep("line "+names[k],any))continue;
+            if(snap!=null)for(RadioState.Point q:snap.history[slot])any|=q.ms<=now&&!Double.isNaN(level(q,line));
+            // S2 and further only where the network has added them.
+            if((bare||k>6)&&!p.keep("line "+names[k],any))continue;
             float x=w/2*(shown%2)+12*d;
             boolean on=swatch(names,k,x,y+4*d,8*d,7*d,colors[k]);
             text(names[k]+" · "+(any?units[k]:NA),x+12*d,y+11*d,11,false,on?TEXT:OFF,GraphPainter.LEFT,w/2-28*d);
@@ -1441,7 +1461,7 @@ final class ExpertLte {
         }
         if(shown%2==1)y+=16*d;
         read=names;
-        plot(null,colors,scale,new double[]{-60,-80,-100,-120},(q,k)->known(q.rf[k]),250,"RSRP/RSSI −140…−40 dBm · SINR −20…35 dB"+(bare?"":" · Tx −30…26 dBm"));
+        plot(null,colors,scale,new double[]{-60,-80,-100,-120},(q,k)->level(q,k),250,"RSRP/RSSI −140…−40 dBm · SINR −20…35 dB"+(bare?"":" · Tx −30…26 dBm"));
     }
 
     /**
@@ -1523,6 +1543,8 @@ final class ExpertLte {
         if(oldStep<1500)oldStep=0;
         long far=pressed?Math.max(join,3*Math.max(oldStep,(now-first)/RadioState.HISTORY_OLD)):join;
         ChartPane main=new ChartPane(cut,top,right,bottom,two?area.mid:now-span*1000L,now,join),old=two?new ChartPane(left,top,cut,bottom,area.from,area.mid,far):null;
+        int drawn=0;for(int k=0;k<lines;k++)if(seen[k]&&!off[k])drawn++;
+        main.bare=drawn>3;if(old!=null)old.bare=main.bare;
         if(!whole)marks(marks,area,main,old,pressed,scale);
         if(ribbon) {
             Timeline.ribbon(p,line,now,join,scale,cut,right,bottom+17*d,d);
@@ -1534,7 +1556,7 @@ final class ExpertLte {
         }
         // The digits are of the first line; when all the lines of that scale are off, of the first one left.
         boolean own=true;
-        for(int k=0;k<lines;k++)own&=off[k]||!java.util.Arrays.equals(scales[k],scales[0]);
+        for(int k=0;k<lines;k++)own&=off[k]||k>0&&!seen[k]||!java.util.Arrays.equals(scales[k],scales[0]);
         if(!own||axis<0||axis>=lines)axis=0; else digits=digits(scales[axis]);
         boolean down=axis>0&&keys!=null&&keys[axis].equals("TxPower");
         double low=scales[axis][0],high=scales[axis][1];

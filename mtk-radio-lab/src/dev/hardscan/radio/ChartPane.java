@@ -5,6 +5,8 @@ import java.util.List;
 
 /** One field of a chart with its own stretch of time: the large one, or the history beside it. */
 final class ChartPane {
+    /** Many lines on one chart: only the lines, the light under them would hide each other. */
+    boolean bare;
     final float left,top,right,bottom;
     /** The stretch, the clock of the points. */
     final long from,to;
@@ -84,7 +86,7 @@ final class ChartPane {
                 px=x;py=yy;had=true;
             }
         }
-        if(m>=4)p.curve(xy,m/2,width,color,bottom);
+        if(m>=4)if(bare)p.polyline(xy,m/2,width,color);else p.curve(xy,m/2,width,color,bottom);
     }
     private static double rise(List<double[]> r,int i) { return (r.get(i+1)[1]-r.get(i)[1])/(r.get(i+1)[0]-r.get(i)[0]); }
 

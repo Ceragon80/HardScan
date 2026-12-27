@@ -7,6 +7,10 @@
 Версия 1.99: [источники и поля LTE RACH](docs/lte-199-rach.md).
 Версия 1.98: [RB, PMI0 и раздельный RSRQ](docs/lte-198.md).
 
+## 3.44 · Графики по каждой несущей
+
+`docs/carriers-344.md`. `Point.each/more`, `ExpertLte.carriersChart/level`, `ChartPane.bare`.
+
 ## 3.43 · Показатели больше не пропадают
 
 `docs/hold-343.md`. `IcdScan`: `0x5c415` с теми же несущими не сбрасывает экран, байт 9 SCell — включена/выключена (`caOn`, `Carrier.on`), `resetCarrier`, `configHolds`, `settled` (соседи). `Steady`: удержание значений (`Held`, `owner`, `again`). `CaShare` — вклад несущих. Проверка миганий — `tools/offline/BlinkAudit.java` (третий аргумент `steady` — как на экране). `assets/places.bin` пересоздан.

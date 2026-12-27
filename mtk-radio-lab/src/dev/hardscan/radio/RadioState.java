@@ -247,6 +247,24 @@ final class RadioState {
         }
         private static double known(int v) { return v==NONE?Double.NaN:v; }
         final int[] rf = {NONE,NONE,NONE,NONE,NONE,NONE,NONE,NONE,NONE}; // RSRP/S1, RSSI/S1, SINR/S1, PUSCH, RSRP Rx1−Rx0/S1
+        /** Aggregation only, else null: RSRP and SINR of S2, S3, S4; Mbit/s of each DL carrier, the PCell first, -1 when it is not there. */
+        short[] more;
+        float[] each;
+        private void carriers(Sim m,long now) {
+            for(Carrier c:m.carriers)if(c.index>=2&&c.index<=4&&c.active&&(c.measuredUntil<=0||now<=c.measuredUntil)) {
+                int a=validRf(c.rsrp),b=validRf(c.sinr);
+                if(a==NONE&&b==NONE)continue;
+                if(more==null) { more=new short[6];java.util.Arrays.fill(more,Short.MIN_VALUE); }
+                if(a!=NONE)more[2*c.index-4]=(short)a;
+                if(b!=NONE)more[2*c.index-3]=(short)b;
+            }
+            EmLteScan.Phy e=m.emPhy;
+            if(e==null)return;
+            int n=0;for(int i=0;i<e.cc.length;i++)if(e.cc[i]!=null&&now>=e.cc[i].at&&now-e.cc[i].at<=3000)n=i+1;
+            if(n<2)return;
+            each=new float[n];
+            for(int i=0;i<n;i++) { EmLteScan.Cc c=e.cc[i];each[i]=c==null||now-c.at>3000?-1:(c.bps[0]+c.bps[1])/1e6f; }
+        }
         /** Shares in %, NaN without data: 64QAM and 256QAM DL, 64QAM and 256QAM UL; [4] RB of the PCell. */
         final double[] load = {Double.NaN,Double.NaN,Double.NaN,Double.NaN,Double.NaN};
         /** RI 1-4 in %. */
@@ -285,6 +303,7 @@ final class RadioState {
                 }
             }
             if(!lte)return;
+            carriers(m,now);
             rf[0]=validRf(m.rsrp); rf[2]=validRf(m.rssi); rf[4]=validRf(m.sinr);
             if(rf[0]!=NONE&&rf[0]<=-140)rf[0]=rf[4]=NONE; // The floor of the scale: the cell was not measured.
             for(Carrier c:m.carriers)if(c.index==1&&c.active&&c.measuredUntil>0&&now<=c.measuredUntil) {

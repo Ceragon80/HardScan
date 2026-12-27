@@ -17,6 +17,13 @@ public class CaShareTest {
         double was=CaShare.total(s.shown());
         s.add(200000,new EmLteScan.Cc[]{cc(1300,8000000,50000)},new int[8]);check(CaShare.total(s.shown())==was,"old report");
         s.add(300000,new EmLteScan.Cc[]{cc(1300,8000000,300000)},new int[8]);check(CaShare.total(s.shown())-was==2000000,"gap");
+        // The point of the charts: levels of S2 and further, speed of every carrier; nothing without them.
+        RadioState.Sim m=new RadioState.Sim();m.tech="LTE";m.earfcn=1300;m.pci=100;m.emPhy=new EmLteScan.Phy(1300,100,0,50,5,0,1000,1000,1000);m.emPhy.cc[0]=cc(1300,8000000,1000);
+        RadioState.Point one=new RadioState.Point();one.expert(m,1000);check(one.each==null&&one.more==null,"alone");
+        m.emPhy.cc[2]=cc(3000,24000000,1000);
+        RadioState.Carrier c=new RadioState.Carrier();c.index=2;c.active=true;c.rsrp=-101;c.sinr=7;m.carriers.add(c);
+        RadioState.Point p=new RadioState.Point();p.expert(m,1000);
+        check(p.each.length==3&&p.each[0]==8&&p.each[1]==-1&&p.each[2]==24&&p.more[0]==-101&&p.more[1]==7&&p.more[2]==Short.MIN_VALUE,"point");
         System.out.println("CaShareTest OK");
     }
 }
