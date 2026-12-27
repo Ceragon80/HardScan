@@ -164,6 +164,7 @@ final class MapDraw {
         for(DriveLog.Point q:track) {
             if(!shows(q.slot))continue;
             int c=palette.color(q),s=q.slot,five=ring(q),k=shape(q.tech)+five*WITH_FIVE; // before the cut: the colours of names keep their order
+            shapes.add(k); // the whole track, as the steps of the colours: what is off the screen now is explained too
             float x=px(q.lat,q.lon),y=py(q.lat,q.lon);
             if(side) {
                 if(Float.isNaN(wx[s])) { wx[s]=x;wy[s]=y; }
@@ -176,7 +177,6 @@ final class MapDraw {
             if(Math.hypot(x-lx[s],y-ly[s])<r*(c==color[s]&&k==form[s]?2.3f:1.3f))continue;
             if(five>0) { int f=k%WITH_FIVE;mark(p,f,x,y,r+3.4f*d,RINGS[five]);mark(p,f,x,y,r+1.3f*d,EDGES[s]);mark(p,f,x,y,r,c); }
             else dot(p,k,s,x,y,r,c);
-            shapes.add(k);
             lx[s]=x;ly[s]=y;color[s]=c;form[s]=k;
         }
         shown=palette;

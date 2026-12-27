@@ -149,6 +149,7 @@ public final class DriveTest {
         SiteBase.Sector s=sector("Третья",10,20,0,(9L<<16)+5,7);s.tech="3G";m.sites=new SiteBase();m.sites.set(new ArrayList<>(Arrays.asList(s,sector("Четвёртая",10.001,20,90,25601,5))));
         Ink k=new Ink();k.inside=true;m.draw(k);String t=k.said.toString();
         check(t.contains("Уровень · 4G / 3G / 2G ▾")&&t.contains("≥ -85 / -75 / -70")&&t.contains("< -115 / -105 / -100")&&t.contains("Сектор 3G")&&t.contains("Сектор 4G")&&!t.contains("Сектор 2G"),"legend of three networks "+t);
+        m.zoom=18;k=new Ink();k.inside=true;m.draw(k);check(k.said.toString().contains("\n3G\n")&&k.said.toString().contains("\n2G\n"),"shapes of the points off the screen "+k.said);m.zoom=13;
         List<DriveLog.Point> only=new ArrayList<>();for(DriveLog.Point p:drive())if(p.tech.equals("3G"))only.add(p);
         m.track=only;m.metric=DriveLog.SINR;k=new Ink();k.inside=true;m.draw(k);t=k.said.toString();
         check(t.contains("Ec/N0 · 3G ▾")&&t.contains("≥ -15.5")&&!t.contains("Нет данных"),"Ec/N0 "+t);
