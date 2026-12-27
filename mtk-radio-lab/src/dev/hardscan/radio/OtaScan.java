@@ -65,6 +65,7 @@ final class OtaScan {
     final LteRrc.Release[] lastRelease = new LteRrc.Release[2];
     /** Measurement configuration per SIM, kept across reconfigurations, cleared on release. */
     final LteMeas[] meas = {new LteMeas(), new LteMeas()};
+    final MoveCheck move = new MoveCheck();
     final String[] lastReport = new String[2];
     private static final int HISTORY = 80;
     @SuppressWarnings("unchecked")
@@ -399,6 +400,7 @@ final class OtaScan {
                 extra = mr[0];
                 detail = mr[1].substring(3);
                 reports++;
+                move.report(slot, mr[0], nowMs);
                 lastReport[slot] = mr[1];
                 if (events != null && expertRrcModule(module)) events.lte.report(nowMs, slot, mr[0]);
                 synchronized (recent) { addLimited(reportHistory[slot], String.format(Locale.ROOT, "%6.1f с %s", (nowMs - (firstMs < 0 ? nowMs : firstMs)) / 1000.0, mr[1]), 12); }

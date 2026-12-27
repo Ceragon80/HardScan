@@ -899,7 +899,7 @@ public final class RadioActivity extends Activity {
         RadioState.Snap snap=RadioState.merge(modem,android,androidRadio.dataSlot,now);
         snap.androidOnly=!running;
         if(!running)HeatReader.phone(getApplicationContext());
-        snap.heat=Heat.view(now);
+        snap.heat=Heat.view(now);LockPage.active(this);
         setBare(!running);
         modemShown=snap.fromModem;
         simLabel();

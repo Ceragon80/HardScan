@@ -413,6 +413,7 @@ final class LinkCheck {
             y=rows(p,own,w,d,y);
         }
         RadioState.Sim m=s.sims[slot];
+        if(m!=null&&m.lte())y=MoveCheck.draw(p,s.move[slot],w,d,CaCheck.draw(p,s.ca[slot],w,d,y));
         if(m!=null&&m.lte()&&m.emPhy!=null)y=share(p,m.emPhy.share,w,d,y);
         List<Band> l=s.bands[slot];
         if(l==null||l.isEmpty())return y;
@@ -467,4 +468,8 @@ final class LinkCheck {
         return b.append('.').toString();
     }
     static int weight(double[] t) { double all=0;for(double x:t)all+=x;double ok=(t[GOOD]+t[FAIR])/all;return ok>=.95?0:ok>=.85?1:ok>=.7?2:3; }
+    static float list(GraphPainter p,List<Row> rows,float w,float d,float y) {
+        for(Row r:rows)y=NrCheck.line(p,w,d,y,r.name,r.value,r.mark==0?ExpertLte.GOOD:r.mark==1?ExpertLte.WEAK:r.mark==2?ExpertLte.BAD:0xff4a4a4a);
+        return y;
+    }
 }

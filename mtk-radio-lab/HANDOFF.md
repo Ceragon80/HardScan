@@ -7,6 +7,12 @@
 Версия 1.99: [источники и поля LTE RACH](docs/lte-199-rach.md).
 Версия 1.98: [RB, PMI0 и раздельный RSRQ](docs/lte-198.md).
 
+## 3.51 · Почему нет агрегации и почему телефон не уходит на соседа
+
+`docs/ca-check-351.md`. `CaCheck` (правило, карточка, журнал `ca_check`), `UeCapability.partners`, `Snap.ca`; рисует `LinkCheck.draw`.
+
+`docs/move-check-351.md`. `MoveCheck` (в `OtaScan.move`, журнал `move_check`), `Snap.move`. Имена строк карточек постоянные: закрепление строк иначе оставляет пустые дубли.
+
 ## 3.50 · Один переключатель «Все данные (как NSG)»
 
 `docs/all-data-350.md`. `ModemFilter.all`, `SettingsMenu.ALL`.

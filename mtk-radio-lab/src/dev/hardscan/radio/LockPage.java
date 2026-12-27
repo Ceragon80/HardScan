@@ -78,6 +78,7 @@ final class LockPage {
         StringBuilder b = new StringBuilder();
         for (int i = 0; i < 2; i++) {
             String s = p.getString("active" + i, "");
+            CaCheck.lock(i, s); // The decoder has no settings of its own.
             if (!s.isEmpty()) b.append(b.length() == 0 ? "" : "; ").append("SIM").append(i + 1).append(' ').append(s);
         }
         return b.toString();

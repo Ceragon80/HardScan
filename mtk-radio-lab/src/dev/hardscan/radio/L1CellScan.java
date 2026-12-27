@@ -64,6 +64,7 @@ final class L1CellScan {
     final OtaScan ota = new OtaScan(events);
     { ota.gsmIdle = gsmIdle; gsm.calls = ota::gsmCall; gsmIdle.llc = ota.gsmAccess; }
     final NrCheck nrCheck = new NrCheck(events);
+    final CaCheck caCheck = new CaCheck();
     final LinkCheck linkCheck = new LinkCheck(events);
     { ota.nrCheck = nrCheck; }
     /** Calls that left LTE. */

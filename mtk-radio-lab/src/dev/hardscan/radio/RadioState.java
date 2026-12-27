@@ -342,6 +342,8 @@ final class RadioState {
         /** Levels, grants and rates of 5G from the modem; null without a modem. */
         final NrNative.View[] nrNative = new NrNative.View[2];
         final NrCheck.View[] nrCheck = new NrCheck.View[2];
+        final CaCheck.View[] ca = new CaCheck.View[2];
+        final MoveCheck.View[] move = new MoveCheck.View[2];
         /** What holds the SIM back: its own network and the 5G cell; the bands since the start. Only in the shown state. */
         final LinkCheck.View[] link = new LinkCheck.View[2], linkFive = new LinkCheck.View[2];
         @SuppressWarnings("unchecked")
@@ -387,6 +389,8 @@ final class RadioState {
     }
     private static long lastPointMs = -1;
     private static final NrCheck.View[] lastCheck = new NrCheck.View[2];
+    private static final CaCheck.View[] lastCa = new CaCheck.View[2];
+    private static final MoveCheck.View[] lastMove = new MoveCheck.View[2];
 
     private RadioState() {}
 
@@ -398,6 +402,7 @@ final class RadioState {
         hist[1].clear();
         nrModemHist[0].clear();
         lastCheck[0] = lastCheck[1] = null;
+        lastCa[0] = lastCa[1] = null; lastMove[0] = lastMove[1] = null;
         nrModemHist[1].clear();
         lastPointMs = -1;
     }
@@ -521,6 +526,10 @@ final class RadioState {
             s.nrHistory[slot].addAll(five);
             cells.nrCheck.idle(slot, cells.icd.idle(slot));
             if (second || lastCheck[slot] == null) lastCheck[slot] = cells.nrCheck.second(slot, m, s.nrNative[slot], s.nrModem[slot], nowMs);
+            if (second || lastCa[slot] == null) lastCa[slot] = cells.caCheck.second(slot, m, s.expertEvents == null ? null : s.expertEvents.caps(slot), cells.icd.idle(slot), s.dataSlot, nowMs);
+            if (second || lastMove[slot] == null) lastMove[slot] = cells.ota.move.second(slot, m, m.earfcn != NONE && m.pci != NONE ? cells.ota.cellInfo(slot, m.earfcn, m.pci) : null, cells.ota.meas[slot], cells.icd.idle(slot), nowMs);
+            s.move[slot] = lastMove[slot];
+            s.ca[slot] = lastCa[slot];
             s.nrCheck[slot] = lastCheck[slot]; m.five = lastCheck[slot].code; m.noFive = lastCheck[slot].cause;
             if (fresh != null) Timeline.stamp(fresh, m);
         }
@@ -744,6 +753,7 @@ final class RadioState {
             if (s.fromModem && android != null && android[slot] != null && android[slot].nr() && (r.empty() || r.lte() && r.rsrp == NONE)) r = android[slot];
             Sim seen = android == null ? null : android[slot];
             if (seen != null) NrCheck.icon(slot, seen.icon);
+            if (s.fromModem) { s.ca[slot] = modem.ca[slot]; s.move[slot] = modem.move[slot]; }
             s.nrCheck[slot] = s.fromModem ? modem.nrCheck[slot] : NrCheck.phone(seen);
             if (s.fromModem) { s.nrModem[slot] = modem.nrModem[slot]; s.nrNative[slot] = modem.nrNative[slot]; }
             NrCell phone = android == null || android[slot] == null ? null : android[slot].nr;

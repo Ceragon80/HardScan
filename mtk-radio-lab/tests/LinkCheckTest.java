@@ -30,6 +30,69 @@ public final class LinkCheckTest {
         check(!text(LinkCheck.of(snap(m,9000),0)).contains("Ресурс PCell"),"an old second is not now");
         c.pci=5;check(!text(LinkCheck.of(snap(m,1000),0)).contains("Ресурс PCell"),"of another cell");
     }
+    private static RadioState.Carrier second(int channel,int on,int rsrp) { RadioState.Carrier q=new RadioState.Carrier();q.index=1;q.channel=channel;q.pci=9;q.configured=true;q.on=on;q.rsrp=rsrp;return q; }
+    /** Six seconds of the same state, a second apart. */
+    private static CaCheck.View ca(CaCheck c,RadioState.Sim m,UeCapability can,boolean idle,int data,long from) { CaCheck.View v=null;for(int i=0;i<=6;i++)v=c.second(0,m,can,idle,data,from+1000*i);return v; }
+    private static void aggregation() throws Exception {
+        UeCapability can=new UeCapability();can.combos.add("3Au 7A");can.combos.add("1A 3C");can.combos.add("20A 7A");
+        check(can.partners(3).toString().equals("[1, 3, 7]")&&can.partners(20).toString().equals("[7]")&&can.partners(38).isEmpty(),"partners "+can.partners(3));
+        CaCheck c=new CaCheck();RadioState.Sim m=lte(-90,14,20);
+        check(ca(c,m,can,false,0,1000).code==CaCheck.ALONE,"nothing else heard");
+        m.neighbours.add(near("3100/5",-120));check(ca(c,m,can,false,0,10000).code==CaCheck.WEAK,"weak");
+        m.neighbours.add(near("3100/6",-95));check(ca(c,m,can,false,0,20000).code==CaCheck.NOT_GIVEN,"heard, not given");
+        m.neighbours.clear();m.neighbours.add(near("6300/5",-80));check(ca(c,m,can,false,0,30000).code==CaCheck.ALONE,"B20 does not go with B3");
+        check(ca(c,m,can,false,1,40000).code==CaCheck.OTHER_SIM&&ca(c,m,can,true,1,50000).code==CaCheck.REST,"other SIM, idle");
+        m.band=38;m.earfcn=38000;check(ca(c,m,can,false,0,60000).code==CaCheck.PHONE,"no combination");
+        check(ca(c,m,null,false,0,70000).code==CaCheck.NOT_GIVEN,"without the list the phone is not blamed");
+        m=lte(-90,14,20);CaCheck.lock(0,"B3");check(ca(c,m,can,false,0,80000).code==CaCheck.LOCK,"lock");CaCheck.lock(0,"");
+        m.carriers.add(second(3100,0,-95));check(ca(c,m,can,false,0,90000).code==CaCheck.OFF,"loaded and off");
+        m.lteMbps[0]=.1;check(ca(c,m,can,false,0,100000).code==CaCheck.FEW_DATA,"no load");
+        m.carriers.set(0,second(3100,0,-121));check(ca(c,m,can,false,0,110000).code==CaCheck.WEAK_SECOND,"second is weak");
+        m.carriers.set(0,second(3100,-1,NONE));check(ca(c,m,can,false,0,120000).code==CaCheck.SET,"not told");
+        m.carriers.set(0,second(3100,1,-95));CaCheck.View v=ca(c,m,can,false,0,130000);check(v.code==CaCheck.WORKS&&v.rows.get(0).value.equals("B3 + B7 3100 вкл."),"works");
+        m.carriers.set(0,second(3100,0,-95));check(c.second(0,m,can,false,0,138000).code==CaCheck.WORKS&&c.second(0,m,can,false,0,143000).code==CaCheck.FEW_DATA,"the switch is not followed each second");
+        m.carriers.clear();check(ca(c,m,can,false,0,150000).code==CaCheck.TAKEN,"was here");
+        RadioState.Sim g=new RadioState.Sim();g.tech="2G";check(ca(c,g,can,false,0,160000).code==CaCheck.UNKNOWN,"4G only");
+        java.io.StringWriter w=new java.io.StringWriter();c.flush(w,"t");check(w.toString().contains("t.ca_check")&&!w.toString().contains("301"),"journal without cells");
+        for(int i=0;i<CaCheck.CODES;i++)check(CaCheck.TEXT[i]!=null,"text");
+    }
+    private static MoveCheck.View move(MoveCheck c,RadioState.Sim m,OtaScan.CellSi si,LteMeas meas,boolean idle,long from) { MoveCheck.View v=null;for(int i=0;i<=6;i++)v=c.second(0,m,si,meas,idle,from+1000*i);return v; }
+    private static IcdNative.Event event(int id,int type,int channel,double offset,String first,String second) {
+        IcdNative.Event e=new IcdNative.Event();e.id=id;e.type=type;e.rat=3;e.channel=channel;e.offset=offset;e.hysteresis=1;e.ttt=320;e.first=first;e.second=second;return e;
+    }
+    private static void moves() throws Exception {
+        MoveCheck c=new MoveCheck();LteMeas q=new LteMeas();RadioState.Sim m=lte(-100,5,20);m.icdRadio=new IcdNative.Radio();int f=m.earfcn;
+        check(move(c,m,null,q,false,1000).code==MoveCheck.BEST,"alone");
+        m.neighbours.add(near(f+"/8",-98));check(move(c,m,null,q,false,10000).code==MoveCheck.BEST,"two dB are not stronger");
+        m.neighbours.get(0).level=-96;check(move(c,m,null,q,false,20000).code==MoveCheck.NO_RULES,"no events yet");
+        m.icdRadio.events=new IcdNative.Event[]{event(1,3,f,5,null,null),event(2,2,f,0,"-110 дБм",null)};
+        MoveCheck.View v=move(c,m,null,q,false,30000);check(v.code==MoveCheck.SMALL,"4 of 6 dB "+v.code);
+        q.objects.put(1,"LTE "+f+" · CIO 7 8(+3)");check(c.second(0,m,null,q,false,40000).code==MoveCheck.HOLD,"the correction of the network helps");
+        check(move(c,m,null,q,false,41000).code==MoveCheck.UNSEEN,"met and no report");
+        c.report(0,",\"measId\":1,\"event\":\"A3\",\"neighbourRat\":\"LTE\",\"neighbours\":\"9 -97/-12 | 8 -96/-11\"",50000);
+        check(c.second(0,m,null,q,false,51000).code==MoveCheck.REPORTED&&c.second(0,m,null,q,false,61000).code!=MoveCheck.REPORTED,"told, for ten seconds");
+        CaCheck.lock(0,"B3");check(c.second(0,m,null,q,false,62000).code==MoveCheck.LOCK,"lock");CaCheck.lock(0,"");
+        m.icdRadio.handover=2;m.icdRadio.handoverAt=62000;check(c.second(0,m,null,q,false,63000).code==MoveCheck.FAILED,"failed");m.icdRadio.handover=0;
+        m.neighbours.clear();m.neighbours.add(near("3100/5",-90));check(move(c,m,null,q,false,70000).code==MoveCheck.NOT_ASKED,"other frequency");
+        m.icdRadio.events=new IcdNative.Event[]{event(1,5,3100,0,"-105 дБм","-95 дБм")};check(move(c,m,null,q,false,80000).code==MoveCheck.OWN_GOOD,"A5, own");
+        m.icdRadio.events[0].first="-90 дБм";m.icdRadio.events[0].second="-85 дБм";check(move(c,m,null,q,false,90000).code==MoveCheck.WEAK_THERE,"A5, neighbour");
+
+        OtaScan.CellSi si=new OtaScan.CellSi();check(move(c,m,si,q,true,100000).code==MoveCheck.NO_RULES,"no SIB");
+        si.qRxLevMin=-128;si.config=new String[7];
+        si.config[1]="{\"qHystDb\":4,\"threshServingLowDb\":20,\"cellReselectionPriority\":5,\"qRxLevMinDbm\":-128,\"tReselectionEutraS\":1,\"sIntraSearchDb\":40}";
+        si.config[2]="{\"neighbours\":[{\"pci\":8,\"qOffsetCellDb\":3}],\"blackList\":\"40+8 99\"}";
+        si.config[3]="[{\"earfcn\":3100,\"priority\":4,\"threshXHighDb\":10,\"threshXLowDb\":30,\"qRxLevMinDbm\":-126,\"tReselectionS\":1,\"qOffsetFreqDb\":0}]";
+        check(move(c,m,si,q,true,110000).code==MoveCheck.OWN_GOOD,"lower priority while ours is above -108");
+        m.rsrp=-110;check(move(c,m,si,q,true,120000).code==MoveCheck.UNSEEN,"ours is low, theirs is above -96");
+        m.neighbours.get(0).level=-97;check(move(c,m,si,q,true,130000).code==MoveCheck.WEAK_THERE,"below -96");
+        m.neighbours.get(0).label="500/5";check(move(c,m,si,q,true,140000).code==MoveCheck.NOT_LISTED,"not in SIB5");
+        m.neighbours.get(0).label=f+"/8";m.neighbours.get(0).level=-104;check(move(c,m,si,q,true,150000).code==MoveCheck.SMALL,"6 of 7 dB");
+        m.neighbours.get(0).label=f+"/47";check(move(c,m,si,q,true,160000).code==MoveCheck.BLACK,"black list");
+        m.neighbours.get(0).label=f+"/48";check(move(c,m,si,q,true,170000).code==MoveCheck.UNSEEN,"after the black list");
+        m.rsrp=-80;m.neighbours.get(0).level=-70;check(move(c,m,si,q,true,180000).code==MoveCheck.NOT_SEARCHED,"strong enough not to look");
+        java.io.StringWriter w=new java.io.StringWriter();c.flush(w,"t");check(w.toString().contains("t.move_check")&&!w.toString().contains("/48")&&!w.toString().contains("3100"),"journal without cells");
+        for(int i=0;i<MoveCheck.CODES;i++)check(MoveCheck.TEXT[i]!=null,"text");
+    }
     private static void others() {
         RadioState.Sim mute=new RadioState.Sim();mute.tech="2G";mute.earfcn=77;mute.gsm=new GsmView();mute.gsm.rxlev=-90;mute.gsm.txDbm=33;mute.gsm.access.unanswered=3;
         check(code(mute)==LinkCheck.SILENCE&&LinkCheck.of(snap(mute,1000),0).why.startsWith("Доступ без ответа 3"),"the network does not answer");
@@ -128,5 +191,5 @@ public final class LinkCheckTest {
         try(java.util.zip.ZipInputStream z=new java.util.zip.ZipInputStream(new java.io.ByteArrayInputStream(o.toByteArray()))) { for(java.util.zip.ZipEntry q;(q=z.getNextEntry())!=null;)if(q.getName().contains("worksheets/sheet"))sheets++; }
         check(sheets==6,"sheets "+sheets);
     }
-    public static void main(String[] args) throws Exception { lte();others();bands();steady();drive();legs();System.out.println("LinkCheckTest OK"); }
+    public static void main(String[] args) throws Exception { lte();aggregation();moves();others();bands();steady();drive();legs();System.out.println("LinkCheckTest OK"); }
 }

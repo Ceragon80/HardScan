@@ -93,6 +93,19 @@ final class UeCapability {
 
     static int size(String combo) { int n=0;for(String s:combo.split(" "))n+=carriers(Character.toLowerCase(s.replace("u","").charAt(s.replace("u","").length()-1)));return n; }
     static boolean has(String combo,int band) { for(String s:combo.split(" "))if(s.replaceAll("\\D","").equals(""+band))return true;return false; }
+    /** Bands that may be added to this one; itself too when two carriers of it may work together. */
+    TreeSet<Integer> partners(int band) {
+        TreeSet<Integer> out=new TreeSet<>();
+        for(String s:combos)if(has(s,band)) {
+            int own=0;
+            for(String x:s.split(" ")) {
+                String b=x.replace("u","");int n=Integer.parseInt(b.replaceAll("\\D",""));
+                if(n!=band)out.add(n);else own+=carriers(Character.toLowerCase(b.charAt(b.length()-1)));
+            }
+            if(own>1)out.add(band);
+        }
+        return out;
+    }
     /** Most carriers DL in one combination, with this band in it when band is above 0. */
     int most(int band) { int n=0;for(String s:combos)if(band<=0||has(s,band))n=Math.max(n,size(s));return n; }
     /** Bands that may transmit at once in one combination. */
