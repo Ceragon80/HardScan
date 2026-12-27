@@ -504,6 +504,7 @@ public final class RadioActivity extends Activity {
     private MenuView menu;
     private final SettingsMenu.Host menuHost=new SettingsMenu.Host() {
         private android.content.SharedPreferences kept() { return getSharedPreferences(UI_PREFS,0); }
+        private android.content.SharedPreferences filters() { return getSharedPreferences(ModemFilter.PREFS,0); }
         public String version() { return "версия "+RadioActivity.this.version(); }
         public String status() { return panelStatus.getText().toString(); }
         public int lamp() { return modemShown?MenuCard.GREEN:liveSession!=null?MenuCard.AMBER:MenuCard.GREY; }
@@ -530,10 +531,15 @@ public final class RadioActivity extends Activity {
                 default: return BACKGROUND;
             }
         }
-        public boolean on(String key,boolean otherwise) { return key.equals(SettingsMenu.BACK)?background():kept().getBoolean(name(key),otherwise); }
+        public boolean on(String key,boolean otherwise) { return key.equals(SettingsMenu.ALL)?ModemFilter.all(filters()):key.equals(SettingsMenu.BACK)?background():kept().getBoolean(name(key),otherwise); }
         public void flip(String key,boolean on) {
             if(key.equals(SettingsMenu.LIGHT)||key.equals(SettingsMenu.LARGE)) { look(name(key),on);return; }
             if(key.equals(SettingsMenu.AUTO)) { setAutomatic(on);return; }
+            if(key.equals(SettingsMenu.ALL)) {
+                ModemFilter.all(filters(),on);
+                note((on?"Все данные включены":"Набор NSG выключен: часть данных 4G и 5G пропадёт после перезагрузки телефона")+(liveSession!=null?" · со следующего подключения к модему":""));
+                return;
+            }
             kept().edit().putBoolean(name(key),on).apply();
             switch(key) {
                 case SettingsMenu.TAKEN: note(on?"Если модем занят, Радиолаб заберёт его. Запись в другой программе прервётся":"Если модем занят, Радиолаб только сообщит об этом");break;
@@ -939,7 +945,7 @@ public final class RadioActivity extends Activity {
                 state.setText(st.text());
                 if(st.error!=null)return;
                 new android.app.AlertDialog.Builder(this).setTitle("Фильтр модема")
-                    .setMessage(st.text()+"\n\nПолный фильтр (PLS_PS_ONLY + блоки ICD из пресета Default) отправляет модему все блоки явно: внутренних сообщений и MIPC в журнале больше. "
+                    .setMessage(st.text()+"\n\nДля обычных замеров здесь ничего менять не нужно: достаточно ☰ → «Все данные (как NSG)».\n\nПолный фильтр (PLS_PS_ONLY + блоки ICD из пресета Default) отправляет модему все блоки явно: внутренних сообщений и MIPC в журнале больше. "
                         +"Перед установкой штатный файл сохраняется рядом (catcher_filter_PLS_PS_ONLY.radiolab-orig). emdlogger не перезапускается: "
                         +"при перезапуске и после перезагрузки телефона он сам ставит штатный фильтр из образа модема. Фильтр читается в начале замера.")
                     .setPositiveButton("Установить полный",(d,w)->filterAction(true))

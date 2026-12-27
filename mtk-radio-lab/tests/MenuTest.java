@@ -40,7 +40,7 @@ public class MenuTest {
             {"Google Диск",SettingsMenu.SEND},{"Облако",SettingsMenu.QUEUE},{"Словарь модема",SettingsMenu.DICTIONARY},{"Диагностика DSP",SettingsMenu.DSP},{"Режим разработчика",SettingsMenu.DEVELOPER},
             {"О приложении",SettingsMenu.ABOUT},{"Выйти и остановить модем",SettingsMenu.EXIT}};
         for(String[] g:go) { done.clear();tap(g[0]);check(done.equals(Collections.singletonList(g[1])),g[0]+" "+done); }
-        String[][] flip={{"Подключаться при запуске",SettingsMenu.AUTO,"1"},{"Забирать занятый модем",SettingsMenu.TAKEN,"1"},{"Сбор при закрытом экране",SettingsMenu.BACK,"1"},{"Адреса соседних сот",SettingsMenu.NEAR,"1"},
+        String[][] flip={{"Подключаться при запуске",SettingsMenu.AUTO,"1"},{"Все данные (как NSG)",SettingsMenu.ALL,"1"},{"Забирать занятый модем",SettingsMenu.TAKEN,"1"},{"Сбор при закрытом экране",SettingsMenu.BACK,"1"},{"Адреса соседних сот",SettingsMenu.NEAR,"1"},
             {"Светлая тема",SettingsMenu.LIGHT,"0"},{"Крупный шрифт",SettingsMenu.LARGE,"0"},{"Звук",SettingsMenu.LOUD,"0"},{"Вибрация",SettingsMenu.VIBRATE,"0"}};
         for(String[] f:flip) { boolean was=f[2].equals("1");tap(f[0]);check(kept.get(f[1])==!was,f[0]);tap(f[0]);check(kept.get(f[1])==was,f[0]+" back"); }
         check(!words.containsKey("Любой процессор MediaTek"),"trial off");trial="Любой процессор MediaTek";done.clear();tap(trial);check(done.equals(Collections.singletonList(SettingsMenu.TRIAL)),"trial");trial="";

@@ -117,6 +117,14 @@ final class ModemFilter {
     /** On unless switched off since 2.49; the older key "icdPlus" was off by default and may hold that. */
     static final String ICD_PLUS = "icdNative";
 
+    /** The one switch of the menu: the set of NSG is asked for and the experiment that empties the 3G pages is off. */
+    static boolean all(android.content.SharedPreferences p) { return p.getBoolean(ICD_PLUS, true) && !p.getBoolean(EmAsked.PREF, false); }
+    static void all(android.content.SharedPreferences p, boolean on) {
+        android.content.SharedPreferences.Editor e = p.edit().putBoolean(ICD_PLUS, on);
+        if (on) e.putBoolean(EmAsked.PREF, false);
+        e.apply();
+    }
+
     static final String NSG_ASSET = "icd_plus_nsg.bin";
 
     static byte[] asset(android.content.Context c, String name) throws IOException {

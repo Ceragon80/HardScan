@@ -18,7 +18,7 @@ final class SettingsMenu {
     static final String START="start",RECORD="record",MAP_PAGE="map",DRIVE="drive",SPEED="speed",LOCKS="locks",SITES="sites",JOURNAL="journal",RAW="raw",TRACK="track",SEND="send",QUEUE="queue",
         DICTIONARY="dictionary",DSP="dsp",DEVELOPER="developer",TRIAL="trial",ABOUT="about",EXIT="exit";
     /** The keys of the settings, as they are kept. */
-    static final String AUTO="auto",TAKEN="take",BACK="background",ONLY="only",NEAR="near",LIGHT="light",LARGE="large",LOUD="loud",VIBRATE="vibrate";
+    static final String AUTO="auto",TAKEN="take",BACK="background",ONLY="only",NEAR="near",LIGHT="light",LARGE="large",LOUD="loud",VIBRATE="vibrate",ALL="all_data";
 
     static Model of(Host h) {
         Model m=new Model();
@@ -34,6 +34,7 @@ final class SettingsMenu {
         boolean only=h.on(ONLY,false);
         m.groups.add(new Group("Подключение",
             flip(h,PLUG,GREEN,"Подключаться при запуске","Модем подключится сам",AUTO,true),
+            flip(h,WAVE,CYAN,"Все данные (как NSG)",h.on(ALL,true)?"Модем отдаёт полный набор":"Включите: часть данных 4G и 5G не придёт",ALL,true),
             flip(h,TAKE,AMBER,"Забирать занятый модем","Запись в другой программе прервётся",TAKEN,true),
             flip(h,NIGHT,BLUE,"Сбор при закрытом экране","Графики не обрываются, расход батареи выше",BACK,true)));
         m.groups.add(new Group("Экран",
