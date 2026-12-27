@@ -192,7 +192,7 @@ final class ImsCall {
     static float draw(GraphPainter p,List<Call> all,float w,float d,float y) {
         if(all==null||all.isEmpty())return y;
         Call c=all.get(0);
-        y+=8*d;p.rect(6*d,y,w-6*d,y+42*d,4*d,ExpertLte.CARD);
+        y+=8*d;Relief.card(p,d,6*d,y,w-6*d,y+42*d,7*d,ExpertLte.CARD);
         ExpertLte.text(p,d,"Ход звонка "+c.net(),14*d,y+17*d,14,false,ExpertLte.TEXT,GraphPainter.LEFT,w-84*d);
         ExpertLte.text(p,d,c.clock,w-14*d,y+17*d,12,false,ExpertLte.DIM,GraphPainter.RIGHT,60*d);
         ExpertLte.text(p,d,(c.incoming?"входящий · ":"исходящий · ")+c.outcome()+(c.cause>=0?" · причина "+c.cause:""),14*d,y+34*d,12,false,c.code>=400&&c.code!=487?0xffff8a80:ExpertLte.DIM,GraphPainter.LEFT,w-28*d);

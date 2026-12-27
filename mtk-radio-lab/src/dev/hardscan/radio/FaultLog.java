@@ -314,7 +314,7 @@ final class FaultLog {
         y+=20*d;
         if(all==null)return y;
         for(Fault f:all) {
-            p.rect(7*d,y+5*d,29*d,y+27*d,11*d,COLORS[f.kind]);
+            Relief.plate(p,7*d,y+5*d,29*d,y+27*d,11*d,COLORS[f.kind]);
             ExpertLte.text(p,d,SIGNS[f.kind],18*d,y+21*d,14,true,0xffffffff,GraphPainter.CENTER,20*d);
             ExpertLte.text(p,d,f.title,36*d,y+16*d,14,false,text,GraphPainter.LEFT,w-58*d);
             ExpertLte.text(p,d,f.clock+(f.cell.isEmpty()?"":" · "+f.cell),36*d,y+31*d,11,false,dim,GraphPainter.LEFT,w-58*d);
@@ -329,7 +329,7 @@ final class FaultLog {
             for(int i=0;i<rows.size();i++) { if(i>0)y+=14*d;ExpertLte.text(p,d,rows.get(i).trim(),36*d,y+45*d,11,false,ExpertLte.WEAK,GraphPainter.LEFT,w-58*d); }
             ExpertLte.text(p,d,"›",w-12*d,top+30*d,18,false,dim,GraphPainter.CENTER,14*d);
             p.touch(f,top,y+51*d);
-            p.line(6*d,y+51*d,w-6*d,y+51*d,.7f*d,ExpertLte.GRID);y+=52*d;
+            Relief.rule(p,6*d,w-6*d,y+51*d,.7f*d,ExpertLte.GRID);y+=52*d;
         }
         return y;
     }

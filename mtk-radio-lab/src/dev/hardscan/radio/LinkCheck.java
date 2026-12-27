@@ -350,7 +350,7 @@ final class LinkCheck {
     private static float head(GraphPainter p,String name,View v,float w,float d,float y) {
         int c=colour(v.code);
         y+=6*d;
-        p.rect(4*d,y,w-4*d,y+46*d,3*d,0xff262626);p.rect(4*d,y,8*d,y+46*d,1*d,c);
+        Relief.card(p,d,4*d,y,w-4*d,y+46*d,6*d,0xff2a2e34);p.rect(4*d,y,8*d,y+46*d,1*d,c);
         ExpertLte.text(p,d,name,14*d,y+12*d,11,false,ExpertLte.DIM,GraphPainter.LEFT,w-24*d);
         ExpertLte.text(p,d,v.code<0?"Измерений пока нет":TEXT[v.code],14*d,y+27*d,14,false,c==ExpertLte.DIM?ExpertLte.TEXT:c,GraphPainter.LEFT,w-24*d);
         ExpertLte.text(p,d,v.why,14*d,y+41*d,11,false,ExpertLte.DIM,GraphPainter.LEFT,w-24*d);

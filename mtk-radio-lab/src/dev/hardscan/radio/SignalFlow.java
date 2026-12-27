@@ -217,7 +217,7 @@ final class SignalFlow {
                 String s=(bad?"отказов "+r.fail:"")+(bad&&quiet?" · ":"")+(quiet?"без ответа "+r.silent:"")+(r.cause==null?"":" · "+r.cause);
                 ExpertLte.text(p,d,s,16*d,y+9*d,11,false,bad?0xffff8a80:ExpertLte.WEAK,GraphPainter.LEFT,w-24*d);y+=14*d;
             }
-            p.line(6*d,y+1*d,w-6*d,y+1*d,.7f*d,ExpertLte.GRID);y+=2*d;
+            Relief.rule(p,6*d,w-6*d,y+1*d,.7f*d,ExpertLte.GRID);y+=2*d;
         }
         if(v.last.isEmpty())return y;
         y+=18*d;ExpertLte.text(p,d,"Последние процедуры",8*d,y,15,false,dim,GraphPainter.LEFT,w-16*d);y+=6*d;

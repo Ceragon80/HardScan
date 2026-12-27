@@ -34,7 +34,7 @@ final class ExpertGsm {
     private float draw(int page) {
         p.rect(0,0,w,Math.max(screen,720*d),0,ExpertLte.BG);
         y=3*d;
-        p.rect(3*d,y,w-3*d,y+82*d,4*d,ExpertLte.CARD);
+        Relief.card(p,d,3*d,y,w-3*d,y+82*d,8*d,ExpertLte.CARD);
         double level=!Double.isNaN(g.rxlev)?g.rxlev:s.rxlev==RadioState.NONE?Double.NaN:s.rxlev;
         String rx=Double.isNaN(level)?NA:Math.round(level)+" dBm",ci=Double.isNaN(g.ci)?NA:one(g.ci)+" dB";
         int arfcn=g.arfcn>=0?g.arfcn:s.earfcn,bsic=g.bsic>=0?g.bsic:s.pci;
@@ -301,19 +301,19 @@ final class ExpertGsm {
     private void signaling() {
         note(g.signals.isEmpty()?"Сообщений ещё не было":"Новые сверху · нажмите на сообщение, чтобы увидеть подробности");
         for(LteSignal m:g.signals) {
-            p.rect(7*d,y+4*d,40*d,y+33*d,2*d,0xff7b5a50);
+            Relief.plate(p,7*d,y+4*d,40*d,y+33*d,5*d,0xff7b5a50);
             text(m.layer(),23*d,y+23*d,12,TEXT,GraphPainter.CENTER,30*d);
             text(m.uplink?"↑":"↓",50*d,y+24*d,18,m.uplink?0xfff28c28:0xff2f8fe4,GraphPainter.CENTER,14*d);
             text(m.name,62*d,y+16*d,14,TEXT,GraphPainter.LEFT,w-82*d);
             text(m.clock+(m.detail==null||m.detail.isEmpty()?"":"  ·  "+cut(m.detail)),62*d,y+31*d,11,DIM,GraphPainter.LEFT,w-82*d);
             text("›",w-12*d,y+24*d,18,DIM,GraphPainter.CENTER,14*d);
             p.touch(m,y,y+37*d);
-            p.line(6*d,y+37*d,w-6*d,y+37*d,.7f*d,GRID);y+=38*d;
+            Relief.rule(p,6*d,w-6*d,y+37*d,.7f*d,GRID);y+=38*d;
         }
     }
     private static String cut(String v) { String t=v.replace('\n',' ');return t.length()>38?t.substring(0,37)+"…":t; }
 
-    private void title(String name) { y+=24*d;text(name,w/2,y,19,TEXT,GraphPainter.CENTER,w-12*d);y+=13*d; }
+    private void title(String name) { y+=24*d;Relief.title(p,d,name,w,y,19*d);text(name,w/2,y,19,TEXT,GraphPainter.CENTER,w-12*d);y+=13*d; }
     private void note(String t) { y+=6*d;text(t,w/2,y+12*d,11,DIM,GraphPainter.CENTER,w-16*d);y+=20*d; }
     private void line(String name,String v) {
         text(name,.46f*w,y+16*d,13,DIM,GraphPainter.RIGHT,.44f*w);

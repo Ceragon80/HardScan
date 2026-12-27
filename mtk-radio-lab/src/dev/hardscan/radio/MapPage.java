@@ -131,8 +131,7 @@ final class MapPage extends FrameLayout {
 
     private TextView button(LinearLayout row,String text,float weight,OnClickListener l) {
         TextView t=new TextView(host);t.setText(text);t.setTextColor(0xfff0f0f0);t.setTextSize(13);t.setGravity(Gravity.CENTER);t.setMaxLines(1);
-        android.graphics.drawable.GradientDrawable b=new android.graphics.drawable.GradientDrawable();
-        b.setColor(0xd0121417);b.setCornerRadius(8*d);b.setStroke(Math.max(1,(int)d),0xff3a424e);t.setBackground(b);
+        t.setBackground(Raised.button(d,RadioGraph.TEXT,false));Raised.wave(t,d);
         t.setOnClickListener(l);
         LinearLayout.LayoutParams lp=row.getOrientation()==LinearLayout.VERTICAL?new LinearLayout.LayoutParams(-1,0,weight):new LinearLayout.LayoutParams(0,-1,weight);
         int gap=(int)(2*d);if(row.getOrientation()==LinearLayout.VERTICAL)lp.setMargins(0,gap,0,gap);else lp.setMargins(gap,0,gap,0);

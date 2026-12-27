@@ -79,6 +79,31 @@ public final class GraphPreview implements GraphPainter {
         g.draw(new Line2D.Float(x1, y1, x2, y2));
     }
 
+    public void shade(float l, float t, float r, float b, float radius, int from, int to, boolean down) {
+        g.setPaint(new GradientPaint(l, t, new Color(from, true), down ? l : Math.max(r, l + .01f), down ? Math.max(b, t + .01f) : t, new Color(to, true)));
+        if (radius > 0) g.fill(new RoundRectangle2D.Float(l, t, r - l, b - t, 2 * radius, 2 * radius));
+        else g.fill(new Rectangle2D.Float(l, t, r - l, b - t));
+    }
+    private static Path2D.Float path(float[] xy, int n) {
+        Path2D.Float p = new Path2D.Float();
+        for (int i = 0; i < n; i++) if (i == 0) p.moveTo(xy[0], xy[1]); else p.lineTo(xy[2 * i], xy[2 * i + 1]);
+        return p;
+    }
+    public void curve(float[] xy, int n, float w, int argb, float bottom) {
+        float top = bottom;
+        for (int i = 0; i < n; i++) top = Math.min(top, xy[2 * i + 1]);
+        Path2D.Float p = path(xy, n);
+        p.lineTo(xy[2 * n - 2], bottom); p.lineTo(xy[0], bottom); p.closePath();
+        g.setPaint(new GradientPaint(0, top, new Color(argb & 0xffffff | 0x2a000000, true), 0, top + Math.max(1, bottom - top), new Color(argb & 0xffffff, true)));
+        g.fill(p);
+        polyline(xy, n, 3.4f * w, argb & 0xffffff | 0x30000000);
+        polyline(xy, n, w, argb);
+    }
+    public void body(float[] xy, int n, float top, float bottom, int argb) {
+        g.setPaint(new GradientPaint(0, top, new Color(Relief.lit(argb, .18f), true), 0, bottom, new Color(Relief.dim(argb, .42f), true)));
+        Path2D.Float p = path(xy, n); p.closePath(); g.fill(p);
+    }
+
     public void polyline(float[] xy, int n, float w, int argb) {
         Path2D.Float p = new Path2D.Float();
         for (int i = 0; i < n; i++) if (i == 0) p.moveTo(xy[0], xy[1]); else p.lineTo(xy[2 * i], xy[2 * i + 1]);

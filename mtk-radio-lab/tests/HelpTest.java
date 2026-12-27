@@ -39,13 +39,42 @@ public final class HelpTest {
         check("Path Loss".equals(title(Help.at("4G",w,315,66,1)))&&"PHR".equals(title(Help.at("4G",w,315,92,1))),"line "+title(Help.at("4G",w,315,92,1)));
         check("PCI".equals(title(Help.at("4G",w,208,270,1)))&&"SINR".equals(title(Help.at("4G",w,312,150,1))),"table "+title(Help.at("4G",w,208,270,1)));
         check("EARFCN".equals(title(Help.at("4G",w,120,126,1))),"the head itself");
+        check(now(w,55,36).equals("RSRP [-93 dBm]")&&now(w,45,16).equals("RSRP [-93 dBm]"),"the value of a box "+now(w,45,16));
+        check(now(w,12,66).equals("Path Loss [101 dB]")&&now(w,310,92).equals("PHR [12 dB]"),"the value of a line "+now(w,12,66));
+        check(now(w,208,270).equals("PCI [301]")&&now(w,305,126).equals("SINR [7]"),"the value of a table "+now(w,305,126));
+        List<Help.Word> a=new ArrayList<>(w);a.add(word("ул. Новая, 1",20,170));a.add(word("сектор 2 · 890 м",240,170));
+        check(now(a,40,166).equals("Адрес соседней соты [ул. Новая, 1, сектор 2 · 890 м]"),"an address "+now(a,40,166));
+        a.clear();a.add(word("RSRQ",8,20));a.add(word("-",300,20));check(now(a,12,16).equals("RSRQ ["+Help.NONE+"]"),"a dash "+now(a,12,16));
         check(Help.at("4G",w,120,900,1)==null,"nothing far below the page");
         check(Help.at("4G",new ArrayList<>(),1,1,1)==null,"an empty page");
+    }
+    private static String now(List<Help.Word> w,float x,float y) { Help.Now n=Help.now("4G",w,x,y,1);return n==null?null:n.entry.title+" "+n.values; }
+    /** The window: the scale, the words, and nothing beyond its edges. */
+    private static void card() {
+        check(HelpCard.number("-102 dBm")==-102&&HelpCard.number("−12,5 ↺6с")==-12.5&&HelpCard.number("7 %")==7&&Double.isNaN(HelpCard.number("471 / 0"))&&Double.isNaN(HelpCard.number("модем")),"numbers");
+        String[][] x={{"4G","RSRP","-102","нормально"},{"2G","Rxlev","-85","нормально"},{"5G","SS-RSRP","-84","отлично"},{"3G","Ec/N0","-17","плохо"},{"4G","SINR S1","7","слабо"},{"4G","PHR","0","передаёт на пределе"},
+            {"4G","PUSCH/PUCCH TxPower","23","почти на пределе"},{"4G","BLER DL, %","10","норма сети — около 10 %"},{"4G","CQI CW0","13","хорошо"}};
+        for(String[] v:x) { HelpCard.Scale s=HelpCard.scale(v[0],v[1]);check(s!=null&&s.words[s.part(Double.parseDouble(v[2]))].equals(v[3]),v[1]+" "+v[2]); }
+        for(String s:new String[]{"PCI","RSRP/RSSI","TxPower Reduction","EARFCN","Difference","Path Loss"})check(HelpCard.scale("4G",s)==null,"no scale of "+s);
+        check(HelpCard.split("Один. Два, до −95. Три.")[1].equals("Два, до −95. Три.")&&HelpCard.split("Одно.")[1].isEmpty(),"sentences");
+        for(float w:new float[]{320,392,800})for(String name:new String[]{"RSRP","PLMN","Timing Advance · RAR"}) {
+            float[] low={0};
+            GraphPainter p=new GraphPainter() {
+                public void rect(float l,float t,float r,float b,float q,int c) { check(l>=0&&r<=w,"rect "+l+" "+r); }
+                public void line(float a,float b,float c,float e,float f,int k) {}
+                public void polyline(float[] a,int n,float f,int c) {}
+                public void polygon(float[] a,int n,int c) {}
+                public float measure(String s,float size,boolean bold) { return s.length()*size*.56f; }
+                public float text(String s,float a,float y,float size,boolean bold,int c,int align) { float n=measure(s,size,bold),l=align==CENTER?a-n/2:a;check(l>=20&&l+n<=w-20,"cut: "+s);low[0]=Math.max(low[0],y);return n; }
+            };
+            Help.Now n=new Help.Now("4G",Help.find("4G",name),java.util.Arrays.asList("-102.5 dBm"));
+            float h=HelpCard.draw(p,n,w,1,0);check(h>low[0]&&h==HelpCard.draw(p,n,w,1,h),"height");
+        }
     }
     public static void main(String[] args) throws Exception {
         check(!Help.loaded()&&Help.find("4G","RSRP")==null,"before loading");
         Help.load(new FileInputStream("assets/help.txt"));
-        pages();finger();
+        pages();finger();card();
         System.out.println("HelpTest OK");
     }
 }

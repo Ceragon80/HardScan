@@ -37,7 +37,7 @@ final class ExpertUmts {
     private float draw(int page) {
         p.rect(0,0,w,Math.max(screen,720*d),0,ExpertLte.BG);
         y=3*d;
-        p.rect(3*d,y,w-3*d,y+82*d,4*d,ExpertLte.CARD);
+        Relief.card(p,d,3*d,y,w-3*d,y+82*d,8*d,ExpertLte.CARD);
         double rscp=c!=null?c.rscp:s.rsrp==NONE?Double.NaN:s.rsrp,ecno=c!=null?c.ecno:s.rsrq==NONE?Double.NaN:s.rsrq;
         float q=w/4;
         if(!Double.isNaN(rscp))bar(2*q+4*d,y+17*d,q-8*d,18*d,power(rscp),powerColor(rscp));
@@ -229,7 +229,7 @@ final class ExpertUmts {
         note(u.signals.isEmpty()?"Сообщений 3G ещё не было":"Новые сверху · нажмите на сообщение, чтобы увидеть его поля");
         for(LteSignal x:u.signals) {
             String tag=x.tag();
-            p.rect(7*d,y+4*d,42*d,y+33*d,2*d,tag.equals("UMTS")?0xff777777:0xff5a63b8);
+            Relief.plate(p,7*d,y+4*d,42*d,y+33*d,5*d,tag.equals("UMTS")?0xff777777:0xff5a63b8);
             text(tag,24.5f*d,y+23*d,11,0xffffffff,GraphPainter.CENTER,33*d);
             text(x.uplink?"↑":"↓",52*d,y+24*d,18,x.uplink?0xfff28c28:0xff2f8fe4,GraphPainter.CENTER,14*d);
             text(x.name,64*d,y+16*d,14,TEXT,GraphPainter.LEFT,w-84*d);
@@ -237,7 +237,7 @@ final class ExpertUmts {
             text(x.clock+(t.isEmpty()?"":"  ·  "+(t.length()>38?t.substring(0,37)+"…":t)),64*d,y+31*d,11,DIM,GraphPainter.LEFT,w-84*d);
             text("›",w-12*d,y+24*d,18,DIM,GraphPainter.CENTER,14*d);
             p.touch(x,y,y+37*d);
-            p.line(6*d,y+37*d,w-6*d,y+37*d,.7f*d,GRID);y+=38*d;
+            Relief.rule(p,6*d,w-6*d,y+37*d,.7f*d,GRID);y+=38*d;
         }
     }
 
@@ -260,7 +260,7 @@ final class ExpertUmts {
         y+=22*d;
     }
     private void section(String t) { y+=18*d;text(t,8*d,y,15,DIM,GraphPainter.LEFT,w-16*d);y+=6*d; }
-    private void title(String name) { y+=24*d;text(name,w/2,y,19,TEXT,GraphPainter.CENTER,w-12*d);y+=13*d; }
+    private void title(String name) { y+=24*d;Relief.title(p,d,name,w,y,19*d);text(name,w/2,y,19,TEXT,GraphPainter.CENTER,w-12*d);y+=13*d; }
     private void note(String t) { y+=6*d;text(t,w/2,y+12*d,11,DIM,GraphPainter.CENTER,w-16*d);y+=20*d; }
     private void line(String name,String v) {
         if((v==null||v.isEmpty())&&snap!=null&&snap.androidOnly)return;

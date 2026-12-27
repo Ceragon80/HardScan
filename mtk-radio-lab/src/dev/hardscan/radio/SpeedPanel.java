@@ -288,9 +288,7 @@ final class SpeedPanel {
         sheet=new Dialog(activity,android.R.style.Theme_Material_Dialog_NoActionBar);
         sheet.setContentView(scroll);sheet.setCanceledOnTouchOutside(true);
         Window window=sheet.getWindow();
-        android.graphics.drawable.GradientDrawable back=new android.graphics.drawable.GradientDrawable();
-        float r=16*dp;back.setCornerRadii(new float[]{r,r,r,r,0,0,0,0});back.setColor(Look.fill(RadioGraph.CARD));
-        window.setBackgroundDrawable(back);window.setGravity(Gravity.BOTTOM);window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT);
+        window.setBackgroundDrawable(Raised.sheet(dp));window.setGravity(Gravity.BOTTOM);window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT);
         prefs.edit().putBoolean(KNOWN,true).apply();
         sheet.show();fill();show();
     }

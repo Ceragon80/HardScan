@@ -10,6 +10,15 @@ interface GraphPainter {
     /** Filled rectangle, corners rounded by radius (0 = square). */
     void rect(float l, float t, float r, float b, float radius, int argb);
 
+    /** The same filled from one colour to another, from above down or from the left to the right. */
+    default void shade(float l, float t, float r, float b, float radius, int from, int to, boolean down) { rect(l, t, r, b, radius, from); }
+
+    /** The line of a chart; on the screen with a glow under it that is lost towards the bottom of the chart. */
+    default void curve(float[] xy, int n, float width, int argb, float bottom) { polyline(xy, n, width, argb); }
+
+    /** A filled part of a chart between top and bottom, lighter above. */
+    default void body(float[] xy, int n, float top, float bottom, int argb) { polygon(xy, n, argb); }
+
     void line(float x1, float y1, float x2, float y2, float width, int argb);
 
     /** Open polyline through n points (xy pairs). */

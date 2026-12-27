@@ -155,7 +155,7 @@ final class CallPath {
         if(all==null||all.isEmpty())return y;
         Call c=all.get(0);
         y+=6*d;
-        p.rect(6*d,y,w-6*d,y+42*d,4*d,ExpertLte.CARD);
+        Relief.card(p,d,6*d,y,w-6*d,y+42*d,7*d,ExpertLte.CARD);
         ExpertLte.text(p,d,"Звонок с уходом из "+(c.five?"5G":"LTE")+" в "+net(c)+" (CSFB)",14*d,y+17*d,14,false,ExpertLte.TEXT,GraphPainter.LEFT,w-84*d);
         ExpertLte.text(p,d,c.clock,w-14*d,y+17*d,12,false,ExpertLte.DIM,GraphPainter.RIGHT,60*d);
         ExpertLte.text(p,d,(c.incoming?"входящий":"исходящий")+(c.has(ALERT)?" · до гудков "+seconds(c.span(DIAL,ALERT)):"")
@@ -190,7 +190,7 @@ final class CallPath {
             ExpertLte.text(p,d,o.clock+" · "+(o.incoming?"входящий":"исходящий")+" · "+net(o)+" · до гудков "+seconds(o.span(DIAL,ALERT))+" · LTE через "+seconds(o.span(END,LTE)),10*d,y+13*d,11,false,ExpertLte.DIM,GraphPainter.LEFT,w-20*d);
             y+=17*d;
         }
-        p.line(6*d,y+3*d,w-6*d,y+3*d,.7f*d,ExpertLte.GRID);
+        Relief.rule(p,6*d,w-6*d,y+3*d,.7f*d,ExpertLte.GRID);
         return y+6*d;
     }
     private static float step(GraphPainter p,String name,double ms,double most,int color,float w,float d,float y) {

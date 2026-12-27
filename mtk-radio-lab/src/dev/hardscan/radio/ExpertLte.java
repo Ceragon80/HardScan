@@ -57,7 +57,7 @@ final class ExpertLte {
     private float draw(int page) {
         p.rect(0,0,w,(page==16?1600:720)*d,0,BG);
         y=3*d;
-        p.rect(3*d,y,w-3*d,y+82*d,4*d,CARD);
+        Relief.card(p,d,3*d,y,w-3*d,y+82*d,8*d,CARD);
         String rsrp=held("RSRP",s.rsrp," dBm"), sinr=held("SINR",s.sinr," dB");
         grid(new String[]{"EARFCN","PCI","RSRP","SINR"},new String[]{positive(s.earfcn),pci(s.pci),
             rsrp,sinr},new int[]{0,0,1,1},38);
@@ -93,7 +93,7 @@ final class ExpertLte {
     private static boolean none(String v) { return v==null||v.replace(NA,"").replaceAll("[-—x/ ]","").isEmpty(); }
     private String cellId() { int e=eci();return e>0?(e>>8)+" / "+(e&255):NA; }
     private void title(String name) {
-        y+=24*d; text(name,w/2,y,19,false,TEXT,GraphPainter.CENTER,w-12*d); y+=13*d;
+        y+=24*d; Relief.title(p,d,name,w,y,19*d);text(name,w/2,y,19,false,TEXT,GraphPainter.CENTER,w-12*d); y+=13*d;
     }
     private void text(String t,float x,float yy,float size,boolean bold,int color,int align,float available) { text(p,d,t,x,yy,size,bold,color,align,available); }
     static void text(GraphPainter p,float d,String t,float x,float yy,float size,boolean bold,int color,int align,float available) {
@@ -164,11 +164,7 @@ final class ExpertLte {
     }
     private void bar(float x,float y,float width,float height,float f,int color) { bar(p,d,x,y,width,height,f,color); }
     static void bar(GraphPainter p,float d,float x,float y,float width,float height,float f,int color) {
-        p.rect(x,y,x+width,y+height,2*d,0xff1a1a1a);
-        if(f<0)return;
-        float full=Math.max(2*d,width*f);
-        int parts=full<8*d?1:10;
-        for(int i=parts-1;i>=0;i--)p.rect(x,y,x+full*(i+1)/parts,y+height,0,shade(color,1-.55f*i/parts));
+        Relief.bar(p,d,x,y,width,height,f<0?0:Math.max(2.5f*d,width*f),color,shade(color,.45f));
     }
     private static int shade(int c,float k) {
         // On the light page the bar fades to white, or the figure on it would not be read.
@@ -1019,7 +1015,7 @@ final class ExpertLte {
         for(int i=0;i<cells.length;i++)if(!cells[i].isEmpty())text(cells[i],x[i]*w,y+17*d,head?11:13,false,head?DIM:TEXT,GraphPainter.CENTER,w*(i>3?.15f:i>1?.14f:.09f));
         // Our own station stands under the page already.
         if(!head&&!t.equals("P"))y+=Nearby.line(p,snap,"LTE",number(f),number(pci.split(" / ")[0]),-1,w,d,y+22*d);
-        p.line(6*d,y+22*d,w-6*d,y+22*d,0.6f*d,GRID);
+        Relief.rule(p,6*d,w-6*d,y+22*d,0.6f*d,GRID);
         y+=24*d;
     }
     /** Beginning of the frame of the cell on the screen; null when it was measured in another one. */
@@ -1501,6 +1497,7 @@ final class ExpertLte {
         float cut=area.cut,scale=(right-left)/(span*1000f);
         boolean two=cut>left,pressed=two&&area.pressed();
         int parts=span>120?span/60:6,each=zoom&&parts==6?2:1;
+        p.shade(left,top,right,bottom,0,Relief.white(0x17),Relief.white(0x03),true);
         for(int i=0;i<=parts;i++) {
             float x=left+(right-left)*i/parts;
             if(pressed&&x<cut)continue;
@@ -1613,7 +1610,7 @@ final class ExpertLte {
         wide+=12*d;
         float l=x+8*d+wide>a.right?x-8*d-wide:x+8*d,t=a.top+26*d;
         l=Math.max(a.left,l);
-        p.rect(l-d,t-d,l+wide+d,t+(rows.size()*15+7)*d,5*d,DIM);p.rect(l,t,l+wide,t+(rows.size()*15+6)*d,4*d,0xff262626);
+        Relief.card(p,d,l,t,l+wide,t+(rows.size()*15+6)*d,7*d,0xff333a44);
         for(int i=0;i<rows.size();i++)p.text(rows.get(i),l+6*d,t+(15*i+14)*d,11*d,false,ink.get(i),GraphPainter.LEFT);
     }
     private static RadioState.Point near(java.util.List<RadioState.Point> points,long at,Sample v,int k,long far) {
@@ -1818,11 +1815,11 @@ final class ExpertLte {
             text(m.clock+(m.earfcn>=0?"  ·  "+m.earfcn+" / "+m.pci:""),62*d,y+31*d,11,false,DIM,GraphPainter.LEFT,w-82*d);
             text("›",w-12*d,y+24*d,18,false,DIM,GraphPainter.CENTER,14*d);
             p.touch(m,y,y+37*d);
-            p.line(6*d,y+37*d,w-6*d,y+37*d,.7f*d,GRID);y+=38*d;
+            Relief.rule(p,6*d,w-6*d,y+37*d,.7f*d,GRID);y+=38*d;
         }
     }
     private void tag(String name,int color) {
-        p.rect(7*d,y+4*d,40*d,y+33*d,2*d,color);
+        Relief.plate(p,7*d,y+4*d,40*d,y+33*d,5*d,color);
         text(name,23*d,y+23*d,11,false,0xffffffff,GraphPainter.CENTER,30*d);
     }
     /** Procedures under the names of NSG. */
@@ -1834,7 +1831,7 @@ final class ExpertLte {
             p.rect(7*d,y+5*d,10*d,y+32*d,1*d,bad?BAD:good?GOOD:0xff8d9daa);
             text(e.name,16*d,y+16*d,14,false,bad?0xffff8a80:TEXT,GraphPainter.LEFT,w-24*d);
             text(e.clock+(e.detail.isEmpty()?"":"    "+e.detail),16*d,y+31*d,11,false,DIM,GraphPainter.LEFT,w-24*d);
-            p.line(6*d,y+37*d,w-6*d,y+37*d,.7f*d,GRID);y+=38*d;
+            Relief.rule(p,6*d,w-6*d,y+37*d,.7f*d,GRID);y+=38*d;
         }
     }
     /** Fields and order of NSG; a dash where neither the modem nor the SIP text names the value. */

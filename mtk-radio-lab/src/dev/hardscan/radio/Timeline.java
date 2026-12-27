@@ -117,7 +117,7 @@ final class Timeline {
             long end=Math.min(now,k<n?Math.min(points.get(k).ms,points.get(k-1).ms+join):points.get(k-1).ms+join);
             float x=Math.max(left,right-(now-a.ms)*scale),to=Math.min(right,right-(now-end)*scale);
             if(a.net!=NO&&to>x) {
-                p.rect(x,y,to,y+12*d,0,COLORS[a.net]);
+                p.shade(x,y,to,y+12*d,0,Relief.lit(COLORS[a.net],.2f),Relief.dim(COLORS[a.net],.25f),true);
                 String t=SHORT[a.net];
                 if(p.measure(t,9*d,true)>to-x-4*d)t=a.net==ICON?"значок":a.net>=JOINED?"5G":t;
                 if(p.measure(t,9*d,true)<=to-x-4*d)p.text(t,(x+to)/2,y+9.2f*d,9*d,true,a.net==G4!=Look.light?0xffffffff:0xff101214,GraphPainter.CENTER);

@@ -60,7 +60,7 @@ final class ExpertNr {
     private float draw(int page) {
         p.rect(0,0,w,Math.max(screen,720*d),0,ExpertLte.BG);
         y=3*d;
-        p.rect(3*d,y,w-3*d,y+82*d,4*d,ExpertLte.CARD);
+        Relief.card(p,d,3*d,y,w-3*d,y+82*d,8*d,ExpertLte.CARD);
         NrScan.Cell s=settings();
         int arfcn=c.arfcn!=NONE?c.arfcn:s!=null?s.ssb:NONE,pci=c.pci!=NONE?c.pci:s!=null?s.pci:NONE,band=band(s);
         String title=(nsa?NSA_TITLES:TITLES)[page],key=(nsa?NSA_KEYS:KEYS)[page];
@@ -517,7 +517,7 @@ final class ExpertNr {
         note(all.isEmpty()?"Сообщений 5G ещё не было":"Новые сверху · нажмите на сообщение, чтобы увидеть его поля");
         for(LteSignal x:all) {
             String tag=x.tag();
-            p.rect(7*d,y+4*d,40*d,y+33*d,2*d,tag.equals("NR")?0xff3f8f6b:tag.equals("LTE")?0xff8d9daa:0xffd9553f);
+            Relief.plate(p,7*d,y+4*d,40*d,y+33*d,5*d,tag.equals("NR")?0xff3f8f6b:tag.equals("LTE")?0xff8d9daa:0xffd9553f);
             text(tag,23.5f*d,y+23*d,11,0xffffffff,GraphPainter.CENTER,30*d);
             text(x.uplink?"↑":"↓",50*d,y+24*d,18,x.uplink?0xfff28c28:0xff2f8fe4,GraphPainter.CENTER,14*d);
             text(x.name,62*d,y+16*d,14,TEXT,GraphPainter.LEFT,w-82*d);
@@ -525,7 +525,7 @@ final class ExpertNr {
             text(x.clock+(t.isEmpty()?"":"  ·  "+(t.length()>38?t.substring(0,37)+"…":t)),62*d,y+31*d,11,DIM,GraphPainter.LEFT,w-82*d);
             text("›",w-12*d,y+24*d,18,DIM,GraphPainter.CENTER,14*d);
             p.touch(x,y,y+37*d);
-            p.line(6*d,y+37*d,w-6*d,y+37*d,.7f*d,GRID);y+=38*d;
+            Relief.rule(p,6*d,w-6*d,y+37*d,.7f*d,GRID);y+=38*d;
         }
     }
 
@@ -542,7 +542,7 @@ final class ExpertNr {
         text(sinr,.92f*w,y+16*d,size,color,GraphPainter.CENTER,.14f*w);
         y+=22*d;
     }
-    private void title(String name) { y+=24*d;text(name,w/2,y,19,TEXT,GraphPainter.CENTER,w-12*d);y+=13*d; }
+    private void title(String name) { y+=24*d;Relief.title(p,d,name,w,y,19*d);text(name,w/2,y,19,TEXT,GraphPainter.CENTER,w-12*d);y+=13*d; }
     private void note(String t) { y+=6*d;text(t,w/2,y+12*d,11,DIM,GraphPainter.CENTER,w-16*d);y+=20*d; }
     private void outages() {
         for(int i=0;i<2;i++)if(snap!=null&&snap.sims[i].icdRadio!=null) {

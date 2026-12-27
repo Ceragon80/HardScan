@@ -415,7 +415,7 @@ final class MapDraw {
     private void header(GraphPainter p) {
         List<String> l=lines();
         float y=8*d+l.size()*18*d;
-        p.rect(6*d,4*d,w-6*d,y+4*d,8*d,PLATE);
+        p.shade(6*d,4*d,w-6*d,y+4*d,12*d,0xe62a313b,0xe612151a,true);
         for(int i=0;i<l.size();i++) {
             String s=l.get(i);float size=(s.startsWith("SIM ")?14:13)*d,wide=p.measure(s,size,s.startsWith("SIM "));
             if(wide>w-28*d)size*=(w-28*d)/wide;
@@ -458,7 +458,7 @@ final class MapDraw {
         int rows=showLegend?Math.max(n+1+(more?1:0),forms.size()):1;
         float top=h-bottom-rows*15*d-12*d,right=6*d+wide+14*d+(second>0?second+10*d:0);
         plate[0]=6*d;plate[1]=top;plate[2]=right;plate[3]=h-bottom-6*d;
-        p.rect(plate[0],plate[1],plate[2],plate[3],6*d,PLATE);
+        p.shade(plate[0],plate[1],plate[2],plate[3],10*d,0xe62a313b,0xe612151a,true);
         p.text(title,13*d,top+14*d,12*d,true,TEXT,GraphPainter.LEFT);
         if(!showLegend)return;
         i=0;

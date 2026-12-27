@@ -84,7 +84,7 @@ final class ChartPane {
                 px=x;py=yy;had=true;
             }
         }
-        if(m>=4)p.polyline(xy,m/2,width,color);
+        if(m>=4)p.curve(xy,m/2,width,color,bottom);
     }
     private static double rise(List<double[]> r,int i) { return (r.get(i+1)[1]-r.get(i)[1])/(r.get(i+1)[0]-r.get(i)[0]); }
 
@@ -122,7 +122,7 @@ final class ChartPane {
             for(int i=0;i<n;i++) { double[] a=in.get(i);xy[2*i]=x(a[0]);xy[2*i+1]=y(a[k],0,high);more|=a[k]-(k==1?0:a[k-1])>.05; }
             if(!more)continue;
             xy[2*n]=xy[2*n-2];xy[2*n+1]=bottom;xy[2*n+2]=xy[0];xy[2*n+3]=bottom;
-            p.polygon(xy,n+2,colors[k-1]);
+            p.body(xy,n+2,top,bottom,colors[k-1]);
         }
     }
     private static double[] between(double[] a,double[] b,double at) {

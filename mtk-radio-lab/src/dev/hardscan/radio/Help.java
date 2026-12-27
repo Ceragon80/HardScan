@@ -13,6 +13,8 @@ import java.util.Map;
 /** What a parameter on the screen means: assets/help.txt, shown by a long press on its name or its value. */
 final class Help {
     static final class Entry {
+        /** The drawn name it was found by. */
+        Word word;
         final String title,text;
         Entry(String title,String text) { this.title=title;this.text=text; }
     }
@@ -84,8 +86,57 @@ final class Help {
             float cost=up+3*down+dx*(x<w.left?.2f:.06f);
             if(cost>=least)continue;
             Entry e=find(net,w.text);
-            if(e!=null) { best=e;least=cost; }
+            if(e!=null) { best=e;best.word=w;least=cost; }
         }
         return best;
+    }
+
+    /** A parameter with what the page shows of it at this moment. */
+    static final class Now {
+        final String net;final Entry entry;final List<String> values;
+        Now(String net,Entry entry,List<String> values) { this.net=net;this.entry=entry;this.values=values; }
+    }
+    static Now now(String net,List<Word> words,float x,float y,float density) {
+        Word pressed=under(words,x,y,density);
+        if(pressed!=null)for(Word w:words)if(w!=pressed&&w.left>pressed.left&&Math.abs(w.bottom-pressed.bottom)<density&&w.text.startsWith("сектор ")) {
+            Entry e=find(net,"Адрес соседней соты");
+            if(e!=null)return new Now(net,e,java.util.Arrays.asList(pressed.text,w.text));
+        }
+        Entry e=at(net,words,x,y,density);
+        return e==null?null:new Now(net,e,values(net,words,e.word,pressed,density));
+    }
+    private static Word under(List<Word> words,float x,float y,float d) {
+        Word best=null;float least=Float.MAX_VALUE;
+        for(Word w:words) {
+            float dx=Math.max(0,Math.max(w.left-x,x-w.right)),dy=Math.max(0,Math.max(w.top-y,y-w.bottom));
+            if(dx<=14*d&&dy<=4*d&&dx+3*dy<least) { best=w;least=dx+3*dy; }
+        }
+        return best;
+    }
+    private static final java.util.regex.Pattern MODULATION=java.util.regex.Pattern.compile("(QPSK|\\d+QAM).*");
+    /** Not a name of another parameter: the modulation is a value as well as a name. */
+    private static boolean value(String net,Word w) { return !w.text.trim().isEmpty()&&w.text.length()<=48&&(MODULATION.matcher(w.text).matches()||find(net,w.text)==null); }
+    /** The value under the finger; of a pressed name those in its line, or the one below it when it is the head of a column. */
+    private static List<String> values(String net,List<Word> words,Word name,Word pressed,float d) {
+        List<String> out=new java.util.ArrayList<>();
+        if(pressed!=null&&pressed!=name&&value(net,pressed)) { add(out,pressed);return out; }
+        List<Word> line=new java.util.ArrayList<>();
+        float mid=(name.top+name.bottom)/2;
+        for(Word w:words)if(w!=name&&w.left>=name.right-2*d&&Math.abs((w.top+w.bottom)/2-mid)<=6*d)line.add(w);
+        line.sort((a,b)->Float.compare(a.left,b.left));
+        for(Word w:line) { if(!value(net,w))break;add(out,w); }
+        if(!out.isEmpty()||!line.isEmpty()&&value(net,line.get(0)))return out;
+        Word below=null;float at=(name.left+name.right)/2;
+        for(Word w:words)if(w.top>=name.bottom-5*d&&w.top<=name.bottom+16*d&&(w.left<=at+20*d&&w.right>=at-20*d)&&(below==null||w.top<below.top))below=w;
+        if(below!=null&&value(net,below))add(out,below);
+        return out;
+    }
+    static final String NONE="нет данных";
+    /** A dash is no value. */
+    private static void add(List<String> out,Word w) {
+        boolean dash=w.text.matches("[-—–/x ]+");
+        if(dash) { if(out.isEmpty())out.add(NONE);return; }
+        out.remove(NONE);
+        if(out.size()<4)out.add(w.text.trim());
     }
 }

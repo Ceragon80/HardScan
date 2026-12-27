@@ -680,16 +680,14 @@ final class LockPage {
         box.addView(t);
     }
     private GradientDrawable outline(int color) {
-        GradientDrawable d = new GradientDrawable();
-        d.setColor(0); d.setCornerRadius(8 * dp); d.setStroke(Math.max(1, (int) dp), color);
-        return d;
+        return Raised.button(dp, color == LINE ? RadioGraph.TEXT : color, false);
     }
     private TextView chip(String s, boolean on, View.OnClickListener tap) {
         TextView t = new TextView(activity);
         t.setText(s); t.setTextColor(on ? ON : RadioGraph.TEXT); t.setGravity(Gravity.CENTER); t.setMaxLines(2);
         t.setPadding((int) (4 * dp), 0, (int) (4 * dp), 0);
         t.setAutoSizeTextTypeUniformWithConfiguration(9, 14, 1, android.util.TypedValue.COMPLEX_UNIT_SP);
-        t.setBackground(outline(on ? ON : LINE));
+        t.setBackground(outline(on ? ON : LINE)); Raised.wave(t, dp);
         t.setEnabled(!busy); t.setAlpha(busy ? 0.45f : 1f);
         t.setOnClickListener(tap);
         return t;

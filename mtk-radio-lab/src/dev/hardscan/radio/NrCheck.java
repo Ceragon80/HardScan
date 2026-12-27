@@ -193,7 +193,7 @@ final class NrCheck {
         if(v==null||v.code==UNKNOWN&&!v.icon||v.code==NO&&v.promised!=1&&v.with==0&&v.legs==0&&v.threshold==null)return y;
         int color=v.code==UNKNOWN?ExpertLte.DIM:v.code==NO?ExpertLte.DIM:v.code==ICON?ExpertLte.BAD:v.code>=PART?ExpertLte.GOOD:ExpertLte.WEAK;
         y+=6*d;
-        p.rect(4*d,y,w-4*d,y+30*d,3*d,0xff262626);p.rect(4*d,y,8*d,y+30*d,1*d,color);
+        Relief.card(p,d,4*d,y,w-4*d,y+30*d,6*d,0xff2a2e34);p.rect(4*d,y,8*d,y+30*d,1*d,color);
         ExpertLte.text(p,d,"Проверка 5G",14*d,y+12*d,11,false,ExpertLte.DIM,GraphPainter.LEFT,w-24*d);
         ExpertLte.text(p,d,v.code==UNKNOWN?"Значок 5G есть; без модема не проверить":TEXT[v.code],14*d,y+26*d,14,false,color==ExpertLte.DIM?ExpertLte.TEXT:color,GraphPainter.LEFT,w-24*d);
         y+=34*d;

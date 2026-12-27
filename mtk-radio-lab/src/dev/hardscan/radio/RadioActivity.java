@@ -558,9 +558,7 @@ public final class RadioActivity extends Activity {
         panel.setContentView(scroll);
         panel.setCanceledOnTouchOutside(true);
         Window window=panel.getWindow();
-        android.graphics.drawable.GradientDrawable back=new android.graphics.drawable.GradientDrawable();
-        float r=16*dp;back.setCornerRadii(new float[]{r,r,r,r,0,0,0,0});back.setColor(Look.fill(RadioGraph.CARD));
-        window.setBackgroundDrawable(back);
+        window.setBackgroundDrawable(Raised.sheet(dp));
         window.setGravity(Gravity.BOTTOM);
         window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT);
     }
@@ -601,16 +599,13 @@ public final class RadioActivity extends Activity {
         float dp=getResources().getDisplayMetrics().density;
         TextView t=new TextView(this);t.setText(text);t.setTextColor(Look.ink(RadioGraph.TEXT));t.setTextSize(14);t.setGravity(Gravity.CENTER);
         t.setPadding((int)(8*dp),0,(int)(8*dp),0);t.setMaxLines(2);
-        android.graphics.drawable.GradientDrawable d=new android.graphics.drawable.GradientDrawable();
-        d.setColor(0);d.setCornerRadius(8*dp);d.setStroke(Math.max(1,(int)dp),Look.ink(0xff3a424e));
-        t.setBackground(d);
+        t.setBackground(Raised.button(dp,RadioGraph.TEXT,true));Raised.wave(t,dp);
         return t;
     }
 
     private void outline(TextView t,int color,boolean enabled) {
         t.setEnabled(enabled);t.setAlpha(enabled?1f:0.45f);t.setTextColor(Look.ink(color));
-        ((android.graphics.drawable.GradientDrawable)t.getBackground()).setStroke(Math.max(1,(int)getResources().getDisplayMetrics().density),
-            Look.ink(color==RadioGraph.TEXT?0xff3a424e:color));
+        Raised.tint((android.graphics.drawable.GradientDrawable)t.getBackground(),getResources().getDisplayMetrics().density,color,true);
     }
 
     private void mark(TextView t,boolean selected) { outline(t,selected?0xff13c5dd:RadioGraph.TEXT,true); }
@@ -656,9 +651,9 @@ public final class RadioActivity extends Activity {
     }
     /** A long text of fixed width, to scroll both ways and to copy. */
     /** What the parameter under a long press means. */
-    private void explain(Help.Entry e) {
+    private void explain(Help.Now e) {
         if(isFinishing()||isDestroyed())return;
-        new android.app.AlertDialog.Builder(this).setTitle(e.title).setMessage(e.text).setPositiveButton("Понятно",null).show();
+        HelpView.show(this,graph,e);
     }
 
     private void showText(String title,String details) {

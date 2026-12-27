@@ -2,6 +2,8 @@ package dev.hardscan.radio;
 
 import android.content.Context;
 import android.graphics.Canvas;
+import android.graphics.LinearGradient;
+import android.graphics.Shader;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.RectF;
@@ -54,15 +56,28 @@ final class RadioGraphView extends View implements GraphPainter {
     private float pressX,pressY;
     /** Every text of the last drawing, for the explanation by a long press. */
     private final java.util.ArrayList<Help.Word> words=new java.util.ArrayList<>();
-    java.util.function.Consumer<Help.Entry> explain;
+    java.util.function.Consumer<Help.Now> explain;
+    /** While the explanation is open it is told the value of every new drawing. */
+    java.util.function.Consumer<Help.Now> live;
+    private Help.Now asked;
+    private float askedX,askedY;
+    private String net() { return expert<0||set==GsmSwitch.LTE?"4G":set==GsmSwitch.GSM?"2G":set==GsmSwitch.NR||set==GsmSwitch.NSA?"5G":"3G"; }
+    private void again() {
+        if(live==null||asked==null)return;
+        Help.Now n=Help.now(net(),words,askedX,askedY,density);
+        if(n==null||!n.entry.title.equals(asked.entry.title)||n.values.equals(asked.values))return;
+        asked=n;
+        java.util.function.Consumer<Help.Now> to=live;post(()->{ if(live==to)to.accept(n); });
+    }
     private final Runnable hold=this::explainPressed;
     private void explainPressed() {
         if(explain==null)return;
-        Help.Entry e=Help.at(expert<0||set==GsmSwitch.LTE?"4G":set==GsmSwitch.GSM?"2G":set==GsmSwitch.NR||set==GsmSwitch.NSA?"5G":"3G",words,pressX,pressY,density);
+        Help.Now e=Help.now(net(),words,pressX,pressY,density);
         held=true;
         if(e==null)return;
         pressed=null; // The release must not open the row as well.
         performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
+        asked=e;askedX=pressX;askedY=pressY;
         explain.accept(e);
     }
     private void release() { removeCallbacks(hold); }
@@ -266,7 +281,7 @@ final class RadioGraphView extends View implements GraphPainter {
             rows.clear();words.clear();charts.clear();legends.clear();things.clear();lines.clear();
             c.drawColor(Look.fill(expert>=0?ExpertLte.BG:RadioGraph.BG));
             render(getWidth(), port);
-            things();
+            things();again();
             if(displayed!=null) writeScreen(audit);
         } finally {
             canvas = null;
@@ -309,6 +324,55 @@ final class RadioGraphView extends View implements GraphPainter {
         if (b - t <= 44 * density && r - l > 8 * density) things.add(new float[]{t, b});
         if (radius > 0) canvas.drawRoundRect(rect, radius, radius, fill);
         else canvas.drawRect(rect, fill);
+    }
+
+    @Override public void shade(float l, float t, float r, float b, float radius, int from, int to, boolean down) {
+        if (canvas == null) return;
+        if (b - t <= 44 * density && b - t > 6 * density && r - l > 8 * density) things.add(new float[]{t, b});
+        rect.set(l, t, r, b);
+        fill.setColor(0xff000000);
+        fill.setShader(new LinearGradient(l, t, down ? l : r, down ? b : t, Look.fill(from), Look.fill(to), Shader.TileMode.CLAMP));
+        if (radius > 0) canvas.drawRoundRect(rect, radius, radius, fill);
+        else canvas.drawRect(rect, fill);
+        fill.setShader(null);
+    }
+
+    @Override public void curve(float[] xy, int n, float width, int argb, float bottom) {
+        if (canvas == null || n < 2) return;
+        int c = Look.ink(argb);
+        float top = bottom;
+        for (int i = 0; i < n; i++) top = Math.min(top, xy[2 * i + 1]);
+        trace(xy, n);
+        path.lineTo(xy[2 * n - 2], bottom);
+        path.lineTo(xy[0], bottom);
+        path.close();
+        fill.setColor(0xff000000);
+        fill.setShader(new LinearGradient(0, top, 0, Math.max(top + 1, bottom), c & 0xffffff | 0x2a000000, c & 0xffffff, Shader.TileMode.CLAMP));
+        canvas.drawPath(path, fill);
+        fill.setShader(null);
+        trace(xy, n);
+        stroke.setColor(c & 0xffffff | 0x30000000);
+        stroke.setStrokeWidth(3.4f * width);
+        canvas.drawPath(path, stroke);
+        stroke.setColor(c);
+        stroke.setStrokeWidth(width);
+        canvas.drawPath(path, stroke);
+    }
+
+    @Override public void body(float[] xy, int n, float top, float bottom, int argb) {
+        if (canvas == null || n < 3) return;
+        trace(xy, n);
+        path.close();
+        fill.setColor(0xff000000);
+        fill.setShader(new LinearGradient(0, top, 0, bottom, Look.fill(Relief.lit(argb, .18f)), Look.fill(Relief.dim(argb, .42f)), Shader.TileMode.CLAMP));
+        canvas.drawPath(path, fill);
+        fill.setShader(null);
+    }
+
+    private void trace(float[] xy, int n) {
+        path.reset();
+        path.moveTo(xy[0], xy[1]);
+        for (int i = 1; i < n; i++) path.lineTo(xy[2 * i], xy[2 * i + 1]);
     }
 
     public void line(float x1, float y1, float x2, float y2, float width, int argb) {
@@ -381,5 +445,7 @@ final class RadioGraphView extends View implements GraphPainter {
     private void setText(float size, boolean bold) {
         text.setTextSize(size);
         text.setTypeface(bold ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+        // A figure over a bright bar stays readable.
+        if (Look.light) text.clearShadowLayer(); else text.setShadowLayer(1.6f * density, 0, .8f * density, 0xb0000000);
     }
 }
