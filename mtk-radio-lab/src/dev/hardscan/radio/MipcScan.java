@@ -419,8 +419,9 @@ final class MipcScan {
     long registeredCid(int slot) { return regCid[slot]; }
     String registeredPlmn(int slot) { return regPlmn[slot] == null ? "" : regPlmn[slot]; }
 
+    /** The registration comes on a change only. Until the first one, 3G is known by the reports of the level: they name it all the time. */
     int registeredAct(int slot) {
-        return regAct[slot];
+        return regAct[slot] < 0 && umts(signal[slot].act) ? signal[slot].act : regAct[slot];
     }
 
     /** Call mode as in AT+ECPI: 0 CS voice (here a CSFB call), 20 IMS voice (VoLTE, checked), 21 IMS video. */

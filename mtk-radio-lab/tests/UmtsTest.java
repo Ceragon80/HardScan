@@ -20,7 +20,7 @@ public final class UmtsTest {
 
     public static void main(String[] args) throws Exception {
         RrcTree.umts=new RrcTree(new FileInputStream("assets/umts_rrc.bin"));
-        frames();noise();rrc();channel();sessions();record();merge();switching();pages();dataMode();orders();asked();
+        frames();noise();rrc();channel();sessions();record();merge();switching();pages();dataMode();orders();asked();phone();
         System.out.println("UmtsTest OK");
     }
 
@@ -72,6 +72,33 @@ public final class UmtsTest {
         EmUmtsScan.Hspa v=c.emUmts.hspa(1);
         same(v.dl+"/"+v.again()+"/"+v.ul+"/"+v.ack+"/"+v.nack,"39328/20/5256/12/16","counters");check(v.down(4000)&&!v.down(7000)&&!c.emUmts.hspa(0).down(4000),"for three seconds, of this SIM");
         feed(c.emUmts,h.putInt(84,10),5000);same(c.emUmts.hspa(1).again(),-1,"too few");
+    }
+
+    /** The modem tells that the SIM is in 3G and nothing of the cell: Android's own is shown and named so. */
+    private static void phone() {
+        RadioState.Snap m=snap("3G","LTE");m.nowMs=1000000;m.sims[0].umts=new UmtsView();
+        RadioState.Point p=new RadioState.Point();p.ms=1000000;m.history[0].add(p);
+        RadioState.Sim a=new RadioState.Sim(),b=new RadioState.Sim();
+        a.slot=0;a.tech="3G";a.earfcn=10700;a.pci=100;a.rsrp=-85;a.rsrq=-7;a.cell="LAC 678 · CID "+(12<<16|345);a.networkCode="250 99";b.slot=1;
+        RadioState.Snap s=RadioState.merge(m,new RadioState.Sim[]{a,b},0,1000500);
+        check(s.fromModem&&s.sims[0].phoneLevel,"level of the phone");
+        for(int i:new int[]{0,5,6,7})has(paint(s,i),"10700","-85.0 dBm","-7.0 dB","B01","678","12 / 345","от Android");
+        same(p.umts[1],-85.,"the chart");
+        a.rsrp=-90;same(RadioState.merge(m,new RadioState.Sim[]{a,b},0,1000900).sims[0].rsrp,-90,"follows the phone");
+        // Joined in the middle of 3G: no registration yet, the report of the level names the network.
+        L1CellScan c=new L1CellScan();
+        ByteBuffer r=ByteBuffer.allocate(104).order(ByteOrder.LITTLE_ENDIAN);
+        r.putInt(16,8).putInt(20,64).position(32);r.put("ttyCMIPC".getBytes());
+        r.putInt(48,0x24541984).put(56,(byte)1).putShort(58,(short)MipcScan.SIGNAL_IND).putShort(62,(short)40).putShort(64,(short)0x10e).putShort(66,(short)36).putInt(96,96);
+        c.mipc.record(r.array(),104,1000);
+        same(c.mipc.registeredAct(0),96,"network by the level");same(c.mipc.registeredAct(1),-1,"the other SIM");
+        // Another cell than the modem names: its level is not taken.
+        m=snap("3G","LTE");m.nowMs=1000000;m.sims[0].earfcn=10700;m.sims[0].pci=200;
+        s=RadioState.merge(m,new RadioState.Sim[]{a,b},0,1000500);
+        check(!s.sims[0].phoneLevel&&s.sims[0].rsrp==NONE,"another cell");has(paint(s,5),"Модем не прислал кадры соты 3G");
+        // The modem's own level stays.
+        m=snap("3G","LTE");m.nowMs=1000000;m.sims[0].earfcn=10700;m.sims[0].pci=100;m.sims[0].rsrp=-70;
+        same(RadioState.merge(m,new RadioState.Sim[]{a,b},0,1000500).sims[0].rsrp,-70,"level of the modem");
     }
 
     private static void frames() throws Exception {

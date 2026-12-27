@@ -126,6 +126,8 @@ final class RadioState {
         int cut = NONE, lack = NONE;
         /** What the commands of the base station added to the power of the phone, dB. */
         int loop = NONE;
+        /** The modem keeps silent about the 3G cell: its level is that of Android. */
+        boolean phoneLevel;
         /** Answer of LinkCheck. */
         int link = LinkCheck.UNKNOWN;
         int slot;
@@ -715,6 +717,17 @@ final class RadioState {
         for (List<Point> points : uiHist) points.clear();
     }
 
+    /** A SIM in 3G whose cell frames do not come: the cell and its level are those of Android, and the page says so. */
+    private static void phoneUmts(Sim r, Sim seen, List<Point> history, long nowMs) {
+        if (!r.umts() || !seen.umts() || r.rsrp != NONE && !r.phoneLevel || r.umts != null && r.umts.cell != null) return;
+        if (r.earfcn == NONE && r.pci == NONE) { r.earfcn = seen.earfcn; r.pci = seen.pci; r.band = UmtsView.band(seen.earfcn); }
+        if (seen.rsrp == NONE || r.earfcn != seen.earfcn || r.pci != seen.pci) return;
+        r.rsrp = seen.rsrp; r.rsrq = seen.rsrq; r.phoneLevel = true;
+        if (history.isEmpty()) return;
+        Point p = history.get(history.size() - 1);
+        if (p.ms <= nowMs && nowMs - p.ms <= 2000 && Double.isNaN(p.umts[1])) p.umts[1] = seen.rsrp;
+    }
+
     // A live stream selects the source for both slots, including missing values.
     static synchronized Snap merge(Snap modem, Sim[] android, int androidData, long nowMs) {
         Snap s = new Snap();
@@ -742,6 +755,7 @@ final class RadioState {
             if (r == null) r = new Sim();
             r.android = !s.fromModem;
             r.slot = slot;
+            if (s.fromModem && seen != null) phoneUmts(r, seen, modem.history[slot], nowMs);
             // Who the cell is, when the modem did not say it: Android, of the same channel and code only.
             if (s.fromModem && r.umts() && seen != null && seen.umts() && r.pci != NONE && r.earfcn == seen.earfcn && r.pci == seen.pci) {
                 if (r.cell == null) r.cell = seen.cell;

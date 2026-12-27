@@ -31,11 +31,22 @@ final class EmAsked {
     private static final int HEAD = 28, MAX = 640, KEEP = 40;
 
     /**
-     * What the modem sends by itself and the 2G and 3G pages live on: 16473, 16478, 16479, 16481, 16512, 16546, 16557, 16562, 16564,
-     * 16571, 16633. On the recording of 25.12.2026 with the request on, the cell frames of 3G were gone. They are asked for too
+     * What the modem sends by itself and the 2G pages live on: 16473, 16478, 16479, 16481, 16512, 16546, 16557. They are asked for too
      * and, being the modem's own, are not switched off at the end: the plus sign says so to session.c.
+     * Those of 3G (16562, 16564, 16571, 16633) are not here. With the request on they were gone on both recordings of 3G,
+     * and asking for them brought none back: the antennas went as well. See docs/umts-empty-349.md.
      */
-    private static final int[] OWN = {0, 5, 6, 8, 51, 58, 950, 70, 75, 500, 201};
+    private static final int[] OWN = {0, 5, 6, 8, 51, 58, 950};
+    /** Set once the request has been switched off for the sake of the 3G pages. */
+    private static final String REVIEWED = "emRequest349";
+
+    /** The request empties the 3G pages: a phone that has it on from an older version gets it off, once. True if it was on. */
+    static boolean review(android.content.SharedPreferences p) {
+        if (p.getBoolean(REVIEWED, false)) return false;
+        boolean on = p.getBoolean(PREF, false);
+        p.edit().putBoolean(REVIEWED, true).putBoolean(PREF, false).apply();
+        return on;
+    }
 
     static String argument() {
         StringBuilder b = new StringBuilder();

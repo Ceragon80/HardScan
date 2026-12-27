@@ -68,6 +68,7 @@ public final class RadioActivity extends Activity {
 
     @Override public void onCreate(Bundle saved){
         super.onCreate(saved);
+        EmAsked.review(getSharedPreferences(ModemFilter.PREFS,0));
         android.content.SharedPreferences looks=getSharedPreferences(UI_PREFS,0);
         Look.light=looks.getBoolean(LIGHT,false);Look.large=looks.getBoolean(LARGE,false);
         ChartHand.split=looks.getFloat(SPLIT,ChartHand.split);
@@ -986,7 +987,8 @@ public final class RadioActivity extends Activity {
         new android.app.AlertDialog.Builder(this).setTitle("Запрос скрытых данных")
             .setMessage("Часть данных модем отдаёт только по запросу. Проверено: счётчики HSDPA и HSUPA в 3G. Остальные ответы пока только пишутся в журнал. "
                 +"В начале замера программа попросит их той же командой, что и инженерное меню MediaTek (AT+EINFO), а в конце отменит запрос.\n\n"
-                +"Это опыт. Если связь начнёт пропадать или в 2G и 3G опустеют экраны, выключите этот пункт и перезагрузите телефон.")
+                +"Это опыт. На обеих записях 3G с этим запросом модем переставал присылать саму соту: уровень остаётся только от Android, соседей нет. "
+                +"Если связь начнёт пропадать или опустеют экраны, выключите этот пункт и перезагрузите телефон.")
             .setPositiveButton("Включить",(d,w)->{sp.edit().putBoolean(EmAsked.PREF,true).apply();state.setText("Запрос скрытых данных включён для следующих замеров");})
             .setNegativeButton("Отмена",null).show();
     }

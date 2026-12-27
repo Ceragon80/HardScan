@@ -7,6 +7,10 @@
 Версия 1.99: [источники и поля LTE RACH](docs/lte-199-rach.md).
 Версия 1.98: [RB, PMI0 и раздельный RSRQ](docs/lte-198.md).
 
+## 3.49 · Пустой экран 3G
+
+`docs/umts-empty-349.md`. `EmAsked.OWN` без номеров 3G, `EmAsked.review` (разовое выключение), `RadioState.phoneUmts` и `Sim.phoneLevel`, `MipcScan.registeredAct` (3G из отчёта об уровне).
+
 ## 3.48 · TA рядом с GPS на карте
 
 `docs/map-ta-348.md`. `DriveLog.ta` (три источника), `MapDraw.Now.set/far/ta` (удержание).

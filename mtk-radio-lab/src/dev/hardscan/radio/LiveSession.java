@@ -221,6 +221,7 @@ final class LiveSession {
                 log.write(new JSONObject().put("source","mtk.live.last_process_end").put("reasons",ProcessEnd.lastRuns(context)).toString()+"\n");
                 // Measurements under a lock read differently: it is told in the log.
                 log.write(new JSONObject().put("source","mtk.live.modem_locks").put("active",LockPage.active(context)).put("history",LockPage.history(context)).toString()+"\n");
+                EmAsked.review(context.getSharedPreferences(ModemFilter.PREFS,0));
                 boolean asksEm=context.getSharedPreferences(ModemFilter.PREFS,0).getBoolean(EmAsked.PREF,false);
                 if(context.getSharedPreferences("ui",0).getBoolean(AnyModem.PREF,false)){
                     any=AnyModem.probe();check=new StreamCheck(StreamCheck.known(context),any.foreign());

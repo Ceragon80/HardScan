@@ -50,6 +50,8 @@ final class ExpertUmts {
         if(id.find()) { long v=Long.parseLong(id.group(2));lac=id.group(1);cell=v>65535?(v>>16)+" / "+(v&65535):""+v; }
         String network=s.networkCode==null?snap!=null&&snap.androidOnly&&s.plmn!=null?s.plmn:NA:s.networkCode.replace(" "," / ");
         grid(40,"PLMN",network,"Band",band()==NONE?NA:String.format(Locale.ROOT,"B%02d",band()),"LAC",lac,"RNC / CellID",cell);
+        if(s.phoneLevel)note("Уровень — от Android: модем не прислал кадры соты 3G");
+        else if(c==null&&s.umts()&&snap!=null&&!snap.androidOnly)note("Модем не прислал кадры соты 3G, Android её тоже не назвал");
         y+=10*d;
         if(page!=5)title(TITLES[page]);
         switch(page) {
