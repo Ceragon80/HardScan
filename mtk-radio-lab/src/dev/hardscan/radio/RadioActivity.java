@@ -149,9 +149,6 @@ public final class RadioActivity extends Activity {
     private TextView startButton, recordButton, menuButton, simButton, panelStatus, footRecord;
     private PageDots expertDots;
     private final java.util.List<Integer> dotPages=new java.util.ArrayList<>();
-    private final TextView[] simTabs=new TextView[2];
-    private TextView mapTile,lockTile;
-    private final TextView[] connectTiles=new TextView[2];
     /** Modem data on the screen, not only a running capture. */
     /** The modem is not connected: only the pages and fields Android can fill. */
     private boolean bare;
@@ -181,12 +178,6 @@ public final class RadioActivity extends Activity {
     static final String BACKGROUND="background";
     /** Setting: the station and the address under the cells of the tables. */
     private static final String NEAR="near_addresses",COMPACT="only_received";
-    /** How the pages show what the modem has not told: a dash in its place, or nothing at all. */
-    private void rows(boolean only,TextView fixed,TextView received) {
-        RadioGraphView.compact=only;getSharedPreferences(UI_PREFS,0).edit().putBoolean(COMPACT,only).apply();
-        mark(fixed,!only);mark(received,only);refreshGraph();
-        note(only?"Видно только то, что получено. Строки сдвигаются":"Каждый показатель на своём месте. Чего нет, там прочерк");
-    }
     private boolean background(){return getSharedPreferences(UI_PREFS,0).getBoolean(BACKGROUND,true);}
     /** The data go on while the phone is locked: a session of the modem, or the phone asked under the service. */
     private boolean collecting(){return background()&&(liveSession!=null||CaptureService.phone);}
@@ -348,13 +339,6 @@ public final class RadioActivity extends Activity {
         getSharedPreferences(UI_PREFS,0).edit().putBoolean(key,on).apply();
         panel.dismiss();recreate();
     }
-    private void alert(TextView tile,String key,boolean loud) {
-        android.content.SharedPreferences p=getSharedPreferences(UI_PREFS,0);
-        boolean on=!p.getBoolean(key,false);
-        p.edit().putBoolean(key,on).apply();mark(tile,on);
-        if(!on)return;
-        if(loud)CaptureService.sound(Alerts.DROP);else CaptureService.vibrate(this,Alerts.DROP);
-    }
 
     private MapPage map;
     private boolean mapShown;
@@ -446,7 +430,6 @@ public final class RadioActivity extends Activity {
         shownSim=slot;
         graph.selectSlot(slot);
         simLabel();
-        for(int i=0;i<2;i++)mark(simTabs[i],i==slot);
     }
 
     /** The SIM and under it where its data come from. */
@@ -466,13 +449,11 @@ public final class RadioActivity extends Activity {
 
     private void setAutomatic(boolean on) {
         getSharedPreferences(UI_PREFS,0).edit().putBoolean(AUTO_CONNECT,on).apply();
-        markConnect();
         autoDone=true;
         if(on)connect();
-        else note("Модем подключается только кнопкой «Подключиться к модему»");
+        else note("Модем подключается только кнопкой «Подключить модем»");
     }
 
-    private void markConnect() { boolean a=automatic();mark(connectTiles[0],a);mark(connectTiles[1],!a); }
 
     /** Once at the start and when the setting is turned on. After «Отключиться» only the button connects again. */
     private void autoConnect() {
@@ -499,86 +480,81 @@ public final class RadioActivity extends Activity {
         },"root-check").start();
     }
 
-    /** Panel from the bottom edge: connection, recording, SIM, screens, files. */
+    /** Panel from the bottom edge: connection, recording, SIM, settings, files. */
     private void buildPanel(float dp) {
-        int gap=(int)(6*dp),side=(int)(14*dp);
-        LinearLayout box=new LinearLayout(this);box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(side,(int)(12*dp),side,(int)(14*dp));
-        panelStatus=new TextView(this);panelStatus.setTextColor(Look.ink(RadioGraph.DIM));panelStatus.setTextSize(13);panelStatus.setMinLines(2);panelStatus.setMaxLines(4);
-        box.addView(panelStatus);
-        // «Подключиться» streams the modem to the screen without saving; «Запись» saves while connected.
-        startButton=chip("Подключиться к модему");startButton.setOnClickListener(v->{panel.dismiss();connectToggle();});
-        recordButton=chip("● Запись");recordButton.setFontFeatureSettings("tnum");recordButton.setOnClickListener(v->{panel.dismiss();recordToggle();});
-        tiles(box,new TextView[]{startButton,recordButton},(int)(44*dp),gap);
-        for(int i=0;i<2;i++) {
-            final int slot=i;
-            simTabs[i]=chip("SIM "+(i+1));simTabs[i].setOnClickListener(v->pickSim(slot));
-        }
-        tiles(box,simTabs,(int)(38*dp),gap);
-        heading(box,"Подключение к модему при запуске",dp);
-        for(int i=0;i<2;i++) {
-            final boolean on=i==0;
-            connectTiles[i]=chip(on?"Автоматически":"Вручную");connectTiles[i].setOnClickListener(v->setAutomatic(on));
-        }
-        TextView take=chip("Забирать модем, если занят");
-        take.setOnClickListener(v->{android.content.SharedPreferences p=getSharedPreferences(UI_PREFS,0);boolean on=!p.getBoolean(LiveSession.TAKE,true);
-            p.edit().putBoolean(LiveSession.TAKE,on).apply();mark(take,on);
-            note(on?"Если модем занят, Радиолаб заберёт его. Запись в другой программе прервётся":"Если модем занят, Радиолаб только сообщит об этом");});
-        mark(take,getSharedPreferences(UI_PREFS,0).getBoolean(LiveSession.TAKE,true));
-        tiles(box,new TextView[]{connectTiles[0],connectTiles[1],take},(int)(38*dp),gap);markConnect();
-        heading(box,"Заезд, площадки и сектора",dp);
-        mapTile=chip("Карта");mapTile.setOnClickListener(v->{panel.dismiss();showMap(!mapShown);});
-        TextView sites=chip("Импорт сот 2G/3G/4G");sites.setOnClickListener(v->{panel.dismiss();map.importSites();});
-        tiles(box,new TextView[]{mapTile,sites},(int)(38*dp),gap);
-        heading(box,"Экран",dp);
-        TextView behind=chip("Сбор при закрытом экране");
-        behind.setOnClickListener(v->{boolean on=!background();getSharedPreferences(UI_PREFS,0).edit().putBoolean(BACKGROUND,on).apply();mark(behind,on);CaptureService.phone(this,on&&missingPermissions().isEmpty());});
-        mark(behind,background());
-        TextView fixed=chip("Все показатели на местах"),only=chip("Только полученные");
-        fixed.setOnClickListener(v->rows(false,fixed,only));only.setOnClickListener(v->rows(true,fixed,only));
-        mark(fixed,!RadioGraphView.compact);mark(only,RadioGraphView.compact);
-        TextView near=chip("Адреса соседних сот");
-        near.setOnClickListener(v->{boolean on=!getSharedPreferences(UI_PREFS,0).getBoolean(NEAR,true);getSharedPreferences(UI_PREFS,0).edit().putBoolean(NEAR,on).apply();mark(near,on);refreshGraph();});
-        mark(near,getSharedPreferences(UI_PREFS,0).getBoolean(NEAR,true));
-        TextView road=chip("За рулём"),light=chip("Светлая тема"),large=chip("Крупный шрифт");
-        road.setOnClickListener(v->{panel.dismiss();showDrive();});
-        light.setOnClickListener(v->look(LIGHT,!Look.light));large.setOnClickListener(v->look(LARGE,!Look.large));
-        mark(light,Look.light);mark(large,Look.large);
-        tiles(box,new TextView[]{fixed,only},(int)(38*dp),gap);
-        tiles(box,new TextView[]{road,light,large,near,behind},(int)(38*dp),gap);
-        heading(box,"Сигнал: обрыв, потеря 5G, уход в 2G",dp);
-        TextView loud=chip("Звук"),shake=chip("Вибрация");
-        loud.setOnClickListener(v->alert(loud,CaptureService.SOUND,true));shake.setOnClickListener(v->alert(shake,CaptureService.VIBRATE,false));
-        mark(loud,getSharedPreferences(UI_PREFS,0).getBoolean(CaptureService.SOUND,false));mark(shake,getSharedPreferences(UI_PREFS,0).getBoolean(CaptureService.VIBRATE,false));
-        tiles(box,new TextView[]{loud,shake},(int)(38*dp),gap);
-        heading(box,"Блокировка сети, диапазона, частоты и соты",dp);
-        lockTile=chip("Блокировки модема");lockTile.setOnClickListener(v->{panel.dismiss();new LockPage(this,getPreferences(0).getInt("displaySlot",0)==1?1:0).show();});
-        LinearLayout.LayoutParams lockSize=new LinearLayout.LayoutParams(-1,(int)(38*dp));lockSize.topMargin=gap;box.addView(lockTile,lockSize);
-        heading(box,"Файлы и сервис",dp);
-        String[] names={"Режим разработчика","Скорость: замер и таблица","Сохранить журнал (.jsonl)","Сохранить сырой поток (.bin.gz)","Сохранить трек GPS (.kml / .csv)","Google Диск · отправить вручную","Облако · режим и очередь","Диагностика DSP · 20 с","Словарь модема (MDDB)","Выход · остановить модем"};
-        TextView[] service=new TextView[names.length];
-        for(int i=0;i<names.length;i++) {
-            final int action=i;
-            service[i]=chip(names[i]);service[i].setOnClickListener(v->{panel.dismiss();service(action);});
-        }
-        tiles(box,service,(int)(38*dp),gap);
-        TextView about=chip("О приложении");about.setOnClickListener(v->{panel.dismiss();About.show(this,version());});
-        LinearLayout.LayoutParams aboutSize=new LinearLayout.LayoutParams(-1,(int)(38*dp));aboutSize.topMargin=gap;box.addView(about,aboutSize);
-        ScrollView scroll=new ScrollView(this);scroll.addView(box);
+        // The texts of these come with every beat of the graph; the menu shows them.
+        startButton=chip("");recordButton=chip("● Запись");
+        panelStatus=new TextView(this);
+        menu=new MenuView(this,menuHost);
+        ScrollView scroll=new ScrollView(this);scroll.setVerticalScrollBarEnabled(false);scroll.addView(menu);
         panel=new android.app.Dialog(this,android.R.style.Theme_Material_Dialog_NoActionBar);
         panel.setContentView(scroll);
         panel.setCanceledOnTouchOutside(true);
         Window window=panel.getWindow();
-        window.setBackgroundDrawable(Raised.sheet(dp));
+        android.graphics.drawable.GradientDrawable sheet=Raised.sheet(dp);sheet.setColors(MenuCard.back());window.setBackgroundDrawable(sheet);
         window.setGravity(Gravity.BOTTOM);
         window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT,ViewGroup.LayoutParams.WRAP_CONTENT);
     }
+    private MenuView menu;
+    private final SettingsMenu.Host menuHost=new SettingsMenu.Host() {
+        private android.content.SharedPreferences kept() { return getSharedPreferences(UI_PREFS,0); }
+        public String version() { return "версия "+RadioActivity.this.version(); }
+        public String status() { return panelStatus.getText().toString(); }
+        public int lamp() { return modemShown?MenuCard.GREEN:liveSession!=null?MenuCard.AMBER:MenuCard.GREY; }
+        public boolean running() { return liveSession!=null; }
+        public boolean canStart() { return startButton.isEnabled(); }
+        public String recordText() { return recordButton.getText().toString(); }
+        public boolean recording() { return liveSession!=null&&liveSession.recording(); }
+        public int sim() { return shownSim; }
+        public void sim(int slot) { pickSim(slot); }
+        public boolean map() { return mapShown; }
+        public boolean wide() { return wide; }
+        public String locks() { return LockPage.active(RadioActivity.this); }
+        private String name(String key) {
+            switch(key) {
+                case SettingsMenu.AUTO: return AUTO_CONNECT;
+                case SettingsMenu.TAKEN: return LiveSession.TAKE;
+                case SettingsMenu.ONLY: return COMPACT;
+                case SettingsMenu.NEAR: return RadioActivity.NEAR;
+                case SettingsMenu.LIGHT: return RadioActivity.LIGHT;
+                case SettingsMenu.LARGE: return RadioActivity.LARGE;
+                case SettingsMenu.LOUD: return CaptureService.SOUND;
+                case SettingsMenu.VIBRATE: return CaptureService.VIBRATE;
+                default: return BACKGROUND;
+            }
+        }
+        public boolean on(String key,boolean otherwise) { return key.equals(SettingsMenu.BACK)?background():kept().getBoolean(name(key),otherwise); }
+        public void flip(String key,boolean on) {
+            if(key.equals(SettingsMenu.LIGHT)||key.equals(SettingsMenu.LARGE)) { look(name(key),on);return; }
+            if(key.equals(SettingsMenu.AUTO)) { setAutomatic(on);return; }
+            kept().edit().putBoolean(name(key),on).apply();
+            switch(key) {
+                case SettingsMenu.TAKEN: note(on?"Если модем занят, Радиолаб заберёт его. Запись в другой программе прервётся":"Если модем занят, Радиолаб только сообщит об этом");break;
+                case SettingsMenu.BACK: CaptureService.phone(RadioActivity.this,on&&missingPermissions().isEmpty());break;
+                case SettingsMenu.ONLY: RadioGraphView.compact=on;refreshGraph();break;
+                case SettingsMenu.NEAR: refreshGraph();break;
+                case SettingsMenu.LOUD: if(on)CaptureService.sound(Alerts.DROP);break;
+                case SettingsMenu.VIBRATE: if(on)CaptureService.vibrate(RadioActivity.this,Alerts.DROP);break;
+            }
+        }
+        public void go(String what) {
+            panel.dismiss();
+            switch(what) {
+                case SettingsMenu.START: connectToggle();break;
+                case SettingsMenu.RECORD: recordToggle();break;
+                case SettingsMenu.MAP_PAGE: showMap(!mapShown);break;
+                case SettingsMenu.DRIVE: showDrive();break;
+                case SettingsMenu.LOCKS: new LockPage(RadioActivity.this,getPreferences(0).getInt("displaySlot",0)==1?1:0).show();break;
+                case SettingsMenu.SITES: map.importSites();break;
+                case SettingsMenu.ABOUT: About.show(RadioActivity.this,RadioActivity.this.version());break;
+                default: service(java.util.Arrays.asList(SettingsMenu.DEVELOPER,SettingsMenu.SPEED,SettingsMenu.JOURNAL,SettingsMenu.RAW,SettingsMenu.TRACK,SettingsMenu.SEND,SettingsMenu.QUEUE,SettingsMenu.DSP,SettingsMenu.DICTIONARY,SettingsMenu.EXIT).indexOf(what));
+            }
+        }
+    };
 
     private void showPanel() {
-        mark(mapTile,mapShown);mapTile.setText(wide?"Карта слева":mapShown?"Закрыть карту":"Карта");
-        String locks=LockPage.active(this);
-        lockTile.setText(locks.isEmpty()?"Блокировки модема":"Включено: "+locks);outline(lockTile,locks.isEmpty()?RadioGraph.TEXT:0xffffb74d,true);
         refreshGraph();
+        menu.update();
         panel.show();
     }
 
@@ -818,7 +794,7 @@ public final class RadioActivity extends Activity {
 
     private void recordToggle(boolean dspWindow){
         LiveSession session=liveSession;
-        if(session==null){note("Сначала нажмите ☰ → «Подключиться к модему»");return;}
+        if(session==null){note("Сначала нажмите ☰ → «Подключить модем»");return;}
         if(recordBusy)return;
         if(dspWindow&&session.recording()){
             Toast.makeText(this,"Сначала завершите текущую запись",Toast.LENGTH_SHORT).show();return;
@@ -828,7 +804,7 @@ public final class RadioActivity extends Activity {
             new Thread(()->{
                 try{session.stopRecording();}catch(IOException e){ui.post(()->{recordBusy=false;saveButtons();state.setText("Ошибка завершения записи: "+e.getMessage());});return;}
                 ui.post(()->{recordBusy=false;if(isDestroyed())return;saveButtons();
-                    state.setText("Запись сохранена · ☰ → Облако · режим и очередь");refreshGraph();});
+                    state.setText("Запись сохранена · ☰ → «Облако»");refreshGraph();});
             }).start();
             return;
         }
@@ -858,7 +834,7 @@ public final class RadioActivity extends Activity {
         // A page on its way is only moved: the poll of the phone would make it stumble.
         if(swipe.busy())return;
         boolean running=liveSession!=null;
-        startButton.setText(running?"Отключиться":"Подключиться к модему");
+        startButton.setText(running?"Отключиться":"Подключить модем");
         outline(startButton,running?RadioGraph.RED:RadioGraph.GREEN,liveButton.isEnabled()||running);
         boolean rec=running&&liveSession.recording();
         long t=rec?liveSession.recordingMs()/1000:0;
@@ -894,8 +870,9 @@ public final class RadioActivity extends Activity {
                 :"Режим: модем · пока Android, "+(liveSession.helperStarted?"ждём первые данные модема":"запускаем захват")
                     +" · "+Math.max(0,(now-liveStartedMs)/1000)+" с";
         panelStatus.setText(status);
+        if(panel.isShowing())menu.update();
         snap.gps=androidRadio.gpsLine(now);
-        String hint=!missingPermissions().isEmpty()?"Нет разрешений на геолокацию и телефон: Android не сообщает соты":snap.fromModem?"Нет свежих измерений модема":"Нет данных Android о сети. Нажмите ☰ внизу → «Подключиться к модему» (нужен root)";
+        String hint=!missingPermissions().isEmpty()?"Нет разрешений на геолокацию и телефон: Android не сообщает соты":snap.fromModem?"Нет свежих измерений модема":"Нет данных Android о сети. Нажмите ☰ внизу → «Подключить модем» (нужен root)";
         String displaySource=snap.fromModem?"modem":!running?"android_only"
             :modem==null?"android_waiting":"android_stale";
         int before=network.set;
