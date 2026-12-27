@@ -34,8 +34,10 @@
 #define CONTROL_TIMEOUT 2000
 #ifdef HOST_TEST
 #define ATCI "./atci"
+#define PROC "./proc"
 #else
 #define ATCI "/dev/socket/adb_atci_socket"
+#define PROC "/proc"
 #endif
 #define ATCI_SERVICE "atcid-daemon-u"
 static volatile sig_atomic_t cancelled;
@@ -71,7 +73,7 @@ static int own_link(const char *slave,const struct stat *expected){
     if(expected && (n.st_dev!=expected->st_dev || n.st_ino!=expected->st_ino))return -1;
     if(S_ISLNK(n.st_mode)){
     ssize_t bytes=readlink(NODE,old,sizeof(old)-1);
-    if(bytes<10||strncmp(old,"/dev/pts/",9)||strspn(old+9,"0123456789")!=strlen(old+9)||!strcmp(old,slave))return -1;
+    if(bytes<10||strncmp(old,"/dev/pts/",9)||strspn(old+9,"0123456789")!=strlen(old+9))return -1;
     }else if(!S_ISCHR(n.st_mode))return -1;
     if(symlink(slave,ALT)||lstat(ALT,&a))return -1;
     int fd=open(WORK "/next",O_WRONLY|O_CREAT|O_TRUNC|O_NOFOLLOW|O_CLOEXEC,0600);
@@ -102,20 +104,29 @@ static int complete_reply(const char *command,const char *reply){
     if(!strcmp(command,"deep_pause"))return !strcmp(reply,"deep_pause,1");
     return 0;
 }
-#ifndef HOST_TEST
 static int route_reason(const char *reason,int error){
     fprintf(stderr,"stock_route_reason=%s errno=%d\n",reason,error);fflush(stderr);return 0;
 }
+/* Set by argv[5]=force: the link another program has put in place of the port is taken over like our own port. */
+static int force=0;
+/* A link to a terminal: 1 its owner lives, 0 it is gone and the link is nobody's, -1 something else. */
+static int foreign_link(void){
+    char to[128]={0};struct stat at;
+    ssize_t n=readlink(NODE,to,sizeof(to)-1);
+    if(n<10||strncmp(to,"/dev/pts/",9)||strspn(to+9,"0123456789")!=strlen(to+9))return -1;
+    return stat(to,&at)==0;
+}
 static int stock_route_available(int socket_fd,struct stat *node){
     if(lstat(NODE,node))return route_reason("tty_node_stat",errno);
-    if(!S_ISCHR(node->st_mode))
+    int link=S_ISLNK(node->st_mode)?foreign_link():-1;
+    if(!S_ISCHR(node->st_mode)&&link!=0&&!(link==1&&force))
         return route_reason(S_ISLNK(node->st_mode)?"tty_node_symlink":"tty_node_not_character",0);
     struct ucred peer;
     socklen_t size=sizeof(peer);
     if(getsockopt(socket_fd,SOL_SOCKET,SO_PEERCRED,&peer,&size))return route_reason("logger_socket_peer",errno);
     if(peer.pid<=1)return route_reason("logger_peer_pid",0);
     char proc[64],comm[32]={0};
-    snprintf(proc,sizeof(proc),"/proc/%d/comm",peer.pid);
+    snprintf(proc,sizeof(proc),PROC "/%d/comm",peer.pid);
     FILE *file=fopen(proc,"r");
     if(!file)return route_reason("logger_comm_open",errno);
     int got=fgets(comm,sizeof(comm),file)!=NULL;
@@ -123,7 +134,7 @@ static int stock_route_available(int socket_fd,struct stat *node){
     fclose(file);
     if(!got)return route_reason("logger_comm_read",error);
     if(strcmp(comm,"emdlogger\n"))return route_reason("logger_process_mismatch",0);
-    snprintf(proc,sizeof(proc),"/proc/%d/fd",peer.pid);
+    snprintf(proc,sizeof(proc),PROC "/%d/fd",peer.pid);
     DIR *fds=opendir(proc);
     if(!fds)return route_reason("logger_fd_open",errno);
     int available=1;struct dirent *entry;
@@ -136,13 +147,12 @@ static int stock_route_available(int socket_fd,struct stat *node){
         struct stat current;
         if(!strncmp(target,"/dev/pts/",9)){available=route_reason("logger_holds_pty",0);break;}
         if(!strcmp(target,NODE)||
-           (fstatat(dirfd(fds),entry->d_name,&current,0)==0&&S_ISCHR(current.st_mode)&&current.st_rdev==node->st_rdev)){
+           (fstatat(dirfd(fds),entry->d_name,&current,0)==0&&S_ISCHR(node->st_mode)&&S_ISCHR(current.st_mode)&&current.st_rdev==node->st_rdev)){
             available=route_reason("logger_holds_tty",0);break;
         }
     }
     closedir(fds);return available;
 }
-#endif
 static int request(int fd,const char *command,char *reply,size_t cap){
     size_t len=strlen(command)+1;
     if(send(fd,command,len,MSG_NOSIGNAL)!=(ssize_t)len)return -1;
@@ -173,12 +183,10 @@ static int idle(const char *reply){
 #ifdef HOST_TEST
 #define OUTPUT_STALL_LIMIT_MS 4000
 #define BACKLOG_BYTES (64u<<10)
-#define PROC "./proc"
 #define CGROUP "./cgroup"
 #else
 #define OUTPUT_STALL_LIMIT_MS 600000
 #define BACKLOG_BYTES (64u<<20)
-#define PROC "/proc"
 #define CGROUP "/sys/fs/cgroup"
 #endif
 #define OUTPUT_STALL_LOG_MS 500
@@ -553,13 +561,76 @@ static int atMode(int argc,char **argv){
     if(turned)simSet(before[0]?before:"0");
     fflush(stdout);return rc;
 }
+/* Pids of the running programs: match 1 — our capture helpers but this one, 0 — the logger. Sends sig; the count of them. */
+static int signalAll(int ours,int sig){
+    DIR *d=opendir(PROC);struct dirent *e;int count=0;
+    if(!d)return 0;
+    while((e=readdir(d))){
+        int pid=atoi(e->d_name);char path[64],text[512]={0};
+        if(pid<=1||pid==getpid())continue;
+        if(ours){
+            snprintf(path,sizeof(path),PROC "/%d/exe",pid);
+            if(readlink(path,text,sizeof(text)-1)<=0||!strstr(text,"/libmtkcapture.so"))continue;
+            /* One that asks the AT service holds no port. */
+            snprintf(path,sizeof(path),PROC "/%d/cmdline",pid);memset(text,0,sizeof(text));
+            int fd=open(path,O_RDONLY|O_CLOEXEC);ssize_t n=fd<0?0:read(fd,text,sizeof(text)-1);if(fd>=0)close(fd);
+            size_t first=strlen(text)+1;
+            if(n>(ssize_t)first&&(!strcmp(text+first,"at")||!strcmp(text+first,"free")))continue;
+        }else{
+            snprintf(path,sizeof(path),PROC "/%d/comm",pid);
+            FILE *f=fopen(path,"re");if(!f)continue;
+            int is=fgets(text,sizeof(text),f)&&!strcmp(text,"emdlogger\n");fclose(f);
+            if(!is)continue;
+        }
+        count++;
+        if(kill(pid,sig))fprintf(stderr,"free_signal_error=%d\n",errno);
+    }
+    closedir(d);return count;
+}
+/* The logger answers, is ready, and lets the port go. */
+static int loggerReady(void){
+    char reply[256]={0};struct stat node;int fd=connect_logger(0);
+    if(fd<0){fprintf(stderr,"free_logger=no_socket errno=%d\n",errno);return 0;}
+    int ok=request(fd,"getstatus",reply,sizeof(reply))==0&&(idle(reply)||!strcmp(reply,"getstatus,1"))&&stock_route_available(fd,&node);
+    close(fd);return ok;
+}
+#ifdef HOST_TEST
+#define END SIGUSR1 /* the test itself plays the logger */
+#else
+#define END SIGKILL
+#endif
+/* "free": takes the modem from whoever holds it. An older helper is asked to end, the logger to stop its output (the same
+   command as at our own end), and a logger that does not let go is ended: init starts it anew. */
+static int freeMode(int lock){
+    force=1;
+    if(flock(lock,LOCK_EX|LOCK_NB)){
+        fprintf(stderr,"free_old_helpers=%d\n",signalAll(1,SIGTERM));
+        int got=0;for(int i=0;i<80&&!got;i++){usleep(100000);got=flock(lock,LOCK_EX|LOCK_NB)==0;}
+        if(!got){status("session_locked_or_unavailable");return 3;}
+    }
+    if(recover()){status("recovery_conflict");return 3;}
+    char reply[256]={0};
+    int fd=connect_logger(1);
+    if(fd>=0){if(request(fd,"deep_pause",reply,sizeof(reply)))status("free_pause=no_answer");close(fd);}
+    for(int i=0;i<3;i++){usleep(400000);if(loggerReady()){status("free=paused");return 0;}}
+    fprintf(stderr,"free_logger_ended=%d\n",signalAll(0,END));
+    for(int i=0;i<10;i++){
+        sleep(1);
+#ifndef HOST_TEST
+        if(i==3&&!signalAll(0,0))__system_property_set("ctl.start","emdlogger");
+#endif
+        if(loggerReady()){status("free=restarted");return 0;}
+    }
+    status("free=failed");return 4;
+}
 int main(int argc,char **argv){
-    int at=argc>1&&!strcmp(argv[1],"at");
-    if(!at){
+    int at=argc>1&&!strcmp(argv[1],"at"),freeing=argc>1&&!strcmp(argv[1],"free");
+    if(!at&&!freeing){
     if(argc>1){long v=strtol(argv[1],NULL,10);if(v==0||(v>=10&&v<=3600))captureMs=v*1000LL;}
     if(argc>2&&argv[2][0]=='/')injectPath=argv[2];
     if(argc>3)appPid=atoi(argv[3]);
     if(argc>4)emParse(argv[4]);
+    force=argc>5&&!strcmp(argv[5],"force");
     }
     signal(SIGPIPE,SIG_IGN);signal(SIGTERM,cancel);signal(SIGINT,cancel);
 #ifndef HOST_TEST
@@ -569,7 +640,8 @@ int main(int argc,char **argv){
     if(at)return atMode(argc,argv);
     if(mkdir(WORK,0700)&&errno!=EEXIST){perror("workdir");return 2;}
     int lock=open(WORK,O_RDONLY|O_DIRECTORY|O_NOFOLLOW|O_CLOEXEC);struct stat st;
-    if(lock<0||fstat(lock,&st)||st.st_uid!=geteuid()||(st.st_mode&077)||flock(lock,LOCK_EX|LOCK_NB)){status("session_locked_or_unavailable");return 2;}
+    if(lock<0||fstat(lock,&st)||st.st_uid!=geteuid()||(st.st_mode&077)||(!freeing&&flock(lock,LOCK_EX|LOCK_NB))){status("session_locked_or_unavailable");return 2;}
+    if(freeing)return freeMode(lock);
     if(recover()){status("recovery_conflict");return 3;}
     // The parent keeps the same flock across fork and repairs our journal if the worker dies.
     pid_t child=fork();

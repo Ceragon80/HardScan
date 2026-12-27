@@ -23,7 +23,7 @@ app() {   # with the real activity; only the cloud, which needs Google Play serv
   mkdir -p "$O/e2e/files" "$O/e2e/bin" "$O/e2e/out"; cp "$H/e2e/su" "$O/e2e/bin/su"; chmod +x "$O/e2e/bin/su"; cp /bin/true "$O/e2e/helper"; ln -s "$RAW" "$O/e2e/raw"
   javac -nowarn -encoding UTF-8 -cp "$O/app:$CACHE/run.jar" -d "$O/e2e/out" $(find "$H/e2e/stub" -name '*.java') "$H/e2e/Run.java" > "$O/e2e.log" 2>&1
   PATH=$O/e2e/bin:$PATH timeout 90 java -Xmx1g -cp "$O/e2e/out:$O/app:$CACHE/run.jar" dev.hardscan.radio.Run "$O/e2e/files" "$O/e2e/helper" x >> "$O/e2e.log" 2>&1
-  grep -q '"linkBreaks":3' "$O"/e2e/files/live*.jsonl && grep -q 'start_retry' "$O"/e2e/files/live*.jsonl && echo "OK session with 3 breaks" || { echo "FAIL session"; tail -8 "$O/e2e.log" | cut -c1-300; }
+  grep -q '"linkBreaks":3' "$O"/e2e/files/live*.jsonl && grep -q 'mtk.live.take_over.*free=paused' "$O"/e2e/files/live*.jsonl && echo "OK session with 3 breaks" || { echo "FAIL session"; tail -8 "$O/e2e.log" | cut -c1-300; }
 }
 host() {
   javac -nowarn -encoding UTF-8 -proc:none -cp "$CACHE/api34.jar" -d "$O/test" $(echo "$SRC" | grep -vE '/(CloudJob|CloudPanel|RadioActivity)\.java') "$H/stub/CloudJob.java" "$H/stub/RadioActivity.java" tests/*.java "$H"/*.java > "$O/test.log" 2>&1 \

@@ -223,7 +223,8 @@ final class LiveSession {
                 log.write(new JSONObject().put("source","mtk.live.modem_locks").put("active",LockPage.active(context)).put("history",LockPage.history(context)).toString()+"\n");
                 boolean asksEm=context.getSharedPreferences(ModemFilter.PREFS,0).getBoolean(EmAsked.PREF,false);
                 String command="exec '"+executable+"' 0"+(icdArg.isEmpty()?" -":icdArg)+" "+android.os.Process.myPid()
-                    +(asksEm?" "+EmAsked.argument():"");
+                    +" "+(asksEm?EmAsked.argument():"-");
+                boolean mayTake=context.getSharedPreferences("ui",0).getBoolean(TAKE,true);
                 gate.endHeader();
                 // Root checks here are read-only metadata, not prerequisites for starting the stream.
                 Thread startupInfo=new Thread(()->{
@@ -267,7 +268,15 @@ final class LiveSession {
                                 .put("reason",why).put("error",error).put("retryInS",wait).put("result",part).toString()+"\n");
                             Observer o=observer;
                             if(o!=null)o.link("Модем не ответил: "+why+" · попытка "+(failedStarts+1)+" из "+Relink.FIRST_TRIES);
-                            synchronized(report){report.setLength(0);report.append("start_retries=").append(failedStarts).append('\n');}
+                            String take="";
+                            if(mayTake&&Relink.takeNow(failedStarts,part)){
+                                if(o!=null)o.link("Модем занят: забираем его");
+                                String said;
+                                try{said=ModemFilter.su("'"+executable+"' free 2>&1",40,4000);}catch(IOException e){said=Relink.describe(e);}
+                                log.write(new JSONObject().put("source","mtk.live.take_over").put("timeMs",System.currentTimeMillis()).put("result",said).toString()+"\n");
+                                take=Relink.taken(said)+'\n';command+=" force";
+                            }else if(command.endsWith(" force"))take="take_over=before\n";
+                            synchronized(report){report.setLength(0);report.append("start_retries=").append(failedStarts).append('\n').append(take);}
                             if(!pause(wait))break;
                             continue;
                         }
@@ -311,6 +320,8 @@ final class LiveSession {
             end(context,result);
         }catch(Exception e){closed(false);end(context,"Ошибка журнала: "+Relink.describe(e));}
     }
+    /** Setting: a modem held by another program is taken from it. */
+    static final String TAKE="take_modem";
     private int failedStarts;
     /** The capture has ended by itself before it began. */
     synchronized boolean neverStarted(){return !everStarted&&stopRequestedBy==null;}

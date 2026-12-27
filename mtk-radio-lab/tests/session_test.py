@@ -217,3 +217,50 @@ with tempfile.TemporaryDirectory() as tmp:
             assert out.returncode == 0 and out.stdout == "> AT+ERAT?\n+ERAT: 7,0,22,128\n= OK\n> AT+ECASW?\n+CME ERROR: 100\n= ERROR\n> AT+X=\"0A\"\n= OK\n", out.stdout
         else: assert said == ["AT+CIMI"] and "error=" + ("other_sim" if scenario == "other_sim" else "no_answer") in out.stdout, (said, out.stdout)
         server.close(); print("at", scenario)
+
+    # "free": the port held by another program. The test is the logger: its pid is the peer of the socket.
+    import shutil
+    shutil.rmtree("proc", ignore_errors=True)
+    me = pathlib.Path("proc") / str(os.getpid()); (me / "fd").mkdir(parents=True); (me / "comm").write_text("emdlogger\n")
+    master, slave = os.openpty(); held = me / "fd" / "7"
+    for scenario in ("idle", "paused", "restarted", "stubborn", "old_helper"):
+        held.unlink(missing_ok=True); node.unlink()
+        node.symlink_to(os.ttyname(slave) if scenario in ("paused", "restarted", "stubborn") else "/dev/pts/98765"); own = node.lstat().st_ino
+        if scenario in ("paused", "restarted", "stubborn"): held.symlink_to(os.ttyname(slave))
+        ended = []; faults = []
+        def end(*_):
+            ended.append(1)
+            if scenario == "restarted": held.unlink()
+        signal.signal(signal.SIGUSR1, end)
+        control, f1 = socket.socketpair(); stop_peer, f2 = socket.socketpair()
+        def logger():
+            try:
+                while part := control.recv(64):
+                    assert part == b"getstatus\0", part; control.sendall(b"getstatus,1\0")
+            except BaseException as error: faults.append(error)
+        def pause():
+            try:
+                if stop_peer.recv(64) == b"deep_pause\0":
+                    if scenario == "paused": held.unlink()
+                    stop_peer.sendall(b"deep_pause,1\0")
+            except BaseException as error: faults.append(error)
+        threads = [threading.Thread(target=t) for t in (logger, pause)]
+        for t in threads: t.start()
+        old = None
+        if scenario == "old_helper":
+            old = subprocess.Popen(["python3", "-c", "import fcntl,os,time;d=os.open('radio-work',os.O_RDONLY);fcntl.flock(d,fcntl.LOCK_EX);print(1,flush=True);time.sleep(60)"], stdout=subprocess.PIPE)
+            old.stdout.readline(); p = pathlib.Path("proc") / str(old.pid); p.mkdir()
+            (p / "exe").symlink_to("/data/app/x/lib/arm64/libmtkcapture.so (deleted)"); (p / "cmdline").write_bytes(b"helper\x000\x00-\x00")
+        out = subprocess.run(["./probe", "free"], capture_output=True, text=True, timeout=40, pass_fds=(f1.fileno(), f2.fileno()),
+            env={**os.environ, "TEST_CTRL_FD": str(f1.fileno()), "TEST_STOP_FD": str(f2.fileno())})
+        for conn in (f1, f2): conn.close()
+        for t in threads: t.join(5)
+        assert not faults, faults
+        want = {"idle": "free=paused", "paused": "free=paused", "restarted": "free=restarted", "stubborn": "free=failed", "old_helper": "free=paused"}[scenario]
+        assert want in out.stderr, (scenario, out.stderr)
+        assert len(ended) == (1 if scenario in ("restarted", "stubborn") else 0), scenario
+        assert node.lstat().st_ino == own, "the port itself is not touched"
+        if old: assert old.wait(3) == -signal.SIGTERM and "free_old_helpers=1" in out.stderr, out.stderr
+        for conn in (control, stop_peer): conn.close()
+        print("free", scenario)
+

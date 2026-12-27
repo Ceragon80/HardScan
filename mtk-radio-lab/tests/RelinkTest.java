@@ -47,6 +47,10 @@ public final class RelinkTest {
         expect(Relink.startFailure(null)[1].contains("root"), "no report");
         expect(Relink.startPause(1, busy) == 2 && Relink.startPause(3, busy) == 5 && Relink.startPause(4, busy) == -1, "three more tries");
         expect(Relink.startPause(1, "requires_root_mt6897") == -1, "root does not come by waiting");
+        expect(!Relink.takeNow(1, busy) && Relink.takeNow(2, busy) && !Relink.takeNow(3, busy) && !Relink.takeNow(2, "requires_root_mt6897"), "taken once");
+        expect(Relink.taken("x\nfree=paused\n").endsWith("paused") && Relink.taken("free=failed").endsWith("failed") && Relink.taken("").endsWith("failed"), "taken");
+        f = Relink.startFailure("take_over=failed\n" + busy);
+        expect(f[1].contains("пробовала") && f[2].startsWith("stock_route_reason=logger_holds_tty") && f[2].endsWith("take_over"), f[1] + f[2]);
         String d = Relink.describe(new IllegalStateException("250991234567890"));
         expect(d.startsWith("IllegalStateException @ RelinkTest.java:") && !d.contains("250"), d);
         expect(Relink.describe(new IOException("ENOSPC")).startsWith("IOException: ENOSPC"), "input error");

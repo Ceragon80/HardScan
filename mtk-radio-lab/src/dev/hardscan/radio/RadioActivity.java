@@ -511,7 +511,12 @@ public final class RadioActivity extends Activity {
             final boolean on=i==0;
             connectTiles[i]=chip(on?"Автоматически":"Вручную");connectTiles[i].setOnClickListener(v->setAutomatic(on));
         }
-        tiles(box,connectTiles,(int)(38*dp),gap);markConnect();
+        TextView take=chip("Забирать модем, если занят");
+        take.setOnClickListener(v->{android.content.SharedPreferences p=getSharedPreferences(UI_PREFS,0);boolean on=!p.getBoolean(LiveSession.TAKE,true);
+            p.edit().putBoolean(LiveSession.TAKE,on).apply();mark(take,on);
+            note(on?"Если модем занят, Радиолаб заберёт его. Запись в другой программе прервётся":"Если модем занят, Радиолаб только сообщит об этом");});
+        mark(take,getSharedPreferences(UI_PREFS,0).getBoolean(LiveSession.TAKE,true));
+        tiles(box,new TextView[]{connectTiles[0],connectTiles[1],take},(int)(38*dp),gap);markConnect();
         heading(box,"Заезд, площадки и сектора",dp);
         mapTile=chip("Карта");mapTile.setOnClickListener(v->{panel.dismiss();showMap(!mapShown);});
         TextView sites=chip("Импорт сот 2G/3G/4G");sites.setOnClickListener(v->{panel.dismiss();map.importSites();});

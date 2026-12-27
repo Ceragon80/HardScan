@@ -7,6 +7,12 @@
 Версия 1.99: [источники и поля LTE RACH](docs/lte-199-rach.md).
 Версия 1.98: [RB, PMI0 и раздельный RSRQ](docs/lte-198.md).
 
+## 3.35 · Занятый модем забирается сам
+
+- `session.c`: режим `free`, шестой аргумент `force`; `Relink.takeNow/taken`, настройка `LiveSession.TAKE`.
+- В тесте логгер играет сам тест: вместо SIGKILL помощник шлёт SIGUSR1 (`END`).
+- На телефоне не проверено. [docs/takeover-335.md](docs/takeover-335.md)
+
 ## 3.34 · Сбор при закрытом экране, причина отказа модема
 
 - `CaptureService.phone` — служба без сеанса модема; вид `specialUse|location`, начинать только с открытого экрана. `graphTick` не снимается в `onPause`, пока `collecting()`.

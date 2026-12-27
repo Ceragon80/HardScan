@@ -45,6 +45,14 @@ final class Relink {
         return r.contains("stock_route_") || r.contains("status_unconfirmed") || r.contains("session_locked_or_unavailable") || r.contains("connect_logger");
     }
 
+    /** The start after which the modem is taken from another program: one that was only restarting is ready by then. */
+    static boolean takeNow(int failed, String report) { return failed == 2 && passing(report); }
+
+    /** What came of it, from the lines of the helper. */
+    static String taken(String r) {
+        return r.contains("free=paused") ? "take_over=paused" : r.contains("free=restarted") ? "take_over=restarted" : "take_over=failed";
+    }
+
     /** Why the capture has not started: the cause, what to do, and the code of the helper for a report. */
     static String[] startFailure(String report) {
         String r = report == null ? "" : report, why, todo;
@@ -77,7 +85,9 @@ final class Relink {
             why = "помощник захвата закончился сам";
             todo = "Проверьте, что менеджер root разрешает доступ этому приложению. " + again;
         }
-        return new String[]{why, todo, code(r)};
+        if (r.contains("take_over=") && !why.startsWith("порт модема остался"))
+            todo = "Программа пробовала забрать модем сама, но не получилось. Закройте NSG и нажмите «Повторить». Не поможет — перезагрузите телефон.";
+        return new String[]{why, todo, code(r) + (r.contains("take_over=") ? " · take_over" : "")};
     }
 
     /** The first line of the helper that names the cause. */
