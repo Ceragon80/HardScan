@@ -185,7 +185,7 @@ final class DriveLog {
                 p.area=s.tac;
                 double[] by=s.band==NONE?RadioState.lteBand(s.earfcn):null;
                 if(s.band!=NONE||by!=null)p.band="B"+(by==null?s.band:(int)by[0]);
-                put(p,DISTANCE,first(s.ta)*LTE_TA);
+                put(p,DISTANCE,ta(s)*LTE_TA);
                 put(p,CQI,s.cqi==255?Double.NaN:value(s.cqi));put(p,RANK,value(s.ri));put(p,MCS,value(s.mcsDl));
                 int n=0;for(RadioState.Carrier c:s.carriers)if(c.active)n++;
                 if(n>0)put(p,CARRIERS,n);
@@ -206,6 +206,13 @@ final class DriveLog {
     }
     private static void put(Point p,int i,double v) { p.v[i]=v; }
     private static double value(int v) { return v==NONE?Double.NaN:v; }
+    /** Three sources of the modem, for the serving cell each: the MAC frame of every second, the reports of TA changes, the
+     *  answer to the last access. The first stops when the base station no longer keeps the time of the phone. */
+    static double ta(RadioState.Sim s) {
+        if(s.emMacTa!=NONE&&s.emMacTa>=0)return s.emMacTa;
+        if(s.ta!=null)return first(s.ta);
+        return s.accessTa!=null&&s.pcellMs-s.accessTaAt<=10000?first(s.accessTa):Double.NaN;
+    }
     private static double first(String ta) {
         java.util.regex.Matcher m=java.util.regex.Pattern.compile("(\\d+)").matcher(ta==null?"":ta);
         return m.find()?Integer.parseInt(m.group(1)):Double.NaN;

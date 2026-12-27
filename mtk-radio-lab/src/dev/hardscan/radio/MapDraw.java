@@ -29,7 +29,31 @@ final class MapDraw {
     float bottom;
     double lat=Double.NaN,lon=Double.NaN;float acc=-1,heading=Float.NaN;
     /** One SIM now. station is known without a place too; serving is what can be drawn from the place. */
-    static final class Now { DriveLog.Point point;SiteBase.Match serving,station;final List<SiteBase.Match> others=new ArrayList<>(); }
+    static final class Now {
+        DriveLog.Point point;SiteBase.Match serving,station;final List<SiteBase.Match> others=new ArrayList<>();
+        /** The last point with a TA. */
+        private DriveLog.Point told;private long nowMs;
+        /** Without a transmission there is no TA; the last one holds in the same cell until the phone has gone two steps of it. */
+        void set(DriveLog.Point p,long now) {
+            point=p;nowMs=now;
+            if(p==null)return;
+            if(!Double.isNaN(p.v[DriveLog.DISTANCE])) { told=p;return; }
+            if(told==null)return;
+            boolean here=told.tech.equals(p.tech)&&told.channel==p.channel&&told.pci==p.pci&&(told.cell<0||p.cell<0||told.cell==p.cell);
+            boolean placed=!Double.isNaN(p.lat)&&!Double.isNaN(told.lat);
+            if(!here||now<told.timeMs||now-told.timeMs>(placed?TA_KEPT:60000)||placed&&MapGeo.metres(p.lat,p.lon,told.lat,told.lon)>TA_MOVED)told=null;
+        }
+        /** Distance by TA, metres. */
+        double far() { return point==null?Double.NaN:!Double.isNaN(point.v[DriveLog.DISTANCE])||told==null?point.v[DriveLog.DISTANCE]:told.v[DriveLog.DISTANCE]; }
+        /** " · TA 1.90 км", with its age when it is not of now; a dash where TA exists but is not known. */
+        String ta() {
+            double m=far();
+            if(Double.isNaN(m))return point==null||!point.tech.equals("LTE")&&!point.tech.equals("2G")?"":" · TA —";
+            long s=Double.isNaN(point.v[DriveLog.DISTANCE])?(nowMs-told.timeMs)/1000:0;
+            return " · TA "+MapGeo.length(m)+(s<3?"":s<60?" ↺"+s+"с":" ↺"+s/60+"мин");
+        }
+    }
+    static final long TA_KEPT=600000;static final double TA_MOVED=150;
     final Now[] now={new Now(),new Now()};
     SiteBase sites=new SiteBase();
     List<DriveLog.Point> track=Collections.emptyList();
@@ -324,13 +348,12 @@ final class MapDraw {
         // The distance stands on the part of the line that is on the screen.
         float t=mode==BOTH&&slot==1?.35f:.5f;
         if(a<0||b<0||a>w||b>h) { double far=Math.hypot(a-x,b-y);t=(float)Math.min(t,Math.min(w,h)*(slot==0?.28:.2)/far); }
-        double ta=q.point.v[DriveLog.DISTANCE];
-        label(p,"GPS "+MapGeo.length(serving.metres)+(Double.isNaN(ta)?"":" · TA "+MapGeo.length(ta)),x+(a-x)*t,y+(b-y)*t,13,apart(q)?WARN:TEXT);
+        label(p,"GPS "+MapGeo.length(serving.metres)+q.ta(),x+(a-x)*t,y+(b-y)*t,13,apart(q)?WARN:TEXT);
     }
     private static final int WARN=0xffffb02e;
     /** The signal comes by another way than the straight one, or the site is not that one. */
     private static boolean apart(Now q) {
-        double ta=q.point.v[DriveLog.DISTANCE];
+        double ta=q.far();
         return !Double.isNaN(ta)&&MapGeo.apart(q.serving.metres,ta,q.point.tech.equals("2G")?DriveLog.GSM_TA:DriveLog.LTE_TA);
     }
     private void label(GraphPainter p,String s,float x,float y,float size,int color) {
@@ -400,7 +423,7 @@ final class MapDraw {
         }
         if(serving!=null) {
             SiteBase.Sector s=serving.sector;
-            l.add("▶ "+(serving.siteOnly?s.site:title(s))+(serving.siteOnly||Double.isNaN(s.azimuth)?"":String.format(Locale.ROOT," · азимут %.0f°",s.azimuth))+" · GPS "+MapGeo.length(serving.metres)+(Double.isNaN(now.v[DriveLog.DISTANCE])?"":" · TA "+MapGeo.length(now.v[DriveLog.DISTANCE])));
+            l.add("▶ "+(serving.siteOnly?s.site:title(s))+(serving.siteOnly||Double.isNaN(s.azimuth)?"":String.format(Locale.ROOT," · азимут %.0f°",s.azimuth))+" · GPS "+MapGeo.length(serving.metres)+q.ta());
             if(brief)return;
             StringBuilder b=new StringBuilder(serving.by);
             if(!serving.siteOnly&&!Double.isNaN(s.azimuth)&&serving.metres>30) {
@@ -410,7 +433,7 @@ final class MapDraw {
             l.add(b.toString());
             if(apart(q))l.add("GPS и TA расходятся: отражение, репитер или не та станция");
         } else if(now!=null&&!brief) {
-            if(!Double.isNaN(now.v[DriveLog.DISTANCE]))l.add("До станции по TA ≈ "+MapGeo.length(now.v[DriveLog.DISTANCE]));
+            if(!Double.isNaN(q.far()))l.add("До станции"+q.ta().replace(" · TA"," по TA ≈"));
             if(sites.size()>0&&!Double.isNaN(lat))l.add("Этой соты нет в базе площадок");
         }
     }
@@ -522,7 +545,7 @@ final class MapDraw {
                 boolean own=m==q.serving;
                 String head=(own?"Наша сота":"Доп. несущая")+" · SIM "+(i+1);
                 out.add(new String[]{head+" · "+(own?DriveLog.net(q.point):net(m.sector))+(m.sector.band.isEmpty()?"":" · "+m.sector.band)+"\n"+title(m.sector),
-                    head+"\n"+title(m.sector)+"\n"+m.by+" · GPS "+MapGeo.length(m.metres)+(m.siteOnly?"\nСектора нет в таблице, известна только площадка":"\n"+describe(m.sector))
+                    head+"\n"+title(m.sector)+"\n"+m.by+" · GPS "+MapGeo.length(m.metres)+(own?q.ta():"")+(own&&q.ta().endsWith("—")?"\nTA нет: телефон ничего не передаёт или только сменил соту. Появится при передаче данных.":"")+(m.siteOnly?"\nСектора нет в таблице, известна только площадка":"\n"+describe(m.sector))
                         +(own?"\n\nЗамер\n"+DriveLog.describe(q.point):"")});
                 if(!m.siteOnly) { told.add(m.sector);touched.put(out.get(out.size()-1),m.sector); }
             }

@@ -160,7 +160,7 @@ final class MapPage extends FrameLayout {
         } else { draw.lat=draw.lon=Double.NaN; }
         for(int i=0;i<2;i++) {
             DriveLog.Point p=DriveLog.of(snap.sims[i],i,now,draw.lat,draw.lon);
-            draw.now[i].point=p;
+            draw.now[i].set(p,now);
             if(p==null)continue;
             p.legs=DriveLog.legs(snap,i);
             p.icon=snap.nrCheck[i]!=null&&snap.nrCheck[i].icon||NrCheck.five(snap.sims[i].icon);

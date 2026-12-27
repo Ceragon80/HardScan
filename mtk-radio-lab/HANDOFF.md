@@ -7,6 +7,10 @@
 Версия 1.99: [источники и поля LTE RACH](docs/lte-199-rach.md).
 Версия 1.98: [RB, PMI0 и раздельный RSRQ](docs/lte-198.md).
 
+## 3.48 · TA рядом с GPS на карте
+
+`docs/map-ta-348.md`. `DriveLog.ta` (три источника), `MapDraw.Now.set/far/ta` (удержание).
+
 ## 3.47 · Любой процессор MediaTek (опыт)
 
 `docs/any-modem-347.md`. `AnyModem` (поиск порта и канала, `RADIOLAB_ANY`), `StreamCheck` (сверка с `assets/stream_seen.txt`), `LiveSession.tellCheck`; в `session.c` `NODE` и `SOCK` теперь переменные, порт — третье поле журнала подмены.

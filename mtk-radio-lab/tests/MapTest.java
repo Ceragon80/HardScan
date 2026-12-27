@@ -269,6 +269,17 @@ public final class MapTest {
         String s=String.join("\n",d.lines());
         check(s.contains("Пример-1 · 2 · азимут 120°")&&s.contains("от оси")&&s.contains("· GPS ")&&s.contains(" · TA 1.09 км"),s);
         check(!s.contains("—")&&!s.contains("-2147"),"no empty fields: "+s);
+        // Without a transmission the last TA of the cell stays with its age, until the phone has gone or the cell is another.
+        MapDraw.Now q=d.now[0];DriveLog.Point t=DriveLog.of(lte(),0,1000,d.lat,d.lon);q.set(t,1000);check(q.ta().equals(" · TA 1.09 км"),q.ta());
+        RadioState.Sim idle=lte();idle.ta=null;
+        q.set(DriveLog.of(idle,0,41000,d.lat+.0009,d.lon),41000);check(q.ta().equals(" · TA 1.09 км ↺40с")&&Double.isNaN(q.point.v[DriveLog.DISTANCE]),q.ta());
+        q.set(DriveLog.of(idle,0,200000,d.lat,d.lon),200000);check(q.ta().endsWith("↺3мин"),q.ta());
+        q.set(DriveLog.of(idle,0,201000,d.lat+.002,d.lon),201000);check(q.ta().equals(" · TA —"),"gone: "+q.ta());
+        q.set(t,1000);RadioState.Sim next=lte();next.ta=null;next.pci=7;q.set(DriveLog.of(next,0,2000,d.lat,d.lon),2000);check(q.ta().equals(" · TA —"),"another cell");
+        q.set(DriveLog.of(idle,0,3000,d.lat,d.lon),3000);check(q.ta().equals(" · TA —"),"and back");
+        idle.emMacTa=20;near(DriveLog.of(idle,0,4000,d.lat,d.lon).v[DriveLog.DISTANCE],1562,1,"TA of the MAC frame");
+        idle.emMacTa=RadioState.NONE;idle.accessTa="5 (≈ 391 м)";idle.accessTaAt=1000;idle.pcellMs=3000;near(DriveLog.of(idle,0,4000,d.lat,d.lon).v[DriveLog.DISTANCE],391,1,"TA of the access");
+        idle.pcellMs=30000;check(Double.isNaN(DriveLog.of(idle,0,31000,d.lat,d.lon).v[DriveLog.DISTANCE]),"an old access");
         double x=d.cx+(100-360)/d.world();d.zoom(1.5,100,200);near(d.cx+(100-360)/d.world(),x,1e-12,"place under the fingers");
         // Names and sectors are switched off apart from each other; the dots of the sites stay.
         d=map();
