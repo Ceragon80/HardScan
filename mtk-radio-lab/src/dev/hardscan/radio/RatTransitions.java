@@ -107,7 +107,7 @@ final class RatTransitions {
         if (!Double.isNaN(gDbm[slot])) b.append(",\"fromRxlevDbm\":").append(fmt(gDbm[slot]));
         b.append(",\"fromPlmn\":\"").append(fromPlmn[slot]).append('"');
         // registered PLMN from MIPC (the row waits for MIPC to report LTE). 0x5c401 gives the cell's first PLMN
-        // only: the shared LTE cells of eNB 509675 say 25001 (МТС) while SIM1 registers there as 25099 (Билайн).
+        // only: the shared LTE cells of eNB … say 25001 (МТС) while SIM1 registers there as 25099 (Билайн).
         String plmn = mipc.registeredPlmn(slot), cellPlmn = icd.cellPlmn(slot);
         boolean meas = pc.rsrp != Integer.MIN_VALUE;
         b.append(",\"toEarfcn\":").append(pc.earfcn).append(",\"toPci\":").append(pc.pci).append(",\"toPlmn\":\"").append(plmn).append('"');

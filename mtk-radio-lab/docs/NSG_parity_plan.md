@@ -49,7 +49,7 @@ SIB5, RRC Reconfiguration, Measurement Report) и GSM RR. Значит, моде
 | Events | LAU, Attach, PDP, вызовы | 🟡 | MM и звонки есть; GMM/SM (Attach/PDP) добавить |
 | GPRS Data Metrics, PDP Context | RLC/LLC, CS, TS, QoS | ❌ | GPRS RLC/MAC, SM |
 
-**Расхождение с NSG по SI3 соты 45 (CID 35397).** Сырые байты `c8 00 28 53 a5 41 78 00 00` по TS 44.018 дают
+**Расхождение с NSG по SI3 соты 45 (CID …).** Сырые байты `(номер скрыт)` по TS 44.018 дают
 BS_PA_MFRMS 2, Max Retrans 2 и Tx-integer 32. NSG показывает 9, 1 и 17. Остальные поля совпадают. Пока верим разбору
 по стандарту.
 

@@ -224,8 +224,8 @@ final class GsmIdleScan {
     /** 0x803 (GSM RR → MMI, ≈ every 2 s per SIM, 6200 bytes, src 0x111 SIM1 / 0x112 SIM2), local body:
      *  @8 serving MCC, MNC, LAC, CI, index (u16 each) | @20 u16 n | @22 n × (MCC, MNC, LAC, CI, index) of neighbours
      *  whose BCCH was read | @82 u16 m | @84 m × (u16 ARFCN, u8 BSIC (0xff unknown), u8 RxLev 0..63, u16 0).
-     *  The serving cell is the last entry. 1796842013410: SIM2 512/36 CI 1276 LAC 519 and SIM1 45/58 CI 35397 as in
-     *  Android; ARFCN 97 holds BSIC 8 → CI 2641 and BSIC 37 → CI 5552. */
+     *  The serving cell is the last entry. 1796842013410: SIM2 512/36 CI … LAC … and SIM1 45/58 CI … as in
+     *  Android; ARFCN 97 holds BSIC 8 → CI … and BSIC 37 → CI …. */
     private void em(byte[] r, int len, int slot, long nowMs) {
         int b = 32, m = u16(r, b + 82), n = u16(r, b + 20);
         if (m == 0 || m > 32 || n > 6 || b + 84 + 6 * m > len) return;

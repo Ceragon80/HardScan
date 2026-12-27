@@ -2,7 +2,7 @@
 
 На версию 3.46. История по версиям — [README](../README.md), доказательства по полям — [таблица параметров](Radio_Lab_decoding_status.xlsx) (258 строк) и файлы этой папки.
 
-Телефон: POCO X6 Pro (MT6897, Dimensity 8300), root. На других чипах MediaTek смещения не проверялись.
+Телефон: POCO X6 Pro (MT6897, Dimensity 8300), root. На других чипах MediaTek захват не запускается: [compatibility.md](compatibility.md).
 
 ## Расшифровано
 
