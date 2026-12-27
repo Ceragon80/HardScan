@@ -189,6 +189,27 @@ with tempfile.TemporaryDirectory() as tmp:
         for conn in (control, stop_peer, f1, f2, server): conn.close()
         print("em", scenario, said[-1:])
 
+    # Trial mode: another port; a killed run leaves it to be put back by a run that knows only the usual one.
+    other = pathlib.Path("ttyGS1"); other.symlink_to("/dev/pts/98764"); first = other.lstat().st_ino
+    for value in ("./ttyGS1 com.mediatek.mdlogger.socket3", "./ttyGS12 com.mediatek.mdlogger.socket3", "/etc/passwd com.mediatek.mdlogger.socket3", "./ttyGS1 other.socket", "./ttyGS1 com.mediatek.mdlogger.x more", "./ttyGS1"):
+        good = value.endswith("GS1 com.mediatek.mdlogger.socket3")
+        control, f1 = socket.socketpair(); stop_peer, f2 = socket.socketpair(); control.settimeout(10); stop_peer.settimeout(10)
+        env = {**os.environ, "TEST_CTRL_FD": str(f1.fileno()), "TEST_STOP_FD": str(f2.fileno()), "RADIOLAB_ANY": value}
+        proc = subprocess.Popen(["./probe", "0"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, pass_fds=(f1.fileno(), f2.fileno()), env=env)
+        if good:
+            assert control.recv(64) == b"getstatus\0"; control.sendall(b"getstatus,idle\0")
+            assert control.recv(64) == b"deep_start,1\0" and node.lstat().st_ino == original and other.lstat().st_ino != first
+            control.sendall(b"deep_start,1,1\0"); os.kill(proc.pid, signal.SIGKILL); os.kill(worker_of(proc), signal.SIGKILL); proc.wait(5)
+            assert other.lstat().st_ino != first
+            env.pop("RADIOLAB_ANY"); time.sleep(0.3)
+            c2, g1 = socket.socketpair(); s2, g2 = socket.socketpair(); c2.sendall(b"getstatus,running\0")
+            again = subprocess.run(["./probe", "0"], stdin=subprocess.PIPE, capture_output=True, timeout=15, pass_fds=(g1.fileno(), g2.fileno()), env={**env, "TEST_CTRL_FD": str(g1.fileno()), "TEST_STOP_FD": str(g2.fileno())})
+            assert b"original_link_verified" in again.stderr, again.stderr
+        else:
+            out, err = proc.communicate(timeout=10); assert proc.returncode == 2 and b"bad_any_modem" in err, (value, err)
+        assert other.lstat().st_ino == first and node.lstat().st_ino == original, value
+    print("trial mode")
+
     # AT mode: the asked SIM, its check, answers in pieces, a refusal, silence.
     for scenario in ("ask", "other_sim", "silent"):
         pathlib.Path("atci").unlink(missing_ok=True); pathlib.Path("atci.sim").unlink(missing_ok=True)

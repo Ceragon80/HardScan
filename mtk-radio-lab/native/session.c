@@ -20,14 +20,12 @@
 #include <time.h>
 #include <unistd.h>
 #ifdef HOST_TEST
-#define NODE "./ttyGS3"
+#define PORT "./ttyGS"
 #define WORK "./radio-work"
-#define SOCK "mtk-radio-lab-host-test"
 #else
 #include <sys/system_properties.h>
-#define NODE "/dev/ttyGS3"
+#define PORT "/dev/ttyGS"
 #define WORK "/dev/.mtk-radio-lab"
-#define SOCK "com.mediatek.mdlogger.socket1"
 #endif
 #define ALT WORK "/swap"
 #define JOURNAL WORK "/identity"
@@ -44,19 +42,24 @@ static volatile sig_atomic_t cancelled;
 static void cancel(int sig){(void)sig;cancelled=1;}
 static void status(const char *text){fprintf(stderr,"%s\n",text);fflush(stderr);}
 static long long now(void){struct timespec t;clock_gettime(CLOCK_MONOTONIC,&t);return (long long)t.tv_sec*1000+t.tv_nsec/1000000;}
+/* The port and the socket of the logger; the trial mode (RADIOLAB_ANY="port socket") may name others. */
+static char NODE[32]=PORT "3",SOCK[96]="com.mediatek.mdlogger.socket1";
+static int any=0;
+static int portName(const char *s){return !strncmp(s,PORT,sizeof(PORT)-1)&&s[sizeof(PORT)-1]>='0'&&s[sizeof(PORT)-1]<='9'&&!s[sizeof(PORT)];}
+/* -1: set, but not as we write it. */
+static int anyModem(void){
+    const char *v=getenv("RADIOLAB_ANY");char port[32],sock[96],more;
+    if(!v)return 0;
+    if(sscanf(v,"%31s %95s %c",port,sock,&more)!=2||!portName(port)||strncmp(sock,"com.mediatek.mdlogger",21)
+        ||strspn(sock,"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._")!=strlen(sock))return -1;
+    strcpy(NODE,port);strcpy(SOCK,sock);any=1;return 0;
+}
+/* The name of the logger's process, with the end of line: emdlogger; in the trial mode also emdlogger1, mdlogger and the like. */
+static int loggerName(const char *s){return any?!strncmp(s,"emdlogger",9)||!strncmp(s,"mdlogger",8):!strcmp(s,"emdlogger\n");}
 static int exchange(void){return syscall(SYS_renameat2,AT_FDCWD,NODE,AT_FDCWD,ALT,2);}
-static int recover(void){
-    FILE *f=fopen(JOURNAL,"r");
-    if(!f){
-        if(errno!=ENOENT)return -1;
-        struct stat orphan;
-        if(lstat(ALT,&orphan)==0){if(!S_ISLNK(orphan.st_mode))return -1;return unlink(ALT);}
-        return errno==ENOENT?0:-1;
-    }
-    unsigned long long old,newlink;
-    int ok=fscanf(f,"%llu %llu",&old,&newlink)==2;fclose(f);
+static int recoverLinks(unsigned long long old,unsigned long long newlink){
     struct stat n,a;
-    if(!ok||lstat(NODE,&n))return -1;
+    if(lstat(NODE,&n))return -1;
     int has=lstat(ALT,&a)==0;
     if(n.st_ino==newlink && has && a.st_ino==old){
         if(exchange())return -1;
@@ -66,6 +69,22 @@ static int recover(void){
     if(has && unlink(ALT))return -1;
     if(unlink(JOURNAL))return -1;
     status("original_link_verified");return 0;
+}
+static int recover(void){
+    FILE *f=fopen(JOURNAL,"r");
+    if(!f){
+        if(errno!=ENOENT)return -1;
+        struct stat orphan;
+        if(lstat(ALT,&orphan)==0){if(!S_ISLNK(orphan.st_mode))return -1;return unlink(ALT);}
+        return errno==ENOENT?0:-1;
+    }
+    unsigned long long old,newlink;
+    char port[32]="";
+    int got=fscanf(f,"%llu %llu %31s",&old,&newlink,port),ok=got==2||(got==3&&portName(port));fclose(f);
+    /* The port of the run that has left the journal, not of this one. */
+    char mine[32];strcpy(mine,NODE);
+    if(got==3&&ok&&strcmp(port,NODE)){strcpy(NODE,port);int bad=recoverLinks(old,newlink);strcpy(NODE,mine);return bad;}
+    return ok?recoverLinks(old,newlink):-1;
 }
 static int own_link(const char *slave,const struct stat *expected){
     struct stat n,a;char old[128]={0};
@@ -78,7 +97,7 @@ static int own_link(const char *slave,const struct stat *expected){
     if(symlink(slave,ALT)||lstat(ALT,&a))return -1;
     int fd=open(WORK "/next",O_WRONLY|O_CREAT|O_TRUNC|O_NOFOLLOW|O_CLOEXEC,0600);
     if(fd<0)return -1;
-    int ok=dprintf(fd,"%llu %llu\n",(unsigned long long)n.st_ino,(unsigned long long)a.st_ino)>0 && fsync(fd)==0;
+    int ok=dprintf(fd,"%llu %llu %s\n",(unsigned long long)n.st_ino,(unsigned long long)a.st_ino,NODE)>0 && fsync(fd)==0;
     close(fd);
     if(!ok||rename(WORK "/next",JOURNAL))return -1;
     struct stat check;
@@ -91,8 +110,8 @@ static int connect_logger(int stopping){
     (void)stopping;
     int fd=socket(AF_UNIX,SOCK_STREAM|SOCK_CLOEXEC|SOCK_NONBLOCK,0);if(fd<0)return -1;
     struct sockaddr_un addr={.sun_family=AF_UNIX};
-    memcpy(addr.sun_path+1,SOCK,sizeof(SOCK)-1);
-    if(connect(fd,(struct sockaddr*)&addr,offsetof(struct sockaddr_un,sun_path)+sizeof(SOCK))){
+    memcpy(addr.sun_path+1,SOCK,strlen(SOCK));
+    if(connect(fd,(struct sockaddr*)&addr,(socklen_t)(offsetof(struct sockaddr_un,sun_path)+1+strlen(SOCK)))){
         close(fd);return -1;
     }
     return fd;
@@ -133,7 +152,7 @@ static int stock_route_available(int socket_fd,struct stat *node){
     int error=ferror(file)?errno:0;
     fclose(file);
     if(!got)return route_reason("logger_comm_read",error);
-    if(strcmp(comm,"emdlogger\n"))return route_reason("logger_process_mismatch",0);
+    if(!loggerName(comm))return route_reason("logger_process_mismatch",0);
     snprintf(proc,sizeof(proc),PROC "/%d/fd",peer.pid);
     DIR *fds=opendir(proc);
     if(!fds)return route_reason("logger_fd_open",errno);
@@ -562,6 +581,7 @@ static int atMode(int argc,char **argv){
     fflush(stdout);return rc;
 }
 /* Pids of the running programs: match 1 — our capture helpers but this one, 0 — the logger. Sends sig; the count of them. */
+static char ended[32]="emdlogger";
 static int signalAll(int ours,int sig){
     DIR *d=opendir(PROC);struct dirent *e;int count=0;
     if(!d)return 0;
@@ -579,8 +599,9 @@ static int signalAll(int ours,int sig){
         }else{
             snprintf(path,sizeof(path),PROC "/%d/comm",pid);
             FILE *f=fopen(path,"re");if(!f)continue;
-            int is=fgets(text,sizeof(text),f)&&!strcmp(text,"emdlogger\n");fclose(f);
+            int is=fgets(text,sizeof(text),f)&&loggerName(text);fclose(f);
             if(!is)continue;
+            text[strcspn(text,"\n")]=0;snprintf(ended,sizeof(ended),"%.31s",text);
         }
         count++;
         if(kill(pid,sig))fprintf(stderr,"free_signal_error=%d\n",errno);
@@ -617,7 +638,7 @@ static int freeMode(int lock){
     for(int i=0;i<10;i++){
         sleep(1);
 #ifndef HOST_TEST
-        if(i==3&&!signalAll(0,0))__system_property_set("ctl.start","emdlogger");
+        if(i==3&&!signalAll(0,0))__system_property_set("ctl.start",ended);
 #endif
         if(loggerReady()){status("free=restarted");return 0;}
     }
@@ -635,8 +656,13 @@ int main(int argc,char **argv){
     signal(SIGPIPE,SIG_IGN);signal(SIGTERM,cancel);signal(SIGINT,cancel);
 #ifndef HOST_TEST
     char platform[PROP_VALUE_MAX]={0};__system_property_get("ro.board.platform",platform);
-    if(geteuid()!=0||strcmp(platform,"mt6897")){status("requires_root_mt6897");return 2;}
 #endif
+    if(!at&&anyModem()){status("bad_any_modem");return 2;}
+#ifndef HOST_TEST
+    /* The commands to the modem itself stay with the checked chip. */
+    if(geteuid()!=0||(!any&&strcmp(platform,"mt6897"))){status("requires_root_mt6897");return 2;}
+#endif
+    if(any)fprintf(stderr,"any_modem=%s %s\n",NODE,SOCK);
     if(at)return atMode(argc,argv);
     if(mkdir(WORK,0700)&&errno!=EEXIST){perror("workdir");return 2;}
     int lock=open(WORK,O_RDONLY|O_DIRECTORY|O_NOFOLLOW|O_CLOEXEC);struct stat st;

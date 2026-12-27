@@ -7,6 +7,10 @@
 Версия 1.99: [источники и поля LTE RACH](docs/lte-199-rach.md).
 Версия 1.98: [RB, PMI0 и раздельный RSRQ](docs/lte-198.md).
 
+## 3.47 · Любой процессор MediaTek (опыт)
+
+`docs/any-modem-347.md`. `AnyModem` (поиск порта и канала, `RADIOLAB_ANY`), `StreamCheck` (сверка с `assets/stream_seen.txt`), `LiveSession.tellCheck`; в `session.c` `NODE` и `SOCK` теперь переменные, порт — третье поле журнала подмены.
+
 ## 3.46 · Знаки сетей в легенде карты
 
 `docs/map-shapes-346.md`. `MapDraw.points`: `shapes` по всему треку.
@@ -1463,7 +1467,6 @@ Android сам не обновляет. Теперь `AndroidRadio.refresh` ра
 - Во время замера с root данные модема главнее, а Android дополняет то, чего у модема нет (оператор, диапазон, полоса,
   eNB/TAC, TA, несущие, скорость). Карточка только по Android помечена «Android».
 - История графиков теперь ведётся на экране (`RadioState.merge`), поэтому графики идут и без замера.
-- Пример — `docs/screen_android.png` (тестовые значения).
 
 ### 1.53 · Графический экран как в NSG; текстовые страницы — в режиме разработчика
 
@@ -1481,8 +1484,7 @@ Android сам не обновляет. Теперь `AndroidRadio.refresh` ра
   выход — кнопкой «Обычный вид» вверху. Выбор запоминается. В меню ☰ также тест скорости и сохранение журнала, raw и трека.
 - Код: `RadioState` (снимок чисел и история 180 с, заполняется методами `fill` в `IcdScan`, `GsmRrScan`, `GsmIdleScan`,
   обновляется вместе с `NsgPages`), `RadioGraph` (рисование на `GraphPainter`), `RadioGraphView` (Canvas Android).
-  Офлайн-предпросмотр: `tools/offline/GraphPreview.java` рисует тот же экран в PNG по raw-записи (Java2D);
-  примеры — `docs/screen_lte.png` (тест загрузки) и `docs/screen_2g.png` (звонок через 2G).
+  Офлайн-предпросмотр: `tools/offline/GraphPreview.java` рисует тот же экран в PNG по raw-записи (Java2D).
 - В журнал ничего нового не пишется.
 
 ### 1.52 · GSM: C/I в разговоре, RLT из SI6 (сверено с NSG)

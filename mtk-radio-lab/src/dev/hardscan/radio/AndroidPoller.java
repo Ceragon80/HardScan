@@ -16,7 +16,7 @@ import java.io.Writer;
 final class AndroidPoller extends Thread {
     private final AndroidLteTa lteTa;
     private final AndroidGsmCell gsm;
-    private final AndroidDataCell dataCell;
+    final AndroidDataCell dataCell;
     private final AndroidLteBandwidth bandwidth;
     private final StringBuffer rows = new StringBuffer();
     volatile ServingCellHistory.Identity primary;

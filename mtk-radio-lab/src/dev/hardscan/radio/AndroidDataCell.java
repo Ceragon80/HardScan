@@ -20,6 +20,8 @@ final class AndroidDataCell {
     private final TelephonyManager telephony;
     private final DataCellHistory history = new DataCellHistory();
     private int subscription = -1;
+    /** EARFCN and PCI of the data SIM, −1 out of LTE. */
+    volatile int[] lte = {-1, -1};
     private String summary = "";
 
     AndroidDataCell(Context context) {
@@ -41,6 +43,7 @@ final class AndroidDataCell {
             this.summary = "";
             return this.summary;
         }
+        this.lte = cellIdentityLteQuery == null ? new int[]{-1, -1} : new int[]{cellIdentityLteQuery.getEarfcn(), cellIdentityLteQuery.getPci()};
         String str = slotIndex < 0 ? "no_data_slot" : cellIdentityLteQuery == null ? "lte_cell_unavailable" : "matched";
         this.summary = "SIM для данных · Android   " + (slotIndex < 0 ? "—" : "SIM " + (slotIndex + 1)) + "\n" + (cellIdentityLteQuery == null ? "Параметры LTE-соты пока недоступны" : describe(cellIdentityLteQuery)) + "\n\n";
         if (cellIdentityLteQuery != null) {

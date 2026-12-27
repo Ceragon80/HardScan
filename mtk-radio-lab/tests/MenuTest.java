@@ -4,13 +4,13 @@ import java.util.*;
 /** The menu: everything in it can be reached with a finger and does what it says. */
 public class MenuTest {
     static final Map<String,Boolean> kept=new HashMap<>();static final List<String> done=new ArrayList<>();
-    static boolean running,recording;static String locks="";static int sim;
+    static boolean running,recording;static String locks="",trial="";static int sim;
     static final SettingsMenu.Host host=new SettingsMenu.Host() {
         public String version() { return "версия 1"; }public String status() { return "Режим"; }public int lamp() { return MenuCard.GREY; }
         public boolean running() { return running; }public boolean canStart() { return true; }public String recordText() { return "● Запись"; }public boolean recording() { return recording; }
         public int sim() { return sim; }public void sim(int s) { sim=s; }
         public boolean on(String k,boolean o) { return kept.getOrDefault(k,o); }public void flip(String k,boolean on) { kept.put(k,on); }
-        public boolean map() { return false; }public boolean wide() { return false; }public String locks() { return locks; }public void go(String w) { done.add(w); }
+        public boolean map() { return false; }public boolean wide() { return false; }public String locks() { return locks; }public String trial() { return trial; }public void go(String w) { done.add(w); }
     };
     static final Map<String,float[]> words=new HashMap<>();
     static List<MenuCard.Zone> draw(float w,float d) {
@@ -43,6 +43,7 @@ public class MenuTest {
         String[][] flip={{"Подключаться при запуске",SettingsMenu.AUTO,"1"},{"Забирать занятый модем",SettingsMenu.TAKEN,"1"},{"Сбор при закрытом экране",SettingsMenu.BACK,"1"},{"Адреса соседних сот",SettingsMenu.NEAR,"1"},
             {"Светлая тема",SettingsMenu.LIGHT,"0"},{"Крупный шрифт",SettingsMenu.LARGE,"0"},{"Звук",SettingsMenu.LOUD,"0"},{"Вибрация",SettingsMenu.VIBRATE,"0"}};
         for(String[] f:flip) { boolean was=f[2].equals("1");tap(f[0]);check(kept.get(f[1])==!was,f[0]);tap(f[0]);check(kept.get(f[1])==was,f[0]+" back"); }
+        check(!words.containsKey("Любой процессор MediaTek"),"trial off");trial="Любой процессор MediaTek";done.clear();tap(trial);check(done.equals(Collections.singletonList(SettingsMenu.TRIAL)),"trial");trial="";
         tap("Скрывать");check(kept.get(SettingsMenu.ONLY),"only");tap("С прочерком");check(!kept.get(SettingsMenu.ONLY),"fixed");
         tap("SIM 2");check(sim==1,"sim");
         System.out.println("MenuTest OK");

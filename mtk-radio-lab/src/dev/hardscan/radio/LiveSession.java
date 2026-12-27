@@ -222,7 +222,15 @@ final class LiveSession {
                 // Measurements under a lock read differently: it is told in the log.
                 log.write(new JSONObject().put("source","mtk.live.modem_locks").put("active",LockPage.active(context)).put("history",LockPage.history(context)).toString()+"\n");
                 boolean asksEm=context.getSharedPreferences(ModemFilter.PREFS,0).getBoolean(EmAsked.PREF,false);
-                String command="exec '"+executable+"' 0"+(icdArg.isEmpty()?" -":icdArg)+" "+android.os.Process.myPid()
+                if(context.getSharedPreferences("ui",0).getBoolean(AnyModem.PREF,false)){
+                    any=AnyModem.probe();check=new StreamCheck(StreamCheck.known(context),any.foreign());
+                    StreamCheck.last=any.text();
+                    log.write(new JSONObject().put("source","mtk.live.any_modem").put("foreign",any.foreign()).put("text",any.text()).toString()+"\n");
+                    // The request for hidden data goes by numbers of our firmware.
+                    if(any.foreign())asksEm=false;
+                }
+                String prefix=any==null?"":any.prefix();
+                String command=prefix+"exec '"+executable+"' 0"+(icdArg.isEmpty()?" -":icdArg)+" "+android.os.Process.myPid()
                     +" "+(asksEm?EmAsked.argument():"-");
                 boolean mayTake=context.getSharedPreferences("ui",0).getBoolean(TAKE,true);
                 gate.endHeader();
@@ -272,7 +280,7 @@ final class LiveSession {
                             if(mayTake&&Relink.takeNow(failedStarts,part)){
                                 if(o!=null)o.link("Модем занят: забираем его");
                                 String said;
-                                try{said=ModemFilter.su("'"+executable+"' free 2>&1",40,4000);}catch(IOException e){said=Relink.describe(e);}
+                                try{said=ModemFilter.su(prefix+"'"+executable+"' free 2>&1",40,4000);}catch(IOException e){said=Relink.describe(e);}
                                 log.write(new JSONObject().put("source","mtk.live.take_over").put("timeMs",System.currentTimeMillis()).put("result",said).toString()+"\n");
                                 take=Relink.taken(said)+'\n';command+=" force";
                             }else if(command.endsWith(" force"))take="take_over=before\n";
@@ -299,7 +307,7 @@ final class LiveSession {
                         synchronized(report){report.setLength(0);report.append("link_breaks=").append(relink.breaks).append(" last=").append(why).append('\n');}
                         if(!pause(pause))break;
                     }
-                }finally{android.finish();gps.stop();heat.finish();}
+                }finally{android.finish();gps.stop();heat.finish();if(any!=null)any.rest();}
                 android.drain(log);
                 synchronized(report){report.append("gps_points=").append(gps.points.size()).append('\n');
                     report.append("android_poller_slowest_ms=").append(android.slowestMs).append('\n').append("capture_service=").append(CaptureService.state).append('\n');}
@@ -362,9 +370,14 @@ final class LiveSession {
             watch.setDaemon(true);watch.start();
             reader=new DmfTrace(log,"2311DRK48G".equalsIgnoreCase(Build.MODEL));
             lastBytes=lastSeenMs=0;
+            reader.cells.check(check);
             read(reader,raw,log,android,gsmCell,gps,registry);
         }catch(Exception|StackOverflowError|OutOfMemoryError e){error=Relink.describe(e);}
         if(watch!=null)watch.interrupt();
+        if(check!=null&&reader!=null)try{
+            checkLoggedMs=0;tellCheck(reader,android,SystemClock.elapsedRealtime(),log);
+            check.ended(reader.scanned,reader.cells.ota.messages,reader.events);
+        }catch(IOException|RuntimeException ignored){}
         if(p==null)return error;
         synchronized(this){closeHelperInput();}
         try{
@@ -440,6 +453,7 @@ final class LiveSession {
             // Also without a screen: this keeps the caches and the journal.
             String state=overview(reader,gsmCell,elapsedMs,log)+gps.status;
             keepFiles(elapsedMs);
+            if(check!=null&&elapsedMs-checkedMs>=3000)tellCheck(reader,android,elapsedMs,log);
             try {
                 Observer screenNow=observer;
                 if(screenNow!=null)screenNow.radio(bytes,fields,last,changes,carriers+registry.secondarySummary(secondary),averageMcs,carrierMcs,lastRate[0],ulReport,
@@ -451,6 +465,22 @@ final class LiveSession {
                 throw new InterruptedIOException();
             }
         });
+    }
+    /** Trial mode of the developer: another chip may be behind the stream. Null when it is off. */
+    private AnyModem any;
+    private StreamCheck check;
+    private long checkedMs,checkLoggedMs;
+    boolean unproven(){AnyModem a=any;return a!=null&&a.foreign();}
+    private void tellCheck(DmfTrace reader,AndroidPoller android,long nowMs,Writer log) throws IOException {
+        checkedMs=nowMs;
+        RadioState.Snap s=screen;int slot=android.dataSlot;int[] a=android.dataCell.lte;
+        if(s!=null&&slot>=0&&slot<2&&s.sims[slot].lte())check.cell(s.sims[slot].earfcn,s.sims[slot].pci,a[0],a[1]);
+        String text=check.report(reader.scanned,reader.cells.ota.messages,reader.events);
+        StreamCheck.last=text+"\n"+any.text();
+        if(checkLoggedMs!=0&&nowMs-checkLoggedMs<30000)return;
+        checkLoggedMs=nowMs;
+        try{log.write(new JSONObject().put("source","mtk.live.stream_check").put("elapsedMs",nowMs).put("foreign",any.foreign()).put("text",text).toString()+"\n");}
+        catch(org.json.JSONException ignored){}
     }
     private static long lastPowerLog;
     private static volatile File filesDir;

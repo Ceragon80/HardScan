@@ -54,6 +54,7 @@ bash tools/offline/check.sh        # всё должно быть OK до пер
 | Задача | Файлы |
 |---|---|
 | захват потока, порт, блокировки | `native/session.c`, `LiveSession`, `CaptureService`, `Relink`, `ModemLock` |
+| чужой процессор, сверка потока | `AnyModem`, `StreamCheck`, `assets/stream_seen.txt` |
 | разбор потока | `IcdScan` (старая обёртка ICD), `IcdNative`, `NrNative`, `NrDetail`, `IcdVoice`, `Em*Scan`, `OtaScan`, `SipScan`, `MipcScan` |
 | состояние за секунду | `RadioState` (`Snap`, `Sim`, `Carrier`, `Point`) |
 | страницы | `ExpertLte`, `ExpertNr`, `ExpertGsm`, `ExpertUmts`, `LinkCheck`, `Heat`, `CellParams`; рисуют через `GraphPainter` |
@@ -144,14 +145,14 @@ python3 -I $T show 7604,7590 raw.bin  # по времени, рядом с др�
 - `check.sh` и `release.sh` не запускать параллельно с правкой того же дерева. `SpeedTestTest` иногда падает под нагрузкой — повторить отдельно.
 - `HANDOFF.md`, строка 3, и ссылку на сборку в этом файле меняет `release.sh`; вручную не трогать.
 - `privacy.py` ищет только номера из журнала. Имена, адреса и короткие числа смотреть глазами.
-- Захват работает только на MT6897: [compatibility.md](mtk-radio-lab/docs/compatibility.md).
+- Захват проверен только на MT6897; на других — опытный режим ([any-modem-347.md](mtk-radio-lab/docs/any-modem-347.md)): [compatibility.md](mtk-radio-lab/docs/compatibility.md).
 
 ## 9. Что дальше
 
 - На телефоне проверить 3.43–3.46: удержание значений, графики по несущим, легенду карты.
 - В виде «Скрывать» значения всё ещё появляются и пропадают: удержание сделано только для «С прочерком».
 - Предложено, владелец не подтвердил: скорость на карте и в отчёте, потери связи из-за второй SIM в отчёте, отставание передающей антенны 5G на карте.
-- Перенос на другие чипы MediaTek: порядок в `compatibility.md`, нужен второй телефон с root.
+- Перенос на другие чипы MediaTek: порядок в `compatibility.md`; нужен отчёт «Что читается с модема» и запись с другого телефона с root.
 - Данные, которых нет, и условия для них — SEARCH_LOG, раздел «Осталось».
 
 ## 10. Справочник для другого приложения

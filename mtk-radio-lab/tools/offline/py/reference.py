@@ -57,14 +57,25 @@ def main(a):
     if raws:
         src = read(os.path.dirname(os.path.abspath(__file__)) + '/survey.py').rsplit('main(sys.argv', 1)[0]
         S = {'__file__': os.path.abspath(__file__), '__name__': 'survey'}; exec(compile(src, 'survey.py', 'exec'), S)
+        asset = R + 'assets/stream_seen.txt'; ems = collections.defaultdict(set)
+        if os.path.exists(asset):
+            for l in read(asset).split('\n'):
+                if l.startswith('e '): ems[int(l.split()[1])] |= set(map(int, l.split()[2:]))
         for f in raws:
             C = collections.defaultdict(collections.Counter)
-            for _, _, c, _, p in S['icd'](S['stream'](f)):
+            whole = S['stream'](f); E = collections.defaultdict(collections.Counter)
+            for _, i, p in S['em'](whole): E[i][len(p) + 60] += 1
+            for i, n in E.items(): ems[i] |= {k for k, m in n.items() if m * 20 >= sum(n.values()) and 16384 <= i < 17408}
+            for _, _, c, _, p in S['icd'](whole):
                 if c in known and p: C[c][p[0]] += 1
             for c, n in C.items():
                 for v, k in n.items():
                     if k * 20 >= sum(n.values()): seen.setdefault(c, set()).add(v)
         write(seen_file, {'%04x' % c: sorted(seen[c]) for c in sorted(seen)})
+        with open(asset, 'w') as o:
+            for c in sorted(seen): o.write('i %04x %s\n' % (c, ' '.join(map(str, sorted(seen[c])))))
+            for i in sorted(ems):
+                if ems[i]: o.write('e %d %s\n' % (i, ' '.join(map(str, sorted(ems[i])))))
     java = {f: read(f) for f in glob.glob(R + 'src/dev/hardscan/radio/*.java')}
     used = {int(x, 16) for f, s in java.items() if re.search(r'/(IcdNative|NrNative|NrDetail|IcdVoice)\.java$', f) for x in re.findall(r'\b(0x[0-9a-f]{4})\b', s)} & known
     num = lambda x: int(x) if str(x).strip().lstrip('-').isdigit() else x

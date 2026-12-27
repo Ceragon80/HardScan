@@ -39,6 +39,9 @@ final class L1CellScan {
     private final byte[] rec = new byte[16384];
 
     long blocks, records, cellRecords, rejected;
+    /** Trial mode of the developer, else null. */
+    StreamCheck check;
+    void check(StreamCheck c) { check = icdNative.check = c; }
     final EmLteScan em = new EmLteScan();
     final EmGsmScan emGsm = new EmGsmScan();
     final EmUmtsScan emUmts = new EmUmtsScan();
@@ -120,7 +123,7 @@ final class L1CellScan {
                 header0 = head[4] & 255;
                 stream = head[5] & 255;
                 if (header0 != 0x10 || blockLeft > (16 << 20)) blockLeft = 0;
-                else blocks++;
+                else { blocks++; if (check != null) check.block(stream, blockLeft); }
                 emBlock = stream == 0 && header0 == 0x10 && blockLeft > 0
                     && head32(8) == ((int)blockLeft ^ head32(4) ^ 0x10efcaac);
                 if (stream == 0 && !emBlock) { em.breakFrame(); emGsm.breakFrame(); emUmts.breakFrame(); emAsked.breakFrame(); emNet.breakFrame(); emVolte.breakFrame(); }
@@ -130,6 +133,7 @@ final class L1CellScan {
         if (blockLeft > 0) {
             blockLeft--;
             if (stream == 0) {
+                if (check != null) check.accept(c);
                 host.accept(c, nowMs);
                 icdNative.accept(c, nowMs);
                 if (emBlock) { em.accept(c, nowMs, icd); emGsm.accept(c, nowMs); emUmts.accept(c, nowMs); emAsked.accept(c, nowMs); emNet.accept(c, nowMs); emVolte.accept(c, nowMs, sip.slot); }

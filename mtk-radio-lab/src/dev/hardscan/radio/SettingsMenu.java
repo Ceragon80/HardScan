@@ -10,11 +10,13 @@ final class SettingsMenu {
         int sim();void sim(int slot);
         boolean on(String key,boolean otherwise);void flip(String key,boolean on);
         boolean map();boolean wide();String locks();
+        /** Name of the trial mode while it is on, else empty. */
+        String trial();
         /** One of the names below. */
         void go(String what);
     }
     static final String START="start",RECORD="record",MAP_PAGE="map",DRIVE="drive",SPEED="speed",LOCKS="locks",SITES="sites",JOURNAL="journal",RAW="raw",TRACK="track",SEND="send",QUEUE="queue",
-        DICTIONARY="dictionary",DSP="dsp",DEVELOPER="developer",ABOUT="about",EXIT="exit";
+        DICTIONARY="dictionary",DSP="dsp",DEVELOPER="developer",TRIAL="trial",ABOUT="about",EXIT="exit";
     /** The keys of the settings, as they are kept. */
     static final String AUTO="auto",TAKEN="take",BACK="background",ONLY="only",NEAR="near",LIGHT="light",LARGE="large",LOUD="loud",VIBRATE="vibrate";
 
@@ -28,6 +30,7 @@ final class SettingsMenu {
         m.quick=new Item[]{go(h,MAP,GREEN,h.wide()?"Карта слева":h.map()?"Закрыть карту":"Карта","",MAP_PAGE).on(h.map()),go(h,CAR,BLUE,"За рулём","",DRIVE),
             go(h,GAUGE,VIOLET,"Скорость","",SPEED),go(h,LOCK,AMBER,"Блокировки","",LOCKS).on(!locks.isEmpty())};
         if(!locks.isEmpty())m.groups.add(new Group("Сейчас включена блокировка",go(h,LOCK,AMBER,locks,"Нажмите, чтобы изменить или снять",LOCKS)));
+        if(!h.trial().isEmpty())m.groups.add(new Group("Проверка чужого модема",go(h,PULSE,AMBER,h.trial(),"Нажмите: что удалось прочитать",TRIAL)));
         boolean only=h.on(ONLY,false);
         m.groups.add(new Group("Подключение",
             flip(h,PLUG,GREEN,"Подключаться при запуске","Модем подключится сам",AUTO,true),

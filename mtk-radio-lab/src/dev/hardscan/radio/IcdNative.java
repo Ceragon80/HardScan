@@ -261,6 +261,8 @@ final class IcdNative {
 
     // ---- framing ----
     private final byte[] rec = new byte[MAX];
+    /** Trial mode of the developer, else null. */
+    StreamCheck check;
     private int fill, need;
 
     void accept(int c, long nowMs) {
@@ -304,6 +306,7 @@ final class IcdNative {
     private void done(long nowMs) {
         int slot = ((rec[4] & 255) >> 4) - 1, stamp = rec[0] == 0x11 ? 12 : 8, body = stamp + 8, n = need - body, code = code();
         records++;
+        if (check != null && n > 0 && !check.icd(code, rec[body] & 255)) return;
         if (code == 0x7704 && (rec[body] & 255) == 1 && n >= 13) { preemption(body + 1, u32(stamp) | (long) u16(stamp + 4) << 32, nowMs); return; }
         if (slot < 0 || n < (code == 0x7708 || code == 0x7602 ? 3 : 4)) return;
         long ms = u32(stamp) | (long) u16(stamp + 4) << 32;

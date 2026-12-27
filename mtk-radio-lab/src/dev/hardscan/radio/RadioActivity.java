@@ -107,6 +107,11 @@ public final class RadioActivity extends Activity {
         });
         Button filterButton=new Button(this);filterButton.setText("Фильтр модема (emdlogger)");page.addView(filterButton);
         filterButton.setOnClickListener(v->modemFilter());
+        CheckBox any=new CheckBox(this);any.setText("Любой процессор MediaTek (без проверки модема)");page.addView(any);
+        any.setChecked(getSharedPreferences(UI_PREFS,0).getBoolean(AnyModem.PREF,false));
+        any.setOnClickListener(v->anyModem(any));
+        Button streamReport=new Button(this);streamReport.setText("Отчёт: что читается с этого модема");streamReport.setAllCaps(false);page.addView(streamReport);
+        streamReport.setOnClickListener(v->streamReport());
         speedTestButton=new Button(this);
         speedTestButton.setText("Тест скорости · Яндекс");
         speedTestButton.setOnClickListener(v->showSpeedTest());
@@ -510,6 +515,7 @@ public final class RadioActivity extends Activity {
         public boolean map() { return mapShown; }
         public boolean wide() { return wide; }
         public String locks() { return LockPage.active(RadioActivity.this); }
+        public String trial() { return !kept().getBoolean(AnyModem.PREF,false)?"":liveSession!=null&&liveSession.unproven()?"Процессор не проверен: числа могут быть неверны":"Любой процессор MediaTek"; }
         private String name(String key) {
             switch(key) {
                 case SettingsMenu.AUTO: return AUTO_CONNECT;
@@ -545,6 +551,7 @@ public final class RadioActivity extends Activity {
                 case SettingsMenu.MAP_PAGE: showMap(!mapShown);break;
                 case SettingsMenu.DRIVE: showDrive();break;
                 case SettingsMenu.LOCKS: new LockPage(RadioActivity.this,getPreferences(0).getInt("displaySlot",0)==1?1:0).show();break;
+                case SettingsMenu.TRIAL: streamReport();break;
                 case SettingsMenu.SITES: map.importSites();break;
                 case SettingsMenu.ABOUT: About.show(RadioActivity.this,RadioActivity.this.version());break;
                 default: service(java.util.Arrays.asList(SettingsMenu.DEVELOPER,SettingsMenu.SPEED,SettingsMenu.JOURNAL,SettingsMenu.RAW,SettingsMenu.TRACK,SettingsMenu.SEND,SettingsMenu.QUEUE,SettingsMenu.DSP,SettingsMenu.DICTIONARY,SettingsMenu.EXIT).indexOf(what));
@@ -734,6 +741,31 @@ public final class RadioActivity extends Activity {
             case 8: saveDictionary(); break;
             case 9: exit(); break;
         }
+    }
+
+    private void anyModem(CheckBox box){
+        boolean on=box.isChecked();
+        if(!on){getSharedPreferences(UI_PREFS,0).edit().putBoolean(AnyModem.PREF,false).apply();state.setText("Проверка процессора включена. Действует со следующего подключения");return;}
+        box.setChecked(false);
+        new android.app.AlertDialog.Builder(this).setTitle("Любой процессор MediaTek")
+            .setMessage("Радиолаб проверен только на MT6897. На другом процессоре он сам найдёт порт и службу журнала модема, попробует читать поток и составит отчёт.\n\n"
+                +"Нужен root. Числа на экране могут быть неверны. Записи незнакомой версии пропускаются.\n\n"
+                +"Модем получит набор команд, какие данные писать в журнал; он сбрасывается перезагрузкой телефона. Блокировки сот и частот на другом процессоре не работают.")
+            .setPositiveButton("Включить",(d,w)->{getSharedPreferences(UI_PREFS,0).edit().putBoolean(AnyModem.PREF,true).apply();box.setChecked(true);
+                state.setText(liveSession==null?"Готово. Нажмите «Подключить модем» в обычном виде":"Готово. Отключите модем и подключите снова");})
+            .setNegativeButton("Отмена",null).show();
+    }
+    /** What the trial mode has found; before a connection only the phone is looked at. */
+    private void streamReport(){
+        if(!StreamCheck.last.isEmpty()||liveSession!=null){showStreamReport(StreamCheck.last.isEmpty()?"Отчёт появится через несколько секунд после подключения с включённым режимом «Любой процессор MediaTek».":StreamCheck.last);return;}
+        note("Смотрим, что есть на телефоне…");
+        new Thread(()->{AnyModem a=AnyModem.probe();String t=a.text();a.rest();runOnUiThread(()->showStreamReport(t));}).start();
+    }
+    private void showStreamReport(String text){
+        if(isDestroyed()||isFinishing())return;
+        new android.app.AlertDialog.Builder(this).setTitle("Что читается с модема").setMessage(text).setPositiveButton("Закрыть",null)
+            .setNeutralButton("Отправить",(d,w)->startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND).setType("text/plain")
+                .putExtra(Intent.EXTRA_TEXT,"Радиолаб "+version()+"\n"+text),"Отправить отчёт"))).show();
     }
 
     private void setDevMode(boolean on){
@@ -1319,7 +1351,7 @@ public final class RadioActivity extends Activity {
         public void radio(long bytes,long count,Map<String,Integer> last,String changes,String carriers,String averageMcs,String carrierMcs,String mobileRate,LteUplinkReport.Sample ulReport,Integer androidBandwidthKHz,LteCellConfiguration.Sample cellConfig,PeriodicLteIdentity.Sample servingIdentity,RegistryLteBandwidth.Sample registryBandwidth,String dataCell,String dataCellHistory){
             ui.post(()->{LiveSession session=liveSession;if(isDestroyed()||session==null)return;
                 int breaks=session.relink.breaks;
-                state.setText((session.monitor?(session.recording()?"Запись · ":"Подключено · без записи · "):"")+(breaks>0?"связь восстановлена, обрывов: "+breaks+" · ":"")+RadioState.progress(bytes,count));
+                state.setText((session.unproven()?"Процессор не проверен · ":"")+(session.monitor?(session.recording()?"Запись · ":"Подключено · без записи · "):"")+(breaks>0?"связь восстановлена, обрывов: "+breaks+" · ":"")+RadioState.progress(bytes,count));
                 dashboard=LteDashboard.render(last,changes,carriers,averageMcs,carrierMcs,mobileRate,ulReport,androidBandwidthKHz,cellConfig,servingIdentity,registryBandwidth,dataCell,dataCellHistory);showPage();});
         }
         public void link(String text){
