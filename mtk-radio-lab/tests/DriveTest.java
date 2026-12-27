@@ -143,7 +143,21 @@ public final class DriveTest {
         }
         check(ink.said.toString().contains("Точек трека нет"),"an empty drive says so");
     }
+    /** 3G on the map: its own steps beside those of 4G, Ec/N0 for SINR, the colours of the sectors explained. */
+    private static void third() {
+        MapDraw m=view(1,DriveLog.LEVEL);
+        SiteBase.Sector s=sector("Третья",10,20,0,(9L<<16)+5,7);s.tech="3G";m.sites=new SiteBase();m.sites.set(new ArrayList<>(Arrays.asList(s,sector("Четвёртая",10.001,20,90,25601,5))));
+        Ink k=new Ink();k.inside=true;m.draw(k);String t=k.said.toString();
+        check(t.contains("Уровень · 4G / 3G / 2G ▾")&&t.contains("≥ -85 / -75 / -70")&&t.contains("< -115 / -105 / -100")&&t.contains("Сектор 3G")&&t.contains("Сектор 4G")&&!t.contains("Сектор 2G"),"legend of three networks "+t);
+        List<DriveLog.Point> only=new ArrayList<>();for(DriveLog.Point p:drive())if(p.tech.equals("3G"))only.add(p);
+        m.track=only;m.metric=DriveLog.SINR;k=new Ink();k.inside=true;m.draw(k);t=k.said.toString();
+        check(t.contains("Ec/N0 · 3G ▾")&&t.contains("≥ -15.5")&&!t.contains("Нет данных"),"Ec/N0 "+t);
+        DriveLog.Palette c=new DriveLog.Palette(DriveLog.SINR);check(c.color(only.get(0))==DriveLog.COLORS[2],"-9 dB is fair");
+        String about=DriveLog.describe(only.get(0));check(about.contains("RSCP")&&about.contains("Ec/N0")&&about.contains("PSC")&&!about.contains("RSRQ")&&!about.contains("PCI"),about);
+        m.track=new ArrayList<>();k=new Ink();k.inside=true;m.draw(k);check(k.said.toString().contains("Обозначения")&&k.said.toString().contains("Сектор 3G"),"without a track");
+    }
     private static void modes() {
+        third();
         String[] said=new String[3];int[] marks=new int[3];
         for(int i=0;i<3;i++) { Ink k=new Ink();k.inside=true;view(i,DriveLog.LEVEL).draw(k);said[i]=k.said.toString();marks[i]=k.marks; }
         check(said[0].contains("SIM 1 · Первый")&&!said[0].contains("SIM 2"),"only the first");check(said[1].contains("SIM 2 · Второй")&&!said[1].contains("SIM 1"),"only the second");
@@ -215,7 +229,7 @@ public final class DriveTest {
         check(DriveLog.describe(b).contains("Поправка мощности от базовой: +7 дБ")&&DriveLog.describe(a).contains("от базовой: −3 дБ"),"f(i) "+DriveLog.describe(b));
         check(DriveLog.describe(b).contains("Не хватает мощности: 60 % блоков, обычно 5 дБ")&&DriveLog.powerText(a).equals("Не хватает мощности: 5G 90 % блоков, обычно 7 дБ")&&DriveLog.powerText(l.get(30))==null&&DriveLog.powerText(l.get(90))==null,"by a tap "+DriveLog.powerText(a));
         check(DriveLog.text(a,DriveLog.POWER).equals("90 %")&&DriveLog.text(l.get(90),DriveLog.POWER).equals("—"),"the worse of two");
-        DriveLog.Palette c=new DriveLog.Palette(DriveLog.POWER);check(c.color(l.get(30))==DriveLog.COLORS[0]&&c.color(b)==DriveLog.COLORS[3]&&c.color(a)==DriveLog.COLORS[4]&&c.color(l.get(90))==DriveLog.EMPTY&&c.legend().size()==5,"colours");
+        DriveLog.Palette c=new DriveLog.Palette(DriveLog.POWER);check(c.color(l.get(30))==DriveLog.COLORS[0]&&c.color(b)==DriveLog.COLORS[3]&&c.color(a)==DriveLog.COLORS[4]&&c.color(l.get(90))==DriveLog.EMPTY&&c.legend().size()==6&&c.legend().containsKey("Нет данных"),"colours");
         MapDraw m=view(0,DriveLog.LEVEL);m.now[0].point=b;Ink k=new Ink();k.inside=true;m.draw(k);check(k.said.toString().contains("Не хватает мощности: 60 %"),"the plate");
         DriveStats t=stats(l);check(notes(t).contains("4G, телефон на пределе мощности 50 % времени передачи, обычно не хватало 5 дБ. Приём при этом хороший (-80 дБм)"),notes(t));
         DriveReport r=new DriveReport(l,new ArrayList<>(),new ArrayList<>(),null);List<Object[]> q=r.powerRows();

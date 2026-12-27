@@ -138,8 +138,8 @@ final class DriveLog {
     static final int WHY=20;
     /** Blocks that the phone had too little power for: the worse of 4G and 5G. */
     static final int POWER=21;
-    static final String[] TITLES={"Уровень · RSRP / RxLev","Качество · RSRQ","SINR / C/I","Скорость DL","Скорость UL","CQI","Rank (MIMO)","MCS DL","Число несущих","Расстояние по TA",
-        "Диапазон","Канал · EARFCN / ARFCN","PCI / BSIC","Сота","Стандарт","Кто лучше · SIM 1 или SIM 2","5G: настоящая или нет","Что мешает связи","5G NSA · SS-RSRP","Вторая несущая · RSRP","Почему нет 5G","Нехватка мощности телефона"};
+    static final String[] TITLES={"Уровень · RSRP / RSCP / RxLev","Качество · RSRQ / Ec/N0","SINR / Ec/N0 / C/I","Скорость DL","Скорость UL","CQI","Rank (MIMO)","MCS DL","Число несущих","Расстояние по TA",
+        "Диапазон","Канал · EARFCN / UARFCN / ARFCN","PCI / PSC / BSIC","Сота","Стандарт","Кто лучше · SIM 1 или SIM 2","5G: настоящая или нет","Что мешает связи","5G NSA · SS-RSRP","Вторая несущая · RSRP","Почему нет 5G","Нехватка мощности телефона"};
     static final String[] SHORT={"Уровень","RSRQ","SINR","DL","UL","CQI","Rank","MCS","Несущие","TA, м","Диапазон","Канал","PCI","Сота","Стандарт","Кто лучше","5G","Что мешает","5G RSRP","RSRP 2-й","Нет 5G","Мощность"};
     private static final String[] UNITS={" дБм"," дБ"," дБ"," Мбит/с"," Мбит/с","","",""," "," м"};
     /** From the best to the worst: at least this; the last colour is for what is below. */
@@ -241,6 +241,8 @@ final class DriveLog {
     static boolean named(int metric) { return metric>=COUNT&&metric<FIVE_LEVEL||metric==WHY; }
     private static int scale(int metric) { return metric>=FIVE_LEVEL?LEVEL:metric; }
     static double value(Point p,int metric) {
+        // 3G has no SINR: its own measure of the noise stands there, Ec/N0.
+        if(metric==SINR&&p.tech.equals("3G")&&Double.isNaN(p.v[SINR]))return p.v[QUALITY];
         if(metric<COUNT)return p.v[metric];
         double best=Double.NaN;
         if(metric==POWER) { Leg q=five(p);int c=Math.max(p.cut,q==null?NONE:q.cut);return c<0?best:c; }
@@ -261,26 +263,45 @@ final class DriveLog {
         return s.length;
     }
     /** With the scale of the network of the point, as on its pages. */
-    static int step(String tech,double v,int metric) { return metric==LEVEL||metric==QUALITY||metric==SINR?Quality.grade(tech,metric,v):step(v,metric); }
+    static int step(String tech,double v,int metric) { return metric==LEVEL||metric==QUALITY||metric==SINR?Quality.grade(tech,kind(tech,metric),v):step(v,metric); }
+    private static int kind(String tech,int metric) { return metric==SINR&&tech.equals("3G")?QUALITY:metric; }
     /** Names get their colours in the order they were met, so the first twelve differ. */
     static final class Palette {
         private final Map<String,Integer> seen=new LinkedHashMap<>();
         private final int metric;
         Palette(int metric) { this.metric=metric; }
         int color(Point p) {
-            if(!p.tech.isEmpty())techs.add(p.tech);
-            if(!named(metric)) { double v=value(p,metric);return Double.isNaN(v)?EMPTY:COLORS[step(p.tech,v,metric)]; }
+            if(!named(metric)) {
+                double v=value(p,metric);
+                if(Double.isNaN(v)) { empty=true;return EMPTY; }
+                techs.add(p.tech.equals("2G")||p.tech.equals("3G")?p.tech:"4G");
+                return COLORS[step(p.tech,v,metric)];
+            }
             String n=name(p,metric);
-            if(n.isEmpty())return EMPTY;
+            if(n.isEmpty()) { empty=true;return EMPTY; }
             Integer c=seen.get(n);
             if(c==null)seen.put(n,c=metric==FIVE?NrCheck.COLORS[p.five]:metric==LIMIT_BY?LinkCheck.COLORS[p.link]:metric==WHY?nsa(p)>=JOINED?0xff18c418:NrCheck.CAUSE_COLORS[p.why]:NAMES[seen.size()%NAMES.length]);
             return c;
         }
-        /** The networks that were coloured: 2G and 3G have steps of their own. */
-        private final java.util.TreeSet<String> techs=new java.util.TreeSet<>();
+        /** The networks that were coloured, 4G (with 5G) first: 2G and 3G have steps of their own. */
+        private final java.util.TreeSet<String> techs=new java.util.TreeSet<>(java.util.Collections.reverseOrder());
+        private boolean empty;
+        private boolean mixed() { return metric<=SINR&&techs.size()>1; }
+        /** "4G / 3G", the order of the steps in the rows; empty when one scale serves all. */
+        String nets() { return metric<=SINR&&(techs.size()>1||techs.size()==1&&!techs.contains("4G"))?String.join(" / ",techs):""; }
         LinkedHashMap<String,Integer> legend() {
-            boolean low=techs.contains("2G")||techs.contains("3G"),high=techs.contains("LTE")||techs.contains("5G");
-            return legend(!low||high||techs.size()>1?"LTE":techs.first());
+            LinkedHashMap<String,Integer> l;
+            if(mixed()) {
+                l=new LinkedHashMap<>();
+                int n=COLORS.length-1;
+                for(int i=0;i<=n;i++) {
+                    StringBuilder b=new StringBuilder(i<n?"≥ ":"< ");String sep="";
+                    for(String t:techs) { b.append(sep).append(RadioState.mhz(Quality.steps(t,kind(t,metric))[Math.min(i,n-1)]));sep=" / "; }
+                    l.put(b.toString(),COLORS[i]);
+                }
+            } else l=legend(techs.size()==1?techs.first():"LTE");
+            if(empty&&!techs.isEmpty()||empty&&!seen.isEmpty())l.put("Нет данных",EMPTY);
+            return l;
         }
         LinkedHashMap<String,Integer> legend(String tech) {
             LinkedHashMap<String,Integer> l=new LinkedHashMap<>();
@@ -288,24 +309,29 @@ final class DriveLog {
             if(metric==DISTANCE) { String[] t={"< 500 м","< 1 км","< 2 км","< 5 км","≥ 5 км"};for(int i=0;i<5;i++)l.put(t[i],COLORS[i]);return l; }
             if(metric==POWER) { String[] t={"Хватает","5–19 % блоков","20–49 %","50–79 %","≥ 80 %"};for(int i=0;i<5;i++)l.put(t[i],COLORS[i]);return l; }
             int kind=scale(metric);
-            double[] s=kind<=SINR?Quality.steps(tech,kind):STEPS[kind];
-            for(int i=0;i<s.length;i++)l.put("≥ "+(int)s[i],COLORS[i]);
-            if(metric!=RANK&&metric!=CARRIERS)l.put("< "+(int)s[s.length-1],COLORS[s.length]);
+            double[] s=kind<=SINR?Quality.steps(tech,kind(tech,kind)):STEPS[kind];
+            for(int i=0;i<s.length;i++)l.put("≥ "+RadioState.mhz(s[i]),COLORS[i]);
+            if(metric!=RANK&&metric!=CARRIERS)l.put("< "+RadioState.mhz(s[s.length-1]),COLORS[s.length]);
             return l;
         }
     }
 
+    /** The name of the measure in the network of the point. */
+    private static String label(String tech,int i) {
+        boolean two=tech.equals("2G"),three=tech.equals("3G");
+        return i==LEVEL?"Уровень · "+(two?"RxLev":three?"RSCP":tech.equals("NR")?"SS-RSRP":"RSRP"):i==QUALITY?"Качество · "+(three?"Ec/N0":"RSRQ"):i==SINR?two?"C/I":"SINR":TITLES[i];
+    }
     static String describe(Point p) {
         StringBuilder b=new StringBuilder(new java.text.SimpleDateFormat("dd.MM.yyyy HH:mm:ss",Locale.ROOT).format(new Date(p.timeMs)));
         b.append("\nSIM ").append(p.slot+1).append(p.operator.isEmpty()?"":" · "+p.operator).append(" · ").append(net(p));
         String five=nsaText(p);
         if(five!=null)b.append('\n').append(five).append(five(p)==null?"":"\n5G NSA · "+text(five(p))).append(nsa(p)==FAKE?"\nLTE":"\nЯкорь LTE");
         if(!p.band.isEmpty())b.append(" · ").append(p.band);
-        if(p.channel!=NONE)b.append(p.tech.equals("2G")?"\nARFCN ":"\nКанал ").append(p.channel);
-        if(p.pci!=NONE)b.append(p.tech.equals("2G")?" · ":" · PCI ").append(name(p,PCI));
+        if(p.channel!=NONE)b.append(p.tech.equals("2G")?"\nARFCN ":p.tech.equals("3G")?"\nUARFCN ":"\nКанал ").append(p.channel);
+        if(p.pci!=NONE)b.append(p.tech.equals("2G")?" · ":p.tech.equals("3G")?" · PSC ":" · PCI ").append(name(p,PCI));
         if(p.cell>=0)b.append("\nСота ").append(p.cellName());
         if(p.area!=NONE)b.append(p.tech.equals("2G")||p.tech.equals("3G")?" · LAC ":" · TAC ").append(p.area);
-        for(int i=0;i<COUNT;i++)if(!Double.isNaN(p.v[i]))b.append('\n').append(TITLES[i]).append(": ").append(text(p,i));
+        for(int i=0;i<COUNT;i++)if(!Double.isNaN(p.v[i]))b.append('\n').append(label(p.tech,i)).append(": ").append(text(p,i));
         for(Leg q:p.legs)if(!q.five())b.append("\nВторая несущая · ").append(text(q));
         if(p.five>0&&five==null)b.append("\nПроверка 5G: ").append(name(p,FIVE));
         if(powerText(p)!=null)b.append('\n').append(powerText(p));

@@ -7,6 +7,10 @@
 Версия 1.99: [источники и поля LTE RACH](docs/lte-199-rach.md).
 Версия 1.98: [RB, PMI0 и раздельный RSRQ](docs/lte-198.md).
 
+## 3.45 · Легенда карты для 3G
+
+`docs/map-legend-345.md`. `DriveLog.Palette.nets/legend/kind`, `DriveLog.value/label`, `MapDraw.sectorNets/shapeRows`.
+
 ## 3.44 · Графики по каждой несущей
 
 `docs/carriers-344.md`. `Point.each/more`, `ExpertLte.carriersChart/level`, `ChartPane.bare`.

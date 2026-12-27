@@ -101,7 +101,7 @@ final class MapDraw {
         if(!Double.isNaN(s.azimuth))b.append(String.format(Locale.ROOT," · азимут %.0f°",s.azimuth));
         if(!Double.isNaN(s.beam))b.append(String.format(Locale.ROOT," · луч %.0f°",s.beam));
         if(!Double.isNaN(s.height))b.append(String.format(Locale.ROOT," · высота %.0f м",s.height));
-        if(s.channel!=NONE)b.append(s.tech.equals("2G")?"\nARFCN ":"\nКанал ").append(s.channel);
+        if(s.channel!=NONE)b.append(s.tech.equals("2G")?"\nARFCN ":s.tech.equals("3G")?"\nUARFCN ":"\nКанал ").append(s.channel);
         if(s.pci!=NONE)b.append(s.tech.equals("2G")?" · BSIC "+Integer.toString(s.pci,8):(s.tech.equals("3G")?" · PSC ":" · PCI ")+s.pci);
         if(s.cell>=0)b.append("\nСота ").append(s.tech.equals("LTE")?(s.cell>>8)+"-"+(s.cell&255):s.tech.equals("3G")&&s.cell>65535?(s.cell>>16)+"-"+(s.cell&0xffff):""+s.cell);
         else if(s.enb>=0)b.append("\neNB ").append(s.enb);
@@ -113,6 +113,7 @@ final class MapDraw {
 
     void draw(GraphPainter p) {
         points(p);
+        sectorNets.clear();
         if(showSites)sectors(p);
         for(DriveStats.Zone z:zones)zone(p,z);
         if(!print)for(int i=1;i>=0;i--)if(shows(i))lines(p,i);
@@ -224,6 +225,7 @@ final class MapDraw {
         if(wedges)list.sort((a,b)->Float.compare(scale(b),scale(a)));
         Set<Long> dots=new HashSet<>();
         for(SiteBase.Sector s:list) {
+            sectorNets.add(s.tech.isEmpty()?"LTE":s.tech);
             float x=px(s.lat,s.lon),y=py(s.lat,s.lon);
             if(wedges&&showSectors&&!Double.isNaN(s.azimuth))wedge(p,s,x,y,radius()*scale(s),tint(s.tech),0x50);
             // One mark for all the sites under it.
@@ -376,14 +378,14 @@ final class MapDraw {
             StringBuilder b=new StringBuilder("SIM "+(slot+1)+" · "+(now.operator.isEmpty()?"":now.operator+" · ")+now.tech);
             if(!now.band.isEmpty())b.append(" ").append(now.band);
             if(now.channel!=NONE)b.append(" · ").append(now.channel);
-            if(now.pci!=NONE)b.append(now.tech.equals("2G")?" · ":" · PCI ").append(DriveLog.name(now,DriveLog.PCI));
+            if(now.pci!=NONE)b.append(now.tech.equals("2G")?" · ":now.tech.equals("3G")?" · PSC ":" · PCI ").append(DriveLog.name(now,DriveLog.PCI));
             if(now.cell>=0)b.append(" · ").append(now.cellName());
             l.add(b.toString());
             b=new StringBuilder();
             int[] order={DriveLog.LEVEL,DriveLog.QUALITY,DriveLog.SINR,DriveLog.DL,DriveLog.UL};
             for(int i:order)if(!Double.isNaN(now.v[i])) {
                 if(b.length()>0)b.append(" · ");
-                if(i==DriveLog.QUALITY)b.append("RSRQ ");
+                if(i==DriveLog.QUALITY)b.append(now.tech.equals("3G")?"Ec/N0 ":"RSRQ ");
                 if(i==DriveLog.SINR)b.append(now.tech.equals("2G")?"C/I ":"SINR ");
                 if(i==DriveLog.DL)b.append("↓");
                 if(i==DriveLog.UL)b.append("↑");
@@ -429,6 +431,8 @@ final class MapDraw {
         List<Object[]> l=new ArrayList<>();
         String[] net={"4G","3G","2G","5G"};
         if(metric!=DriveLog.BEST)for(int k:shapes)l.add(k<WITH_FIVE?new Object[]{net[k],k,ALIKE,EDGES[0],null}:new Object[]{net[k%WITH_FIVE]+RING[k/WITH_FIVE],k%WITH_FIVE,ALIKE,RINGS[k/WITH_FIVE],null});
+        // The colours of the sectors: a square of the colour of each network that is drawn.
+        for(String t:new String[]{"LTE","3G","2G","NR"})if(sectorNets.contains(t))l.add(new Object[]{"Сектор "+(t.equals("LTE")?"4G":t.equals("NR")?"5G":t),SQUARE,tint(t),0xff000000,null});
         if(apart2()) { l.add(new Object[]{"SIM 1 · слева",CIRCLE,ALIKE,EDGES[0],null});l.add(new Object[]{"SIM 2 · справа",CIRCLE,0xff5c6570,EDGES[1],null}); }
         if(showFaults) {
             boolean[] have=new boolean[FAULTS.length];
@@ -437,18 +441,21 @@ final class MapDraw {
         }
         return l;
     }
+    private final Set<String> sectorNets=new HashSet<>();
     private final float[] plate=new float[4];
     boolean onLegend(float x,float y) { return x>=plate[0]&&y>=plate[1]&&x<=plate[2]&&y<=plate[3]; }
     private void legend(GraphPainter p) {
         Arrays.fill(plate,0);
-        if(track.isEmpty())return;
+        if(track.isEmpty()&&sectorNets.isEmpty())return;
         LinkedHashMap<String,Integer> l;
-        if(metric==DriveLog.BEST) { l=new LinkedHashMap<>();l.put("Лучше SIM 1",SIMS[0]);l.put("Лучше SIM 2",SIMS[1]);l.put("Одинаково",ALIKE); }
+        if(track.isEmpty())l=new LinkedHashMap<>();
+        else if(metric==DriveLog.BEST) { l=new LinkedHashMap<>();l.put("Лучше SIM 1",SIMS[0]);l.put("Лучше SIM 2",SIMS[1]);l.put("Одинаково",ALIKE); }
         else l=shown.legend();
         List<Object[]> forms=shapeRows();
         if(l.isEmpty()&&forms.isEmpty())return;
         int n=Math.min(l.size(),8);boolean more=l.size()>n;
-        String title=DriveLog.SHORT[metric]+(print?"":showLegend?" ▾":" ▸");
+        String nets=metric==DriveLog.BEST?"":shown.nets();
+        String title=track.isEmpty()?"Обозначения"+(showLegend?" ▾":" ▸"):(metric==DriveLog.QUALITY&&nets.equals("3G")||metric==DriveLog.SINR&&nets.equals("3G")?"Ec/N0":DriveLog.SHORT[metric])+(nets.isEmpty()?"":" · "+nets)+(print?"":showLegend?" ▾":" ▸");
         float wide=p.measure(title,12*d,true),second=0;
         int i=0;
         if(showLegend) {
