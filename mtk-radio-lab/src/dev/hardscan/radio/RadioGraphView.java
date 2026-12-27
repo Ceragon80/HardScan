@@ -226,6 +226,7 @@ final class RadioGraphView extends View implements GraphPainter {
         if(expert<0||snap==null||key().matches("signaling|events|faults"))return page(this,width,screen);
         if(compact) { only.begin(width,density);return only.end(page(only,width,screen)); }
         steady.begin(set+"/"+key()+"/"+slot+(snap.androidOnly?"/phone":""),width,density,System.currentTimeMillis());
+        Steady.owners(steady,snap,slot);
         return steady.end(page(steady,width,screen));
     }
     private float page(GraphPainter p,float width,float screen) {

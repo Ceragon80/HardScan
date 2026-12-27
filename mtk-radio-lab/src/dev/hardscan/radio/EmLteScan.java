@@ -37,6 +37,8 @@ final class EmLteScan {
         int mod0=RadioState.NONE,mod1=RadioState.NONE;
         int ulMcs=RadioState.NONE,ulMod=RadioState.NONE,ulBlocks=RadioState.NONE,ulRetx=RadioState.NONE;
         int ports=RadioState.NONE;
+        /** What each carrier of the aggregation gave in this measurement; empty without one. */
+        java.util.List<CaShare.Part> share=java.util.Collections.emptyList();
         long portsAt;
         /** Every configured carrier of the last report by modem index; null where the report has none. */
         final Cc[] cc=new Cc[CARRIERS];
@@ -449,6 +451,7 @@ final class EmLteScan {
             .append(",\"").append(name).append("\":").append(value).append("}\n");
     }
 
+    private final CaShare[] share={new CaShare(),new CaShare()};
     private void acceptPhy(long now,IcdScan icd) {
         // Five DL slots fill the space before the first UL block exactly; more UL carriers than two were never seen.
         int carriers=frame[60]&255,ulCarriers=frame[61]&255;
@@ -510,6 +513,7 @@ final class EmLteScan {
         next.portsAt=goodPorts?now:old==null?0:old.portsAt;
         for(int i=0;i<carriers;i++)if(i==0||filled(i))next.cc[i]=carrier(i,ulCarriers,now,old==null?null:old.cc[i]);
         next.at=now;
+        share[slot].add(now,next.cc,icd.caSwitches(slot));next.share=share[slot].shown();
         phy[slot]=next;
         if(!goodDl&&!goodUl&&!goodPmi&&!portsNews&&!prachNews&&carriers==1)return;
         pending.append("{\"source\":\"%SRC%.lte_em_phy\",\"sim\":").append(slot+1)

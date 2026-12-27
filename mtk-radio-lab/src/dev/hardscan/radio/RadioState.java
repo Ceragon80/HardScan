@@ -76,6 +76,8 @@ final class RadioState {
         double bwMHz;
         boolean active, androidOnly, configured;
         long configUntil, rxUntil;
+        /** The secondary carrier is switched on (1) or off (0) by the network; -1 not reported. */
+        int on = -1;
     }
 
     static final class Neighbour {

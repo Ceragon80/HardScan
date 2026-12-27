@@ -17,8 +17,14 @@ final class Steady implements GraphPainter {
     /** What is known only sometimes stays a week; the rows and columns of a second carrier and the tails of lists, five minutes. */
     static final long KEEP=7*86400000L,CARRIER=5*60000L;
     private static final class Op { boolean line,bold;float a,b,c,e,size;int color,align;String text; }
-    private static final class Mark { String key,name;float height;long seen;List<Op> ops=new ArrayList<>(); }
-    private static final class Page { final List<Mark> marks=new ArrayList<>();final Map<String,Long> kept=new HashMap<>(); }
+    private static final class Mark { String key,name;float height;long seen;List<Op> ops=new ArrayList<>();
+        /** The last readings of the row by their place in it. */
+        Map<Integer,Held> held; }
+    private static final class Held { String text;long at;int color;float size;boolean bold;List<float[]> bars;List<int[]> paint; }
+    /** A reading that is not repeated stays on the screen with its age, while the cell is the same. */
+    static final long HOLD=5*60000L;
+    static final class Bar { float[] at;int[] paint;Bar(float l,float t,float r,float b,float radius,int from,int till,boolean down) { at=new float[]{l,t,r,b,radius};paint=new int[]{from,till,down?1:0}; } }
+    private static final class Page { final List<Mark> marks=new ArrayList<>();final Map<String,Long> kept=new HashMap<>();final Map<String,String> owners=new HashMap<>(); }
     private static final Map<String,Page> pages=new HashMap<>();
     /** The size the remembered rows were drawn for. */
     private static float wide,dense;
@@ -28,7 +34,7 @@ final class Steady implements GraphPainter {
     GraphPainter to;
     private Page page;private String name;
     private int cursor;private final Map<String,Integer> count=new HashMap<>();private String section="";
-    private Mark open;private float from;private List<Op> ink;private boolean loose;
+    private Mark open;private float from;private List<Op> ink;private boolean loose;private final List<Bar> bars=new ArrayList<>();
     private long now;private float d;
 
     Steady(GraphPainter to) { this.to=to; }
@@ -76,7 +82,9 @@ final class Steady implements GraphPainter {
         String key=plain(label);
         // A caption can count: its number is not its name.
         if(kind.equals("legend"))key=key.replaceAll("\\d+|n/a| -(?= |$)","#").replaceAll(" #","#");
-        if(kind.equals("title")) { section=key;key="title|"+key; } else key=section+"|"+kind+"|"+key;
+        if(kind.equals("title")) { section=key;key="title|"+key; }
+        // A table with a name of its own is the same one under whatever heading comes before it.
+        else key=(kind.equals("chart")&&!key.isEmpty()?"page":section)+"|"+kind+"|"+key;
         int n=count.merge(key,1,Integer::sum);if(n>1)key+="|"+n;
         List<Mark> l=page.marks;
         int at=-1;for(int i=0;i<l.size();i++)if(l.get(i).key.equals(key)) { at=i;break; }
@@ -87,7 +95,7 @@ final class Steady implements GraphPainter {
             if(at>=0) { open=l.remove(at);cursor--; } else { open=new Mark();open.key=key; }
             l.add(cursor++,open);dirty=true;
         }
-        open.seen=now;open.name=label;from=y;ink=new ArrayList<>();loose=kind.equals("chart");
+        open.seen=now;open.name=label;from=y;ink=new ArrayList<>();bars.clear();loose=kind.equals("chart");
         return y;
     }
     /** The rows that would have followed the last one. */
@@ -107,6 +115,15 @@ final class Steady implements GraphPainter {
         if(!m.key.contains("|row|"))return false;
         for(Op o:m.ops)if(!o.line&&!o.text.equals("-"))return false;
         return true;
+    }
+    /** The cells whose readings are on the page. */
+    static void owners(GraphPainter p,RadioState.Snap snap,int slot) {
+        RadioState.Sim m=snap.sims[slot];
+        if(m==null||m.earfcn==RadioState.NONE||m.pci==RadioState.NONE)return;
+        p.owner("P",m.tech+" "+m.earfcn+"/"+m.pci);
+        for(RadioState.Carrier c:m.carriers)if(!c.primary&&c.index>0&&c.channel>0&&c.pci>=0)p.owner("S"+c.index,c.channel+"/"+c.pci);
+        NrNative.View n=snap.nrNative[slot];
+        if(n!=null&&n.cc[0]!=null&&n.cc[0].arfcn!=RadioState.NONE)p.owner("5G",n.cc[0].arfcn+"/"+n.cc[0].pci);
     }
     /** After a mistake in a page. */
     void drop() { page=null;open=null; }
@@ -137,7 +154,7 @@ final class Steady implements GraphPainter {
     private float ghost(Mark m,float y) {
         for(Op o:m.ops)if(o.line)to.line(o.a,y+o.b,o.c,y+o.e,o.size,o.color);else {
             if(m.key.startsWith("title|")&&o.align==CENTER&&o.size>=17*d)Relief.title(to,d,o.text,wide,y+o.b,o.size);
-            to.text(o.text,o.a,y+o.b,o.size,o.bold,o.color,o.align);
+            if(!again(m,o.text,o.a,y,o.b,o.align))to.text(o.text,o.a,y+o.b,o.size,o.bold,o.color,o.align);
         }
         return y+m.height*d;
     }
@@ -193,7 +210,7 @@ final class Steady implements GraphPainter {
         pages.keySet().removeIf(k->k.contains("/flow/"));
         for(Page p:pages.values()) {
             p.marks.removeIf(m->m.ops.stream().anyMatch(o->!o.line&&o.text.contains("BSIC ")&&o.text.matches(".*\\d.*")));
-            p.kept.clear();p.marks.removeIf(m->SECOND.matcher(m.key).find()||m.key.matches("(?s).*\\|(cell\\|.*\\|\\d+|flow\\|.*|row\\|A(\\|\\d+)?)|.*(\\dA\\+|Частот|Функция|Процедура|Соседи|История|Последние|Куда уйдёт).*"));
+            p.kept.clear();p.marks.removeIf(m->SECOND.matcher(m.key).find()||m.key.matches("(?s).*\\|(chart\\|(Вклад|Диапазоны).*|cell\\|.*\\|\\d+|flow\\|.*|row\\|A(\\|\\d+)?)|.*(\\dA\\+|Частот|Функция|Процедура|Соседи|История|Последние|Куда уйдёт).*"));
             for(Mark m:p.marks)for(Op o:m.ops)if(!o.line)o.text=o.text.replaceAll("(?<!\\p{L})\\d{3,}","-");
             for(Mark m:p.marks)flat(m,dense);
         }
@@ -216,10 +233,53 @@ final class Steady implements GraphPainter {
     }
     @Override public float text(String s,float x,float y,float size,boolean bold,int argb,int align) {
         if(open!=null&&!loose) { Op o=new Op();o.text=s;o.a=x;o.b=y-from;o.size=size;o.bold=bold;o.color=argb;o.align=align;ink.add(o); }
+        if(open!=null&&!loose&&holds(open)) {
+            if(empty(s)) { if(again(open,s,x,from,y-from,align))return to.measure(s,size,bold); }
+            else if(size>=10.8f*d&&!(argb==ExpertLte.DIM&&s.matches("(?s).*\\p{L}.*")&&!READING.matcher(s).find())) {
+                Held h=new Held();h.text=s;h.at=now;h.color=argb;h.size=size;h.bold=bold;
+                for(Bar b:bars)if(b.at[0]<=x&&x<=b.at[2]&&b.at[1]<=y&&y-size<=b.at[3]) {
+                    if(h.bars==null) { h.bars=new ArrayList<>();h.paint=new ArrayList<>(); }
+                    float[] a=b.at.clone();a[1]-=from;a[3]-=from;h.bars.add(a);h.paint.add(b.paint);
+                }
+                if(open.held==null)open.held=new HashMap<>();
+                open.held.put(spot(x,y-from,align),h);
+            }
+        }
         return to.text(s,x,y,size,bold,argb,align);
     }
-    @Override public void rect(float l,float t,float r,float b,float radius,int argb) { to.rect(l,t,r,b,radius,argb); }
-    @Override public void shade(float l,float t,float r,float b,float radius,int from,int till,boolean down) { to.shade(l,t,r,b,radius,from,till,down); }
+    @Override public void owner(String role,String cell) {
+        if(page==null||cell==null)return;
+        String was=page.owners.put(role,cell);
+        if(was!=null&&!was.equals(cell))for(Mark m:page.marks)m.held=null;
+    }
+    /** Not the lists of cells and messages, which have their own order, and no states or verdicts. */
+    private static boolean holds(Mark m) {
+        return !m.key.contains("|cell|N")&&!m.key.matches("(?s)title\\|.*|.*\\|(card|note|legend|chart|flow|report|gap|head)\\|.*|.*\\|Статус(\\|\\d+)?|.*\\|row\\|# / #.*");
+    }
+    private static boolean empty(String s) { return s.replace("n/a","").replaceAll("[-—x/ ]","").isEmpty(); }
+    private int spot(float x,float y,int align) { return (Math.round(x/(6*d))*400+Math.round(y/(6*d)))*3+align; }
+    private static final java.util.regex.Pattern AGE=java.util.regex.Pattern.compile(" ?↺(\\d+)(с|м)");
+    static String aged(long ms) { return ms<=3000?"":ms<60000?" ↺"+ms/1000+"с":" ↺"+ms/60000+"м"; }
+    /** In place of a dash the last reading of this very place, paler and with its age. */
+    private boolean again(Mark m,String s,float x,float top,float y,int align) {
+        if(m.held==null||!holds(m)||!empty(s))return false;
+        Held h=m.held.get(spot(x,y,align));
+        if(h==null)return false;
+        long old=0;java.util.regex.Matcher a=AGE.matcher(h.text);
+        while(a.find())old=Math.max(old,Long.parseLong(a.group(1))*(a.group(2).equals("м")?60000:1000));
+        old+=now-h.at;
+        if(now<h.at||old>HOLD)return false;
+        if(h.bars!=null)for(int i=0;i<h.bars.size();i++) {
+            float[] b=h.bars.get(i);int[] c=h.paint.get(i);
+            if(c[0]==c[1])to.rect(b[0],top+b[1],b[2],top+b[3],b[4],pale(c[0],old));else to.shade(b[0],top+b[1],b[2],top+b[3],b[4],pale(c[0],old),pale(c[1],old),c[2]==1);
+        }
+        String t=a.replaceAll("")+aged(old);
+        to.text(t,x,top+y,t.length()>h.text.length()?h.size*.92f:h.size,h.bold,pale(h.color,old),align);
+        return true;
+    }
+    private static int pale(int c,long old) { return old<=3000?c:c&0xffffff|(c>>>24)*(old<=10000?80:62)/100<<24; }
+    @Override public void rect(float l,float t,float r,float b,float radius,int argb) { if(open!=null&&!loose)bars.add(new Bar(l,t,r,b,radius,argb,argb,true));to.rect(l,t,r,b,radius,argb); }
+    @Override public void shade(float l,float t,float r,float b,float radius,int from,int till,boolean down) { if(open!=null&&!loose)bars.add(new Bar(l,t,r,b,radius,from,till,down));to.shade(l,t,r,b,radius,from,till,down); }
     @Override public void curve(float[] xy,int n,float width,int argb,float bottom) { to.curve(xy,n,width,argb,bottom); }
     @Override public void body(float[] xy,int n,float top,float bottom,int argb) { to.body(xy,n,top,bottom,argb); }
     @Override public void polyline(float[] xy,int n,float width,int argb) { to.polyline(xy,n,width,argb); }

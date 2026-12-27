@@ -66,9 +66,9 @@ final class UiScreenTrace {
             return shown!=null && (ExpertLte.NA.equals(shown) || shown.matches("(B[0-9]{1,3}|n/a) / ([0-9]{1,3}(\\.[0-9])? MHz|n/a)"));
         if(key.matches("cc[0-7]_ca_(config|meas|rx)")) {
             if(ExpertLte.NA.equals(shown))return true;
-            return (key.endsWith("_config") && "Настроена".equals(shown))
+            return (key.endsWith("_config") && shown!=null && shown.matches("Настроена|Включена|Выключена"))
                 || (key.endsWith("_meas") && "Измерена".equals(shown))
-                || (key.endsWith("_rx") && "Приём PDSCH".equals(shown));
+                || (key.endsWith("_rx") && shown!=null && shown.matches("Приём PDSCH|Нет блоков"));
         }
         if(!METRICS.contains(base) || shown==null || shown.length()>64 || !ExpertLte.NA.equals(shown) && !VALUE.matcher(shown).matches()) return false;
         return !oneOf(base,"ta_em","ta_unassigned") || shown.matches("—|n/a|[0-9]{1,4}( ↺[0-9]+с)?");

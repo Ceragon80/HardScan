@@ -43,6 +43,9 @@ interface GraphPainter {
     /** A row of the page begins at y: a painter that keeps the places of the rows returns where it is to stand. */
     default float place(String kind, String label, float y) { return y; }
 
+    /** Whose readings the page shows: a cell by its role. When another one takes the role, what was kept of the last readings goes. */
+    default void owner(String role, String cell) {}
+
     /** Is a column or a field of a row to be shown: yes when it is there now, and with a keeping painter when it was. */
     default boolean keep(String key, boolean there) { return there; }
 

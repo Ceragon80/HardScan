@@ -563,10 +563,33 @@ final class IcdScan {
         ulScreen[slot] = null;
         if (imported != null) imported.reset(slot);
         binding[slot] = 0;
+        java.util.Arrays.fill(caOn[slot], -1);
         java.util.Arrays.fill(reception[slot], 0);
         for (RadioState.DlRow[] pair : dlStat[slot]) java.util.Arrays.fill(pair, null);
         java.util.Arrays.fill(goodCc[slot], null);
     }
+
+    /** One secondary carrier became another one: only its own values go, the rest of the screen stays. */
+    private final long[][] carrierSince = new long[2][8];
+    private void resetCarrier(int slot, int index, long nowMs) {
+        if (index < 1 || index >= 8) return;
+        carrierSince[slot][index] = nowMs;
+        previous[slot][index] = null;
+        goodCc[slot][index] = null;
+        reception[slot][index] = 0;
+        java.util.Arrays.fill(boundDl[slot][index], null);
+        java.util.Arrays.fill(boundBler[slot][index], null);
+        java.util.Arrays.fill(dlStat[slot][index], null);
+    }
+
+    /** The carrier set stands until the modem names another one, leaves the connected state or hands over (each clears binding). */
+    private boolean configHolds(int slot, long now) {
+        return binding[slot] > 0 && now >= binding[slot] && (rrc[slot] == 4 || now - caMs[slot] <= 60000);
+    }
+
+    /** 0x5c415, byte 9 of a secondary carrier: 1 switched on, 0 switched off, -1 not reported. */
+    private final int[][] caOn = {{-1,-1,-1,-1,-1,-1,-1,-1},{-1,-1,-1,-1,-1,-1,-1,-1}};
+    int[] caSwitches(int slot) { return caOn[slot]; }
 
     private boolean matches(int slot, int index, int channel, int pci) {
         if (index == 0) return caPcell[slot][0] == channel && caPcell[slot][1] == pci;
@@ -576,8 +599,7 @@ final class IcdScan {
     }
 
     private boolean current(int slot, int index, long now) {
-        long start = binding[slot];
-        if (start == 0 || now < start || now - start > 60000 || index < 0 || index >= 8) return false;
+        if (!configHolds(slot, now) || index < 0 || index >= 8) return false;
         CellId pc = cellIds[slot].get(0), ci = cellIds[slot].get(index);
         return pc != null && ci != null && matches(slot, 0, pc.earfcn, pc.pci)
                 && matches(slot, index, ci.earfcn, ci.pci);
@@ -591,7 +613,7 @@ final class IcdScan {
             k.errors[cw]=boundBler[slot][index][cw];
         }
         if (!current(slot,index,now)) return;
-        k.configUntil = binding[slot] + 60000;
+        k.configUntil = (rrc[slot] == 4 ? now : caMs[slot]) + 60000;
         long seen = reception[slot][index];
         if (seen > 0 && seen <= now) k.rxUntil = Math.min(k.configUntil, seen + 3000);
     }
@@ -602,12 +624,11 @@ final class IcdScan {
         if (bler > 100 || ibler > 100 || bps == 0xffffffffL || tb == 1023) return;
         decoded++;
         if (cell == 0 && bps == 0 && tb == 0) return;
-        boolean bound = current(slot, cell, nowMs) && nowMs > binding[slot];
+        boolean bound = current(slot, cell, nowMs) && nowMs > Math.max(binding[slot], carrierSince[slot][cell]);
         if (bound) {
             CellId pc = cellIds[slot].get(0), ci = cellIds[slot].get(cell);
             bound = nowMs>displayReset[slot] && r[b] == 3 && binding[slot] >= screenSince && !pc.superseded && !ci.superseded
-                && pc.seen >= binding[slot] && ci.seen >= binding[slot] && nowMs > Math.max(pc.seen, ci.seen)
-                && nowMs - Math.min(pc.seen, ci.seen) <= 60000;
+                && pc.seen >= binding[slot] && ci.seen >= binding[slot] && nowMs > Math.max(pc.seen, ci.seen);
         }
         boolean near = !bound && cell == 0 && tb > 0 && r[b] == 3
                 && nearTick[slot] >= 0 && tick > nearTick[slot] && tick - nearTick[slot] <= 8
@@ -620,7 +641,7 @@ final class IcdScan {
             if (tb>0) boundBler[slot][cell][cw]=dlStat[slot][cell][cw];
         }
         // An explicit secondary zero updates the row, never the last positive reception.
-        if ((bps > 0 || tb > 0) && current(slot, cell, nowMs) && nowMs > binding[slot])
+        if ((bps > 0 || tb > 0) && current(slot, cell, nowMs) && nowMs > Math.max(binding[slot], carrierSince[slot][cell]))
             reception[slot][cell] = nowMs;
         if (imported != null) imported.add(slot, cell, cellIds[slot].get(cell), bps > 0 || tb > 0);
         lteRows++;
@@ -1363,9 +1384,12 @@ final class IcdScan {
         CellId prior = cellIds[slot].get(c.cc);
         if (prior != null && (prior.pci!=c.pci || prior.earfcn!=c.earfcn || prior.eci!=c.eci ||
                 prior.tac!=c.tac || prior.mcc!=c.mcc || prior.mnc!=c.mnc || prior.mncDigits!=c.mncDigits)) {
-            resetDisplay(slot, nowMs);
-            java.util.Arrays.fill(reception[slot],0);
-            java.util.Arrays.fill(goodCc[slot],null);
+            if (c.cc > 0) resetCarrier(slot, c.cc, nowMs);
+            else {
+                resetDisplay(slot, nowMs);
+                java.util.Arrays.fill(reception[slot],0);
+                java.util.Arrays.fill(goodCc[slot],null);
+            }
         }
         if (c.cc == 0 && (prior == null || prior.pci != c.pci || prior.earfcn != c.earfcn || prior.eci != c.eci
                 || prior.tac != c.tac || prior.mcc != c.mcc || prior.mnc != c.mnc)) {
@@ -1374,8 +1398,8 @@ final class IcdScan {
             if (prior != null) bsr[slot] = null;
             rxCurrent[slot] = false;
         }
-        if (binding[slot] != 0 && (!matches(slot, c.cc, c.earfcn, c.pci)
-                || (prior != null && c.cc == 0 && prior.eci != c.eci))) invalidate(slot, nowMs);
+        if (binding[slot] != 0 && c.cc == 0 && (!matches(slot, c.cc, c.earfcn, c.pci)
+                || (prior != null && prior.eci != c.eci))) invalidate(slot, nowMs);
         if (c.cc == 0 && c.earfcn == -1 && c.pci == 0xffff) {
             // Invalidate the measurement even when release and CC share the same buffer clock.
             resetDisplay(slot,nowMs);
@@ -1458,11 +1482,24 @@ final class IcdScan {
         String s = row.toString();
         // A periodic repeat is not a carrier-set change; do not invalidate measured or bound data.
         if (binding[slot]>0 && s.equals(lastCa[slot])) { caMs[slot]=nowMs; return; }
-        invalidate(slot, nowMs);
         java.util.List<int[]> cfg = new java.util.ArrayList<>();
         for (int k = 0; k < count; k++) {
             int o = b + 20 + 24 * k;
             cfg.add(new int[]{(int) u32(r, o + 20), (int) u32(r, o), u16(r, o + 4), u16(r, o + 6)});
+        }
+        // Switching a secondary carrier on or off, or replacing one of them, is not a new serving cell: the screen stays.
+        boolean kept = binding[slot] > 0 && count > 0 && caPcell[slot][0] == channel && caPcell[slot][1] == pci;
+        if (kept) {
+            for (int[] old : caCells[slot]) {
+                boolean same = false;
+                for (int[] next : cfg) same |= next[0] == old[0] && next[1] == old[1] && next[2] == old[2];
+                if (!same) resetCarrier(slot, old[0], nowMs);
+            }
+        } else invalidate(slot, nowMs);
+        java.util.Arrays.fill(caOn[slot], -1);
+        for (int k = 0; k < count; k++) {
+            int o = b + 20 + 24 * k; long index = u32(r, o + 20);
+            if (index >= 1 && index < 8 && (r[o + 9] & 255) <= 1) caOn[slot][(int) index] = r[o + 9];
         }
         caCells[slot] = cfg;
         caPcell[slot][0] = (int) u32(r, b + 4);
@@ -1476,7 +1513,8 @@ final class IcdScan {
             if (sc[0] < 1 || sc[0] >= 8 || used[sc[0]] || sc[1] <= 0 || sc[2] > 503) valid = false;
             else used[sc[0]] = true;
         }
-        if (valid) binding[slot] = nowMs;
+        if (!valid) { if (kept) invalidate(slot, nowMs); }
+        else if (!kept) binding[slot] = nowMs;
         if (valid && imported != null) imported.config[slot] = imported.clock;
         lastCa[slot] = s;
         if (valid) lteRows++;
@@ -1696,7 +1734,7 @@ final class IcdScan {
             long earfcn = u32(r, c + 4);
             if (pci == 0xffff || pci > 1007 || earfcn == 0 || earfcn > 70000) continue;
             Cc cc = new Cc();
-            if (binding[slot] != 0 && !matches(slot, k, (int) earfcn, pci)) invalidate(slot, nowMs);
+            if (binding[slot] != 0 && !matches(slot, k, (int) earfcn, pci)) { if (k == 0) invalidate(slot, nowMs); }
             cc.index = k;
             cc.pci = pci;
             cc.earfcn = (int) earfcn;
@@ -1982,6 +2020,7 @@ final class IcdScan {
                 }
             k.active = c.measured;
             k.configured=caHolds && matches(slot,c.index,c.earfcn,c.pci);
+            if (k.configured && c.index>0 && c.index<8) k.on=caOn[slot][c.index];
             if (ci != null && ci.earfcn == c.earfcn && validBw(ci.dlBw)) k.bwMHz = ci.dlBw / 10.0;
             if (c.measured && rxCurrent[slot]) {
                 k.measuredUntil = ms[slot] + FRESH_MS;
@@ -2112,20 +2151,47 @@ final class IcdScan {
             for (List<MeasCell> l : reports[slot].values()) for (MeasCell c : l)
                 if (fresh(c.seen, nowMs) && !c.kind.equals("serving") && seen.add(c.earfcn + "/" + c.pci)) best.add(c);
             java.util.Collections.sort(best, (x, y) -> y.rsrp - x.rsrp);
+            best = settled(slot, m.earfcn * 1000L + m.pci, best, seen, nowMs);
             for (int i = 0, shown = 0; i < best.size() && shown < 8; i++) {
                 MeasCell c = best.get(i);
                 if (c.earfcn == m.earfcn && c.pci == m.pci) continue;
+                boolean own = false;   // a secondary carrier has its own line
+                for (RadioState.Carrier k : m.carriers) own |= k.channel == c.earfcn && k.pci == c.pci;
+                if (own) continue;
                 shown++;
                 RadioState.Neighbour n = new RadioState.Neighbour();
                 n.label = c.earfcn + "/" + c.pci;
                 n.level = c.rsrp;
                 n.quality = (int) Math.round(c.rsrq / 2.0);
-                if (c.q3 > 0 && c.q3 <= 127) n.sinr = (c.q3 - 47) / 2.0;
+                // Neighbours on the other carriers mostly come with exactly 47, 0.0 dB: nobody has measured it there.
+                if (c.q3 > 0 && c.q3 <= 127 && (c.q3 != 47 || c.earfcn == m.earfcn)) n.sinr = (c.q3 - 47) / 2.0;
                 m.neighbours.add(n);
             }
         }
         m.handovers = (int) hoCount[slot];
         m.releases = (int) releaseCount[slot];
+    }
+
+    /** A neighbour missing in some reports stays this long; the modem measures the weak ones in turn. */
+    static final long NEAR_MS = 30000;
+    private final List<List<MeasCell>> near = java.util.Arrays.asList(new ArrayList<>(), new ArrayList<>());
+    private final long[] nearOwn = {-1, -1};
+
+    /** The list without jumps: a cell stays for a while after its last report, and two cells change places only when they differ by 2 dB. */
+    private List<MeasCell> settled(int slot, long own, List<MeasCell> now, java.util.Set<String> names, long nowMs) {
+        List<MeasCell> old = near.get(slot), all = new ArrayList<>();
+        if (nearOwn[slot] != own) { old.clear(); nearOwn[slot] = own; }
+        java.util.Map<Long, MeasCell> fresh = new java.util.LinkedHashMap<>();
+        for (MeasCell c : now) fresh.put(c.earfcn * 1000L + c.pci, c);
+        for (MeasCell c : old) {
+            MeasCell next = fresh.remove(c.earfcn * 1000L + c.pci);
+            if (next != null) all.add(next);
+            else if (nowMs >= c.seen && nowMs - c.seen <= NEAR_MS) all.add(c);
+        }
+        all.addAll(fresh.values());
+        for (int i = 1; i < all.size(); i++) for (int k = i; k > 0 && all.get(k).rsrp - all.get(k - 1).rsrp >= 2; k--) java.util.Collections.swap(all, k, k - 1);
+        near.set(slot, new ArrayList<>(all));
+        return all;
     }
 
     boolean overview(StringBuilder t, int slot, long nowMs) {

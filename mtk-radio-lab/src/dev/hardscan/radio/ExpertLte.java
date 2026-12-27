@@ -895,9 +895,9 @@ final class ExpertLte {
             p.observation("cc"+i+"_dl_freq",freq,y-8*d);
             p.observation("cc"+i+"_bandwidth",tail,y-8*d);
             if(i==0)bwSource();
-            String configured=c!=null&&c.configured||i>0&&e!=null?"Настроена":NA;
+            String configured=c!=null&&c.on==0?"Выключена":c!=null&&c.on==1?"Включена":c!=null&&c.configured||i>0&&e!=null?"Настроена":NA;
             String measured=c!=null&&c.active && c.measuredUntil>0 && now<=c.measuredUntil?"Измерена":NA;
-            String received=sawPdsch(c)||emReceiving(i)?"Приём PDSCH":NA;
+            String received=sawPdsch(c)||emReceiving(i)?"Приём PDSCH":i>0&&e!=null?"Нет блоков":NA;
             row("Статус",configured,measured,received);
             p.observation("cc"+i+"_ca_config",configured,y-8*d);
             p.observation("cc"+i+"_ca_meas",measured,y-8*d);

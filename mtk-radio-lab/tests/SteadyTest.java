@@ -18,9 +18,10 @@ public class SteadyTest {
         y[0]=p.place("row",name,y[0]);
         p.text(name,0,y[0]+10,12,false,ExpertLte.DIM,0);p.text(value,50,y[0]+10,13,false,ExpertLte.TEXT,0);y[0]+=20;
     }
+    static boolean hold;static int cell;
     static void page(String name,String... rows) {
         ink=new Ink();steady=steady==null?new Steady(ink):steady;steady.to=ink;
-        steady.begin(name,400,1,now);float[] y={0};
+        steady.begin(name,400,1,now);if(!hold)steady.owner("P",""+cell++);float[] y={0};
         for(String r:rows)row(steady,y,r,"v"+r);
         end=steady.end(y[0]);
     }
@@ -53,6 +54,28 @@ public class SteadyTest {
         steady.begin("ccdata",784,2,now);steady.end(ExpertLte.draw(steady,s,null,0,Arrays.asList(ExpertLte.KEYS).indexOf("data"),784,2,1500));
         check(((Ink)steady.to).at.containsKey("D")&&total[0]<=2,"rate of the SIM shown "+total[0]+" times");
     }
+    /** A reading that is not repeated stays with its age while the cell is the same. */
+    static void held() {
+        Steady.clear();hold=true;now=2_000_000_000L;
+        page("h","one","two");now+=2000;page("h","one");check(ink.at.containsKey("vtwo"),"a gap of two seconds");
+        now+=38000;page("h","one");check(ink.at.containsKey("vtwo ↺40с")&&!ink.at.containsKey("-"),"age");
+        ink=new Ink();steady.to=ink;steady.begin("h",400,1,now);float[] y={0};row(steady,y,"one","n/a");row(steady,y,"two","- / -");steady.end(y[0]);
+        check(ink.at.containsKey("vone")&&ink.at.containsKey("vtwo ↺40с"),"a dash in the row");
+        now+=80000;page("h");check(ink.at.containsKey("vtwo ↺2м")&&ink.at.containsKey("vone ↺1м"),"minutes");
+        now+=Steady.HOLD;page("h");check(!ink.at.containsKey("vone")&&ink.at.containsKey("-"),"too old");
+        page("h","one");steady.begin("h",400,1,now);steady.owner("P","a");steady.end(0);
+        page("h","one");
+        ink=new Ink();steady.to=ink;steady.begin("h",400,1,now);steady.owner("P","b");steady.end(0);check(ink.at.containsKey("-")&&!ink.at.containsKey("vone"),"another cell");
+        // The age it had already goes on.
+        ink=new Ink();steady.to=ink;steady.begin("h",400,1,now);y[0]=0;row(steady,y,"one","7 dB ↺9с");steady.end(y[0]);now+=5000;page("h");check(ink.at.containsKey("7 dB ↺14с"),"age goes on");
+        // Neighbours have their own order; a state is not a reading.
+        for(String kind:new String[]{"cell N","row Статус"}) for(int k=0;k<2;k++) {
+            ink=new Ink();steady.to=ink;steady.begin("n",400,1,now);y[0]=0;
+            if(k==0) { y[0]=steady.place(kind.split(" ")[0],kind.split(" ")[1],0);steady.text("-90",50,y[0]+10,13,false,ExpertLte.TEXT,0);y[0]+=20; }
+            steady.end(y[0]);check((k==0)==ink.at.containsKey("-90"),kind);
+        }
+        hold=false;now=1_000_000_000L;Steady.clear();
+    }
     static Compact only;static float[] cy;
     static void put(String kind,String name,String... values) {
         cy[0]=only.place(kind,name,cy[0]);
@@ -73,7 +96,7 @@ public class SteadyTest {
         check(ink.at.containsKey("Page")&&ink.at.containsKey("Данных пока нет"),"nothing");
     }
     public static void main(String[] a) throws Exception {
-        Steady.clear();
+        held();
         page("p","one","two","three");check(ink.at.get("three")==50&&end==60,"as drawn");
         page("p","one","three");check(ink.at.get("three")==50&&ink.at.get("two")==30&&ink.at.get("-")==30&&!ink.at.containsKey("vtwo")&&end==60,"ghost in the middle");
         page("p","one");check(ink.at.get("three")==50&&end==60,"ghosts at the end");
@@ -94,9 +117,9 @@ public class SteadyTest {
         Steady.clear();Steady.load(new DataInputStream(new ByteArrayInputStream(f)),340,0);page("p","one","three");check(ink.at.get("three")==70&&ink.at.containsKey("two"),"loaded");
         String text=new String(f,"UTF-8");check(!text.contains("vone"),"no readings in the file");
         // Fields that were shown, and an old reading in grey.
-        steady.begin("k",400,1,now);check(!steady.keep("a",false)&&steady.keep("a",true)&&steady.keep("a",false),"keep");
+        steady.begin("k",400,1,now);steady.owner("P","x");check(!steady.keep("a",false)&&steady.keep("a",true)&&steady.keep("a",false),"keep");
         float y=steady.place("line","r",0);steady.text("12 dB",0,10,12,false,ExpertLte.DIM,0);steady.end(y+20);
-        ink=new Ink();steady.to=ink;steady.begin("k",400,1,now);steady.end(0);check(ink.at.containsKey("-")&&!ink.at.containsKey("12 dB"),"old reading");
+        ink=new Ink();steady.to=ink;steady.begin("k",400,1,now);steady.owner("P","x"+cell++);steady.end(0);check(ink.at.containsKey("-")&&!ink.at.containsKey("12 dB"),"old reading");
         compact();carriers();
         // Rows of a list of cells: none is left, and nothing stands under them.
         Steady.clear();page("list","one");

@@ -166,6 +166,9 @@ final class Heat {
         for(int[] a:v)for(int x:a)any|=x!=NONE;
         if(!any)return y;
         y=title(p,name,w,d,y);
+        // The phone switches its third and fourth path off for seconds: their column stays.
+        boolean[] shown=new boolean[4];
+        for(int i=0;i<4;i++) { boolean on=false;for(int[] a:v)on|=a[i]!=NONE;shown[i]=p.keep(name+" Rx"+i,on); }
         for(int k=-1;k<rows.length;k++) {
             boolean row=k<0;
             if(k>=0)for(int x:v[k])row|=x!=NONE;
@@ -173,10 +176,8 @@ final class Heat {
             y=p.place("table",k<0?"Rx":rows[k],y);
             if(k>=0)ExpertLte.text(p,d,rows[k],8*d,y+14*d,13,false,ExpertLte.DIM,GraphPainter.LEFT,.2f*w);
             for(int i=0;i<4;i++) {
-                boolean on=false;
-                for(int[] a:v)on|=a[i]!=NONE;
-                String t=k<0?"Rx"+i:!on||v[k][i]==NONE?"":Integer.toString(v[k][i]);
-                if(on&&!t.isEmpty())ExpertLte.text(p,d,t,(.3f+.2f*i)*w,y+14*d,k<0?12:14,false,k<0?ExpertLte.DIM:ExpertLte.TEXT,GraphPainter.CENTER,.19f*w);
+                String t=k<0?"Rx"+i:v[k][i]==NONE?ExpertLte.NA:Integer.toString(v[k][i]);
+                if(shown[i])ExpertLte.text(p,d,t,(.3f+.2f*i)*w,y+14*d,k<0?12:14,false,k<0?ExpertLte.DIM:ExpertLte.TEXT,GraphPainter.CENTER,.19f*w);
             }
             y+=20*d;
         }

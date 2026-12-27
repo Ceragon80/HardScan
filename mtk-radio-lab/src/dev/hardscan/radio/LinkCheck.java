@@ -125,9 +125,9 @@ final class LinkCheck {
         if(db(m.blerUl)&&m.blerUl>=0&&(c==null||c.ulBlocks>=20))l.judge(ERRORS,"Повторы UL",m.blerUl+" %",m.blerUl,15,30);
 
         l.v.rows.add("Ресурс и скорость");
-        double wide=m.bwMHz;int n=1;
-        for(RadioState.Carrier q:m.carriers)if(q.active&&!q.primary) { n++;wide+=Math.max(0,q.bwMHz); }
-        if(m.bwMHz>0)l.info("Полоса DL",f("%.0f МГц",wide)+(n>1?" · несущих "+n:""));
+        double wide=m.bwMHz;int n=1,on=0;boolean told=false;
+        for(RadioState.Carrier q:m.carriers)if((q.active||q.configured)&&!q.primary) { n++;wide+=Math.max(0,q.bwMHz);told|=q.on>=0;if(q.on==1)on++; }
+        if(m.bwMHz>0)l.info("Полоса DL",f("%.0f МГц",wide)+(n>1?" · несущих "+n+(told?", включено "+(on+1):""):""));
         if(c!=null&&m.bwMHz>0&&fresh(c.dlAt,now)&&c.dlGrants>0) {
             double part=share(c,m.bwMHz);
             l.info("Ресурс PCell нам",f("%.0f %%",100*part));
@@ -138,6 +138,8 @@ final class LinkCheck {
             if(k>0)l.info("Канал управления",f("%.1f из 3 символов",(c.cfi[0]+2.*c.cfi[1]+3*c.cfi[2])/k));
         }
         if(turns!=null)l.v.rows.add(new Row("Перебор SCell базовой",turns,2));
+        String idle=m.emPhy==null?null:CaShare.idle(m.emPhy.share);
+        if(idle!=null)l.v.rows.add(new Row("Несущая без отдачи",idle,2));
         rates(l,m.dlMbps,m.ulMbps);
         return l.end();
     }
@@ -369,6 +371,33 @@ final class LinkCheck {
         }
         return y;
     }
+    private static final int[] SHARE={0xff2f8fe0,0xff35c4a0,0xffe0a030,0xffb06ae0,0xffe0607a};
+    /** Who carried the data: one strip parted by the carriers and a line for each. */
+    private static float share(GraphPainter p,List<CaShare.Part> l,float w,float d,float y) {
+        double all=CaShare.total(l);
+        if(l.isEmpty()||all<=0)return y;
+        y=p.place("chart","Вклад несущих",y);
+        y+=8*d;ExpertLte.text(p,d,"Вклад несущих за замер",w/2,y+16*d,17,false,ExpertLte.TEXT,GraphPainter.CENTER,w-12*d);y+=26*d;
+        float x=8*d,full=w-16*d;
+        for(int i=0;i<l.size();i++) {
+            float n=(float)(full*l.get(i).bytes/all);if(n<1)continue;
+            p.rect(x,y,x+Math.max(1,n-1.5f*d),y+12*d,3*d,SHARE[i%SHARE.length]);
+            if(n>34*d)ExpertLte.text(p,d,CaShare.percent(l.get(i),all),x+n/2,y+10*d,10,true,0xffffffff,GraphPainter.CENTER,n-4*d);
+            x+=n;
+        }
+        y+=17*d;
+        String[] head={"Несущая","Данные DL","Доля","Включена"};float[] at={.20f,.48f,.68f,.87f};
+        for(int i=0;i<4;i++)ExpertLte.text(p,d,head[i],w*at[i],y+11*d,11,false,ExpertLte.DIM,GraphPainter.CENTER,w*.24f);
+        y+=17*d;
+        for(int i=0;i<l.size()&&i<8;i++) {
+            CaShare.Part q=l.get(i);
+            p.rect(8*d,y+5*d,14*d,y+11*d,3*d,SHARE[i%SHARE.length]);
+            String[] v={q.name(),CaShare.size(q.bytes),CaShare.percent(q,all),!q.second?"основная":q.working()<0?"—":q.working()+" % времени"};
+            for(int k=0;k<4;k++)ExpertLte.text(p,d,v[k],w*at[k],y+13*d,12,false,ExpertLte.TEXT,GraphPainter.CENTER,w*.24f);
+            y+=19*d;
+        }
+        return y;
+    }
     static float draw(GraphPainter p,RadioState.Snap s,int slot,float w,float d,float y) {
         if(s==null) { y=head(p,"Что мешает сейчас",new View(),w,d,y);return y; }
         View own=s.link[slot]==null?of(s,slot):s.link[slot],five=s.linkFive[slot]==null?five(s,slot):s.linkFive[slot];
@@ -383,8 +412,11 @@ final class LinkCheck {
             y=head(p,"Что мешает сейчас"+(m==null||m.empty()?"":" · "+(m.lte()?five.code>=0?"якорь LTE":"LTE":m.tech)),own,w,d,y);
             y=rows(p,own,w,d,y);
         }
+        RadioState.Sim m=s.sims[slot];
+        if(m!=null&&m.lte()&&m.emPhy!=null)y=share(p,m.emPhy.share,w,d,y);
         List<Band> l=s.bands[slot];
         if(l==null||l.isEmpty())return y;
+        y=p.place("chart","Диапазоны",y);
         y+=8*d;ExpertLte.text(p,d,"Диапазоны за замер",w/2,y+16*d,17,false,ExpertLte.TEXT,GraphPainter.CENTER,w-12*d);y+=24*d;
         String[] names={"Диапазон","Время","Уровень","SINR","DL ср./макс.","Хорошо"};
         float[] part={.20f,.15f,.15f,.12f,.23f,.15f};
@@ -392,7 +424,7 @@ final class LinkCheck {
         for(Band b:l) {
             int all=0;for(int k:b.codes)all+=k;
             double a=b.meanLevel(),q=b.meanSinr();
-            table.add(new String[]{DriveStats.net(b.tech)+" "+b.name,time(b.seconds+b.added),Double.isNaN(a)?null:f("%.0f",a),Double.isNaN(q)?null:f("%.0f",q),
+            table.add(new String[]{DriveStats.net(b.tech)+" "+b.name,time(b.seconds+b.added),Double.isNaN(a)?null:f("%.0f",a),Double.isNaN(q)?null:""+Math.round(q),
                 b.busy==0?null:f(b.meanDl()<10?"%.1f":"%.0f",b.meanDl())+" / "+f(b.dlMost<10?"%.1f":"%.0f",b.dlMost),all==0?null:Math.round(100.*(b.codes[GOOD]+b.codes[FAIR])/all)+" %"});
         }
         // A column nothing is known for is left out, as everywhere without the modem.

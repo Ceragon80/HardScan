@@ -441,6 +441,21 @@ public class CaCardTest {
         if(!configured.configured || configured.channel!=3250 || configured.pci!=188 || configured.measuredUntil>0)
             throw new AssertionError("SCell configuration-only lost actual frequency or looks measured");
     }
+    /** Switched on and off, the same carriers: nothing leaves the screen, and the state is told. */
+    static void caSwitch() {
+        scan=new IcdScan();configure(188,0,1000);
+        send(frame(0x5c01d,0).putInt(56,3).putInt(60,900).putShort(65,(short)64),1100);
+        send(frame(0x5c021,0).putInt(56,3|1<<22).putInt(60,200).put(64,(byte)25).putShort(65,(short)256),1100);
+        for(int k=0;k<6;k++) {
+            int on=k%2;long at=1200+k*1500;
+            send(frame(0x5c415,0).put(59,(byte)1).putInt(60,1724).putShort(64,(short)21).putInt(76,3250).putShort(80,(short)188).put(85,(byte)on).putInt(96,1),at);
+            send(frame(0x415f,0).putShort(76,(short)21).putInt(80,1724).putShort(244,(short)-85).putShort(108,(short)188).putInt(112,3250),at+100);
+            String shown=cwPage(snap(at+100),0);
+            if(!shown.contains("900 бит/с")||!shown.contains("200 бит/с"))throw new AssertionError("switch "+k+" "+shown);
+            RadioState.Carrier sc=null;for(RadioState.Carrier c:snap(at+100).sims[0].carriers)if(c.index==1)sc=c;
+            if(sc==null||sc.on!=on)throw new AssertionError("state "+k);
+        }
+    }
     static void cwRows(){
         scan=new IcdScan(); configure(188,1,1000);
         send(frame(0x5c01d,0).putInt(56,3).putInt(60,80).putShort(65,(short)64),1000);
@@ -460,7 +475,9 @@ public class CaCardTest {
         if(!cwPage(snap(4200),0).contains("CW0 · 0 бит/с|BLER —|") || snap(4200).sims[0].carriers.get(1).rxUntil!=6000)
             throw new AssertionError("secondary zero");
         configure(348,0,4300);
-        if(cwPage(snap(4300),0).contains("бит/с"))throw new AssertionError("PCI");
+        // Another SCell takes only its own readings away: the PCell is the same.
+        result=cwPage(snap(4300),0);
+        if(result.contains("200 бит/с")||result.contains("0 бит/с|BLER —")||!result.contains("900 бит/с ↺3с"))throw new AssertionError("PCI "+result);
         send(frame(0x5c021,0).putInt(56,3|1<<22).putInt(60,45),4400);
         send(frame(IcdScan.HANDOVER,0),4500);
         if(cwPage(snap(4500),0).contains("бит/с"))throw new AssertionError("handover");
@@ -876,7 +893,7 @@ public class CaCardTest {
         identityBoundary();
         metadata(); modemIdentityGap();
         networkCard();
-        lastValues();cwRows();carrierPage();keepCaRepeat();
+        lastValues();cwRows();carrierPage();keepCaRepeat();caSwitch();
         liveCc();
         tabs();
         sources();
@@ -889,10 +906,10 @@ public class CaCardTest {
         dl(0,1,1,0,2,1600);expect(snap(1600),"++");
         dl(0,1,1,0,0,1800);expect(snap(1800),"++");
         expect(RadioState.merge(snap(1800),null,1,4700),"--");
-        configure(348,0,2000);expect(snap(2000),"--");
-        dl(0,0,1,100,0,2000);expect(snap(2000),"--");
-        dl(0,1,1,0,0,2050);expect(snap(2050),"--");
-        dl(0,0,1,100,0,2100);expect(snap(2100),"-+");
+        configure(348,0,2000);expect(snap(2000),"+-");
+        dl(0,0,1,100,0,2000);expect(snap(2000),"+-");
+        dl(0,1,1,0,0,2050);expect(snap(2050),"+-");
+        dl(0,0,1,100,0,2100);expect(snap(2100),"++");
         send(frame(0x5c415,0).putInt(60,1724).putShort(64,(short)21),2200);
         expect(snap(2200),"--");
         System.out.println("PASS synthetic ICD -> RadioGraph CA, SIM, CW, PCI, expiry and release");
